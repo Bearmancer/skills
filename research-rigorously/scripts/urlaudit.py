@@ -28,6 +28,15 @@ PLACEHOLDER = re.compile(
 JS_SHELL = re.compile(
     rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.I
 )
+ROBOT_CHECK = re.compile(
+    rb"just a moment\.\.\.|checking your browser|verify(?:ing)? (?:that )?you(?: are|.{1,8}re) (?:a )?human|are you a (?:robot|human)"
+    rb"|you.{1,10} not a (?:robot|bot)\b|robot (?:check|or human)|unusual traffic from your|complete the security check"
+    rb"|attention required! \| cloudflare|pardon our interruption|access to this page has been denied",
+    re.I,
+)
+HIDDEN = re.compile(
+    rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.S | re.I
+)
 BLOCKED_CODES = (401, 403, 429, 503)
 MAX_BODY = 300_000
 
@@ -66,6 +75,15 @@ def default_fetch(url, timeout=20.0, sleep=time.sleep):
     return Fetched(0, url, error="unreachable")
 
 
+def visible(body):
+    return re.sub(rb"<[^>]+>", b" ", HIDDEN.sub(b" ", body))
+
+
+def robot_check(body):
+    text = visible(body)
+    return bool(ROBOT_CHECK.search(text)) and len(text.split()) < 150
+
+
 def classify(url, got):
     if got.error:
         return UrlResult(url, 0, f"BROKEN({got.error})", url)
@@ -75,12 +93,11 @@ def classify(url, got):
         )
     if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
         return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
-    if SOFT_404.search(got.body[:20_000]):
+    if robot_check(got.body):
+        return UrlResult(url, got.code, "BLOCKED", got.final)
+    if SOFT_404.search(visible(got.body[:20_000])):
         return UrlResult(url, got.code, "BROKEN(soft-404)", got.final)
-    text = re.sub(
-        rb"<script.*?</script>|<style.*?</style>|<[^>]+>", b" ", got.body, flags=re.S
-    )
-    if JS_SHELL.search(got.body) and len(text.split()) < 150:
+    if JS_SHELL.search(got.body) and len(visible(got.body).split()) < 150:
         return UrlResult(url, got.code, "JS?", got.final)
     return UrlResult(url, got.code, "OK", got.final)
 

@@ -7,7 +7,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from .. import agents, footnotes, ledger, lesson, registry, site, workspace
+from .. import agents, footnotes, ledger, lesson, registry, site, urlaudit, workspace
 from ..driver import GateFailed, NeedsAgent, PhaseResult
 from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
 from . import common, write
@@ -344,6 +344,8 @@ def recheck_url(ctx, url):
             result = None
             routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
         if result is not None:
+            if result.ok and urlaudit.robot_check(result.text.encode()):
+                result.ok, result.error = False, "robot-check page"
             routes.append(
                 {
                     "route": "ladder-nonmcp",
@@ -371,19 +373,23 @@ def recheck_url(ctx, url):
         except agents.Unanswerable as exc:
             routes.append({"route": "mcp", "status": "error", "code": f"unanswerable: {exc.reason}"})
             data = None
-        if data is not None and data.get("ok") and dest.exists() and dest.read_text(
-            encoding="utf-8", errors="replace"
-        ).strip():
-            dest.unlink(missing_ok=True)
+        text = (
+            dest.read_text(encoding="utf-8", errors="replace")
+            if data is not None and data.get("ok") and dest.exists()
+            else ""
+        )
+        dest.unlink(missing_ok=True)
+        robot = urlaudit.robot_check(text.encode())
+        if text.strip() and not robot:
             routes.append({"route": "mcp", "status": "ok", "tools": tools})
             return True, routes
-        dest.unlink(missing_ok=True)
         if data is not None:
+            code = (data.get("error") or {}).get("code") or "ok: false"
             routes.append(
                 {
                     "route": "mcp",
                     "status": "error",
-                    "code": str((data.get("error") or {}).get("code") or "ok: false"),
+                    "code": "robot-check page" if robot else str(code),
                     "tools": tools,
                 }
             )
