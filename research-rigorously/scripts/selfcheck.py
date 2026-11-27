@@ -14,7 +14,6 @@ import hashlib
 import io
 import json
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -690,33 +689,6 @@ def _():
 
     d = SimpleNamespace(state=SimpleNamespace(prompt="is it true that X", context={"mode_override": "learn"}))
     assert _infer(None, d).mode == "learn"
-
-
-@check("robust.notify-hook", "old-ADAPT")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        assert cli.notify("hi", env={}) is False
-        out = tmp / "out.txt"
-        script = tmp / "n.py"
-        script.write_text(
-            f"import sys; from pathlib import Path; Path({str(out)!r}).write_text(sys.argv[1])",
-            encoding="utf-8",
-        )
-        command = f"{_short(sys.executable)} {_short(script)}"
-        assert cli.notify("run failed", env={"RESEARCH_RIGOROUSLY_NOTIFY": command}) is True
-        assert out.read_text(encoding="utf-8") == "run failed"
-
-
-def _short(path):
-    path = str(path)
-    if sys.platform != "win32":
-        return shlex.quote(path)
-    import ctypes
-
-    buf = ctypes.create_unicode_buffer(1024)
-    ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
-    return buf.value or path
 
 
 @check("robust.input-hardening", "old-KEEP")

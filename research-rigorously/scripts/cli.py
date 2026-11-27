@@ -24,19 +24,14 @@ No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<h
 loaded the skill, which writes the reply file and resumes. `--model` records which model answered. `--max-asks`
 caps the ask files a non-ship phase may write; at the ceiling the run keeps the open claims that meet the true
 rule as `true`, marks the rest `unchecked`, and goes on to the gates.
-Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md). When
-`RESEARCH_RIGOROUSLY_NOTIFY` names a command, it is run with one message argument whenever a run fails or
-suspends, so an unattended run does not stop in silence.
+Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md).
 """
 
 import argparse
 import importlib
-import os
 import re
-import shlex
 import shutil
 import sys
-import subprocess
 from pathlib import Path
 
 
@@ -157,23 +152,6 @@ def slug_type(value):
             f"topic {value!r} is not a lowercase hyphenated slug"
         )
     return value
-
-
-def notify(message, env=None):
-    command = (
-        (env if env is not None else os.environ).get("RESEARCH_RIGOROUSLY_NOTIFY", "").strip()
-    )
-    if not command:
-        return False
-    try:
-        parts = shlex.split(command, posix=sys.platform != "win32")
-        if parts:
-            parts[0] = shutil.which(parts[0]) or parts[0]
-        return (
-            subprocess.run([*parts, message], timeout=60, check=False).returncode == 0
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
 
 
 def run_main(
@@ -359,8 +337,6 @@ def run_main(
     print(summary)
     if d.state.status == driver.WAITING:
         print(f"asks: {run_dir / 'ASKS.md'}")
-    if d.state.status in (driver.FAILED, driver.SUSPENDED):
-        notify(f"research-rigorously {args.topic}: {summary}. See {run_dir}")
     return code
 
 
