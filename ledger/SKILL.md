@@ -63,7 +63,7 @@ Every entry is written the moment it happens, with verbatim evidence:
 
 1. **Open:** add a `##` section (goal, concern, purpose, started, status), and link it from the EPIC item it serves (`log: <path>#<section>`).
 2. **Work:** read before acting, write after acting.
-3. **Close:** set `Status: done`, revert the artifacts the section lists, and promote the lasting facts and decisions into the EPIC's Current truths (or the skill that needs them). Removing the finished item is the audit purge's job, not Close.
+3. **Close:** set `Status: done`, revert the artifacts the section lists, and promote the lasting facts and decisions into the EPIC's Current truths (or the skill that needs them). Close does not remove the finished item from the EPIC.
 
 ## Safety
 
