@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import agents, footnotes, ledger, lesson, registry, site, workspace
 from ..driver import GateFailed, NeedsAgent, PhaseResult
-from ..publish import HOME_INDEX, PublishResult, rendered_files
+from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
 from . import common, write
 
 
@@ -584,6 +584,8 @@ def publish(ctx, d):
         generated=HOME_INDEX,
         after=after,
     )
+    if not result.sha:
+        raise PublishError("publish returned no commit id; the run is not marked published")
     if result.sha == result.base and message == ctx.publisher.git(
         ctx.main_root, "log", "-1", "--format=%s", result.sha
     ):
