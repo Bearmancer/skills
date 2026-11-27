@@ -1,7 +1,6 @@
-import html
 import re
 
-from .footnotes import Notes
+from .footnotes import Notes, esc, safe_url
 
 FONTS = (
     "Literata",
@@ -25,16 +24,8 @@ THEME_INIT = (
 STATUS_ORDER = ("true", "untrue", "interpretive", "not-found", "unchecked")
 
 
-def esc(value):
-    return html.escape(str(value), quote=True)
-
-
 def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "x"
-
-
-def safe_url(url):
-    return url if re.match(r"https?://", url) else None
 
 
 def _anchor(url, label, cls=""):
