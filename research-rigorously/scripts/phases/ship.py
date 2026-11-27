@@ -555,6 +555,7 @@ def _stamp_date(root, paths, stamp):
 
 def publish(ctx, d):
     d.state.context["record"] = build_record(ctx, d)
+    d.state.context.setdefault("pre_publish_base", ctx.publisher.head())
     d.save()
     staged = rendered_files(ctx.layout.site)
     # The home index is rebuilt from the clone: a render dir holds only this
@@ -569,7 +570,9 @@ def publish(ctx, d):
         # stale files, stamp the publish time on the committed pages, rebuild the
         # home index from the whole clone.
         deleted.extend(_prune_topic(ctx, {*pages, *HOME_INDEX}))
-        _stamp_date(ctx.main_root, pages, ctx.stamp())
+        stamp = d.state.context.setdefault("publish_stamp", ctx.stamp())
+        d.save()
+        _stamp_date(ctx.main_root, pages, stamp)
         site.regenerate_index(ctx.main_root)
         return deleted
 
@@ -581,6 +584,10 @@ def publish(ctx, d):
         generated=HOME_INDEX,
         after=after,
     )
+    if result.sha == result.base and message == ctx.publisher.git(
+        ctx.main_root, "log", "-1", "--format=%s", result.sha
+    ):
+        result = result._replace(base=d.state.context["pre_publish_base"])
     d.state.context["published"] = result._asdict()
     d.state.context["published_deleted"] = deleted
     d.write_record(status="published")
