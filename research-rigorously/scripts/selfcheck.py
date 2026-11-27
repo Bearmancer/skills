@@ -1805,6 +1805,9 @@ def _audit_ctx(tmp, fetcher_result, reply):
     ctx.drop_dir.mkdir(parents=True, exist_ok=True)
     claim = add_claim_with(ctx, "Cited claim", [("T2", "Paper", "supports")])
     claim["status"] = "true"
+    ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
+    row = ctx.ledger.sources[0]
+    row["raw_path"], _ = ctx.raw.put(row["id"], "page text long enough quote 1")
     ctx.audit_urls = lambda urls: [
         SimpleNamespace(ok=False, flag="BROKEN", url=urls[0], code=0)
     ]
@@ -1838,7 +1841,7 @@ def _():
         tmp = Path(tmp)
         ctx = _audit_ctx(
             tmp,
-            fetch.FetchResult(True, "page text long enough", "tavily.extract"),
+            fetch.FetchResult(True, "page text long enough quote 1", "tavily.extract"),
             "```yaml\nok: false\n```",
         )
         problems, _ = ship.audit_problems(ctx)

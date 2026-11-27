@@ -330,6 +330,24 @@ def mcp_fetch_tools(reg):
     return out
 
 
+def recheck_refusal(ctx, url, text):
+    if urlaudit.robot_check(text.encode()):
+        return "robot-check page"
+    rows = {s["id"]: s for s in ctx.ledger.sources if s["url"] == url}
+    flat = lambda t: ledger.normalize_text(ctx.raw.cue_stamp.sub(" ", t or ""))
+    if flat(text) not in [flat(ctx.raw.get(s.get("raw_path"))) for s in rows.values()]:
+        return "page changed since it was read"
+    if not all(
+        ctx.raw.contains(text, ev["quote"])
+        for c in ctx.ledger.claims
+        if c["status"] in write.PUBLISHABLE
+        for ev in c["evidence"]
+        if ev["source"] in rows
+    ):
+        return "quoted words are missing"
+    return None
+
+
 def recheck_url(ctx, url):
     """A blocked cited URL's second chance: every non-MCP route, then one MCP ask.
 
@@ -344,8 +362,8 @@ def recheck_url(ctx, url):
             result = None
             routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
         if result is not None:
-            if result.ok and urlaudit.robot_check(result.text.encode()):
-                result.ok, result.error = False, "robot-check page"
+            if result.ok and (why := recheck_refusal(ctx, url, result.text)):
+                result.ok, result.error = False, why
             routes.append(
                 {
                     "route": "ladder-nonmcp",
@@ -379,19 +397,14 @@ def recheck_url(ctx, url):
             else ""
         )
         dest.unlink(missing_ok=True)
-        robot = urlaudit.robot_check(text.encode())
-        if text.strip() and not robot:
+        why = recheck_refusal(ctx, url, text) if text.strip() else None
+        if text.strip() and not why:
             routes.append({"route": "mcp", "status": "ok", "tools": tools})
             return True, routes
         if data is not None:
-            code = (data.get("error") or {}).get("code") or "ok: false"
+            code = why or (data.get("error") or {}).get("code") or "ok: false"
             routes.append(
-                {
-                    "route": "mcp",
-                    "status": "error",
-                    "code": "robot-check page" if robot else str(code),
-                    "tools": tools,
-                }
+                {"route": "mcp", "status": "error", "code": str(code), "tools": tools}
             )
     return False, routes
 
