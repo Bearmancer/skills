@@ -330,12 +330,25 @@ def mcp_fetch_tools(reg):
     return out
 
 
+SAME_PAGE_PERCENT = 90
+
+
+def _same_page(old, new):
+    words, got = old.split(), new.split()
+    if len(words) < 5:
+        return bool(words) and f" {old} " in f" {new} "
+    runs = list(zip(*(words[i:] for i in range(5))))
+    seen = set(zip(*(got[i:] for i in range(5))))
+    return 100 * sum(run in seen for run in runs) >= SAME_PAGE_PERCENT * len(runs)
+
+
 def recheck_refusal(ctx, url, text):
     if urlaudit.robot_check(text.encode()):
         return "robot-check page"
     rows = {s["id"]: s for s in ctx.ledger.sources if s["url"] == url}
     flat = lambda t: ledger.normalize_text(ctx.raw.cue_stamp.sub(" ", t or ""))
-    if flat(text) not in [flat(ctx.raw.get(s.get("raw_path"))) for s in rows.values()]:
+    new = flat(text)
+    if not any(_same_page(flat(ctx.raw.get(s.get("raw_path"))), new) for s in rows.values()):
         return "page changed since it was read"
     if not all(
         ctx.raw.contains(text, ev["quote"])
