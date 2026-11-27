@@ -6,7 +6,7 @@ Runs:
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
 Tools:
-  rr ledger-check    rr urlaudit    rr keys
+  rr urlaudit    rr keys
   rr gen-routing     rr vendor (request|exa-agent-run|exa-batches|scrapegraph-crawl)
   rr selfcheck
 
@@ -366,7 +366,6 @@ def run_main(
 
 RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
-    "ledger-check": "scripts.ledger_check",
     "urlaudit": "scripts.urlaudit",
     "keys": "scripts.switch_api_key",
     "gen-routing": "scripts.gen_routing_table",
@@ -391,7 +390,6 @@ HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <com
   rr start ...       start a run (--help for its arguments)
   rr resume ...      resume a topic's run
   rr remove ...      delete a topic's pages and state
-  rr ledger-check    check a run's ledger (--publish for the gate)
   rr urlaudit        audit URLs (200 only passes)
   rr keys            rotate or list the masked API key pools
   rr gen-routing     regenerate references/routing.md (--check to verify)
