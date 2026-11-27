@@ -149,13 +149,53 @@ class GitPublisher:
     def remove(self, paths, message, change):
         return self.apply(paths, message, change)
 
+    def unpushed(self, message):
+        if self.has_remote:
+            log = self.git(
+                self.main_root,
+                "log",
+                "--format=%H %s",
+                f"{self.remote}/{self.pages_branch}..HEAD",
+            )
+            for sha, _, subject in (line.partition(" ") for line in log.splitlines()):
+                if subject == message:
+                    deleted = self.git(
+                        self.main_root,
+                        "diff-tree",
+                        "-r",
+                        "--no-commit-id",
+                        "--name-only",
+                        "--diff-filter=D",
+                        sha,
+                    )
+                    return sha, deleted.splitlines()
+        return None, []
+
+    def push(self, sha):
+        with file_lock(self.lock_path, timeout=self.lock_timeout):
+            self._require_main()
+            self._pull()
+            self.git(self.main_root, "push", "-q", self.remote, self.pages_branch)
+        return PublishResult(sha=sha, branch=self.pages_branch, pushed=True)
+
     def revert(self, result):
         """Undo the published commit on main with a revert commit, and push it."""
         if not result or not result.sha or result.sha == result.base:
             return PublishResult()
         with file_lock(self.lock_path, timeout=self.lock_timeout):
             self._require_main()
-            self.git(self.main_root, "revert", "--no-edit", result.sha)
+            if not self.git(
+                self.main_root,
+                "log",
+                "--format=%H",
+                f"--grep=This reverts commit {result.sha}",
+                f"{result.sha}..HEAD",
+            ):
+                try:
+                    self.git(self.main_root, "revert", "--no-edit", result.sha)
+                except PublishError:
+                    self.git(self.main_root, "revert", "--abort", check=False)
+                    raise
             sha = self.git(self.main_root, "rev-parse", "HEAD")
             if self.has_remote:
                 self.git(self.main_root, "push", "-q", self.remote, self.pages_branch)

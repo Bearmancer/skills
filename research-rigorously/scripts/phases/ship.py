@@ -613,6 +613,8 @@ def live_check(ctx, d):
                 "the publish was reverted on main; a resume cannot re-publish, start a new run"
             ],
         )
+    if d.state.context.get("undo_problems"):
+        _undo(ctx, d)
     fetch = ctx.live_fetch or default_live_fetch
     base = ctx.cfg.site_url.rstrip("/")
     names = rendered_files(ctx.layout.site)
@@ -629,6 +631,12 @@ def live_check(ctx, d):
         return PhaseResult(
             data={"checked": names, "removed": removed, "attempts": attempts}
         )
+    d.state.context["undo_problems"] = problems
+    d.save()
+    _undo(ctx, d)
+
+
+def _undo(ctx, d):
     published = (
         PublishResult(**d.state.context["published"])
         if d.state.context.get("published")
@@ -636,4 +644,7 @@ def live_check(ctx, d):
     )
     ctx.publisher.revert(published)
     d.state.context["reverted"] = True
-    raise GateFailed("live-check", [*problems, "the publish was reverted on main"])
+    raise GateFailed(
+        "live-check",
+        [*d.state.context["undo_problems"], "the publish was reverted on main"],
+    )

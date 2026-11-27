@@ -82,9 +82,13 @@ def main(
     layout = workspace.Layout(state_root, topic)
     removal = resolve_footprint(site_root, topic)
     rels = [p.relative_to(site_root).as_posix() for p in removal]
+    message = f"Remove {topic}"
+    pending = None
+    if not removal and (site_root / ".git").exists():
+        pending, rels = GitPublisher(site_root, state_root=state_root).unpushed(message)
     skip = site_root / topic
     hits = find_references(site_root, topic, removal, skip_root=skip)
-    if not removal:
+    if not rels:
         print(f"error: no published footprint for topic {topic!r}; nothing to remove")
         return 1
     if dry_run:
@@ -118,13 +122,16 @@ def main(
         for rel in rels:
             (site_root / rel).unlink(missing_ok=True)
         shutil.rmtree(site_root / topic, ignore_errors=True)
-        shutil.rmtree(layout.root, ignore_errors=True)
         site.regenerate_index(site_root)
 
     targets = sorted(set(rels) | set(INDEX_PATHS))
     publisher = GitPublisher(site_root, state_root=state_root)
     try:
-        result = publisher.remove(targets, f"Remove {topic}", change)
+        result = (
+            publisher.push(pending)
+            if pending
+            else publisher.remove(targets, message, change)
+        )
     except (PublishError, OSError) as exc:
         print(f"error: publish failed: {exc}")
         return 1
@@ -156,6 +163,7 @@ def main(
         publisher.revert(result)
         print(f"the publish was reverted on {publisher.pages_branch}")
         return 1
+    shutil.rmtree(layout.root, ignore_errors=True)
     print(
         f"live check: {len(rels)} removed URL(s) 404, "
         f"{len(generated)} generated file(s) match ({attempts} attempt(s))"
