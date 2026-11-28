@@ -17,8 +17,23 @@ QUERY_VARIANTS = ("supporting", "opposing", "primary", "other-language", "fetch"
 ATTEMPT_STATUSES = ("ok", "error", "blocked", "empty")
 
 
+MAX_FAILED_TRIES = 3
+
+
 class AttemptError(ValueError):
     pass
+
+
+def failed_tries(attempts, url, last_surface):
+    n = 0
+    for a in attempts:
+        if a.get("claim") != "fetch" or a.get("url") != url:
+            continue
+        if a["status"] == "ok":
+            n = 0
+        elif a["surface"] == last_surface:
+            n += 1
+    return n
 
 
 def build_record(

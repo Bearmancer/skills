@@ -428,14 +428,22 @@ class LadderFetcher:
         surfaces = registry.surfaces(reg)
         tried = []
         problems = []
-        for sid in reg["fetch_ladder"]:
-            surf = surfaces.get(sid)
-            if (
-                surf is None
-                or not surf.wired
-                or surf.id.startswith(("ytdlp.", "ocr."))
-            ):
-                continue
+        rungs = [
+            sid
+            for sid in reg["fetch_ladder"]
+            if (surf := surfaces.get(sid))
+            and surf.wired
+            and not surf.id.startswith(("ytdlp.", "ocr."))
+        ]
+        if rungs and log_attempt.failed_tries(
+            ctx.ledger.attempts(), url, rungs[-1]
+        ) >= log_attempt.MAX_FAILED_TRIES:
+            return FetchResult(
+                False,
+                error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed",
+            )
+        for sid in rungs:
+            surf = surfaces[sid]
             if surf.pool and ctx.keys is not None:
                 ctx.keys.guard(surf.server)
             res = self._try(sid, surf, url, ctx, allow_mcp=allow_mcp)
