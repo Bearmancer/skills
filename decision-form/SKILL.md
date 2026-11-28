@@ -1,6 +1,6 @@
 ---
 name: decision-form
-description: Clickable web page that collects the user's decisions through granular tick boxes with an inline remedial explanation for every question and every box, white and dark mode, no limit on questions or boxes, answers saved to a secret gist and served on the tailnet. All form text is written with the ultracave skill. Use whenever the user asks for a decision form, questionnaire, interactive page, interactive gist, tick boxes or a web page to answer questions, dismisses the question tool and wants to click instead, or when many decisions are waiting on the user, even if they never say "form".
+description: Clickable web page that collects the user's decisions through granular tick boxes, each question and box with an inline remedial explanation. White and dark mode, no limit on questions or boxes, answers saved to a secret gist and served on the tailnet. Form text is written with the ultracave skill. Use whenever the user asks for a decision form, questionnaire, interactive page or gist, tick boxes, or clicking instead of the question tool, or when many decisions wait on them, even if they never say "form".
 ---
 
 # Decision form

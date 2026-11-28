@@ -1,6 +1,6 @@
 ---
 name: language
-description: Synonyms, etymology and word origins, whether two words are related, archaic or anachronistic terms, and formal alternatives for words or verbal phrases/idioms. Use whenever the user asks for synonyms, "another word for", "terms for X", word origins, "where does X come from", "is X related to Y", "X == Y?", fancier/formal/older words, or a better way to say a phrase, even if they never say "thesaurus" or "etymology", and even when you think you know the answer, because popular word origins are often wrong. When nothing is specified, presume synonyms. Returns 20 terms in chronological order with etymologies as lineages, from fetched sources.
+description: Synonyms, etymology, whether two words are related, archaic or anachronistic terms, and formal alternatives for words, phrases or idioms. Use whenever the user asks for "another word for", "terms for X", "where does X come from", "is X related to Y", "X == Y?", fancier or older words, or a better way to say something, even if they never say "thesaurus" or "etymology", or when you think you know the answer, because popular origins are often wrong. Presume synonyms when nothing is specified. Returns up to 20 results oldest first, each etymology a lineage, from fetched sources.
 ---
 
 # Language
@@ -10,9 +10,9 @@ uv run "$HOME/.agents/skills/language/scripts/language.py" "<word or phrase>"
 uv run "$HOME/.agents/skills/language/scripts/language.py" "<word>, <word>, ..."
 ```
 
-One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Each line is the opening of the Etymonline page (all parts of speech run together), or "no Etymonline entry". Needs `httpx` (`uv pip install httpx`) and `EXA_API_KEY` in the environment; never print the key.
+One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). Each line is the opening of the Etymonline page (all parts of speech run together), or "no Etymonline entry" when the site has no page. `READ FAILED (<tag>)`, `DATAMUSE FAILED` and `EXA FAILED` are failures, not missing entries: the script exits 1; report what was not read and never call it "no entry". Needs `httpx` (`uv pip install httpx`) and `EXA_API_KEY` in the environment; never print the key.
 
-You do the judging: pick the 20 that fit the sense and part of speech asked, order them oldest first by first attestation (archaic words come first), write each etymology as a lineage, and say two words are related only when both entries show the shared root. Take nothing from memory; for a missing entry read Wiktionary and name it.
+You do the judging: pick up to 20 that fit the sense and part of speech asked (fewer when fewer fit), order them oldest first by first attestation (archaic words come first), write each etymology as a lineage, and say two words are related only when both entries show the shared root. Take nothing from memory; for a missing entry read Wiktionary and name it.
 
 ## Anti-patterns
 
