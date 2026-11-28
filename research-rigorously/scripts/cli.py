@@ -259,6 +259,12 @@ def run_main(
 
     if args.cmd == "start":
         if previous is not None:
+            if previous.context.get("undo_problems") and not previous.context.get("reverted"):
+                print(
+                    f"error: the publish for {args.topic} is live and its undo did not finish; "
+                    f"retry the undo with `rr.py resume --topic {args.topic}`"
+                )
+                return 1
             if previous.status in (
                 driver.RUNNING,
                 driver.WAITING,

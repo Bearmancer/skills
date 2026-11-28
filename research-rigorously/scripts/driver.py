@@ -373,7 +373,11 @@ class Driver:
         )
         (self.run_dir / "REPORT.md").write_text(
             f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n"
-            "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n",
+            + (
+                f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n"
+                if st.context.get("undo_problems") and not st.context.get("reverted")
+                else "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n"
+            ),
             encoding="utf-8",
         )
 
