@@ -15,9 +15,10 @@ import urllib.error
 import urllib.request
 from collections import namedtuple
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+from .fetch import UA, http_fetch
+
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`|]+")
 SOFT_404 = re.compile(
     rb"page not found|404 not found|doesn.t exist|no longer available", re.I
@@ -55,24 +56,15 @@ RETRY_WAITS = (1.0, 3.0)
 
 
 def default_fetch(url, timeout=20.0, sleep=time.sleep):
-    req = urllib.request.Request(
-        quote(url, safe=":/?#[]@!$&'()*+,;=%~"),
-        headers={"User-Agent": UA, "Accept": "text/html,*/*"},
+    r = http_fetch(
+        url,
+        {"User-Agent": UA, "Accept": "text/html,*/*"},
+        timeout,
+        MAX_BODY,
+        RETRY_WAITS,
+        sleep,
     )
-    # A network error (no HTTP response) is transient: wait 1 s then 3 s and try
-    # again before calling the URL broken. A real HTTP status is never retried.
-    attempts = len(RETRY_WAITS) + 1
-    for i in range(attempts):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return Fetched(r.status, r.geturl(), r.read(MAX_BODY))
-        except urllib.error.HTTPError as exc:
-            return Fetched(exc.code, url)
-        except Exception as exc:
-            if i == attempts - 1:
-                return Fetched(0, url, error=type(exc).__name__)
-            sleep(RETRY_WAITS[i])
-    return Fetched(0, url, error="unreachable")
+    return Fetched(r.status, r.final or url, r.body, r.error)
 
 
 def visible(body):

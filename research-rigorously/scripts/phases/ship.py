@@ -2,13 +2,12 @@ import hashlib
 import json
 import re
 import shutil
-import urllib.error
-import urllib.request
 from collections import Counter
 from pathlib import Path
 
 from .. import agents, footnotes, ledger, lesson, registry, site, urlaudit, workspace
 from ..driver import GateFailed, NeedsAgent, PhaseResult
+from ..fetch import http_fetch
 from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
 from . import common, write
 
@@ -18,20 +17,12 @@ def _rel(ctx, path):
 
 
 def default_live_fetch(url):
-    req = urllib.request.Request(
+    r = http_fetch(
         url,
-        headers={
-            "User-Agent": "research-rigorously-live-check/1",
-            "Cache-Control": "no-cache",
-        },
+        {"User-Agent": "research-rigorously-live-check/1", "Cache-Control": "no-cache"},
+        30,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
-    except Exception:
-        return 0, b""
+    return r.status, r.body
 
 
 # One policy for publish and remove (ADR 0039): 12 attempts, 20 s apart.

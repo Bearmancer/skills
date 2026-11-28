@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections import namedtuple
@@ -48,26 +49,42 @@ class FetchResult:
 
 
 HttpResponse = namedtuple(
-    "HttpResponse", "status body content_type error", defaults=(b"", "", None)
+    "HttpResponse",
+    "status body content_type error final",
+    defaults=(b"", "", None, ""),
 )
 
 
-def default_http_get(url, timeout=30.0):
+def http_fetch(url, headers, timeout=30.0, max_body=None, waits=(), sleep=time.sleep):
     if urlparse(url).scheme not in ("http", "https"):
         return HttpResponse(0, error="UnsupportedScheme")
     req = urllib.request.Request(
-        quote(url, safe=":/?#[]@!$&'()*+,;=%~"),
-        headers={"User-Agent": UA, "Accept": "text/html,application/pdf,*/*"},
+        quote(url, safe=":/?#[]@!$&'()*+,;=%~"), headers=headers
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return HttpResponse(
-                r.status, r.read(MAX_BODY), r.headers.get("Content-Type", "")
-            )
-    except urllib.error.HTTPError as exc:
-        return HttpResponse(exc.code)
-    except Exception as exc:
-        return HttpResponse(0, error=type(exc).__name__)
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return HttpResponse(
+                    r.status,
+                    r.read(max_body),
+                    (getattr(r, "headers", None) or {}).get("Content-Type", ""),
+                    final=r.geturl(),
+                )
+        except urllib.error.HTTPError as exc:
+            return HttpResponse(exc.code, final=url)
+        except Exception as exc:
+            if wait is None:
+                return HttpResponse(0, error=type(exc).__name__, final=url)
+            sleep(wait)
+
+
+def default_http_get(url, timeout=30.0):
+    return http_fetch(
+        url,
+        {"User-Agent": UA, "Accept": "text/html,application/pdf,*/*"},
+        timeout,
+        MAX_BODY,
+    )
 
 
 class _Text(HTMLParser):

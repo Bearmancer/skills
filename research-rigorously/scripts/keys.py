@@ -9,8 +9,6 @@ import re
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -533,14 +531,10 @@ def show_pool_state(dotenv, svc):
 
 
 def default_get(url, headers, timeout=15.0):
-    req = urllib.request.Request(url, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
-    except Exception:
-        return 0, b""
+    from .fetch import http_fetch
+
+    r = http_fetch(url, headers, timeout)
+    return r.status, r.body
 
 
 def _json(body):
