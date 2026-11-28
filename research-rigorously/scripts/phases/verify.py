@@ -274,6 +274,7 @@ def _positions(ctx, claim, n):
         if ev["source"] in sources
         and sources[ev["source"]]["tier"] in CREDIBLE
         and sources[ev["source"]]["status"] == "read"
+        and not ledger.lead_only(sources[ev["source"]]["url"])
     ]
     allowed = {ev["source"] for ev, _ in pairs}
     payload = f"claim: {claim['text']}\ncredible supporting and contradicting evidence:\n{_evidence_rows(claim, sources, pairs)}\n"

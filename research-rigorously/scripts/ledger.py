@@ -4,6 +4,7 @@ import re
 import unicodedata
 from collections import namedtuple
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 
@@ -17,6 +18,12 @@ MAX_ROUNDS = registry.load()["max_rounds"]
 CREDIBLE_TIERS = ("T1", "T2")
 ASK_BUDGET_REASON = "ask budget"
 CLAIM_ID = re.compile(r"^c[0-9]+$")
+LEAD_ONLY = tuple(
+    "." + host
+    for line in (ROOT / "references/domains/general/exclusions.md").read_text(encoding="utf-8").splitlines()
+    if line.startswith("- Proof bans")
+    for host in re.findall(r"`([^`]+)`", line)
+)
 
 
 class Violation(
@@ -111,6 +118,10 @@ def _words(text):
     return len(text.split())
 
 
+def lead_only(url):
+    return ("." + (urlparse(url).hostname or "").rstrip(".")).endswith(LEAD_ONLY)
+
+
 def _supporting(
     claim,
     sources,
@@ -131,7 +142,7 @@ def _by_stance(claim, sources, stance, tiers):
     out = []
     for ev in claim.get("evidence", []):
         src = sources.get(ev["source"])
-        if src is None or src.get("status") != "read":
+        if src is None or src.get("status") != "read" or lead_only(src["url"]):
             continue
         if ev["stance"] != stance:
             continue
@@ -306,6 +317,7 @@ def _check_status(
             for p in positions:
                 if not any(
                     sources.get(s, {}).get("tier") in CREDIBLE_TIERS
+                    and not lead_only(sources[s]["url"])
                     for s in p["sources"]
                 ):
                     out.append(
