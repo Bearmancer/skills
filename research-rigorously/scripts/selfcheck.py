@@ -40,7 +40,6 @@ from . import (
     remove,
     render,
     site,
-    switch_api_key,
     urlaudit,
     workspace,
 )
@@ -989,11 +988,11 @@ def _():
         env.write_text("ACCT1_TAVILY_API_KEY=secretvalue123\nBAREKEYNOEQUALS\n", encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            dotenv = switch_api_key.get_dotenv_map(env)
+            dotenv = keys.get_dotenv_map(env)
         warning = err.getvalue()
         assert str(env) in warning and "1 line" in warning, warning
         assert "BAREKEYNOEQUALS" not in warning and "secretvalue123" not in warning
-        assert switch_api_key.get_pool(dotenv, "tavily")
+        assert keys.get_pool(dotenv, "tavily")
 
 
 # ---------------------------------------------------------------- keys (4 new)
@@ -1029,9 +1028,9 @@ def _():
         for i in range(30):
             assert km.on_failure("tavily", status=None, code=None, url=f"https://x.test/{i}") == keys.NEXT_SURFACE
         assert km.generation("tavily") == 0 and not km.switches
-        assert not __import__("scripts.keystate", fromlist=["KeyState"]).KeyState(
-            Path(tmp) / "keystate.json"
-        ).data["keys"].get("tavily")
+        assert not keys.KeyState(Path(tmp) / "keystate.json").data["keys"].get(
+            "tavily"
+        )
 
 
 @check("keys.unknown-rotation-24h", "new")
@@ -1050,9 +1049,7 @@ def _():
         entry = data["keys"]["exa"]["fp1"]
         assert entry["reset"] == "unknown", entry
         stamp = datetime.strptime(entry["exhausted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-        from .keystate import reset_at
-
-        assert reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
+        assert keys.reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
         assert fail("https://x.test/3") == keys.RETRY
         assert km.generation("exa") == 1
         fail("https://x.test/3")
@@ -1541,7 +1538,7 @@ def _():
         return 200, b'{"account": {"plan_usage": 12, "plan_limit": 1000}}'
 
     dotenv = {"ACCT1_TAVILY_API_KEY": "secretkeyvalue123456"}
-    rows = switch_api_key.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
+    rows = keys.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
     text = "\n".join(rows)
     assert "12/1000 credits" in text and "ACCT1" in text
     assert "secretkeyvalue123456" not in text
@@ -1874,10 +1871,10 @@ def _():
             return 200, json.dumps({"data": {"current": {"monthlyUsageUsd": 7.079914212226868e-07}, "limits": {"maxMonthlyUsageUsd": 300}}}).encode()
         return 403, b"forbidden"
 
-    assert "1649/5000 credits used" in switch_api_key.usage_text("zenrows", "k", get)
-    assert "$0.00 used / $300.00" in switch_api_key.usage_text("apify", "k", get)
-    assert "token lacks" in switch_api_key.usage_text("brightdata", "k", get)
-    assert "no documented usage endpoint" in switch_api_key.usage_text("tinyfish", "k", get)
+    assert "1649/5000 credits used" in keys.usage_text("zenrows", "k", get)
+    assert "$0.00 used / $300.00" in keys.usage_text("apify", "k", get)
+    assert "token lacks" in keys.usage_text("brightdata", "k", get)
+    assert "no documented usage endpoint" in keys.usage_text("tinyfish", "k", get)
 
 
 @check("keys.only-service-env-files", "new")
@@ -1886,11 +1883,11 @@ def _():
         tmp = Path(tmp)
         (tmp / "Tavily.env").write_text("A_TAVILY_API_KEY=secret123\n", encoding="utf-8")
         (tmp / "GitHub.env").write_text("GITHUB_TOKEN=other\n", encoding="utf-8")
-        files = switch_api_key.env_files(tmp)
+        files = keys.env_files(tmp)
         assert [f.name for f, _ in files] == ["Tavily.env"], files
-        env = switch_api_key.get_dotenv_map(tmp)
+        env = keys.get_dotenv_map(tmp)
         assert "GITHUB_TOKEN" not in env
-        assert switch_api_key.get_pool(env, "tavily")
+        assert keys.get_pool(env, "tavily")
 
 
 @check("mech.local-tools", "new")

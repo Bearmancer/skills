@@ -4,7 +4,7 @@ from collections import namedtuple
 from pathlib import Path
 
 from . import site, workspace
-from .keystate import file_lock
+from .keys import file_lock
 
 PAGES_BRANCH = "main"  # the branch GitHub Pages serves
 # Always rebuilt from the clone at publish; the render dir holds one topic only.

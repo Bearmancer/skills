@@ -349,7 +349,7 @@ def run_main(
 RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
     "urlaudit": "scripts.urlaudit",
-    "keys": "scripts.switch_api_key",
+    "keys": "scripts.keys",
     "gen-routing": "scripts.gen_routing_table",
     "selfcheck": "scripts.selfcheck",
 }
