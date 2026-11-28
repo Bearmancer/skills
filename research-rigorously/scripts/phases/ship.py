@@ -587,9 +587,19 @@ def _stamp_date(root, paths, stamp):
             site.write_text(path, new)
 
 
+def _subject(ctx, sha):
+    return ctx.publisher.git(ctx.main_root, "log", "-1", "--format=%s", sha)
+
+
 def publish(ctx, d):
     d.state.context["record"] = build_record(ctx, d)
-    d.state.context.setdefault("pre_publish_base", ctx.publisher.head())
+    message = f"Publish {d.state.mode} {ctx.topic} ({d.state.run_id})"
+    head = ctx.publisher.head()
+    if _subject(ctx, head) == message:
+        parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{head}^")
+        ctx.publisher.recover(own=(head, parent))
+        head = parent
+    d.state.context.setdefault("pre_publish_base", head)
     d.save()
     staged = rendered_files(ctx.layout.site)
     # The home index is rebuilt from the clone: a render dir holds only this
@@ -610,7 +620,6 @@ def publish(ctx, d):
         site.regenerate_index(ctx.main_root)
         return deleted
 
-    message = f"Publish {d.state.mode} {ctx.topic} ({d.state.run_id})"
     result = ctx.publisher.publish(
         pages,
         ctx.layout.site,
@@ -620,10 +629,9 @@ def publish(ctx, d):
     )
     if not result.sha:
         raise PublishError("publish returned no commit id; the run is not marked published")
-    if result.sha == result.base and message == ctx.publisher.git(
-        ctx.main_root, "log", "-1", "--format=%s", result.sha
-    ):
+    if result.sha == result.base and _subject(ctx, result.sha) == message:
         result = result._replace(base=d.state.context["pre_publish_base"])
+        deleted[:] = ctx.publisher.deleted_in(result.sha)
     d.state.context["published"] = result._asdict()
     d.state.context["published_deleted"] = deleted
     d.write_record(status="published")
