@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import registry, workspace
+from . import registry
 
 try:
     import winreg
@@ -674,6 +674,8 @@ def fingerprint_rows(dotenv, pools):
 
 
 def main(argv=None, get=default_get):
+    from . import workspace
+
     services = _services()
     parser = argparse.ArgumentParser(
         description=(
