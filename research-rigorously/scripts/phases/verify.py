@@ -157,24 +157,25 @@ def _record_relations(ctx, claim, allowed, data, n):
     """Persist the relations the verifier states, in the sources ledger (ADR 0019)."""
     rows = ctx.ledger.sources_doc.setdefault("relations", [])
     seen = {(rel.get("from"), rel.get("to"), rel.get("kind")) for rel in rows}
+    sources = ctx.ledger.sources_by_id()
     for item in data.get("relations") or []:
         if not isinstance(item, dict):
             continue
         frm = str(item.get("from") or "")
-        to = str(item.get("to") or "")
+        to = " ".join(str(item.get("to") or "").split())
         kind = str(item.get("kind") or "")
-        if (
-            frm not in allowed
-            or to not in allowed
-            or frm == to
-            or kind not in INDEPENDENCE_KINDS
-            or (frm, to, kind) in seen
-        ):
+        if frm not in allowed or not to or frm == to or kind not in INDEPENDENCE_KINDS:
             continue
-        seen.add((frm, to, kind))
-        rows.append(
-            {"from": frm, "to": to, "kind": kind, "claim": claim["id"], "round": n}
-        )
+        if to in allowed and (frm, to, kind) not in seen:
+            seen.add((frm, to, kind))
+            rows.append(
+                {"from": frm, "to": to, "kind": kind, "claim": claim["id"], "round": n}
+            )
+        if kind in BLOCKING_RELATIONS:
+            with ctx.ledger.lock:
+                cites = sources[frm].setdefault("cites", [])
+                if to not in cites:
+                    cites.append(to)
 
 
 def _relation_lines(ctx, allowed):
@@ -194,6 +195,9 @@ def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
     payload = (
         f"claim: {claim['text']}\nsupporting T1/T2 evidence from distinct publishers:\n{_evidence_rows(claim, sources, credible)}\n"
         f"recorded relations among these sources:\n{listed or '- none recorded'}\n"
+        "Sources that share one origin count once, also when the origin is not listed here: "
+        "name it in `relations` (`from`: each of those sources, `to`: the origin's name, the same text each time). "
+        "`independent` is true when two or more separate origins remain.\n"
     )
     data = agents.call(
         ctx.runner,
@@ -245,9 +249,6 @@ def _independent(ctx, claim, pairs, n):
             _log_independence(ctx, claim, _why(conflicts))
         return False
     if ledger.meets_bar(pairs):
-        if conflicts:
-            _log_independence(ctx, claim, _why(conflicts))
-            return False
         return True
     signature = sorted(ev["source"] for ev, _ in credible)
     data = _ask_independence(ctx, claim, credible, allowed, n, signature)
@@ -256,11 +257,8 @@ def _independent(ctx, claim, pairs, n):
             _log_independence(ctx, claim, _why(conflicts))
         return False
     rationale = " ".join(str(data.get("rationale") or "").split())
-    # A recorded relation, from earlier or this reply, settles the pair as one
-    # chain whatever the reply says (ADR 0019).
-    late = _conflicts(_relations(ctx, allowed))
-    if late:
-        _log_independence(ctx, claim, _why(late))
+    if ledger.origin_count(src for _, src in credible) < 2:
+        _log_independence(ctx, claim, "sources share one origin")
         return False
     if data["independent"] is True and rationale:
         with ctx.ledger.lock:

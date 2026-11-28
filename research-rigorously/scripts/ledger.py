@@ -141,6 +141,15 @@ def _by_stance(claim, sources, stance, tiers):
     return out
 
 
+def origin_count(rows):
+    groups = []
+    for row in rows:
+        keys = {row["id"], *filter(None, map(normalize_text, row.get("cites") or []))}
+        merged = [g for g in groups if g & keys]
+        groups = [g for g in groups if not g & keys] + [keys.union(*merged)]
+    return len(groups)
+
+
 def _meets_bar(pairs):
     if any(src["tier"] == "T1" for _, src in pairs):
         return True
@@ -149,7 +158,8 @@ def _meets_bar(pairs):
     has_rationale = any(
         (ev.get("independence_rationale") or "").strip() for ev, _ in credible
     )
-    return len(credible) >= 2 and len(publishers) >= 2 and has_rationale
+    origins = origin_count(src for _, src in credible)
+    return origins >= 2 and len(publishers) >= 2 and has_rationale
 
 
 supporting = _supporting
@@ -255,7 +265,7 @@ def _check_status(
                     Violation(
                         "true-bar",
                         cid,
-                        "needs one T1 source, or two T1/T2 sources from distinct publishers with an independence_rationale",
+                        "needs one T1 source, or two T1/T2 sources from distinct publishers and origins with an independence_rationale",
                     )
                 )
             if con_cred:
