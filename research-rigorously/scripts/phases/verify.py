@@ -216,10 +216,6 @@ def _independent(ctx, claim, pairs, n):
         return False
     allowed = {ev["source"] for ev, _ in pairs}
     conflicts = _conflicts(_relations(ctx, allowed))
-    publishers = {src["publisher"].strip().lower() for _, src in pairs}
-    if len(pairs) >= 2 and len(publishers) < 2:
-        _log_independence(ctx, claim, "same publisher")
-        return False
     t1 = [(ev, src) for ev, src in pairs if src["tier"] == "T1"]
     if t1:
         # The T1 row decides the status. Any credible T2 pair is still asked so
@@ -243,6 +239,9 @@ def _independent(ctx, claim, pairs, n):
         if conflicts:
             _log_independence(ctx, claim, "ignored; T1 row decides")
         return True
+    if len(pairs) >= 2 and len({src["publisher"].strip().lower() for _, src in pairs}) < 2:
+        _log_independence(ctx, claim, "same publisher")
+        return False
     credible = [(ev, src) for ev, src in pairs if src["tier"] in CREDIBLE]
     if len({src["publisher"].strip().lower() for _, src in credible}) < 2:
         if conflicts:
