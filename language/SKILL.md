@@ -29,5 +29,5 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 
 When the user asks only where a word comes from, give one answer, in this order:
 
-1. A deep dive on that word: its root, each source checked, and dates. Run the script with the word listed twice (`"salary, salary"`), since a single word prints only candidates. The script cuts each entry to 700 characters, so read the English Etymology section of `en.wiktionary.org/wiki/<word>` in full. Name each source checked, and any you could not read.
+1. A deep dive on that word: its root, each source checked, and dates. Take the word's own line from the same single-word run that feeds the 20-term list. The script cuts each entry to 700 characters, so read the English Etymology section of `en.wiktionary.org/wiki/<word>` in full. Name each source checked, and any you could not read.
 2. The usual 20-term list, as above.
