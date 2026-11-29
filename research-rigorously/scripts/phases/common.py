@@ -15,6 +15,7 @@ MAX_CLAIM_WORDS = 45
 MAX_SOURCE_CHARS = 60000
 MAX_SOURCES_PER_ROUND = 6
 MIN_TEXT_CHARS = 200
+BANNED_SOURCE = "streaming service: banned on music runs"
 
 
 def find_inputs(prompt):
@@ -246,7 +247,7 @@ def take_sources(ctx, reply):
             store_source(
                 ctx,
                 url,
-                FetchResult(False, error="streaming service: banned on music runs"),
+                FetchResult(False, error=BANNED_SOURCE),
                 kind="unknown",
                 publisher=host_of(url),
             )

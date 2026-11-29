@@ -17,7 +17,6 @@ POPULAR_WORDS = re.compile(
 NO_ALIAS = {"vaughan williams"}
 FULL_GIVEN = {"bach": ("johann", "sebastian")}
 NAME_TOKEN = re.compile(r"[A-Z][a-z]+|(?:[A-Z]\.)+")
-ERA_WORDS = re.compile(r"(?<!neo-)(?<!neo )\b(baroque|medieval)\b", re.IGNORECASE)
 
 
 def domain_for(mode, prompt):
@@ -38,6 +37,11 @@ def prompt_block(domain):
     if domain.startswith("music/"):
         files.insert(0, "music/rules.md")
     parts += [_read(rel).strip() for rel in files]
+    if domain.startswith("music/"):
+        parts.append(f"Banned hosts: {', '.join(ban_list('music/banned-hosts.txt'))}")
+    if domain == "music/classical":
+        parts.append(f"Banned composers: {', '.join(ban_list('music/classical/banned-composers.txt'))}")
+        parts.append(f"Banned eras: {', '.join(ban_list('music/classical/banned-eras.txt'))}")
     parts.append(
         "Domain source order replaces the default preference order; domain bans always apply."
     )
@@ -54,19 +58,16 @@ def _unaccent(text):
     return _fold(text).lower()
 
 
-@lru_cache(maxsize=1)
-def banned_hosts():
-    line = next(
-        ln for ln in _read("music/rules.md").splitlines() if ln.startswith("- Domains,")
-    )
-    return tuple(re.findall(r"`([^`]+)`", line.split(":", 1)[1]))
+@lru_cache
+def ban_list(rel):
+    return tuple(line.strip() for line in _read(rel).splitlines() if line.strip())
 
 
 def banned_host(url, domain):
     if not domain.startswith("music/"):
         return False
-    host = re.sub(r"^www\.", "", (urlparse(url).hostname or "").lower())
-    for pat in banned_hosts():
+    host = re.sub(r"^www\.", "", (urlparse(url).hostname or "").lower().rstrip("."))
+    for pat in ban_list("music/banned-hosts.txt"):
         if pat.endswith(".*"):
             if host.startswith(pat[:-1]):
                 return True
@@ -77,16 +78,8 @@ def banned_host(url, domain):
 
 @lru_cache(maxsize=1)
 def _composer_aliases():
-    text = (
-        _read("music/classical/exclusions.md")
-        .split("## Composer ban list", 1)[1]
-        .split("##", 1)[0]
-    )
-    line = next(
-        ln for ln in text.splitlines() if "," in ln and not ln.startswith("Unban")
-    )
     out = {}
-    for entry in line.rstrip(".").split(", "):
+    for entry in ban_list("music/classical/banned-composers.txt"):
         name = _unaccent(re.sub(r"\(.*?\)", "", entry)).strip()
         name = re.sub(r"\s+(i|ii)$", "", name)
         qualifier = re.search(r"\((.*?)\)", entry)
@@ -143,5 +136,6 @@ def banned_composer(text, prompt):
 
 
 def banned_era(text):
-    m = ERA_WORDS.search(text)
+    eras = "|".join(map(re.escape, ban_list("music/classical/banned-eras.txt")))
+    m = re.search(rf"(?<!neo-)(?<!neo )\b({eras})\b", text, re.IGNORECASE)
     return m[1].lower() if m else None

@@ -44,7 +44,7 @@ from . import (
     workspace,
 )
 from . import publish as publishing
-from .phases import common, discover, ship, verify
+from .phases import common, discover, ingest, ship, verify
 
 SKILL = registry.ROOT
 CHECKS = []
@@ -714,6 +714,21 @@ def _():
     assert domains.domain_for("answer", "install PHP Composer packages") == "general"
     assert domains.domain_for("answer", "Kubernetes orchestration") == "general"
     assert domains.domain_for("answer", "which composer wrote this symphony") == "music/classical"
+
+
+@check("domains.music-bans-from-lists", "new")
+def _():
+    for rel in ("music/banned-hosts.txt", "music/classical/banned-composers.txt", "music/classical/banned-eras.txt"):
+        assert domains.ban_list(rel), rel
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        fetched = []
+        ctx.fetcher = SimpleNamespace(read=lambda url, c: fetched.append(url) or fetch.FetchResult(False, error="stub"))
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="this symphony https://open.spotify.com/album/x", context={}))
+        assert raises(RuntimeError, lambda: ingest.ingest(ctx, d))
+        common.take_sources(ctx, {"sources": [{"url": "https://tidal.com./track/1", "text": "y" * 400}]})
+        assert not fetched and [s["status"] for s in ctx.ledger.sources] == ["failed", "failed"], (fetched, ctx.ledger.sources)
+    assert domains.banned_composer("Dvorak: Symphony 9", "") == "dvorak" and domains.banned_era("a Baroque suite") == "baroque"
 
 
 @check("robust.torn-last-line", "old-KEEP")

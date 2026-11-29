@@ -54,7 +54,7 @@ You name the job kind with `--mode`; the driver never infers it (ADR 0025). Take
 - **recommend**: classical works wanted ("Soviet symphonies", "bored of Beethoven", "new concerto"); classical only. Output: one single page; every pick fact is a ledger claim.
 - **answer**: a question ("is it true that X", "how true is it", "did X really happen", "why ..."). Output: one cited-prose page, never chapters.
 
-A video or audio input over the long-media threshold (`scripts/media.py`) splits into chapters at ingest in every mode but answer: its own chapters (metadata, or description timestamps) first; with none, the extractor decides and the reason goes into `run.yaml` (ADR 0028). Each chapter is its own source. Shorter recordings stay whole. Domain rules (source order, streaming ban, composer ban list) load per mode and prompt from `references/domains/` (ADR 0027).
+A video or audio input over the long-media threshold (`scripts/media.py`) splits into chapters at ingest in every mode but answer: its own chapters (metadata, or description timestamps) first; with none, the extractor decides and the reason goes into `run.yaml` (ADR 0028). Each chapter is its own source. Shorter recordings stay whole. Domain rules (source order, streaming ban, composer and era bans) load per mode and prompt from `references/domains/`; the music bans are one-per-line `banned-*.txt` lists there, enforced in code (ADR 0027).
 
 ## Fast path: every web call
 

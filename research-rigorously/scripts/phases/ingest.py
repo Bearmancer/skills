@@ -1,4 +1,4 @@
-from .. import agents, ledger, media
+from .. import agents, domains, ledger, media
 from ..driver import PhaseResult
 from ..fetch import FetchResult, is_local
 from ..workspace import normalize_url
@@ -86,6 +86,7 @@ def pasted_url(prompt):
 def ingest(ctx, d):
     _snapshot(ctx, d)
     common.guard_pools(ctx)
+    common.bind_domain(ctx, d)
     wanted = common.find_inputs(d.state.prompt)
     pasted = d.state.mode == "verify" and not wanted
     if pasted:
@@ -108,6 +109,8 @@ def ingest(ctx, d):
             res = (
                 FetchResult(True, d.state.prompt, "prompt")
                 if pasted
+                else FetchResult(False, error=common.BANNED_SOURCE)
+                if domains.banned_host(source, ctx.step_data["domain"])
                 else ctx.fetcher.read(source, ctx)
             )
             local = pasted or is_local(source)

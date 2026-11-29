@@ -1,0 +1,12 @@
+spotify.com
+music.apple.com
+classical.music.apple.com
+music.amazon.*
+music.youtube.com
+tidal.com
+deezer.com
+qobuz.com
+idagio.com
+naxosmusiclibrary.com
+soundcloud.com
+pandora.com

@@ -48,7 +48,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0026 Answer mode.** One cited-prose page, layout `concept`, never chapters. "Is it true" is an answer, not a verify; the agent applies this when it names the kind (SKILL.md "Modes"). Vague wording becomes measurable aspects.
 
-**0027 Recommend mode and domain rules.** Classical picks; every pick fact is a ledger claim; a pick survives only if all its claims are true or interpretive. Domain files live in `references/domains/`; the streaming-host ban and the composer ban list are enforced in code.
+**0027 Recommend mode and domain rules.** Classical picks; every pick fact is a ledger claim; a pick survives only if all its claims are true or interpretive. Domain files live in `references/domains/`. The music bans (streaming hosts, composers, eras) are plain data lists there, one entry per line in `banned-*.txt`; `scripts/domains.py` reads them, appends them to the discovery payload and enforces them. On a music run a URL on a banned host is refused unfetched, both as a prompt input and as a discovery source (the target of a redirect is not checked); a banned composer or era drops the recommend pick.
 
 **0028 Long media.** Only a recording over the long-media threshold (`scripts/media.py`) is split: built-in chapters first, else the extractor decides. Answer pages never split.
 
