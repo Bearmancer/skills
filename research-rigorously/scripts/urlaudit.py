@@ -1,8 +1,7 @@
 """URL audit gate: every cited URL must resolve to real content before a page publishes.
 
 Flags: OK, BROKEN (dead, redirect-to-root, soft 404, network error), JS? (script shell with no text), BLOCKED
-(401/403/429/503). BLOCKED and JS? may be re-checked by a second fetcher (`recheck`), which upgrades them to OK when it
-returns the page; BGG answers 403 to bots, so its links need that second surface.
+(401/403/429/503).
 
   rr urlaudit <url>... | -f file.md      exit 1 when any URL is not OK
 """
@@ -42,8 +41,7 @@ BLOCKED_CODES = (401, 403, 429, 503)
 MAX_BODY = 300_000
 
 
-class Fetched(namedtuple("Fetched", "code final body error", defaults=(b"", None))):
-    pass
+Fetched = namedtuple("Fetched", "code final body error", defaults=(b"", None))
 
 
 class UrlResult(namedtuple("UrlResult", "url code flag final")):
@@ -99,18 +97,8 @@ def extract_urls(text):
     return [u for u in urls if urlparse(u).netloc and not PLACEHOLDER.search(u)]
 
 
-def audit(
-    urls,
-    fetch=default_fetch,
-    recheck=None,
-):
-    results = []
-    for url in dict.fromkeys(urls):
-        res = classify(url, fetch(url))
-        if res.flag in ("BLOCKED", "JS?") and recheck is not None and recheck(url):
-            res = UrlResult(url, res.code, "OK(recheck)", res.final)
-        results.append(res)
-    return results
+def audit(urls):
+    return [classify(url, default_fetch(url)) for url in dict.fromkeys(urls)]
 
 
 def main(argv=None):
@@ -122,16 +110,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
     urls = args.urls
     if args.file:
-        with Path(args.file).open(encoding="utf-8") as fh:
-            urls = extract_urls(fh.read())
+        urls = extract_urls(Path(args.file).read_text(encoding="utf-8"))
     bad = 0
     for res in audit(urls):
         bad += not res.ok
-        print(
-            f"{res.code} {res.flag} {res.final} <- {res.url}"
-            if res.final != res.url
-            else f"{res.code} {res.flag} {res.url}"
-        )
+        source = f" <- {res.url}" if res.final != res.url else ""
+        print(f"{res.code} {res.flag} {res.final}{source}")
     return 1 if bad else 0
 
 
