@@ -86,7 +86,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0043 One live check.** Publish and remove share `ship.live_check_until`, whose retry count and delay are set in `scripts/phases/ship.py`. It byte-compares against the clone and expects 404 for removed paths. There is no second policy.
 
-**0044 Secrets files are service files.** `rr keys` reads only `<Service>.env` files whose stem maps to a registry pool. It never opens unrelated `~/.secrets/*.env` files and warns only about the service files it reads. Usage columns come from each vendor's documented endpoint; where none exists, or the token lacks permission, the row says so.
+**0044 Secrets files are service files.** `rr keys` reads only `<Service>.env` files whose stem maps to a registry pool. It never opens unrelated `~/.secrets/*.env` files and warns only about the service files it reads. `--usage` prints used, limit and reset per key from read-only calls, never through MCP: each vendor's REST endpoint, and `tinyfish wallet status` for TinyFish. A value the vendor does not report, or a failed call, prints `n/a`, never a figure computed or copied from a plan page. Exa is left out.
 
 **0045 Firecrawl enabled.** Firecrawl is a keyed server (pool `firecrawl`, `FIRECRAWL_API_KEY`): keyword search, crawl-map and a browser-unlocker fetch route in the ladder, MCP first with the `firecrawl` CLI as fallback; its usage column reads `GET /v2/team/credit-usage`.
 

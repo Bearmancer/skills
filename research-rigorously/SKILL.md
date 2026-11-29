@@ -85,7 +85,7 @@ Trigger: a credit, quota, payment or auth failure (error classes in `references/
 3. Retry the failed call on the same server. Repeat `--next` per failure until output returns to the first account: pool exhausted, go to the next chain step. `pool empty for <svc>` means the same; tell the user in one line.
 4. A pool exhausted inside a run stops it with `NEEDS_YOU.md` (ADR 0012, 0025).
 
-Controls: `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--run <cli ...>`. Services and env vars: `references/routing.md` "Key policy".
+Controls: `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--run <cli ...>`, `--usage` (read calls only: used, limit, reset per key, `n/a` where the vendor reports none). Services and env vars: `references/routing.md` "Key policy".
 
 ## Rigor home
 

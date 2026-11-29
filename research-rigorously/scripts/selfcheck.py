@@ -1587,7 +1587,7 @@ def _():
     dotenv = {"ACCT1_TAVILY_API_KEY": "secretkeyvalue123456"}
     rows = keys.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
     text = "\n".join(rows)
-    assert "12/1000 credits" in text and "ACCT1" in text
+    assert "used=12 limit=1000 reset=n/a" in text and "ACCT1" in text
     assert "secretkeyvalue123456" not in text
     assert calls and all("secretkeyvalue123456" not in url for url, _headers in calls)
 
@@ -2028,20 +2028,47 @@ def _():
 
 @check("keys.usage-formats", "new")
 def _():
+    replies = {
+        "api.tavily.com/usage": {"account": {"plan_usage": 12, "plan_limit": 1000}},
+        "scrapegraphai.com/api/credits": {"remaining": 480, "used": 20},
+        "zenrows.com/v1/subscriptions/self/details": {
+            "usage_credits": 1649, "credit_limit": 5000, "period_ends_at": "2026-12-14T23:01:31Z",
+        },
+        "apify.com/v2/users/me/limits": {"data": {
+            "monthlyUsageCycle": {"endAt": "2026-12-01T23:59:59.999Z"},
+            "current": {"monthlyUsageUsd": 7.079914212226868e-07},
+            "limits": {"maxMonthlyUsageUsd": 5},
+        }},
+    }
+
     def get(url, headers, timeout=15.0):
-        if "zenrows" in url:
-            return 200, json.dumps({
-                "usage_credits": 1649, "credit_limit": 5000, "usage_percent": 32,
-                "period_ends_at": "2026-11-14T23:01:31Z",
-            }).encode()
-        if "apify" in url:
-            return 200, json.dumps({"data": {"current": {"monthlyUsageUsd": 7.079914212226868e-07}, "limits": {"maxMonthlyUsageUsd": 300}}}).encode()
+        for part, reply in replies.items():
+            if part in url:
+                return 200, json.dumps(reply).encode()
         return 403, b"forbidden"
 
-    assert "1649/5000 credits used" in keys.usage_text("zenrows", "k", get)
-    assert "$0.00 used / $300.00" in keys.usage_text("apify", "k", get)
-    assert "token lacks" in keys.usage_text("brightdata", "k", get)
-    assert "no documented usage endpoint" in keys.usage_text("tinyfish", "k", get)
+    seen = []
+
+    def run(command, env=None, **kwargs):
+        seen.append((command, env["TINYFISH_API_KEY"]))
+        return SimpleNamespace(returncode=0, stdout=b'{"available_balance": "3.50", "currency": "USD"}')
+
+    def missing(command, **kwargs):
+        raise FileNotFoundError(command[0])
+
+    assert keys.usage_fields("tavily", "k", get) == (12, 1000, None, "")
+    assert keys.usage_fields("scrapegraph", "k", get) == (20, None, None, "480 credits left")
+    assert keys.usage_fields("zenrows", "k", get) == (1649, 5000, "2026-12-14T23:01:31Z", "")
+    assert keys.usage_fields("apify", "k", get) == ("$0.00", "$5.00", "2026-12-01T23:59:59.999Z", "")
+    assert "token lacks" in keys.usage_fields("brightdata", "k", get)[3]
+    funded = keys.usage_fields("brightdata", "k", lambda url, headers: (200, b'{"balance": 2, "credit": 0}'))
+    assert funded == (None, None, None, "balance $2, credit $0"), funded
+    assert keys.usage_fields("tinyfish", "k", get, run) == (None, None, None, "wallet balance 3.50 USD")
+    assert seen == [(["tinyfish", "wallet", "status"], "k")], seen
+    assert keys.usage_fields("tinyfish", "k", get, missing) == (None, None, None, "FileNotFoundError")
+    rows = keys.usage_rows({"ACCT1_EXA_API_KEY": "exfakevalue123456"}, sorted(keys._services()), get=get)
+    assert sorted(row.split()[0] for row in rows) == sorted([*keys.USAGE_URLS, "tinyfish"]), rows
+    assert all(row.endswith("used=n/a limit=n/a reset=n/a (pool empty)") for row in rows), rows
 
 
 @check("keys.firecrawl", "new")
@@ -2060,11 +2087,12 @@ def _():
 
     def get(url, headers, timeout=15.0):
         assert "credit-usage" in url
-        return 200, json.dumps({"data": {"remainingCredits": 940, "planCredits": 1000}}).encode()
+        reply = {"remainingCredits": 940, "planCredits": 1000, "billingPeriodEnd": "2026-12-01T00:00:00Z"}
+        return 200, json.dumps({"data": reply}).encode()
 
-    text = keys.usage_text("firecrawl", "fcsecretvalue123", get)
-    assert "940 credits left" in text and "1000 plan" in text, text
-    assert "fcsecretvalue123" not in text
+    fields = keys.usage_fields("firecrawl", "fcsecretvalue123", get)
+    assert fields == (None, 1000, "2026-12-01T00:00:00Z", "940 credits left"), fields
+    assert "fcsecretvalue123" not in keys.usage_cells(*fields)
 
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "Firecrawl.env").write_text("FIRECRAWL_API_KEY=fcsecretvalue123\n", encoding="utf-8")
