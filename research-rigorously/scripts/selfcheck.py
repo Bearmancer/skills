@@ -2181,6 +2181,34 @@ def _():
     assert all(row.endswith("used=n/a limit=n/a reset=n/a (pool empty)") for row in rows), rows
 
 
+@check("keys.run-needs-one-service", "new")
+def _():
+    seen = []
+    real = keys.get_active_value
+    try:
+        keys.get_active_value = lambda name: None
+        for service in ([], ["--service", "all"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    keys.main([*service, "--run", "tvly"], run=lambda command, **kwargs: seen.append(command) or SimpleNamespace(returncode=0))
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 2 and "--run needs one --service" in err.getvalue() and not seen, (service, code, err.getvalue(), seen)
+    finally:
+        keys.get_active_value = real
+
+
+@check("keys.usage-error-note-hides-key", "new")
+def _():
+    key = "fakekeyvalue123456"
+    for service in keys.USAGE_URLS:
+        for status in (401, 403, 500):
+            fields = keys.usage_fields(service, key, lambda url, headers, status=status: (status, key.encode()))
+            assert str(status) in fields[3] and key not in keys.usage_cells(*fields), (service, status)
+
+
 @check("keys.firecrawl", "new")
 def _():
     reg = registry.load()
