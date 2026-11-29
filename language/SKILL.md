@@ -10,7 +10,7 @@ uv run "$HOME/.agents/skills/language/scripts/language.py" "<word or phrase>"
 uv run "$HOME/.agents/skills/language/scripts/language.py" "<word>, <word>, ..."
 ```
 
-One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Each line is the opening of the Etymonline page (all parts of speech run together), or "no Etymonline entry". Needs `httpx` (`uv pip install httpx`) and `EXA_API_KEY` in the environment; never print the key.
+One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. With `EXA_API_KEY`, each line is the opening of the Etymonline page (all parts of speech run together), or "no Etymonline entry". Without `EXA_API_KEY`, the output starts `Source: Wiktionary` and each line is that page's English etymology prose, which seldom dates first use; `READ FAILED` (exit 1) means the page was not read, never that it has no entry. Needs `httpx` (`uv pip install httpx`); `EXA_API_KEY` is optional; never print the key.
 
 You do the judging: pick the 20 that fit the sense and part of speech asked, order them oldest first by first attestation (archaic words come first), write each etymology as a lineage, and say two words are related only when both entries show the shared root. Take nothing from memory; for a missing entry read Wiktionary and name it.
 
@@ -23,4 +23,4 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 - **Stating relatedness from sound or spelling.** `salary`/`salt` needs both entries showing the shared root. `perpend` is not `prepend`. Answer for the exact word typed.
 - **Filling gaps from memory.** "no Etymonline entry" is not evidence. Read Wiktionary, name it, and report disagreements between sources.
 - **Dumping raw text.** Condense each entry to one lineage, oldest stage first, with no `{{...}}` markup, cross-references or "Related:" tails.
-- **Fetching etymonline.com directly.** Cloudflare returns 403. The script reads it through Exa.
+- **Fetching etymonline.com directly.** Cloudflare returns 403. With a key, the script reads it through Exa.
