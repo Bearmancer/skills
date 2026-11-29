@@ -1645,7 +1645,7 @@ def _():
 def _():
     name, suffix = "bea582probe", ".exe" if sys.platform == "win32" else ""
     seen = []
-    real_path, real_run = os.environ["PATH"], keys.subprocess.run
+    real_path, real_run, real = os.environ["PATH"], keys.subprocess.run, keys.get_active_value
     with tempfile.TemporaryDirectory() as tmp:
         here, there = Path(tmp) / "here", Path(tmp) / "there"
         for folder in (here, there):
@@ -1655,6 +1655,7 @@ def _():
             file.chmod(0o755)
         try:
             keys.subprocess.run = lambda command, **kwargs: seen.append(command)
+            keys.get_active_value = lambda name: None
             with contextlib.chdir(here):
                 os.environ["PATH"] = os.pathsep.join([".", "", str(there)])
                 keys.run_on_path([name, "a&b"])
@@ -1673,7 +1674,7 @@ def _():
                     code = exc.code
             assert code == 1 and "no-such-bea582-tool" in err.getvalue(), (code, err.getvalue())
         finally:
-            os.environ["PATH"], keys.subprocess.run = real_path, real_run
+            os.environ["PATH"], keys.subprocess.run, keys.get_active_value = real_path, real_run, real
 
 
 @check("independence.neutral-example", "new")
