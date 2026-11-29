@@ -78,7 +78,7 @@ rotated-out key keeps failing on that route and the ask falls back.
 | apify | `APIFY_TOKEN` | `apify` | `Authorization: Bearer <key>` | APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`) | `APIFY_TOKEN` env reference | yes |
 | zenrows | `ZENROWS_API_KEY` | `zenrows` | - | MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`) | `ZENROWS_API_KEY` env reference | yes |
 | tinyfish | `TINYFISH_API_KEY` | `tinyfish` | - | TINYFISH_API_KEY (overrides a key saved with `tinyfish auth set`); check `tinyfish auth status` | `TINYFISH_API_KEY` env reference | yes |
-| brightdata | `BRIGHTDATA_API_KEY` | `brightdata` | - | BRIGHTDATA_API_KEY plus a SERP zone for search and a Web Unlocker zone for scrape: pass --zone or `brightdata config set default_zone_serp cli_serp` and `default_zone_unlocker cli_unlocker` | `BRIGHTDATA_API_KEY` env reference | yes |
+| brightdata | `BRIGHTDATA_API_KEY` | `brightdata` | - | BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker` | `BRIGHTDATA_API_KEY` env reference | yes |
 | microsoft-learn | `-` | `-` | - | - | keyless (no rotation) | yes |
 | openalex | `-` | `-` | - | - | keyless (no rotation) | yes |
 | crossref | `-` | `-` | - | - | keyless (no rotation) | yes |
