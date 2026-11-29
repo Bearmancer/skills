@@ -139,8 +139,8 @@ def _cluster_keys(ctx):
 def discover(ctx, d):
     common.guard_pools(ctx)
     common.bind_domain(ctx, d)
-    st = common.state_ctx(
-        d, "discover", {"pass": 0, "mis_done": [], "inputs_done": False}
+    st = d.state.context.setdefault(
+        "discover", {"pass": 0, "mis_done": [], "inputs_done": False}
     )
     if not st["inputs_done"]:
         for sid in d.state.context.get("inputs", []):
@@ -192,7 +192,8 @@ def discover(ctx, d):
             lambda name, w=wave, tasks=tasks, exhausted=exhausted: _task(ctx, d, w, name, *tasks[name], exhausted),
             timeout=driver.WAVE_TIMEOUT,
         )
-        common.raise_exhausted(exhausted)
+        for exc in exhausted:
+            raise exc
         st["claims"] = len(ctx.ledger.claims)
         if asks := driver.waiting(results):
             ctx.ledger.save()

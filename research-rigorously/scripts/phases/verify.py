@@ -104,7 +104,7 @@ def _add_evidence(ctx, claim, row, text, step):
                 ev.get("stance") not in ("supports", "contradicts")
                 or not locator
                 or not quote
-                or len(quote.split()) > common.MAX_QUOTE_WORDS
+                or len(quote.split()) > ledger.MAX_QUOTE_WORDS
                 or not ctx.raw.contains(piece, quote)
             ):
                 continue

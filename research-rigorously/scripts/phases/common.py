@@ -3,14 +3,13 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .. import agents, domains, driver, keys, ledger, log_attempt, registry, urlaudit
+from .. import agents, domains, keys, ledger, log_attempt, registry, urlaudit
 from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult
 from ..workspace import normalize_url, source_kinds, tier_for
 
 INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
 PATH_TOKEN = re.compile(r"\"([^\"]+)\"|'([^']+)'|(\S+)")
 VARIANTS = ("supporting", "opposing", "primary")
-MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
 MAX_CLAIM_WORDS = 45
 MAX_SOURCE_CHARS = 60000
 MAX_SOURCES_PER_ROUND = 6
@@ -19,7 +18,7 @@ BANNED_SOURCE = "streaming service: banned on music runs"
 
 
 def find_inputs(prompt):
-    found = list(urlaudit.extract_urls(prompt))
+    found = urlaudit.extract_urls(prompt)
     for m in PATH_TOKEN.finditer(prompt):
         token = (m[1] or m[2] or m[3]).strip(",;()")
         if token.lower().endswith(INPUT_SUFFIXES) and not re.match(r"https?://", token):
@@ -36,7 +35,7 @@ def bind_domain(ctx, d):
 
 
 def host_of(url):
-    return re.sub(r"^www\.", "", urlparse(url).netloc.lower()) or "unknown"
+    return urlparse(url).netloc.lower().removeprefix("www.") or "unknown"
 
 
 def chunks(text, limit):
@@ -59,41 +58,30 @@ def pieces(ctx, row, text):
     return kept
 
 
-def store_source(
-    ctx,
-    url,
-    res,
-    *,
-    kind,
-    publisher,
-    language=None,
-    authority=None,
-):
-    tier = tier_for(ctx.reg, kind, url)
+def store_source(ctx, url, res, *, kind, publisher, language=None, authority=None):
+    base = {"kind": kind, "tier": tier_for(ctx.reg, kind, url), "publisher": publisher}
     with ctx.ledger.lock:
         if not res.ok:
             return ctx.ledger.add_source(
-                url,
-                kind=kind,
-                tier=tier,
-                publisher=publisher,
-                status="failed",
-                fail_reason=res.error or "unspecified",
+                url, status="failed", fail_reason=res.error, **base
             )
         row = ctx.ledger.add_source(
             url,
-            kind=kind,
-            tier=tier,
-            publisher=publisher,
             language=language,
             authority=authority,
             retrieved_at=ctx.stamp(),
+            **base,
         )
         if row.get("raw_path") and ctx.raw.get(row["raw_path"]) is not None:
             return row
         row["raw_path"], row["content_hash"] = ctx.raw.put(row["id"], res.text)
         row.setdefault("retrieved_at", ctx.stamp())
         return row
+
+
+def store_failed(ctx, url, reason):
+    res = FetchResult(False, error=reason)
+    store_source(ctx, url, res, kind="unknown", publisher=host_of(url))
 
 
 def source_text(ctx, row):
@@ -115,16 +103,7 @@ def _count(value):
     return value if isinstance(value, int) and value >= 0 else 0
 
 
-def extract_claims(
-    ctx,
-    row,
-    *,
-    origin,
-    step,
-    evidence,
-    text=None,
-    max_new=None,
-):
+def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None):
     out = Extracted()
     text = source_text(ctx, row) if text is None else text
     room = ctx.cfg.max_claims - len(ctx.ledger.claims)
@@ -161,7 +140,7 @@ def extract_claims(
                 not claim_text
                 or len(claim_text.split()) > MAX_CLAIM_WORDS
                 or not quote
-                or len(quote.split()) > MAX_QUOTE_WORDS
+                or len(quote.split()) > ledger.MAX_QUOTE_WORDS
                 or not ctx.raw.contains(piece, quote)
             ):
                 out.dropped += 1
@@ -208,12 +187,8 @@ def extract_input(ctx, d, sid, *, origin, step, evidence):
         ch["claim_ids"] = list(
             dict.fromkeys([*ch["claim_ids"], *(c["id"] for c in got.claims)])
         )
-        total.claims += got.claims
-        total.new += got.new
-        total.opinions += got.opinions
-        total.predictions += got.predictions
-        total.dropped += got.dropped
-        total.ignored += got.ignored
+        for name, value in vars(got).items():
+            setattr(total, name, getattr(total, name) + value)
     return total
 
 
@@ -244,13 +219,7 @@ def take_sources(ctx, reply):
             else None
         )
         if domains.banned_host(url, ctx.step_data.get("domain", "general")):
-            store_source(
-                ctx,
-                url,
-                FetchResult(False, error=BANNED_SOURCE),
-                kind="unknown",
-                publisher=host_of(url),
-            )
+            store_failed(ctx, url, BANNED_SOURCE)
             continue
         settled = next(
             (
@@ -268,11 +237,9 @@ def take_sources(ctx, reply):
                 out.append((settled, stored))
                 continue
         text = ""
-        if src.get("file"):
-            path = valid_drop_path(ctx, str(src["file"]))
-            text = path.read_text(encoding="utf-8", errors="replace") if path else ""
-            if path:
-                path.unlink(missing_ok=True)
+        if src.get("file") and (path := valid_drop_path(ctx, str(src["file"]))):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            path.unlink(missing_ok=True)
         text = text or str(src.get("text") or "")
         res = ctx.fetcher.read(url, ctx)
         if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS:
@@ -293,24 +260,11 @@ def take_sources(ctx, reply):
             continue
         url = str(bad.get("url") or "").strip()
         if url:
-            store_source(
-                ctx,
-                url,
-                FetchResult(False, error=str(bad.get("reason") or "unspecified")),
-                kind="unknown",
-                publisher=host_of(url),
-            )
+            store_failed(ctx, url, str(bad.get("reason") or "unspecified"))
     return out
 
 
-def log_reply_attempts(
-    ctx,
-    reply,
-    claim,
-    round_no,
-    allowed=None,
-    earlier=frozenset(),
-):
+def log_reply_attempts(ctx, reply, claim, round_no, allowed=None, earlier=frozenset()):
     problems = []
     seen = {_attempt_key(a) for a in ctx.ledger.attempts()}
     for item in reply.get("attempts") or []:
@@ -352,18 +306,8 @@ def log_reply_attempts(
 
 
 def _attempt_key(a):
-    return tuple(
-        str(a.get(k))
-        for k in (
-            "claim",
-            "round",
-            "surface",
-            "route",
-            "url",
-            "status",
-            "query_variant",
-        )
-    )
+    keys = ("claim", "round", "surface", "route", "url", "status", "query_variant")
+    return tuple(str(a.get(k)) for k in keys)
 
 
 def server_of(ctx, reply, err):
@@ -426,13 +370,3 @@ def guard_pools(ctx):
     for server, spec in ctx.reg["servers"].items():
         if spec.get("wired") and spec.get("keyed"):
             ctx.keys.guard(server)
-
-
-def raise_exhausted(errors):
-    for exc in errors:
-        if isinstance(exc, driver.PoolExhausted):
-            raise exc
-
-
-def state_ctx(d, key, default):
-    return d.state.context.setdefault(key, default)

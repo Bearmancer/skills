@@ -7,14 +7,6 @@ from . import common
 SKIP_KEYS = ("opinions", "predictions", "dropped")
 
 
-def _snapshot(ctx, d):
-    if "baseline" not in d.state.context:
-        d.state.context["baseline"] = {
-            c["id"]: {"hash": c["hash"], "status": c["status"]}
-            for c in ctx.ledger.claims
-        }
-
-
 def _kind(d, source):
     if d.state.mode == "verify":
         return "input"
@@ -55,18 +47,17 @@ def _split_media(ctx, d, row):
         )
 
 
-def pasted_url(prompt):
-    return f"text:{ledger.claim_hash(prompt)[:8]}"
-
-
 def ingest(ctx, d):
-    _snapshot(ctx, d)
+    d.state.context.setdefault(
+        "baseline",
+        {c["id"]: {"hash": c["hash"], "status": c["status"]} for c in ctx.ledger.claims},
+    )
     common.guard_pools(ctx)
     common.bind_domain(ctx, d)
     wanted = common.find_inputs(d.state.prompt)
     pasted = d.state.mode == "verify" and not wanted
     if pasted:
-        wanted = [pasted_url(d.state.prompt)]
+        wanted = [f"text:{ledger.claim_hash(d.state.prompt)[:8]}"]
     failed = []
     ids = []
     for source in wanted:
@@ -102,12 +93,8 @@ def ingest(ctx, d):
             elif not pasted and (
                 info := {
                     k: v
-                    for k, v in (
-                        ("duration", res.duration),
-                        ("chapters", res.chapters),
-                        ("description", res.description),
-                    )
-                    if v
+                    for k in ("duration", "chapters", "description")
+                    if (v := getattr(res, k))
                 }
             ):
                 row["media"] = info
@@ -126,7 +113,7 @@ def ingest(ctx, d):
 
 def extract(ctx, d):
     common.guard_pools(ctx)
-    totals = {k: 0 for k in SKIP_KEYS}
+    totals = dict.fromkeys(SKIP_KEYS, 0)
     for sid in d.state.context.get("inputs", []):
         got = common.extract_input(
             ctx,
@@ -136,9 +123,8 @@ def extract(ctx, d):
             step=f"extract.{sid}",
             evidence=False,
         )
-        totals["opinions"] += got.opinions
-        totals["predictions"] += got.predictions
-        totals["dropped"] += got.dropped
+        for k in SKIP_KEYS:
+            totals[k] += getattr(got, k)
     ctx.ledger.save()
     d.state.context["skipped"] = totals
     if not ctx.ledger.claims:
