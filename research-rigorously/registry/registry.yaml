@@ -209,9 +209,6 @@ servers:
         routes: {
           mcp: [crawl_start, crawl_get, crawl_pages, crawl_stop, crawl_resume, crawl_delete],
           cli: ["just-scrape crawl"],
-          post: [
-            "uv run <skill dir>/rr.py vendor scrapegraph-crawl start|status|stop|resume|delete|pages",
-          ],
         },
       }
     errors:
