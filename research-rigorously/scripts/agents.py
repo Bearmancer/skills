@@ -76,11 +76,7 @@ def step_prompt(key):
         prompt = _steps()[key]
     except KeyError:
         raise AgentReplyError(f"no step prompt {key!r} in roles.md") from None
-    return (
-        f"{prompt}\nReader profile: {_reader_profile()}"
-        if key in AUTHOR_STEPS
-        else prompt
-    )
+    return f"{prompt}\nReader profile: {_reader_profile()}" if key in AUTHOR_STEPS else prompt
 
 
 def source_block(text):
@@ -102,17 +98,7 @@ def parse_reply(text):
     return data
 
 
-def call(
-    runner,
-    role,
-    key,
-    payload,
-    step,
-    context=None,
-    required=(),
-    strict=False,
-    check=None,
-):
+def call(runner, role, key, payload, step, context=None, required=(), strict=False, check=None):
     prompt = f"{step_prompt(key)}\n\n---\n\n{payload}"
     last = None
     for attempt in range(2):

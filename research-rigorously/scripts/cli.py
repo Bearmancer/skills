@@ -100,12 +100,7 @@ def make_publisher(main_root, cfg=None):
 RUN_FORMAT = 2
 
 
-def build_context(
-    main_root,
-    topic,
-    services,
-    cfg,
-):
+def build_context(main_root, topic, services, cfg):
     from . import registry
     from .workspace import Context, Layout
 
@@ -150,19 +145,12 @@ SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 def slug_type(value):
     if not SLUG.fullmatch(value):
-        raise argparse.ArgumentTypeError(
-            f"topic {value!r} is not a lowercase hyphenated slug"
-        )
+        raise argparse.ArgumentTypeError(f"topic {value!r} is not a lowercase hyphenated slug")
     return value
 
 
-def run_main(
-    argv=None,
-    services=real_services,
-):
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+def run_main(argv=None, services=real_services):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
     s.add_argument("--site-root", type=Path, required=True)
@@ -181,18 +169,12 @@ def run_main(
         choices=_Lazy(_course_kinds),
         help="course kind written into the course index's course-kind meta (learn mode; values: see the invalid-choice error); default keeps the declared kind, else explainer",
     )
-    s.add_argument(
-        "--allow-kind-downgrade",
-        action="store_true",
-        help="let a narrative course become an explainer",
-    )
+    s.add_argument("--allow-kind-downgrade", action="store_true", help="let a narrative course become an explainer")
     s.add_argument(
         "--subject",
         help="home-index subject for the page; default is the author's choice, reusing an existing subject when one fits",
     )
-    s.add_argument(
-        "--model", help="the model answering the AI steps, kept in the run state"
-    )
+    s.add_argument("--model", help="the model answering the AI steps, kept in the run state")
     for flag in ("max-claims", "max-source-chunks", "max-asks"):
         s.add_argument(
             f"--{flag}",
@@ -205,18 +187,12 @@ def run_main(
         default=DEFAULT_STATE_ROOT,
         help="where a topic's state lives (default: ~/.rigor)",
     )
-    s.add_argument(
-        "--restart",
-        action="store_true",
-        help="wipe an existing waiting or suspended run/ and start over",
-    )
+    s.add_argument("--restart", action="store_true", help="wipe an existing waiting or suspended run/ and start over")
     s.add_argument("prompt", nargs="?")
     s.add_argument("--prompt-file", type=Path)
     r = sub.add_parser("resume")
     r.add_argument("--topic", required=True, type=slug_type)
-    r.add_argument(
-        "--model", help="the model answering the AI steps, kept in the run state"
-    )
+    r.add_argument("--model", help="the model answering the AI steps, kept in the run state")
     r.add_argument(
         "--state-root",
         type=Path,
@@ -268,11 +244,7 @@ def run_main(
                     f"retry the undo with `rr.py resume --topic {args.topic}`"
                 )
                 return 1
-            if previous.status in (
-                driver.RUNNING,
-                driver.WAITING,
-                driver.SUSPENDED,
-            ) and not args.restart:
+            if previous.status in (driver.RUNNING, driver.WAITING, driver.SUSPENDED) and not args.restart:
                 print(
                     f"error: a {previous.status} run for {args.topic} is already in {layout.run}; "
                     f"continue it with `rr.py resume --topic {args.topic}`, "
@@ -296,34 +268,22 @@ def run_main(
             return 1
         main_root = Path(previous.context["site_root"])
         run_id = previous.run_id
-        cfg = workspace.Config(
-            state_root=args.state_root, site_url=previous.context.get("site_url")
-        )
+        cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"))
         prompt = None
 
     try:
-        ctx = build_context(
-            main_root, args.topic, services(main_root, registry.load(), cfg), cfg
-        )
+        ctx = build_context(main_root, args.topic, services(main_root, registry.load(), cfg), cfg)
     except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(f"error: {exc}")
         return 1
     run_dir = ctx.topic_dir
     if args.cmd == "start":
-        budget = {
-            k: getattr(args, k)
-            for k in workspace.BUDGET_KEYS
-            if getattr(args, k) is not None
-        }
+        budget = {k: getattr(args, k) for k in workspace.BUDGET_KEYS if getattr(args, k) is not None}
     else:
         budget = previous.context.get("budget") or {}
     workspace.apply_budget(ctx.cfg, budget)
     if ctx.runner is None:
-        ctx.runner = driver.HandRunner(
-            ctx.layout.run,
-            registry.checking_roles(),
-            max_asks=ctx.cfg.max_asks,
-        )
+        ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks)
     handlers = make_handlers(ctx)
     if args.cmd == "start":
         d = driver.Driver.start(run_dir, args.topic, prompt, handlers, args.mode, run_id=run_id)
@@ -336,9 +296,7 @@ def run_main(
             d.state.context["subject"] = args.subject
         if args.allow_kind_downgrade:
             d.state.context["allow_kind_downgrade"] = True
-        d.state.context["budget"] = {
-            k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS
-        }
+        d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
         d.save()
     else:
         d = driver.Driver.resume(run_dir, handlers)
@@ -361,10 +319,7 @@ TOOLS = {
     "gen-routing": "scripts.gen_routing_table",
     "selfcheck": "scripts.selfcheck",
 }
-VENDOR_SCRIPTS = {
-    "exa-agent-run": "scripts.post.exa_agent_run",
-    "exa-batches": "scripts.post.exa_batches",
-}
+VENDOR_SCRIPTS = {"exa-agent-run": "scripts.post.exa_agent_run", "exa-batches": "scripts.post.exa_batches"}
 VENDOR_HELP = (
     "vendor: call a vendor REST API or one of its folded POST scripts.\n\n"
     "  rr vendor <pool> <METHOD> <path> [--body JSON|@file] [--param k=v] [--header k=v]\n"

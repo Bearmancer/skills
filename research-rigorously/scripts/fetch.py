@@ -49,19 +49,13 @@ class FetchResult:
         self.description = description
 
 
-HttpResponse = namedtuple(
-    "HttpResponse",
-    "status body content_type error final",
-    defaults=(b"", "", None, ""),
-)
+HttpResponse = namedtuple("HttpResponse", "status body content_type error final", defaults=(b"", "", None, ""))
 
 
 def http_fetch(url, headers, timeout=30.0, max_body=None, waits=(), sleep=time.sleep):
     if urlparse(url).scheme not in ("http", "https"):
         return HttpResponse(0, error="UnsupportedScheme")
-    req = urllib.request.Request(
-        quote(url, safe=":/?#[]@!$&'()*+,;=%~"), headers=headers
-    )
+    req = urllib.request.Request(quote(url, safe=":/?#[]@!$&'()*+,;=%~"), headers=headers)
     for wait in (*waits, None):
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -80,12 +74,7 @@ def http_fetch(url, headers, timeout=30.0, max_body=None, waits=(), sleep=time.s
 
 
 def default_http_get(url, timeout=30.0):
-    return http_fetch(
-        url,
-        {"User-Agent": UA, "Accept": "text/html,application/pdf,*/*"},
-        timeout,
-        MAX_BODY,
-    )
+    return http_fetch(url, {"User-Agent": UA, "Accept": "text/html,application/pdf,*/*"}, timeout, MAX_BODY)
 
 
 class _Text(HTMLParser):
@@ -179,14 +168,7 @@ def vtt_to_text(raw):
         toks = text.split()
         if not toks:
             continue
-        overlap = next(
-            (
-                j
-                for j in range(min(len(toks), len(prev)), 0, -1)
-                if prev[-j:] == toks[:j]
-            ),
-            0,
-        )
+        overlap = next((j for j in range(min(len(toks), len(prev)), 0, -1) if prev[-j:] == toks[:j]), 0)
         prev = toks
         if toks[overlap:]:
             out.append(f"[{_clock(t)}] {' '.join(toks[overlap:])}")
@@ -226,13 +208,7 @@ def is_local(source):
 
 
 class LadderFetcher:
-    def __init__(
-        self,
-        http_get=default_http_get,
-        run_cmd=subprocess.run,
-        min_chars=200,
-        rate_limit_wait=5.0,
-    ):
+    def __init__(self, http_get=default_http_get, run_cmd=subprocess.run, min_chars=200, rate_limit_wait=5.0):
         self.http_get = http_get
         self.run_cmd = run_cmd
         self.min_chars = min_chars
@@ -253,17 +229,7 @@ class LadderFetcher:
             check=False,
         )
 
-    def _log(
-        self,
-        ctx,
-        surface,
-        route,
-        url,
-        status,
-        error_class=None,
-        content=None,
-        reason=None,
-    ):
+    def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None):
         try:
             rec = log_attempt.build_record(
                 ctx.reg,
@@ -301,18 +267,9 @@ class LadderFetcher:
             text = (
                 vtt_to_text(raw.decode("utf-8", errors="replace"))
                 if suffix == ".vtt"
-                else (
-                    html_to_text(raw)
-                    if suffix in (".html", ".htm")
-                    else raw.decode("utf-8", errors="replace")
-                )
+                else html_to_text(raw) if suffix in (".html", ".htm") else raw.decode("utf-8", errors="replace")
             )
-            return FetchResult(
-                bool(text.strip()),
-                text,
-                "local",
-                None if text.strip() else "empty file",
-            )
+            return FetchResult(bool(text.strip()), text, "local", None if text.strip() else "empty file")
         return FetchResult(False, error=f"unsupported file type {suffix}")
 
     def read_pdf(self, path, ctx, url):
@@ -330,17 +287,11 @@ class LadderFetcher:
         if not ocr_text:
             return FetchResult(
                 False,
-                error=(
-                    f"ocr.read failed ({proc.returncode})"
-                    if proc.returncode
-                    else "ocr.read returned no text"
-                ),
+                error=f"ocr.read failed ({proc.returncode})" if proc.returncode else "ocr.read returned no text",
                 tried=["ocr.read"],
             )
         text, _pages = pages_text(ocr_text)
-        return FetchResult(
-            True, text, "ocr.read", ocr_text=ocr_text, tried=["ocr.read"]
-        )
+        return FetchResult(True, text, "ocr.read", ocr_text=ocr_text, tried=["ocr.read"])
 
     def read_media_file(self, path, ctx, url):
         try:
@@ -356,12 +307,7 @@ class LadderFetcher:
         if reason is not None:
             return FetchResult(False, error=f"media ask unanswerable: {reason}")
         text = text.strip()
-        return FetchResult(
-            bool(text),
-            text,
-            "media",
-            None if text else "the media read returned nothing",
-        )
+        return FetchResult(bool(text), text, "media", None if text else "the media read returned nothing")
 
     def read_video(self, url, ctx):
         # Subs and metadata are scratch under run/; the audio a media ask attaches
@@ -390,25 +336,10 @@ class LadderFetcher:
             info = _video_info(out)
             vtts = sorted(out.glob("subs*.vtt"))
             if vtts:
-                text = vtt_to_text(
-                    vtts[0].read_text(encoding="utf-8", errors="replace")
-                )
+                text = vtt_to_text(vtts[0].read_text(encoding="utf-8", errors="replace"))
                 if text.strip():
-                    self._log(
-                        ctx,
-                        "ytdlp.transcript",
-                        "local",
-                        url,
-                        "ok",
-                        content=text.encode("utf-8"),
-                    )
-                    return FetchResult(
-                        True,
-                        text,
-                        "ytdlp.transcript",
-                        tried=["ytdlp.transcript"],
-                        **info,
-                    )
+                    self._log(ctx, "ytdlp.transcript", "local", url, "ok", content=text.encode("utf-8"))
+                    return FetchResult(True, text, "ytdlp.transcript", tried=["ytdlp.transcript"], **info)
             code = "blocked" if "429" in (proc.stderr or "") else None
             self._log(
                 ctx,
@@ -420,16 +351,7 @@ class LadderFetcher:
                 reason="HTTP 429" if code else "no captions",
             )
             got = self._cmd(
-                [
-                    "yt-dlp",
-                    "--no-warnings",
-                    "-x",
-                    "--audio-format",
-                    "mp3",
-                    "-o",
-                    str(out / "audio.%(ext)s"),
-                    url,
-                ]
+                ["yt-dlp", "--no-warnings", "-x", "--audio-format", "mp3", "-o", str(out / "audio.%(ext)s"), url]
             )
             audio = sorted(out.glob("audio.*"))
             if got.returncode != 0 or not audio:
@@ -461,13 +383,8 @@ class LadderFetcher:
             and surf.wired
             and not surf.id.startswith(("ytdlp.", "ocr."))
         ]
-        if rungs and log_attempt.failed_tries(
-            ctx.ledger.attempts(), url, rungs[-1]
-        ) >= log_attempt.MAX_FAILED_TRIES:
-            return FetchResult(
-                False,
-                error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed",
-            )
+        if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
+            return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
         for sid in rungs:
             surf = surfaces[sid]
             if surf.pool and ctx.keys is not None:
@@ -478,19 +395,9 @@ class LadderFetcher:
                 res.tried = tried
                 return res
             problems.append(f"{sid}: {res.error}")
-        return FetchResult(
-            False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried
-        )
+        return FetchResult(False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried)
 
-    def _try(
-        self,
-        sid,
-        surf,
-        url,
-        ctx,
-        retried=False,
-        allow_mcp=True,
-    ):
+    def _try(self, sid, surf, url, ctx, retried=False, allow_mcp=True):
         if sid == "direct.fetch":
             return self._direct(url, ctx)
         if sid == "wayback.fetch":
@@ -498,33 +405,21 @@ class LadderFetcher:
         return self._agent(sid, surf, url, ctx, retried, allow_mcp=allow_mcp)
 
     def _body_text(self, url, resp, ctx):
-        if "pdf" in resp.content_type.lower() or url.lower().split("?")[0].endswith(
-            ".pdf"
-        ):
+        if "pdf" in resp.content_type.lower() or url.lower().split("?")[0].endswith(".pdf"):
             with tempfile.TemporaryDirectory(dir=ctx.work_file("pdf").parent) as tmp:
                 path = Path(tmp) / "doc.pdf"
                 path.write_bytes(resp.body)
                 ocr_cmd = registry.surfaces(ctx.reg)["ocr.read"].routes["cli"][0].split()
                 proc = self._cmd([*ocr_cmd, str(path)])
                 return pages_text(proc.stdout or "")[0] if proc.returncode == 0 else ""
-        if "html" in resp.content_type.lower() or resp.body[
-            :200
-        ].lstrip().lower().startswith((b"<!doctype", b"<html")):
+        if "html" in resp.content_type.lower() or resp.body[:200].lstrip().lower().startswith((b"<!doctype", b"<html")):
             return html_to_text(resp.body)
         return resp.body.decode("utf-8", errors="replace")
 
     def _direct(self, url, ctx):
         resp = self.http_get(url)
         if resp.error or resp.status == 0:
-            self._log(
-                ctx,
-                "direct.fetch",
-                "http",
-                url,
-                "error",
-                "unknown",
-                reason=resp.error or "no response",
-            )
+            self._log(ctx, "direct.fetch", "http", url, "error", "unknown", reason=resp.error or "no response")
             return FetchResult(False, error=resp.error or "no response")
         if resp.status >= 400:
             blocked = resp.status in BLOCKED_STATUS
@@ -540,30 +435,21 @@ class LadderFetcher:
             return FetchResult(False, error=f"HTTP {resp.status}")
         text = self._body_text(url, resp, ctx)
         if len(text.strip()) < self.min_chars:
-            self._log(
-                ctx, "direct.fetch", "http", url, "empty", reason="no readable text"
-            )
+            self._log(ctx, "direct.fetch", "http", url, "empty", reason="no readable text")
             return FetchResult(False, error="page has no readable text (script shell?)")
         self._log(ctx, "direct.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "direct.fetch")
 
     def _wayback(self, url, ctx):
-        meta = self.http_get(
-            "https://archive.org/wayback/available?url=" + quote(url, safe="")
-        )
+        meta = self.http_get("https://archive.org/wayback/available?url=" + quote(url, safe=""))
         snap = None
         if meta.status == 200:
             try:
-                snap = (
-                    json.loads(meta.body.decode("utf-8")).get("archived_snapshots")
-                    or {}
-                ).get("closest")
+                snap = (json.loads(meta.body.decode("utf-8")).get("archived_snapshots") or {}).get("closest")
             except ValueError:
                 snap = None
         if not snap or not snap.get("available") or not snap.get("url"):
-            self._log(
-                ctx, "wayback.fetch", "http", url, "empty", reason="no archived snapshot"
-            )
+            self._log(ctx, "wayback.fetch", "http", url, "empty", reason="no archived snapshot")
             return FetchResult(False, error="no archived snapshot")
         resp = self.http_get(snap["url"])
         text = self._body_text(url, resp, ctx) if resp.status == 200 else ""
@@ -583,26 +469,17 @@ class LadderFetcher:
         return FetchResult(True, text, "wayback.fetch")
 
     def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True):
-        routes = {
-            kind: names
-            for kind, names in surf.routes.items()
-            if allow_mcp or kind != "mcp"
-        }
+        routes = {kind: names for kind, names in surf.routes.items() if allow_mcp or kind != "mcp"}
         if not routes:
             return FetchResult(False, error="no non-MCP route on this surface")
         step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        gen = (
-            ctx.keys.generation(surf.pool) if surf.pool and ctx.keys is not None else 0
-        )
+        gen = ctx.keys.generation(surf.pool) if surf.pool and ctx.keys is not None else 0
         route_lines = "\n".join(
             f"- {kind}: "
-            + ", ".join(
-                registry.mcp_tool(surf.server, name) if kind == "mcp" else name
-                for name in names
-            )
+            + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names)
             for kind, names in routes.items()
         )
         payload = (
@@ -610,31 +487,12 @@ class LadderFetcher:
             f"{route_lines}\nsave the page text to: {dest}\n"
         )
         try:
-            data = agents.call(
-                ctx.runner,
-                "discovery",
-                "fetch",
-                payload,
-                step,
-                required=("ok",),
-            )
+            data = agents.call(ctx.runner, "discovery", "fetch", payload, step, required=("ok",))
         except agents.Unanswerable as exc:
             dest.unlink(missing_ok=True)
-            self._log(
-                ctx,
-                sid,
-                next(iter(routes)),
-                url,
-                "error",
-                "unknown",
-                reason=f"unanswerable: {exc.reason}",
-            )
+            self._log(ctx, sid, next(iter(routes)), url, "error", "unknown", reason=f"unanswerable: {exc.reason}")
             return FetchResult(False, error=f"fetch ask unanswerable: {exc.reason}")
-        route = (
-            data.get("route")
-            if data.get("route") in routes
-            else next(iter(routes))
-        )
+        route = data.get("route") if data.get("route") in routes else next(iter(routes))
         if data.get("ok") and dest.exists():
             text = dest.read_text(encoding="utf-8", errors="replace")
             dest.unlink(missing_ok=True)

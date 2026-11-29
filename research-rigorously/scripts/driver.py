@@ -23,13 +23,7 @@ SINGLE_MODES = tuple(kind for kind, job in JOBS.items() if job["single_page"])
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
 WAVE_TIMEOUT = 1800.0
 
-DONE, FAILED, SUSPENDED, RUNNING, WAITING = (
-    "done",
-    "failed",
-    "suspended",
-    "running",
-    "waiting",
-)
+DONE, FAILED, SUSPENDED, RUNNING, WAITING = "done", "failed", "suspended", "running", "waiting"
 EXIT = {DONE: 0, FAILED: 1, SUSPENDED: 2, WAITING: 3}
 
 
@@ -108,9 +102,7 @@ class RunState:
     @classmethod
     def from_file(cls, path):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return cls(
-            **{k: v for k, v in data.items() if k in inspect.signature(cls).parameters}
-        )
+        return cls(**{k: v for k, v in data.items() if k in inspect.signature(cls).parameters})
 
 
 def now():
@@ -122,37 +114,16 @@ def new_run_id(clock=now):
 
 
 class Driver:
-    def __init__(
-        self,
-        run_dir,
-        state,
-        handlers,
-        clock=now,
-    ):
+    def __init__(self, run_dir, state, handlers, clock=now):
         self.run_dir = run_dir
         self.state = state
         self.handlers = handlers
         self.clock = clock
 
     @classmethod
-    def start(
-        cls,
-        run_dir,
-        topic,
-        prompt,
-        handlers,
-        mode,
-        run_id=None,
-        clock=now,
-    ):
+    def start(cls, run_dir, topic, prompt, handlers, mode, run_id=None, clock=now):
         run_dir.mkdir(parents=True, exist_ok=True)
-        state = RunState(
-            run_id=run_id or new_run_id(clock),
-            topic=topic,
-            prompt=prompt,
-            mode=mode,
-            created_at=clock(),
-        )
+        state = RunState(run_id=run_id or new_run_id(clock), topic=topic, prompt=prompt, mode=mode, created_at=clock())
         d = cls(run_dir, state, handlers, clock)
         d.save()
         return d
@@ -208,11 +179,7 @@ class Driver:
                 self._fail(phase, f"gate {exc.gate} failed", exc.problems)
                 break
             except Exception as exc:  # noqa: BLE001 - any phase error is recorded as a failure
-                self._fail(
-                    phase,
-                    f"{type(exc).__name__}: {exc}",
-                    traceback.format_exc().splitlines()[-6:],
-                )
+                self._fail(phase, f"{type(exc).__name__}: {exc}", traceback.format_exc().splitlines()[-6:])
                 break
             st.log.append({"phase": phase, "at": self.clock(), "data": result.data})
             phases = self.phases()
@@ -342,14 +309,8 @@ class Driver:
     def _fail(self, phase, reason, problems):
         st = self.state
         st.status = FAILED
-        st.failure = {
-            "phase": phase,
-            "reason": reason,
-            "problems": [str(p) for p in problems],
-        }
-        body = (
-            "\n".join(f"- {p}" for p in st.failure["problems"]) or "- (none recorded)"
-        )
+        st.failure = {"phase": phase, "reason": reason, "problems": [str(p) for p in problems]}
+        body = "\n".join(f"- {p}" for p in st.failure["problems"]) or "- (none recorded)"
         (self.run_dir / "REPORT.md").write_text(
             f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n"
             + (
@@ -384,14 +345,7 @@ class TaskResult:
         self.waiting = waiting
 
 
-def run_wave(
-    tasks,
-    fn,
-    size=8,
-    timeout=None,
-    retries=1,
-    max_rate_limit_retries=5,
-):
+def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=5):
     results = {}
     queue = list(tasks)
     tries = {k: 0 for k in tasks}
@@ -429,29 +383,21 @@ def run_wave(
                 try:
                     results[key] = TaskResult(True, fut.result(), attempts=tries[key])
                 except NeedsAgent as exc:
-                    results[key] = TaskResult(
-                        False, error=str(exc), attempts=tries[key], waiting=exc.asks
-                    )
+                    results[key] = TaskResult(False, error=str(exc), attempts=tries[key], waiting=exc.asks)
                 except AskBudgetExhausted:
                     raise
                 except RateLimited:
                     halve = True
                     rl_tries[key] += 1
                     if rl_tries[key] > max_rate_limit_retries:
-                        results[key] = TaskResult(
-                            False, error="rate limited", attempts=tries[key]
-                        )
+                        results[key] = TaskResult(False, error="rate limited", attempts=tries[key])
                     else:
                         queue.append(key)
                 except Exception as exc:  # noqa: BLE001 - any task error is retried or recorded
                     if tries[key] <= retries:
                         queue.append(key)
                     else:
-                        results[key] = TaskResult(
-                            False,
-                            error=f"{type(exc).__name__}: {exc}",
-                            attempts=tries[key],
-                        )
+                        results[key] = TaskResult(False, error=f"{type(exc).__name__}: {exc}", attempts=tries[key])
             for fut in pending:
                 key = futures[fut]
                 if tries[key] <= retries:
@@ -504,10 +450,7 @@ def _write_batch(batches_dir, role, batch, batch_lines):
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
 
 def _gathering_asks(directory):
-    return [
-        p for p in directory.glob("*.ask.md")
-        if p.name.startswith(GATHERING_STEPS)
-    ]
+    return [p for p in directory.glob("*.ask.md") if p.name.startswith(GATHERING_STEPS)]
 
 
 class HandRunner:
@@ -548,9 +491,7 @@ class HandRunner:
 
     def run(self, role, prompt, step="", context=None):
         files = [str(f) for f in (context or {}).get("files", ())]
-        digest = hashlib.sha256(
-            "\0".join([role, prompt, *files]).encode("utf-8")
-        ).hexdigest()[:10]
+        digest = hashlib.sha256("\0".join([role, prompt, *files]).encode("utf-8")).hexdigest()[:10]
         name = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', step) or 'step'}-{digest}"
         reply = self.dir / f"{name}.reply.md"
         if reply.exists():

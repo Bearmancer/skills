@@ -61,13 +61,8 @@ def render(reg):
                 raise ValueError(f"{s.id}: mcp route {name!r} names unknown server")
         by_cap.setdefault(s.capability, []).append(s)
     for cap in sorted(by_cap):
-        ordered = sorted(
-            by_cap[cap],
-            key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
-        )
-        lines.append(
-            f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |"
-        )
+        ordered = sorted(by_cap[cap], key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id))
+        lines.append(f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |")
 
     lines += [
         "",
@@ -82,10 +77,7 @@ def render(reg):
         s = surfs[sid]
         route = "; ".join(
             f"{kind}: "
-            + ", ".join(
-                f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`"
-                for x in names
-            )
+            + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names)
             for kind, names in s.routes.items()
         )
         lines.append(f"{i}. `{sid}` - {route}")
@@ -137,13 +129,7 @@ def render(reg):
         lines.append(
             f"| {name} | `{k.get('env', '-')}` | `{srv.get('pool') or '-'}` | {header} | {srv.get('auth') or '-'} | {mcp_col} | {'yes' if srv.get('wired') else 'no'} |"
         )
-    lines += [
-        "",
-        "## Error classes",
-        "",
-        "| Server | Class | Codes | Verified |",
-        "|---|---|---|---|",
-    ]
+    lines += ["", "## Error classes", "", "| Server | Class | Codes | Verified |", "|---|---|---|---|"]
     for name, srv in reg["servers"].items():
         if not srv.get("keyed"):
             continue
@@ -157,9 +143,7 @@ def render(reg):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Regenerate references/routing.md from registry/registry.yaml."
-    )
+    parser = argparse.ArgumentParser(description="Regenerate references/routing.md from registry/registry.yaml.")
     parser.add_argument(
         "--check",
         action="store_true",

@@ -15,9 +15,7 @@ class RegistryError(ValueError):
     pass
 
 
-Surface = namedtuple(
-    "Surface", "id server capability paradigm ladder cost routes wired pool domains"
-)
+Surface = namedtuple("Surface", "id server capability paradigm ladder cost routes wired pool domains")
 
 
 def load(path=REGISTRY_PATH):
@@ -134,9 +132,7 @@ def validate(reg):
                     problems.append(f"{sid}: unknown route kind {kind}")
             ordered = [k for k in routes if k in ROUTE_KINDS]
             if ordered != sorted(ordered, key=ROUTE_KINDS.index):
-                problems.append(
-                    f"{sid}: route order must be {' then '.join(ROUTE_KINDS)}, got {ordered}"
-                )
+                problems.append(f"{sid}: route order must be {' then '.join(ROUTE_KINDS)}, got {ordered}")
         for cls in server.get("errors") or {}:
             if cls not in ERROR_CLASSES:
                 problems.append(f"{sname}: unknown error class {cls}")
@@ -178,9 +174,7 @@ def _key_problems(sname, key):
             out.append(f"{sname}: key.pattern needs a named group acct")
     except re.error as exc:
         out.append(f"{sname}: key.pattern invalid ({exc})")
-    if key["base_url"] is not None and not (
-        isinstance(key["header"], str) and key["header"]
-    ):
+    if key["base_url"] is not None and not (isinstance(key["header"], str) and key["header"]):
         out.append(f"{sname}: key.header required when base_url is set")
     return out
 
@@ -194,12 +188,7 @@ def key_info(reg, pool):
     if name is None:
         raise RegistryError(f"unknown pool {pool}")
     srv = reg["servers"][name]
-    return {
-        **srv["key"],
-        "server": name,
-        "wired": bool(srv.get("wired")),
-        "reset": srv.get("reset", "unknown"),
-    }
+    return {**srv["key"], "server": name, "wired": bool(srv.get("wired")), "reset": srv.get("reset", "unknown")}
 
 
 def classify_error(reg, server, status=None, code=None):

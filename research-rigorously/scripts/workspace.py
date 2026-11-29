@@ -97,9 +97,7 @@ def apply_budget(cfg, overrides):
 
 
 def now_stamp(clock=None):
-    return (clock() if clock else datetime.now(UTC)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
+    return (clock() if clock else datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def normalize_url(url):
@@ -149,15 +147,9 @@ class Ledger:
     def load(self):
         with self.lock:
             if self.claims_path.exists():
-                self.claims_doc = ledger.load_claims(self.claims_path) or {
-                    "schema": 1,
-                    "claims": [],
-                }
+                self.claims_doc = ledger.load_claims(self.claims_path) or {"schema": 1, "claims": []}
             if self.sources_path.exists():
-                self.sources_doc = ledger.load_sources(self.sources_path) or {
-                    "schema": 1,
-                    "sources": [],
-                }
+                self.sources_doc = ledger.load_sources(self.sources_path) or {"schema": 1, "sources": []}
             self.claims_doc.setdefault("claims", [])
             self.sources_doc.setdefault("sources", [])
 
@@ -165,9 +157,7 @@ class Ledger:
         with self.lock:
             _atomic_write(
                 self.sources_path,
-                yaml.safe_dump(
-                    self.sources_doc, sort_keys=False, allow_unicode=True, width=100
-                ),
+                yaml.safe_dump(self.sources_doc, sort_keys=False, allow_unicode=True, width=100),
             )
             _atomic_write(self.claims_path, ledger.dump_claims(self.claims_doc))
 
@@ -201,13 +191,7 @@ class Ledger:
         top = max((int(r["id"][1:]) for r in rows), default=0)
         return f"{prefix}{top + 1}"
 
-    def add_claim(
-        self,
-        text,
-        origin,
-        cluster=None,
-        anchors=None,
-    ):
+    def add_claim(self, text, origin, cluster=None, anchors=None):
         text = " ".join(text.split())
         h = ledger.claim_hash(text)
         with self.lock:
@@ -252,9 +236,7 @@ class Ledger:
     ):
         key = normalize_url(url)
         with self.lock:
-            existing = next(
-                (s for s in self.sources if normalize_url(s["url"]) == key), None
-            )
+            existing = next((s for s in self.sources if normalize_url(s["url"]) == key), None)
             row = {
                 "url": url.strip(),
                 "kind": kind,
@@ -283,23 +265,10 @@ class Ledger:
             self.sources.append({"id": row.pop("id"), **row})
             return self.sources[-1]
 
-    def add_evidence(
-        self,
-        cid,
-        source_id,
-        stance,
-        locator,
-        quote,
-        **extra,
-    ):
+    def add_evidence(self, cid, source_id, stance, locator, quote, **extra):
         with self.lock:
             claim = self.claim(cid)
-            sig = (
-                source_id,
-                ledger.normalize_text(locator),
-                ledger.normalize_text(quote),
-                stance,
-            )
+            sig = (source_id, ledger.normalize_text(locator), ledger.normalize_text(quote), stance)
             for ev in claim["evidence"]:
                 if (
                     ev["source"],
@@ -308,18 +277,9 @@ class Ledger:
                     ev["stance"],
                 ) == sig:
                     return False
-            entry = {
-                "source": source_id,
-                "locator": locator,
-                "quote": quote,
-                "stance": stance,
-            }
+            entry = {"source": source_id, "locator": locator, "quote": quote, "stance": stance}
             entry.update(
-                {
-                    k: v
-                    for k, v in extra.items()
-                    if v not in (None, "", False) or k == "text_corroboration" and v
-                }
+                {k: v for k, v in extra.items() if v not in (None, "", False) or k == "text_corroboration" and v}
             )
             claim["evidence"].append(entry)
             return True
@@ -378,9 +338,7 @@ class RawStore:
     @staticmethod
     def contains(text, quote):
         needle = ledger.normalize_text(quote)
-        return bool(needle) and needle in ledger.normalize_text(
-            RawStore.cue_stamp.sub(" ", text)
-        )
+        return bool(needle) and needle in ledger.normalize_text(RawStore.cue_stamp.sub(" ", text))
 
 
 class Context:

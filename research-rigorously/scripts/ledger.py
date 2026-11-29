@@ -26,9 +26,7 @@ LEAD_ONLY = tuple(
 )
 
 
-class Violation(
-    namedtuple("Violation", "rule claim message severity", defaults=("error",))
-):
+class Violation(namedtuple("Violation", "rule claim message severity", defaults=("error",))):
     def __str__(self):
         where = self.claim or "-"
         return f"[{self.severity}] {self.rule} {where}: {self.message}"
@@ -71,9 +69,7 @@ def load_attempts(path):
     if not path.exists():
         return []
     rows = []
-    lines = [
-        ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()
-    ]
+    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     for i, line in enumerate(lines):
         try:
             rows.append(json.loads(line))
@@ -103,9 +99,7 @@ def _schema_errors(schema_name, data):
     if schema_name == "claims.schema.json":
         cap = schema["$defs"]["claim"]["properties"]["rounds"]["maximum"]
         if cap != MAX_ROUNDS:
-            raise ValueError(
-                f"claims.schema.json rounds maximum {cap} drifted from registry max_rounds {MAX_ROUNDS}"
-            )
+            raise ValueError(f"claims.schema.json rounds maximum {cap} drifted from registry max_rounds {MAX_ROUNDS}")
     validator = Draft202012Validator(schema)
     out = []
     for err in sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path)):
@@ -122,19 +116,11 @@ def lead_only(url):
     return ("." + (urlparse(url).hostname or "").rstrip(".")).endswith(LEAD_ONLY)
 
 
-def _supporting(
-    claim,
-    sources,
-    tiers=None,
-):
+def _supporting(claim, sources, tiers=None):
     return _by_stance(claim, sources, "supports", tiers)
 
 
-def _contradicting(
-    claim,
-    sources,
-    tiers=None,
-):
+def _contradicting(claim, sources, tiers=None):
     return _by_stance(claim, sources, "contradicts", tiers)
 
 
@@ -168,9 +154,7 @@ def _meets_bar(pairs):
         return True
     credible = [(ev, src) for ev, src in pairs if src["tier"] in CREDIBLE_TIERS]
     publishers = {src["publisher"].strip().lower() for _, src in credible}
-    has_rationale = any(
-        (ev.get("independence_rationale") or "").strip() for ev, _ in credible
-    )
+    has_rationale = any((ev.get("independence_rationale") or "").strip() for ev, _ in credible)
     return origin_count(pairs) >= 2 and len(publishers) >= 2 and has_rationale
 
 
@@ -179,13 +163,7 @@ contradicting = _contradicting
 meets_bar = _meets_bar
 
 
-def check(
-    claims_doc,
-    sources_doc,
-    attempts=None,
-    publish=False,
-    round_order=None,
-):
+def check(claims_doc, sources_doc, attempts=None, publish=False, round_order=None):
     v = []
     for msg in _schema_errors("claims.schema.json", claims_doc):
         v.append(Violation("schema", None, f"claims.yaml {msg}"))
@@ -199,13 +177,7 @@ def check(
         v.append(Violation("unique-source-id", None, "duplicate source id"))
     for s in sources.values():
         if s["status"] == "failed" and not s.get("fail_reason"):
-            v.append(
-                Violation(
-                    "failed-source-reason",
-                    None,
-                    f"{s['id']} failed without fail_reason",
-                )
-            )
+            v.append(Violation("failed-source-reason", None, f"{s['id']} failed without fail_reason"))
 
     ids = set()
     for c in claims_doc["claims"]:
@@ -216,30 +188,16 @@ def check(
         if c["hash"] != claim_hash(c["text"]):
             v.append(Violation("hash", cid, "hash does not match normalised text"))
         if len(set(c["paradigms_tried"])) != len(c["paradigms_tried"]):
-            v.append(
-                Violation("paradigms-unique", cid, "paradigms_tried has duplicates")
-            )
+            v.append(Violation("paradigms-unique", cid, "paradigms_tried has duplicates"))
         if c["rounds"] > MAX_ROUNDS:
-            v.append(
-                Violation(
-                    "max-rounds", cid, f"{c['rounds']} rounds exceeds {MAX_ROUNDS}"
-                )
-            )
+            v.append(Violation("max-rounds", cid, f"{c['rounds']} rounds exceeds {MAX_ROUNDS}"))
         for ev in c["evidence"]:
             if ev["source"] not in sources:
-                v.append(
-                    Violation("evidence-source", cid, f"unknown source {ev['source']}")
-                )
+                v.append(Violation("evidence-source", cid, f"unknown source {ev['source']}"))
             elif sources[ev["source"]]["status"] != "read":
-                v.append(
-                    Violation("evidence-source", cid, f"{ev['source']} was not read")
-                )
+                v.append(Violation("evidence-source", cid, f"{ev['source']} was not read"))
             if _words(ev["quote"]) > MAX_QUOTE_WORDS:
-                v.append(
-                    Violation(
-                        "quote-length", cid, f"quote over {MAX_QUOTE_WORDS} words"
-                    )
-                )
+                v.append(Violation("quote-length", cid, f"quote over {MAX_QUOTE_WORDS} words"))
         v.extend(_check_status(c, sources, publish))
 
     if attempts is not None:
@@ -248,11 +206,7 @@ def check(
     return v
 
 
-def _check_status(
-    c,
-    sources,
-    publish,
-):
+def _check_status(c, sources, publish):
     cid, status = c["id"], c["status"]
     out = []
     sup = _supporting(c, sources)
@@ -266,9 +220,7 @@ def _check_status(
         return out
 
     if status in ("true", "untrue") and c["rounds"] < 1:
-        out.append(
-            Violation("rounds-required", cid, f"{status} needs at least one round")
-        )
+        out.append(Violation("rounds-required", cid, f"{status} needs at least one round"))
 
     match status:
         case "true":
@@ -292,62 +244,30 @@ def _check_status(
                 out.extend(_check_visual_read(c, sup))
         case "untrue":
             if not _meets_bar(con):
-                out.append(
-                    Violation(
-                        "untrue-bar",
-                        cid,
-                        "contradicting evidence does not meet the truth bar",
-                    )
-                )
+                out.append(Violation("untrue-bar", cid, "contradicting evidence does not meet the truth bar"))
             if sup_cred:
                 out.append(
-                    Violation(
-                        "untrue-supported",
-                        cid,
-                        "credible supporting evidence; status should be interpretive",
-                    )
+                    Violation("untrue-supported", cid, "credible supporting evidence; status should be interpretive")
                 )
         case "interpretive":
             positions = c.get("positions", [])
             if len(positions) < 2:
-                out.append(
-                    Violation(
-                        "interpretive-positions", cid, "needs at least 2 positions"
-                    )
-                )
+                out.append(Violation("interpretive-positions", cid, "needs at least 2 positions"))
             for p in positions:
                 if not any(
                     sources.get(s, {}).get("tier") in CREDIBLE_TIERS
                     and not lead_only(sources[s]["url"])
                     for s in p["sources"]
                 ):
-                    out.append(
-                        Violation(
-                            "interpretive-source",
-                            cid,
-                            "each position needs a T1/T2 source",
-                        )
-                    )
+                    out.append(Violation("interpretive-source", cid, "each position needs a T1/T2 source"))
                 for s in p["sources"]:
                     if s not in sources:
-                        out.append(
-                            Violation("interpretive-source", cid, f"unknown source {s}")
-                        )
+                        out.append(Violation("interpretive-source", cid, f"unknown source {s}"))
         case "not-found":
             if c["rounds"] != MAX_ROUNDS:
-                out.append(
-                    Violation(
-                        "not-found-rounds", cid, f"not-found needs {MAX_ROUNDS} rounds"
-                    )
-                )
+                out.append(Violation("not-found-rounds", cid, f"not-found needs {MAX_ROUNDS} rounds"))
             if _meets_bar(sup) or _meets_bar(con):
-                out.append(
-                    Violation(
-                        "not-found-evidence",
-                        cid,
-                        "evidence meets the truth bar; pick another status",
-                    )
-                )
+                out.append(Violation("not-found-evidence", cid, "evidence meets the truth bar; pick another status"))
             if sup_cred and con_cred:
                 out.append(
                     Violation(
@@ -404,19 +324,11 @@ def sync_rounds(claim, attempts):
     A round cut off at the ask ceiling has its discovery attempts logged before
     the round can bump these fields; settlement reconciles them (ADR 0019).
     """
-    rows = [
-        a
-        for a in attempts
-        if a.get("ladder") == "discovery" and a.get("claim") == claim["id"]
-    ]
+    rows = [a for a in attempts if a.get("ladder") == "discovery" and a.get("claim") == claim["id"]]
     if not rows:
         return
     claim["rounds"] = max(int(a["round"]) for a in rows)
-    claim["paradigms_tried"] = list(
-        dict.fromkeys(
-            a["paradigm"] for a in sorted(rows, key=lambda a: int(a["round"]))
-        )
-    )
+    claim["paradigms_tried"] = list(dict.fromkeys(a["paradigm"] for a in sorted(rows, key=lambda a: int(a["round"]))))
 
 
 def _default_round_order():
@@ -429,22 +341,14 @@ def check_rotation(attempts, round_order):
     for a in attempts:
         if a.get("ladder") != "discovery" or not CLAIM_ID.match(a["claim"]):
             continue
-        by_claim.setdefault(a["claim"], {}).setdefault(int(a["round"]), set()).add(
-            a["paradigm"]
-        )
+        by_claim.setdefault(a["claim"], {}).setdefault(int(a["round"]), set()).add(a["paradigm"])
     for cid, rounds in by_claim.items():
         seen = set()
         for rno in sorted(rounds):
             used = rounds[rno]
             repeat = used & seen
             if repeat:
-                out.append(
-                    Violation(
-                        "rotation-repeat",
-                        cid,
-                        f"round {rno} reuses paradigm {sorted(repeat)}",
-                    )
-                )
+                out.append(Violation("rotation-repeat", cid, f"round {rno} reuses paradigm {sorted(repeat)}"))
             if 1 <= rno <= len(round_order):
                 stray = used - set(round_order[rno - 1])
                 if stray:
@@ -463,9 +367,7 @@ def check_log_matches_ledger(attempts, claims_doc):
     logged = {}
     for a in attempts:
         if a.get("ladder") == "discovery" and CLAIM_ID.match(a["claim"]):
-            logged.setdefault(a["claim"], {}).setdefault(int(a["round"]), set()).add(
-                a["paradigm"]
-            )
+            logged.setdefault(a["claim"], {}).setdefault(int(a["round"]), set()).add(a["paradigm"])
     out = []
     for c in claims_doc["claims"]:
         if c["status"] == "open":
@@ -475,21 +377,11 @@ def check_log_matches_ledger(attempts, claims_doc):
         top = max(rounds, default=0)
         if c["rounds"] != top:
             out.append(
-                Violation(
-                    "rounds-log-mismatch",
-                    cid,
-                    f"ledger says {c['rounds']} rounds, attempts.jsonl logs {top}",
-                )
+                Violation("rounds-log-mismatch", cid, f"ledger says {c['rounds']} rounds, attempts.jsonl logs {top}")
             )
         missing = [r for r in range(1, top + 1) if r not in rounds]
         if missing:
-            out.append(
-                Violation(
-                    "rounds-log-gap",
-                    cid,
-                    f"no discovery attempt logged for round(s) {missing}",
-                )
-            )
+            out.append(Violation("rounds-log-gap", cid, f"no discovery attempt logged for round(s) {missing}"))
         used = set().union(*rounds.values()) if rounds else set()
         if set(c["paradigms_tried"]) != used:
             out.append(
@@ -514,23 +406,15 @@ def check_sentences(sentences, claims_doc):
     for s in sentences:
         block = s.get("block", "plain")
         if block not in want:
-            out.append(
-                Violation(
-                    "sentence-block", None, f"{s.get('id')}: unknown block {block}"
-                )
-            )
+            out.append(Violation("sentence-block", None, f"{s.get('id')}: unknown block {block}"))
             continue
         mapped = s.get("claims", [])
         if not mapped:
-            out.append(
-                Violation("sentence-unmapped", None, f"{s.get('id')}: no mapped claim")
-            )
+            out.append(Violation("sentence-unmapped", None, f"{s.get('id')}: no mapped claim"))
         for cid in mapped:
             c = by_id.get(cid)
             if c is None:
-                out.append(
-                    Violation("sentence-claim", cid, f"{s.get('id')}: unknown claim")
-                )
+                out.append(Violation("sentence-claim", cid, f"{s.get('id')}: unknown claim"))
             elif c["status"] != want[block]:
                 out.append(
                     Violation(
