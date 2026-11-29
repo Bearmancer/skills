@@ -381,6 +381,23 @@ def true_violations(claim, sources):
     return _check_status({**claim, "status": "true"}, sources, publish=False)
 
 
+def reopen_unmet(claims, sources):
+    """Reopen the true and untrue claims that no longer meet the gate's bar (ADR 0019).
+
+    A link recorded while judging another claim binds the shared sources, so an
+    earlier verdict can lose its second origin; its independence note goes too.
+    """
+    reopened = []
+    for claim in claims:
+        side = {"true": _supporting, "untrue": _contradicting}.get(claim["status"])
+        if side and not _meets_bar(side(claim, sources)):
+            claim["status"] = "open"
+            for ev in claim["evidence"]:
+                ev.pop("independence_rationale", None)
+            reopened.append(claim["id"])
+    return reopened
+
+
 def sync_rounds(claim, attempts):
     """Make rounds/paradigms_tried match attempts.jsonl, which is authoritative.
 

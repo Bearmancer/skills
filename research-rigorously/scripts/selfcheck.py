@@ -1750,6 +1750,45 @@ def _():
         assert verify._independent(ctx, claim, pairs, 2) is False
 
 
+def _settled_then_relinked(ctx):
+    claim = add_claim_with(
+        ctx,
+        "Verdict given before the link",
+        [("T2", "Alpha", "supports"), ("T2", "Beta", "supports")],
+        rounds=ctx.reg["max_rounds"],
+    )
+    claim["evidence"][0]["independence_rationale"] = "separate reporting"
+    claim["status"] = "true"
+    ids = [ev["source"] for ev in claim["evidence"]]
+    later = {"relations": [{"from": s, "to": "City clerk", "kind": "cites"} for s in ids]}
+    verify._record_relations(ctx, {"id": "c2"}, set(ids), later, 1)
+    return claim
+
+
+@check("independence.later-link-resettles", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        claim = _settled_then_relinked(ctx)
+        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nindependent: true\nrationale: "separate"\nrelations: []\n```')
+        d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={}), save=lambda: None)
+        verify.verify(ctx, d)
+        assert claim["status"] == "not-found", claim["status"]
+        found = ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc, publish=True)
+        assert not [v for v in found if v.severity == "error"], found
+
+
+@check("ceiling.later-link-unchecked", "new")
+def _():
+    from .phases import _settle_ask_budget
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        claim = _settled_then_relinked(ctx)
+        _settle_ask_budget(ctx, SimpleNamespace(state=SimpleNamespace(context={}), save=lambda: None))
+        assert claim["status"] == "unchecked", claim["status"]
+
+
 @check("rounds.one-owner", "new")
 def _():
     reg = registry.load()

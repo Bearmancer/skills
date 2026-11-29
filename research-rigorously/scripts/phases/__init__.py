@@ -32,10 +32,12 @@ def _settle_ask_budget(ctx, d):
 
     A claim that meets the ledger's own true rule keeps what it earned; every
     other open claim becomes `unchecked`, which asserts nothing about the
-    evidence (ADR 0037).
+    evidence (ADR 0037). A true or untrue claim that no longer meets the bar
+    counts as open.
     """
     sources = ctx.ledger.sources_by_id()
     attempts = ctx.ledger.attempts()
+    ledger.reopen_unmet(ctx.ledger.claims, sources)
     settled_true = settled_unchecked = 0
     for c in ctx.ledger.claims:
         ledger.sync_rounds(c, attempts)

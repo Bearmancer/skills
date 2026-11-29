@@ -537,6 +537,9 @@ def verify(ctx, d):
     while True:
         todo = [c["id"] for c in ctx.ledger.claims if c["status"] == "open"]
         if not todo:
+            # A later wave can record a link that undoes an earlier verdict.
+            todo = ledger.reopen_unmet(ctx.ledger.claims, ctx.ledger.sources_by_id())
+        if not todo:
             break
         fatal = []
         results, _size = driver.run_wave(
