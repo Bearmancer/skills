@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from . import render
+from . import footnotes, render
 
 ROOT = Path(__file__).resolve().parent.parent
 THEME_FILES = ("lesson.css", "shell.js")
@@ -137,16 +137,16 @@ def write_topic_index(
     subject = subject or read_course_subject(topic_dir)
     head_extra = f'<meta name="course-kind" content="{kind}">\n'
     if subject:
-        head_extra += f'<meta name="subject" content="{render.esc(subject)}">\n'
+        head_extra += f'<meta name="subject" content="{footnotes.esc(subject)}">\n'
     head_extra += render.record_meta(record, claims_doc or {"claims": []})
     write_text(topic_dir / "assets" / "course-index.js", _feed_js(_chapters(topic_dir)))
     rows = "".join(
-        f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{render.esc(href)}">{render.esc(name)}</a></td></tr>'
+        f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{footnotes.esc(href)}">{footnotes.esc(name)}</a></td></tr>'
         for n, name, href in _chapter_rows(topic_dir)
     )
     previous = index.read_text(encoding="utf-8") if index.exists() else ""
     extras = "".join(INDEX_EXTRAS.findall(previous))
-    body = f'<h1>{render.esc(title)}</h1>\n<table class="hub-table numbered"><tr><th>#</th><th>Title</th></tr>{rows}</table>{extras}'
+    body = f'<h1>{footnotes.esc(title)}</h1>\n<table class="hub-table numbered"><tr><th>#</th><th>Title</th></tr>{rows}</table>{extras}'
     page = render.page_shell(
         title,
         body,
@@ -333,11 +333,11 @@ def regenerate_index(site_root):
             key=lambda r: r["title"].casefold(),
         )
         table = "".join(
-            f'<tr><td>{n}</td><td><a href="{render.esc(r["href"])}">{render.esc(r["title"])}</a></td></tr>'
+            f'<tr><td>{n}</td><td><a href="{footnotes.esc(r["href"])}">{footnotes.esc(r["title"])}</a></td></tr>'
             for n, r in enumerate(items, 1)
         )
         sections.append(
-            f'<h2 class="subject-heading">{render.esc(subject)}</h2>\n'
+            f'<h2 class="subject-heading">{footnotes.esc(subject)}</h2>\n'
             f'<table class="hub-table numbered"><tr><th>#</th><th>Topic</th></tr>{table}</table>'
         )
     body = "<h1>Index</h1>\n" + "\n".join(sections)

@@ -1,4 +1,5 @@
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -10,6 +11,10 @@ INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
 PATH_TOKEN = re.compile(r"\"([^\"]+)\"|'([^']+)'|(\S+)")
 VARIANTS = ("supporting", "opposing", "primary", "other-language")
 MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
+MAX_CLAIM_WORDS = 45
+MAX_SOURCE_CHARS = 60000
+MAX_SOURCES_PER_ROUND = 6
+MIN_TEXT_CHARS = 200
 
 
 def find_inputs(prompt):
@@ -34,22 +39,23 @@ def host_of(url):
 
 
 def chunks(text, limit):
-    out = []
-    cur = ""
-    for para in re.split(r"\n\s*\n", text):
-        while len(para) > limit:
-            if cur:
-                out.append(cur)
-                cur = ""
-            out.append(para[:limit])
-            para = para[limit:]
-        if cur and len(cur) + len(para) + 2 > limit:
-            out.append(cur)
-            cur = ""
-        cur = f"{cur}\n\n{para}" if cur else para
-    if cur.strip():
-        out.append(cur)
-    return out or [text]
+    out = [""]
+    for line in text.splitlines(keepends=True):
+        if out[-1] and len(out[-1]) + len(line) > limit:
+            out.append("")
+        out[-1] += line
+    return out
+
+
+def pieces(ctx, row, text):
+    found = chunks(text, MAX_SOURCE_CHARS)
+    kept = found[: ctx.cfg.max_source_chunks]
+    if skipped := sum(map(len, found[len(kept) :])):
+        print(
+            f"{row['id']}: piece limit {ctx.cfg.max_source_chunks} skipped {skipped} of {len(text)} characters",
+            file=sys.stderr,
+        )
+    return kept
 
 
 def store_source(
@@ -125,8 +131,7 @@ def extract_claims(
         room = min(room, max_new)
     if room <= 0:
         return out
-    pieces = chunks(text, ctx.cfg.max_source_chars)[: ctx.cfg.max_source_chunks]
-    for i, piece in enumerate(pieces, 1):
+    for i, piece in enumerate(pieces(ctx, row, text), 1):
         if room <= 0:
             break
         try:
@@ -153,7 +158,7 @@ def extract_claims(
             locator = str(item.get("locator") or "").strip()
             if (
                 not claim_text
-                or len(claim_text.split()) > ctx.cfg.max_claim_words
+                or len(claim_text.split()) > MAX_CLAIM_WORDS
                 or not quote
                 or len(quote.split()) > MAX_QUOTE_WORDS
                 or not ctx.raw.contains(piece, quote)
@@ -224,7 +229,7 @@ def valid_drop_path(ctx, value):
 def take_sources(ctx, reply):
     kinds = set(source_kinds(ctx.reg))
     out = []
-    for src in (reply.get("sources") or [])[: ctx.cfg.max_sources_per_round]:
+    for src in (reply.get("sources") or [])[:MAX_SOURCES_PER_ROUND]:
         if not isinstance(src, dict):
             continue
         url = str(src.get("url") or "").strip()
@@ -269,7 +274,7 @@ def take_sources(ctx, reply):
                 path.unlink(missing_ok=True)
         text = text or str(src.get("text") or "")
         res = ctx.fetcher.read(url, ctx)
-        if not res.ok and len(text.strip()) >= ctx.cfg.min_text_chars:
+        if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS:
             res, kind = FetchResult(True, text, "agent"), "unknown"
         row = store_source(
             ctx,

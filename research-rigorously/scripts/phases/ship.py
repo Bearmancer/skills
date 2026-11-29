@@ -1,16 +1,14 @@
 import hashlib
-import http.client
 import json
 import re
 import shutil
-import urllib.error
-import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from .. import agents, footnotes, ledger, lesson, registry, site, workspace
+from .. import agents, footnotes, ledger, lesson, registry, site, urlaudit, workspace
 from ..driver import GateFailed, NeedsAgent, PhaseResult
-from ..publish import HOME_INDEX, PublishResult, rendered_files
+from ..fetch import http_fetch
+from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
 from . import common, write
 
 
@@ -19,20 +17,12 @@ def _rel(ctx, path):
 
 
 def default_live_fetch(url):
-    req = urllib.request.Request(
+    r = http_fetch(
         url,
-        headers={
-            "User-Agent": "research-rigorously-live-check/1",
-            "Cache-Control": "no-cache",
-        },
+        {"User-Agent": "research-rigorously-live-check/1", "Cache-Control": "no-cache"},
+        30,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return r.status, r.read()
-    except urllib.error.HTTPError as exc:
-        return exc.code, b""
-    except (OSError, ValueError, http.client.HTTPException):
-        return 0, b""
+    return r.status, r.body
 
 
 # One policy for publish and remove (ADR 0039): 12 attempts, 20 s apart.
@@ -331,8 +321,39 @@ def mcp_fetch_tools(reg):
     return out
 
 
+SAME_PAGE_PERCENT = 90
+
+
+def _same_page(old, new):
+    words, got = old.split(), new.split()
+    if len(words) < 5:
+        return bool(words) and f" {old} " in f" {new} "
+    runs = list(zip(*(words[i:] for i in range(5))))
+    seen = set(zip(*(got[i:] for i in range(5))))
+    return 100 * sum(run in seen for run in runs) >= SAME_PAGE_PERCENT * len(runs)
+
+
+def recheck_refusal(ctx, url, text):
+    if urlaudit.robot_check(text.encode()):
+        return "robot-check page"
+    rows = {s["id"]: s for s in ctx.ledger.sources if s["url"] == url}
+    flat = lambda t: ledger.normalize_text(ctx.raw.cue_stamp.sub(" ", t or ""))
+    new = flat(text)
+    if not any(_same_page(flat(ctx.raw.get(s.get("raw_path"))), new) for s in rows.values()):
+        return "page changed since it was read"
+    if not all(
+        ctx.raw.contains(text, ev["quote"])
+        for c in ctx.ledger.claims
+        if c["status"] in write.PUBLISHABLE
+        for ev in c["evidence"]
+        if ev["source"] in rows
+    ):
+        return "quoted words are missing"
+    return None
+
+
 def recheck_url(ctx, url):
-    """A blocked cited URL's second chance: every non-MCP route, then one MCP ask.
+    """A blocked cited URL's second chance: the non-MCP ladder, then one MCP ask.
 
     Returns (ok, routes) where routes records what was tried.
     """
@@ -341,10 +362,14 @@ def recheck_url(ctx, url):
     if ctx.fetcher is not None:
         try:
             result = ctx.fetcher.read_url(url, ctx, allow_mcp=False)
+        except NeedsAgent:
+            raise
         except Exception as exc:  # noqa: BLE001 - a vendor failure is a failed route, not a crash
             result = None
             routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
         if result is not None:
+            if result.ok and (why := recheck_refusal(ctx, url, result.text)):
+                result.ok, result.error = False, why
             routes.append(
                 {
                     "route": "ladder-nonmcp",
@@ -372,21 +397,20 @@ def recheck_url(ctx, url):
         except agents.Unanswerable as exc:
             routes.append({"route": "mcp", "status": "error", "code": f"unanswerable: {exc.reason}"})
             data = None
-        if data is not None and data.get("ok") and dest.exists() and dest.read_text(
-            encoding="utf-8", errors="replace"
-        ).strip():
-            dest.unlink(missing_ok=True)
+        text = (
+            dest.read_text(encoding="utf-8", errors="replace")
+            if data is not None and data.get("ok") and dest.exists()
+            else ""
+        )
+        dest.unlink(missing_ok=True)
+        why = recheck_refusal(ctx, url, text) if text.strip() else None
+        if text.strip() and not why:
             routes.append({"route": "mcp", "status": "ok", "tools": tools})
             return True, routes
-        dest.unlink(missing_ok=True)
         if data is not None:
+            code = why or (data.get("error") or {}).get("code") or "ok: false"
             routes.append(
-                {
-                    "route": "mcp",
-                    "status": "error",
-                    "code": str((data.get("error") or {}).get("code") or "ok: false"),
-                    "tools": tools,
-                }
+                {"route": "mcp", "status": "error", "code": str(code), "tools": tools}
             )
     return False, routes
 
@@ -405,8 +429,6 @@ def record_link_failure(ctx, url, routes):
 
 
 def audit_problems(ctx):
-    if not ctx.cfg.url_audit:
-        return [], "off"
     if ctx.audit_urls is None:
         return [], "skipped: no auditor configured"
     by_id = ctx.ledger.sources_by_id()
@@ -554,8 +576,26 @@ def _stamp_date(root, paths, stamp):
             site.write_text(path, new)
 
 
+def _subject(ctx, sha):
+    return ctx.publisher.git(ctx.main_root, "log", "-1", "--format=%s", sha)
+
+
+def _own_commit(ctx, message):
+    """The newest commit whose subject is this run's publish message, or None."""
+    rows = ctx.publisher.git(
+        ctx.main_root, "log", "--fixed-strings", f"--grep={message}", "--format=%H %s"
+    )
+    pairs = (row.partition(" ") for row in rows.splitlines())
+    return next((sha for sha, _, subject in pairs if subject == message), None)
+
+
 def publish(ctx, d):
     d.state.context["record"] = build_record(ctx, d)
+    message = f"Publish {d.state.mode} {ctx.topic} ({d.state.run_id})"
+    head = ctx.publisher.head()
+    if _subject(ctx, head) == message:
+        parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{head}^")
+        ctx.publisher.recover(own=(head, parent))
     d.save()
     staged = rendered_files(ctx.layout.site)
     # The home index is rebuilt from the clone: a render dir holds only this
@@ -570,11 +610,12 @@ def publish(ctx, d):
         # stale files, stamp the publish time on the committed pages, rebuild the
         # home index from the whole clone.
         deleted.extend(_prune_topic(ctx, {*pages, *HOME_INDEX}))
-        _stamp_date(ctx.main_root, pages, ctx.stamp())
+        stamp = d.state.context.setdefault("publish_stamp", ctx.stamp())
+        d.save()
+        _stamp_date(ctx.main_root, pages, stamp)
         site.regenerate_index(ctx.main_root)
         return deleted
 
-    message = f"Publish {d.state.mode} {ctx.topic} ({d.state.run_id})"
     result = ctx.publisher.publish(
         pages,
         ctx.layout.site,
@@ -582,6 +623,17 @@ def publish(ctx, d):
         generated=HOME_INDEX,
         after=after,
     )
+    if not result.sha:
+        raise PublishError("publish returned no commit id; the run is not marked published")
+    if result.sha == result.base:
+        # Nothing new to commit: an earlier attempt made this run's commit, maybe
+        # under later commits by others, which are never taken for it.
+        own = _own_commit(ctx, message)
+        if own is None:
+            raise PublishError(f"no {message!r} commit is on main; the run is not marked published")
+        parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{own}^")
+        result = result._replace(sha=own, base=parent)
+        deleted[:] = ctx.publisher.deleted_in(own)
     d.state.context["published"] = result._asdict()
     d.state.context["published_deleted"] = deleted
     d.write_record(status="published")
@@ -605,6 +657,8 @@ def live_check(ctx, d):
                 "the publish was reverted on main; a resume cannot re-publish, start a new run"
             ],
         )
+    if d.state.context.get("undo_problems"):
+        _undo(ctx, d)
     fetch = ctx.live_fetch or default_live_fetch
     base = ctx.cfg.site_url.rstrip("/")
     names = rendered_files(ctx.layout.site)
@@ -621,11 +675,22 @@ def live_check(ctx, d):
         return PhaseResult(
             data={"checked": names, "removed": removed, "attempts": attempts}
         )
+    d.state.context["undo_problems"] = problems
+    d.save()
+    _undo(ctx, d)
+
+
+def _undo(ctx, d):
     published = (
         PublishResult(**d.state.context["published"])
         if d.state.context.get("published")
         else PublishResult()
     )
-    ctx.publisher.revert(published)
+    problems = d.state.context["undo_problems"]
+    if not ctx.publisher.revert(published).sha:
+        raise GateFailed(
+            "live-check",
+            [*problems, "nothing was reverted: no publish commit is recorded; check main by hand"],
+        )
     d.state.context["reverted"] = True
     raise GateFailed("live-check", [*problems, "the publish was reverted on main"])

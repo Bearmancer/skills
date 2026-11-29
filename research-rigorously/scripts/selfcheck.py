@@ -13,7 +13,6 @@ import copy
 import io
 import json
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -39,7 +38,6 @@ from . import (
     remove,
     render,
     site,
-    switch_api_key,
     urlaudit,
     workspace,
 )
@@ -692,33 +690,6 @@ def _():
     assert _infer(None, d).mode == "learn"
 
 
-@check("robust.notify-hook", "old-ADAPT")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        assert cli.notify("hi", env={}) is False
-        out = tmp / "out.txt"
-        script = tmp / "n.py"
-        script.write_text(
-            f"import sys; from pathlib import Path; Path({str(out)!r}).write_text(sys.argv[1])",
-            encoding="utf-8",
-        )
-        command = f"{_short(sys.executable)} {_short(script)}"
-        assert cli.notify("run failed", env={"RESEARCH_RIGOROUSLY_NOTIFY": command}) is True
-        assert out.read_text(encoding="utf-8") == "run failed"
-
-
-def _short(path):
-    path = str(path)
-    if sys.platform != "win32":
-        return shlex.quote(path)
-    import ctypes
-
-    buf = ctypes.create_unicode_buffer(1024)
-    ctypes.windll.kernel32.GetShortPathNameW(path, buf, len(buf))
-    return buf.value or path
-
-
 @check("robust.input-hardening", "old-KEEP")
 def _():
     import argparse
@@ -999,11 +970,11 @@ def _():
         env.write_text("ACCT1_TAVILY_API_KEY=secretvalue123\nBAREKEYNOEQUALS\n", encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            dotenv = switch_api_key.get_dotenv_map(env)
+            dotenv = keys.get_dotenv_map(env)
         warning = err.getvalue()
         assert str(env) in warning and "1 line" in warning, warning
         assert "BAREKEYNOEQUALS" not in warning and "secretvalue123" not in warning
-        assert switch_api_key.get_pool(dotenv, "tavily")
+        assert keys.get_pool(dotenv, "tavily")
 
 
 # ---------------------------------------------------------------- keys (4 new)
@@ -1039,9 +1010,9 @@ def _():
         for i in range(30):
             assert km.on_failure("tavily", status=None, code=None, url=f"https://x.test/{i}") == keys.NEXT_SURFACE
         assert km.generation("tavily") == 0 and not km.switches
-        assert not __import__("scripts.keystate", fromlist=["KeyState"]).KeyState(
-            Path(tmp) / "keystate.json"
-        ).data["keys"].get("tavily")
+        assert not keys.KeyState(Path(tmp) / "keystate.json").data["keys"].get(
+            "tavily"
+        )
 
 
 @check("keys.unknown-rotation-24h", "new")
@@ -1060,9 +1031,7 @@ def _():
         entry = data["keys"]["exa"]["fp1"]
         assert entry["reset"] == "unknown", entry
         stamp = datetime.strptime(entry["exhausted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-        from .keystate import reset_at
-
-        assert reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
+        assert keys.reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
         assert fail("https://x.test/3") == keys.RETRY
         assert km.generation("exa") == 1
         fail("https://x.test/3")
@@ -1082,12 +1051,10 @@ def _():
 
 @check("keys.mark-without-stamp-is-available", "new")
 def _():
-    from .keystate import KeyState
-
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "keystate.json"
         path.write_text(json.dumps({"keys": {"exa": {"fp1": {"reset": "unknown"}}}}), encoding="utf-8")
-        assert KeyState(path).is_available("exa", "fp1")
+        assert keys.KeyState(path).is_available("exa", "fp1")
 
 
 @check("keys.guard-pools-survives-mark-without-stamp", "new")
@@ -1557,6 +1524,55 @@ def _():
     assert not (clone / "topic-c/lessons/02-ch2-b.html").exists()
 
 
+def _published_run(tmp):
+    clone, remote = setup_clone(tmp)
+    ctx, d = make_ctx(tmp, clone)
+    ctx.publisher = publishing.GitPublisher(clone, state_root=tmp / "state")
+    page = ctx.site_root / "topic-c/index.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("<html><body>c</body></html>", encoding="utf-8")
+    ship.publish(ctx, d)
+    ctx.live_fetch, ctx.sleep = lambda url: (500, b""), lambda _s: None
+    return clone, remote, ctx, d
+
+
+@check("publish.resume-reverts-own-commit", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        clone, remote, ctx, d = _published_run(Path(tmp))
+        own = d.state.context.pop("published")["sha"]  # the run died before it saved
+        (clone / "other.txt").write_text("keep", encoding="utf-8")
+        git(clone, "add", "other.txt")
+        git(clone, "commit", "-q", "-m", "another commit on top")
+        git(clone, "push", "-q")
+        ship.publish(ctx, d)
+        assert d.state.context["published"]["sha"] == own, d.state.context["published"]
+        assert raises(driver.GateFailed, lambda: ship.live_check(ctx, d))
+        files = git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+        assert "topic-c/index.html" not in files and "other.txt" in files, files
+        assert d.state.context["reverted"]
+
+
+@check("publish.recover-keeps-other-branch", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        clone, _remote = setup_clone(Path(tmp))
+        git(clone, "checkout", "-q", "-b", "side")
+        git(clone, "commit", "-q", "--allow-empty", "-m", "side work")
+        head, parent = git(clone, "rev-parse", "HEAD"), git(clone, "rev-parse", "HEAD^")
+        pub = publishing.GitPublisher(clone, state_root=Path(tmp) / "state")
+        assert raises(publishing.PublishError, lambda: pub.recover(own=(head, parent)))
+        assert git(clone, "rev-parse", "side") == head and not pub.pending_path.exists()
+
+
+@check("publish.empty-undo-not-reverted", "new")
+def _():
+    ctx = SimpleNamespace(publisher=SimpleNamespace(revert=lambda result: publishing.PublishResult()))
+    d = SimpleNamespace(state=SimpleNamespace(context={"undo_problems": ["index.html: HTTP 500"]}))
+    assert raises(driver.GateFailed, lambda: ship._undo(ctx, d))
+    assert "reverted" not in d.state.context, d.state.context
+
+
 # ---------------------------------------------------------------- misc new
 
 
@@ -1569,7 +1585,7 @@ def _():
         return 200, b'{"account": {"plan_usage": 12, "plan_limit": 1000}}'
 
     dotenv = {"ACCT1_TAVILY_API_KEY": "secretkeyvalue123456"}
-    rows = switch_api_key.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
+    rows = keys.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
     text = "\n".join(rows)
     assert "12/1000 credits" in text and "ACCT1" in text
     assert "secretkeyvalue123456" not in text
@@ -1783,6 +1799,45 @@ def _():
         assert verify._independent(ctx, claim, pairs, 2) is False
 
 
+def _settled_then_relinked(ctx):
+    claim = add_claim_with(
+        ctx,
+        "Verdict given before the link",
+        [("T2", "Alpha", "supports"), ("T2", "Beta", "supports")],
+        rounds=ctx.reg["max_rounds"],
+    )
+    claim["evidence"][0]["independence_rationale"] = "separate reporting"
+    claim["status"] = "true"
+    ids = [ev["source"] for ev in claim["evidence"]]
+    later = {"relations": [{"from": s, "to": "City clerk", "kind": "cites"} for s in ids]}
+    verify._record_relations(ctx, {"id": "c2"}, set(ids), later, 1)
+    return claim
+
+
+@check("independence.later-link-resettles", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        claim = _settled_then_relinked(ctx)
+        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nindependent: true\nrationale: "separate"\nrelations: []\n```')
+        d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={}), save=lambda: None)
+        verify.verify(ctx, d)
+        assert claim["status"] == "not-found", claim["status"]
+        found = ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc, publish=True)
+        assert not [v for v in found if v.severity == "error"], found
+
+
+@check("ceiling.later-link-unchecked", "new")
+def _():
+    from .phases import _settle_ask_budget
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        claim = _settled_then_relinked(ctx)
+        _settle_ask_budget(ctx, SimpleNamespace(state=SimpleNamespace(context={}), save=lambda: None))
+        assert claim["status"] == "unchecked", claim["status"]
+
+
 @check("rounds.one-owner", "new")
 def _():
     reg = registry.load()
@@ -1824,6 +1879,9 @@ def _audit_ctx(tmp, fetcher_result, reply):
     ctx.drop_dir.mkdir(parents=True, exist_ok=True)
     claim = add_claim_with(ctx, "Cited claim", [("T2", "Paper", "supports")])
     claim["status"] = "true"
+    ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
+    row = ctx.ledger.sources[0]
+    row["raw_path"], _ = ctx.raw.put(row["id"], "page text long enough quote 1")
     ctx.audit_urls = lambda urls: [
         SimpleNamespace(ok=False, flag="BROKEN", url=urls[0], code=0)
     ]
@@ -1857,7 +1915,7 @@ def _():
         tmp = Path(tmp)
         ctx = _audit_ctx(
             tmp,
-            fetch.FetchResult(True, "page text long enough", "tavily.extract"),
+            fetch.FetchResult(True, "page text long enough quote 1", "tavily.extract"),
             "```yaml\nok: false\n```",
         )
         problems, _ = ship.audit_problems(ctx)
@@ -1918,10 +1976,10 @@ def _():
             return 200, json.dumps({"data": {"current": {"monthlyUsageUsd": 7.079914212226868e-07}, "limits": {"maxMonthlyUsageUsd": 300}}}).encode()
         return 403, b"forbidden"
 
-    assert "1649/5000 credits used" in switch_api_key.usage_text("zenrows", "k", get)
-    assert "$0.00 used / $300.00" in switch_api_key.usage_text("apify", "k", get)
-    assert "token lacks" in switch_api_key.usage_text("brightdata", "k", get)
-    assert "no documented usage endpoint" in switch_api_key.usage_text("tinyfish", "k", get)
+    assert "1649/5000 credits used" in keys.usage_text("zenrows", "k", get)
+    assert "$0.00 used / $300.00" in keys.usage_text("apify", "k", get)
+    assert "token lacks" in keys.usage_text("brightdata", "k", get)
+    assert "no documented usage endpoint" in keys.usage_text("tinyfish", "k", get)
 
 
 @check("keys.firecrawl", "new")
@@ -1942,14 +2000,14 @@ def _():
         assert "credit-usage" in url
         return 200, json.dumps({"data": {"remainingCredits": 940, "planCredits": 1000}}).encode()
 
-    text = switch_api_key.usage_text("firecrawl", "fcsecretvalue123", get)
+    text = keys.usage_text("firecrawl", "fcsecretvalue123", get)
     assert "940 credits left" in text and "1000 plan" in text, text
     assert "fcsecretvalue123" not in text
 
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "Firecrawl.env").write_text("FIRECRAWL_API_KEY=fcsecretvalue123\n", encoding="utf-8")
-        dotenv = switch_api_key.get_dotenv_map(Path(tmp))
-        pool = switch_api_key.get_pool(dotenv, "firecrawl")
+        dotenv = keys.get_dotenv_map(Path(tmp))
+        pool = keys.get_pool(dotenv, "firecrawl")
         assert pool and "fcsecretvalue123" in pool.values(), pool
 
 
@@ -1967,11 +2025,11 @@ def _():
         tmp = Path(tmp)
         (tmp / "Tavily.env").write_text("A_TAVILY_API_KEY=secret123\n", encoding="utf-8")
         (tmp / "GitHub.env").write_text("GITHUB_TOKEN=other\n", encoding="utf-8")
-        files = switch_api_key.env_files(tmp)
+        files = keys.env_files(tmp)
         assert [f.name for f, _ in files] == ["Tavily.env"], files
-        env = switch_api_key.get_dotenv_map(tmp)
+        env = keys.get_dotenv_map(tmp)
         assert "GITHUB_TOKEN" not in env
-        assert switch_api_key.get_pool(env, "tavily")
+        assert keys.get_pool(env, "tavily")
 
 
 @check("mech.local-tools", "new")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import site, workspace
 from .phases.ship import default_live_fetch, live_check_until
-from .publish import HOME_INDEX, GitPublisher, PublishError
+from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult
 
 SINGLE_REMOVE_MODES = ("answer", "rules", "recommend")
 INDEX_PATHS = HOME_INDEX
@@ -80,11 +80,27 @@ def main(
 ):
     site_root = Path(site_root)
     layout = workspace.Layout(state_root, topic)
+    message = f"Remove {topic}"
+    marker = layout.state_root / f"{topic}.removing"
+    publisher = (
+        GitPublisher(site_root, state_root=state_root)
+        if (site_root / ".git").exists()
+        else None
+    )
+    if publisher and not dry_run:
+        try:
+            publisher.recover()
+        except (PublishError, OSError) as exc:
+            print(f"error: publish failed: {exc}")
+            return 1
     removal = resolve_footprint(site_root, topic)
-    rels = [p.relative_to(site_root).as_posix() for p in removal]
-    skip = site_root / topic
-    hits = find_references(site_root, topic, removal, skip_root=skip)
-    if not removal:
+    sha = marker.read_text(encoding="utf-8").strip() if marker.is_file() and not removal else None
+    if sha:
+        rels, hits = publisher.deleted_in(sha), []
+    else:
+        rels = [p.relative_to(site_root).as_posix() for p in removal]
+        hits = find_references(site_root, topic, removal, skip_root=site_root / topic)
+    if not rels:
         print(f"error: no published footprint for topic {topic!r}; nothing to remove")
         return 1
     if dry_run:
@@ -118,13 +134,23 @@ def main(
         for rel in rels:
             (site_root / rel).unlink(missing_ok=True)
         shutil.rmtree(site_root / topic, ignore_errors=True)
-        shutil.rmtree(layout.root, ignore_errors=True)
         site.regenerate_index(site_root)
 
     targets = sorted(set(rels) | set(INDEX_PATHS))
-    publisher = GitPublisher(site_root, state_root=state_root)
+    publisher = publisher or GitPublisher(site_root, state_root=state_root)
     try:
-        result = publisher.remove(targets, f"Remove {topic}", change)
+        if sha:
+            result = PublishResult(
+                sha=sha,
+                base=publisher.git(site_root, "rev-parse", f"{sha}^"),
+                branch=publisher.pages_branch,
+                pushed=True,
+            )
+        else:
+            result = publisher.remove(targets, message, change)
+            if result.sha != result.base:
+                marker.parent.mkdir(parents=True, exist_ok=True)
+                marker.write_text(result.sha, encoding="utf-8")
     except (PublishError, OSError) as exc:
         print(f"error: publish failed: {exc}")
         return 1
@@ -153,9 +179,16 @@ def main(
         print(f"live check: FAILED after {attempts} attempt(s):")
         for problem in problems:
             print(f"  {problem}")
-        publisher.revert(result)
+        try:
+            publisher.revert(result)
+        except (PublishError, OSError) as exc:
+            print(f"error: the undo failed: {exc}\nrun rr remove again to retry it")
+            return 1
+        marker.unlink(missing_ok=True)
         print(f"the publish was reverted on {publisher.pages_branch}")
         return 1
+    shutil.rmtree(layout.root, ignore_errors=True)
+    marker.unlink(missing_ok=True)
     print(
         f"live check: {len(rels)} removed URL(s) 404, "
         f"{len(generated)} generated file(s) match ({attempts} attempt(s))"

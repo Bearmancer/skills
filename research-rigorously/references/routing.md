@@ -60,19 +60,21 @@ Every step exhausted: the URL is blocked; never guess its content.
 The active key is the User-scope env var; `rr keys` rotates it. A running shell keeps the old value, so run
 every CLI route with its key refreshed: `$env:<VAR> = [Environment]::GetEnvironmentVariable('<VAR>', 'User'); <cli ...>`.
 POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only
-when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach.
+when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation
+reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the
+rotated-out key keeps failing on that route and the ask falls back.
 
 | Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |
 |---|---|---|---|---|---|---|
 | direct | `-` | `-` | - | - | keyless (no rotation) | yes |
-| tavily | `TAVILY_API_KEY` | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is broken on this host and stays the fallback | `TAVILY_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| exa | `EXA_API_KEY` | `exa` | `x-api-key: <key>` | MCP tools read EXA_API_KEY from the host config; the POST scripts are the fallback | `EXA_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| scrapegraph | `SGAI_API_KEY` | `scrapegraph` | `SGAI-APIKEY: <key>` | SGAI_API_KEY (just-scrape); debug with SGAI_DEBUG=1, history with `just-scrape history scrape --json` | `SGAI_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| firecrawl | `FIRECRAWL_API_KEY` | `firecrawl` | `Authorization: Bearer <key>` | MCP tools read FIRECRAWL_API_KEY from the host config; the firecrawl CLI is the fallback (`firecrawl --status` reports auth and credits) | `FIRECRAWL_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| apify | `APIFY_TOKEN` | `apify` | `Authorization: Bearer <key>` | APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`) | `APIFY_TOKEN` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| zenrows | `ZENROWS_API_KEY` | `zenrows` | - | MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`) | `ZENROWS_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| tinyfish | `TINYFISH_API_KEY` | `tinyfish` | - | TINYFISH_API_KEY (overrides a key saved with `tinyfish auth set`); check `tinyfish auth status` | `TINYFISH_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
-| brightdata | `BRIGHTDATA_API_KEY` | `brightdata` | - | BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker` | `BRIGHTDATA_API_KEY` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch) | yes |
+| tavily | `TAVILY_API_KEY` | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is broken on this host and stays the fallback | `TAVILY_API_KEY` env reference | yes |
+| exa | `EXA_API_KEY` | `exa` | `x-api-key: <key>` | MCP tools read EXA_API_KEY from the host config; the POST scripts are the fallback | `EXA_API_KEY` env reference | yes |
+| scrapegraph | `SGAI_API_KEY` | `scrapegraph` | `SGAI-APIKEY: <key>` | SGAI_API_KEY (just-scrape); debug with SGAI_DEBUG=1, history with `just-scrape history scrape --json` | `SGAI_API_KEY` env reference | yes |
+| firecrawl | `FIRECRAWL_API_KEY` | `firecrawl` | `Authorization: Bearer <key>` | MCP tools read FIRECRAWL_API_KEY from the host config; the firecrawl CLI is the fallback (`firecrawl --status` reports auth and credits) | `FIRECRAWL_API_KEY` env reference | yes |
+| apify | `APIFY_TOKEN` | `apify` | `Authorization: Bearer <key>` | APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`) | `APIFY_TOKEN` env reference | yes |
+| zenrows | `ZENROWS_API_KEY` | `zenrows` | - | MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`) | `ZENROWS_API_KEY` env reference | yes |
+| tinyfish | `TINYFISH_API_KEY` | `tinyfish` | - | TINYFISH_API_KEY (overrides a key saved with `tinyfish auth set`); check `tinyfish auth status` | `TINYFISH_API_KEY` env reference | yes |
+| brightdata | `BRIGHTDATA_API_KEY` | `brightdata` | - | BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker` | `BRIGHTDATA_API_KEY` env reference | yes |
 | microsoft-learn | `-` | `-` | - | - | keyless (no rotation) | yes |
 | fetch | `-` | `-` | - | - | keyless (no rotation) | yes |
 | openalex | `-` | `-` | - | - | keyless (no rotation) | yes |

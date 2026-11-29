@@ -7,6 +7,7 @@ from . import common, discover
 
 CREDIBLE = ledger.CREDIBLE_TIERS
 ROUND_FAILURE_LIMIT = 3
+MIN_ROUNDS_TRUE = 2
 INDEPENDENCE_KINDS = (
     "cites",
     "relays",
@@ -70,9 +71,7 @@ def _numeric_tokens(text):
 
 def _add_evidence(ctx, claim, row, text, step):
     added = 0
-    for i, piece in enumerate(
-        common.chunks(text, ctx.cfg.max_source_chars)[: ctx.cfg.max_source_chunks], 1
-    ):
+    for i, piece in enumerate(common.pieces(ctx, row, text), 1):
         payload = f"claim: {claim['text']}\nsource: {row['url']}\n{agents.source_block(piece)}"
         try:
             data = agents.call(
@@ -146,19 +145,6 @@ def _why(relations):
     return "; ".join(f"{rel['from']} {rel['kind']} {rel['to']}" for rel in relations)
 
 
-def _separate(pairs, relations):
-    chain = {ev["source"]: ev["source"] for ev, _ in pairs}
-    for rel in _conflicts(relations):
-        old, new = chain[rel["from"]], chain[rel["to"]]
-        chain = {k: new if v == old else v for k, v in chain.items()}
-    keys = [
-        (chain[ev["source"]], src["publisher"].strip().lower())
-        for ev, src in pairs
-        if src["tier"] in CREDIBLE
-    ]
-    return any(a[0] != b[0] and a[1] != b[1] for a in keys for b in keys)
-
-
 def _log_independence(ctx, claim, reason):
     with ctx.ledger.lock:
         claim.setdefault("reply_flags", []).append(
@@ -166,28 +152,42 @@ def _log_independence(ctx, claim, reason):
         )
 
 
+def _cite(ctx, source, to):
+    with ctx.ledger.lock:
+        cites = source.setdefault("cites", [])
+        if to not in cites:
+            cites.append(to)
+
+
+def _cite_recorded(ctx):
+    """Copy every recorded blocking relation onto its source, where chains are counted."""
+    sources = ctx.ledger.sources_by_id()
+    for rel in _conflicts(ctx.ledger.sources_doc.get("relations") or []):
+        if rel.get("from") in sources:
+            _cite(ctx, sources[rel["from"]], rel["to"])
+
+
 def _record_relations(ctx, claim, allowed, data, n):
     """Persist the relations the verifier states, in the sources ledger (ADR 0019)."""
     rows = ctx.ledger.sources_doc.setdefault("relations", [])
     seen = {(rel.get("from"), rel.get("to"), rel.get("kind")) for rel in rows}
+    sources = ctx.ledger.sources_by_id()
     for item in data.get("relations") or []:
         if not isinstance(item, dict):
             continue
         frm = str(item.get("from") or "")
-        to = str(item.get("to") or "")
+        to = " ".join(str(item.get("to") or "").split())
         kind = str(item.get("kind") or "")
-        if (
-            frm not in allowed
-            or to not in allowed
-            or frm == to
-            or kind not in INDEPENDENCE_KINDS
-            or (frm, to, kind) in seen
-        ):
+        if frm not in allowed or not to or frm == to or kind not in INDEPENDENCE_KINDS:
             continue
-        seen.add((frm, to, kind))
-        rows.append(
-            {"from": frm, "to": to, "kind": kind, "claim": claim["id"], "round": n}
-        )
+        if to in allowed and (frm, to, kind) not in seen:
+            seen.add((frm, to, kind))
+            rows.append(
+                {"from": frm, "to": to, "kind": kind, "claim": claim["id"], "round": n}
+            )
+        if kind in BLOCKING_RELATIONS:
+            _cite(ctx, sources[frm], to)
+    _cite_recorded(ctx)
 
 
 def _relation_lines(ctx, allowed):
@@ -207,6 +207,9 @@ def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
     payload = (
         f"claim: {claim['text']}\nsupporting T1/T2 evidence from distinct publishers:\n{_evidence_rows(claim, sources, credible)}\n"
         f"recorded relations among these sources:\n{listed or '- none recorded'}\n"
+        "Sources that share one origin count once, also when the origin is not listed here: "
+        "name it in `relations` (`from`: each of those sources, `to`: the origin's name, the same text each time). "
+        "`independent` is true when two or more separate origins remain.\n"
     )
     data = agents.call(
         ctx.runner,
@@ -223,12 +226,9 @@ def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
 def _independent(ctx, claim, pairs, n):
     if not pairs:
         return False
+    _cite_recorded(ctx)
     allowed = {ev["source"] for ev, _ in pairs}
     conflicts = _conflicts(_relations(ctx, allowed))
-    publishers = {src["publisher"].strip().lower() for _, src in pairs}
-    if len(pairs) >= 2 and len(publishers) < 2:
-        _log_independence(ctx, claim, "same publisher")
-        return False
     t1 = [(ev, src) for ev, src in pairs if src["tier"] == "T1"]
     if t1:
         # The T1 row decides the status. Any credible T2 pair is still asked so
@@ -250,14 +250,17 @@ def _independent(ctx, claim, pairs, n):
         if conflicts:
             _log_independence(ctx, claim, "ignored; T1 row decides")
         return True
+    if len(pairs) >= 2 and len({src["publisher"].strip().lower() for _, src in pairs}) < 2:
+        _log_independence(ctx, claim, "same publisher")
+        return False
     credible = [(ev, src) for ev, src in pairs if src["tier"] in CREDIBLE]
     if len({src["publisher"].strip().lower() for _, src in credible}) < 2:
         if conflicts:
             _log_independence(ctx, claim, _why(conflicts))
         return False
     if ledger.meets_bar(pairs):
-        if _separate(pairs, conflicts):
-            return True
+        return True
+    if conflicts and any(ev.get("independence_rationale") for ev, _ in credible):
         _log_independence(ctx, claim, _why(conflicts))
         return False
     signature = sorted(ev["source"] for ev, _ in credible)
@@ -267,9 +270,10 @@ def _independent(ctx, claim, pairs, n):
             _log_independence(ctx, claim, _why(conflicts))
         return False
     rationale = " ".join(str(data.get("rationale") or "").split())
-    late = _conflicts(_relations(ctx, allowed))
-    if not _separate(pairs, late):
-        _log_independence(ctx, claim, _why(late))
+    # A recorded link, or an origin the reply names, overrides "independent" (ADR 0019).
+    if ledger.origin_count(pairs) < 2:
+        late = _conflicts(_relations(ctx, allowed))
+        _log_independence(ctx, claim, _why(late) or "sources share one origin")
         return False
     if data["independent"] is True and rationale:
         with ctx.ledger.lock:
@@ -286,6 +290,7 @@ def _positions(ctx, claim, n):
         if ev["source"] in sources
         and sources[ev["source"]]["tier"] in CREDIBLE
         and sources[ev["source"]]["status"] == "read"
+        and not ledger.lead_only(sources[ev["source"]]["url"])
     ]
     allowed = {ev["source"] for ev, _ in pairs}
     payload = f"claim: {claim['text']}\ncredible supporting and contradicting evidence:\n{_evidence_rows(claim, sources, pairs)}\n"
@@ -347,7 +352,7 @@ def settle(ctx, cid, n):
             return "interpretive"
         return None
     if _independent(ctx, claim, sup, n):
-        if n >= ctx.cfg.min_rounds_true or last:
+        if n >= MIN_ROUNDS_TRUE or last:
             return "true"
     elif _independent(ctx, claim, con, n):
         return "untrue"
@@ -532,12 +537,15 @@ def verify(ctx, d):
     while True:
         todo = [c["id"] for c in ctx.ledger.claims if c["status"] == "open"]
         if not todo:
+            # A later wave can record a link that undoes an earlier verdict.
+            todo = ledger.reopen_unmet(ctx.ledger.claims, ctx.ledger.sources_by_id())
+        if not todo:
             break
         fatal = []
         results, _size = driver.run_wave(
             {cid: cid for cid in todo},
             lambda cid, fatal=fatal: _guarded_round(ctx, cid, fatal),
-            timeout=ctx.cfg.wave_timeout,
+            timeout=driver.WAVE_TIMEOUT,
         )
         for exc in fatal:
             raise exc

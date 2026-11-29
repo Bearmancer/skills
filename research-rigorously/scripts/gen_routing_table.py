@@ -94,7 +94,9 @@ def render(reg):
         "The active key is the User-scope env var; `rr keys` rotates it. A running shell keeps the old value, so run",
         "every CLI route with its key refreshed: `$env:<VAR> = [Environment]::GetEnvironmentVariable('<VAR>', 'User'); <cli ...>`.",
         "POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only",
-        "when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach.",
+        "when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation",
+        "reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the",
+        "rotated-out key keeps failing on that route and the ask falls back.",
         "",
         "| Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |",
         "|---|---|---|---|---|---|---|",
@@ -114,7 +116,7 @@ def render(reg):
         elif mcp.get("keyless"):
             mcp_col = "keyless (no rotation)"
         elif mcp.get("env"):
-            mcp_col = f"`{mcp['env']}` env reference (a rotation reaches the MCP only after OpenCode restarts; the server reads the var at launch)"
+            mcp_col = f"`{mcp['env']}` env reference"
         else:
             mcp_col = "literal key (rotation cannot reach it)"
         lines.append(

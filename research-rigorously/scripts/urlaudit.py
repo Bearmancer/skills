@@ -8,17 +8,17 @@ returns the page; BGG answers 403 to bots, so its links need that second surface
 """
 
 import argparse
-import http.client
 import re
 import sys
 import time
 import urllib.error
-import urllib.request
+import urllib.request  # noqa: F401 - selfcheck patches urlopen through urlaudit.urllib
 from collections import namedtuple
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import urlparse
 
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+from .fetch import UA, http_fetch
+
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`|]+")
 SOFT_404 = re.compile(
     rb"page not found|404 not found|doesn.t exist|no longer available", re.IGNORECASE
@@ -28,6 +28,15 @@ PLACEHOLDER = re.compile(
 )
 JS_SHELL = re.compile(
     rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.IGNORECASE
+)
+ROBOT_CHECK = re.compile(
+    rb"just a moment\.\.\.|checking your browser|verify(?:ing)? (?:that )?you(?: are|.{1,8}re) (?:a )?human|are you a (?:robot|human)"
+    rb"|you.{1,10} not a (?:robot|bot)\b|robot (?:check|or human)|unusual traffic from your|complete the security check"
+    rb"|attention required! \| cloudflare|pardon our interruption|access to this page has been denied",
+    re.IGNORECASE,
+)
+HIDDEN = re.compile(
+    rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL | re.IGNORECASE
 )
 BLOCKED_CODES = (401, 403, 429, 503)
 MAX_BODY = 300_000
@@ -47,24 +56,24 @@ RETRY_WAITS = (1.0, 3.0)
 
 
 def default_fetch(url, timeout=20.0, sleep=time.sleep):
-    req = urllib.request.Request(
-        quote(url, safe=":/?#[]@!$&'()*+,;=%~"),
-        headers={"User-Agent": UA, "Accept": "text/html,*/*"},
+    r = http_fetch(
+        url,
+        {"User-Agent": UA, "Accept": "text/html,*/*"},
+        timeout,
+        MAX_BODY,
+        RETRY_WAITS,
+        sleep,
     )
-    # A network error (no HTTP response) is transient: wait 1 s then 3 s and try
-    # again before calling the URL broken. A real HTTP status is never retried.
-    attempts = len(RETRY_WAITS) + 1
-    for i in range(attempts):
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return Fetched(r.status, r.geturl(), r.read(MAX_BODY))
-        except urllib.error.HTTPError as exc:
-            return Fetched(exc.code, url)
-        except (OSError, ValueError, http.client.HTTPException) as exc:
-            if i == attempts - 1:
-                return Fetched(0, url, error=type(exc).__name__)
-            sleep(RETRY_WAITS[i])
-    return Fetched(0, url, error="unreachable")
+    return Fetched(r.status, r.final or url, r.body, r.error)
+
+
+def visible(body):
+    return re.sub(rb"<[^>]+>", b" ", HIDDEN.sub(b" ", body))
+
+
+def robot_check(body):
+    text = visible(body)
+    return bool(ROBOT_CHECK.search(text)) and len(text.split()) < 150
 
 
 def classify(url, got):
@@ -76,12 +85,11 @@ def classify(url, got):
         )
     if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
         return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
-    if SOFT_404.search(got.body[:20_000]):
+    if robot_check(got.body):
+        return UrlResult(url, got.code, "BLOCKED", got.final)
+    if SOFT_404.search(visible(got.body[:20_000])):
         return UrlResult(url, got.code, "BROKEN(soft-404)", got.final)
-    text = re.sub(
-        rb"<script.*?</script>|<style.*?</style>|<[^>]+>", b" ", got.body, flags=re.DOTALL
-    )
-    if JS_SHELL.search(got.body) and len(text.split()) < 150:
+    if JS_SHELL.search(got.body) and len(visible(got.body).split()) < 150:
         return UrlResult(url, got.code, "JS?", got.final)
     return UrlResult(url, got.code, "OK", got.final)
 

@@ -1,13 +1,31 @@
+import argparse
+import contextlib
+import ctypes
+import functools
+import hashlib
+import json
+import os
 import re
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from . import registry
-from .driver import PoolExhausted
-from .keystate import KeyState, rotate_once
 
+try:
+    import winreg
+except ImportError:
+    winreg = None
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
+UNKNOWN_WINDOW = timedelta(hours=24)
+UNKNOWN_URLS_TO_ROTATE = 2
 RETRY, NEXT_SURFACE, RATE_LIMITED, GIVE_UP = (
     "retry",
     "next_surface",
@@ -15,6 +33,223 @@ RETRY, NEXT_SURFACE, RATE_LIMITED, GIVE_UP = (
     "give_up",
 )
 ROTATE_CLASSES = ("out_of_credit", "bad_key")
+SECTION_ALIASES = {"scrapegraphai": "scrapegraph"}
+
+
+def get_user(name):
+    if winreg is None:
+        return None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            value, _ = winreg.QueryValueEx(key, name)
+            return str(value)
+    except OSError:
+        return None
+
+
+def set_user(name, value):
+    if winreg is None:
+        return
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+
+
+def broadcast_change():
+    if winreg is None:
+        return
+    try:
+        result = ctypes.c_ulong()
+        ctypes.windll.user32.SendMessageTimeoutW(
+            0xFFFF, 0x1A, 0, "Environment", 2, 1000, ctypes.byref(result)
+        )
+    except (AttributeError, OSError) as exc:
+        print(f"warning: WM_SETTINGCHANGE broadcast failed: {exc}", file=sys.stderr)
+
+
+def get_active_value(name):
+    return get_user(name) or os.environ.get(name)
+
+
+def fingerprint(key):
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _parse(ts):
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+def _stamp(dt):
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def reset_at(exhausted_at, reset):
+    if reset == "monthly":
+        year, month = (
+            (exhausted_at.year + 1, 1)
+            if exhausted_at.month == 12
+            else (exhausted_at.year, exhausted_at.month + 1)
+        )
+        return exhausted_at.replace(
+            year=year, month=month, day=1, hour=0, minute=0, second=0, microsecond=0
+        )
+    return exhausted_at + UNKNOWN_WINDOW
+
+
+class LockTimeout(TimeoutError):
+    pass
+
+
+def _try_lock(fh):
+    if sys.platform == "win32":
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(fh):
+    if sys.platform == "win32":
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def file_lock(path, timeout=60.0, poll=0.05):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = path.open("a+b", buffering=0)
+    try:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                _try_lock(fh)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise LockTimeout(f"lock {path.name} busy") from None
+                time.sleep(poll)
+        try:
+            yield
+        finally:
+            _unlock(fh)
+    finally:
+        fh.close()
+
+
+def _replace(src, dst, attempts=5):
+    for i in range(attempts):
+        try:
+            src.replace(dst)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.02 * (i + 1))
+
+
+class KeyState:
+    def __init__(self, path):
+        self.path = path
+        self.lock_dir = path.parent / f"{path.stem}.locks"
+        self.refresh()
+
+    def _read(self):
+        data = (
+            json.loads(self.path.read_text(encoding="utf-8"))
+            if self.path.exists()
+            else {}
+        )
+        for section in ("keys", "generation", "unknown"):
+            data.setdefault(section, {})
+        return data
+
+    def _mutate(self, fn):
+        with file_lock(self.lock_dir / "state.lock", timeout=10.0):
+            self.data = self._read()
+            result = fn(self.data)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(
+                json.dumps(self.data, indent=1, sort_keys=True), encoding="utf-8"
+            )
+            _replace(tmp, self.path)
+            return result
+
+    def refresh(self):
+        with file_lock(self.lock_dir / "state.lock", timeout=10.0):
+            self.data = self._read()
+
+    def mark_exhausted(self, pool, fp, now=None, reset="unknown"):
+        stamp = _stamp(now or datetime.now(UTC))
+
+        def mark(d):
+            d["keys"].setdefault(pool, {})[fp] = {"exhausted_at": stamp, "reset": reset}
+
+        self._mutate(mark)
+
+    def is_available(self, pool, fp, now=None):
+        entry = self.data["keys"].get(pool, {}).get(fp)
+        if entry is None or "exhausted_at" not in entry:
+            return True
+        now = now or datetime.now(UTC)
+        return now >= reset_at(
+            _parse(entry["exhausted_at"]), entry.get("reset", "unknown")
+        )
+
+    def available(self, pool, fps, now=None):
+        return [fp for fp in fps if self.is_available(pool, fp, now)]
+
+    def pool_exhausted(self, pool, fps, now=None):
+        return bool(fps) and not self.available(pool, fps, now)
+
+    def generation(self, pool):
+        return int(self.data["generation"].get(pool, 0))
+
+    def bump_generation(self, pool):
+        def bump(d):
+            d["generation"][pool] = int(d["generation"].get(pool, 0)) + 1
+            d["unknown"].pop(pool, None)
+
+        self._mutate(bump)
+
+    def note_unknown_failure(self, pool, signature, url):
+        ufp = fingerprint(url)
+
+        def note(d):
+            per_pool = d["unknown"].setdefault(pool, {})
+            urls = per_pool.setdefault(signature, [])
+            if ufp not in urls:
+                urls.append(ufp)
+            if len(urls) >= UNKNOWN_URLS_TO_ROTATE:
+                per_pool.pop(signature, None)
+                return True
+            return False
+
+        return bool(self._mutate(note))
+
+
+@contextlib.contextmanager
+def rotation_lock(lock_dir, pool, timeout=60.0, poll=0.05):
+    with file_lock(lock_dir / f"rotate-{pool}.lock", timeout=timeout, poll=poll):
+        yield
+
+
+def rotate_once(
+    state_path,
+    pool,
+    seen_generation,
+    rotate,
+    timeout=60.0,
+):
+    lock_dir = KeyState(state_path).lock_dir
+    with rotation_lock(lock_dir, pool, timeout=timeout):
+        state = KeyState(state_path)
+        if state.generation(pool) != seen_generation:
+            return False
+        rotate(state)
+        state.bump_generation(pool)
+        return True
 
 
 def _utcnow():
@@ -22,7 +257,6 @@ def _utcnow():
 
 
 def _no_evidence(status, code):
-    """A failure with neither status nor code is not evidence of a key problem."""
     return all(
         value is None or str(value).strip() in ("", "-", "None")
         for value in (status, code)
@@ -30,12 +264,6 @@ def _no_evidence(status, code):
 
 
 def _signature(status, code):
-    """Status plus the first token of code.
-
-    Agents sometimes paste prose into `code`; two URLs hitting the same failure
-    must produce one signature, so only the first token (up to a space or "(")
-    counts (ADR 0017).
-    """
     token = re.split(r"[\s(]", str(code or "").strip(), maxsplit=1)[0]
     return f"{status}:{token}"
 
@@ -63,7 +291,7 @@ class KeyManager:
 
     def _switch(self, *args):
         proc = self.run(
-            [sys.executable, "-m", "scripts.switch_api_key", *args],
+            [sys.executable, "-m", "scripts.keys", *args],
             cwd=self.skill_dir,
             capture_output=True,
             text=True,
@@ -71,7 +299,7 @@ class KeyManager:
         )
         if proc.returncode != 0:
             raise RuntimeError(
-                f"switch_api_key {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or '')[:200]}"
+                f"keys {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or '')[:200]}"
             )
         return proc.stdout
 
@@ -93,6 +321,8 @@ class KeyManager:
         return KeyState(self.state_path).generation(pool)
 
     def guard(self, server):
+        from .driver import PoolExhausted
+
         pool = self._pool(server)
         if pool is None:
             return
@@ -102,6 +332,8 @@ class KeyManager:
             raise PoolExhausted(pool, "every key is inside its reset window")
 
     def _rotate(self, pool, state, reset=None):
+        from .driver import PoolExhausted
+
         rows = self.fingerprints(pool)
         fps = list(rows)
         active = next((i for i, fp in enumerate(fps) if rows[fp]["active"]), None)
@@ -170,3 +402,397 @@ class KeyManager:
                 server, pool, seen_generation, reset="unknown"
             )
         return RETRY
+
+
+@functools.cache
+def _services():
+    reg = registry.load()
+    return {pool: registry.key_info(reg, pool) for pool in registry.pools(reg)}
+
+
+class DotEnv(dict):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.sections = {}
+
+
+def _parse_assignment(line):
+    line = line.removeprefix("export ")
+    idx = line.find("=")
+    if idx < 1:
+        return None
+    name = line[:idx].strip()
+    val = line[idx + 1 :].strip()
+    if len(val) >= 2 and (
+        (val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")
+    ):
+        val = val[1:-1].strip()
+    return (name, val) if name else None
+
+
+def _section_service(title):
+    key = re.sub(r"[^a-z0-9]", "", title.lower())
+    key = SECTION_ALIASES.get(key, key)
+    return key if key in _services() else None
+
+
+def env_files(path):
+    if path.is_file():
+        return [(path, None)]
+    for root in [path, path.parent]:
+        if not root.is_dir():
+            continue
+        found = sorted(
+            file
+            for file in root.glob("*.env")
+            if _section_service(file.stem) is not None
+        )
+        if found:
+            return [(file, _section_service(file.stem)) for file in found]
+    raise FileNotFoundError(f"env file not found: {path}")
+
+
+def get_dotenv_map(path):
+    env_map = DotEnv()
+    for source, default_section in env_files(path):
+        section = default_section
+        lines = source.read_text(encoding="utf-8").splitlines()
+        skipped = 0
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+            if line[0] in "#;":
+                heading = re.match(r"^(#+)\s*(.*)$", line)
+                if heading and "=" not in heading.group(2):
+                    if len(heading.group(1)) == 1:
+                        section = None
+                    elif len(heading.group(1)) == 2:
+                        section = _section_service(heading.group(2))
+                continue
+            parsed = _parse_assignment(line)
+            if not parsed:
+                skipped += 1
+                continue
+            name, val = parsed
+            env_map[name] = val
+            if section:
+                env_map.sections.setdefault(section, {})[name] = val
+        if skipped:
+            print(
+                f"warning: {source}: {skipped} line(s) are not NAME=value assignments and were skipped",
+                file=sys.stderr,
+            )
+    return env_map
+
+
+def get_pool(dotenv, svc):
+    pattern = re.compile(_services()[svc]["pattern"], re.IGNORECASE)
+    pool = {}
+    for k, v in dotenv.items():
+        m = pattern.match(k)
+        if m:
+            acct = m.group("acct")
+            if acct and v:
+                pool[acct] = v
+    for k, v in getattr(dotenv, "sections", {}).get(svc, {}).items():
+        m = pattern.match(k)
+        acct = m.group("acct") if m else k
+        if acct and v:
+            pool[acct] = v
+    return pool
+
+
+def get_active_account(pool, active):
+    if not active:
+        return None
+    for k, v in pool.items():
+        if v == active:
+            return k
+    return None
+
+
+def show_pool_state(dotenv, svc):
+    pool = get_pool(dotenv, svc)
+    active = get_active_value(_services()[svc]["env"])
+    active_acct = get_active_account(pool, active)
+    parts = []
+    for n in sorted(pool.keys()):
+        fp = fingerprint(pool[n])
+        parts.append(f"{n}({fp})*" if n == active_acct else f"{n}({fp})")
+    if active_acct:
+        state = f"active={active_acct}"
+    elif active:
+        state = "active=NOT-IN-POOL"
+    else:
+        state = "active=UNSET"
+    return f"{svc:<11} {state:<22} pool: {' '.join(parts)}"
+
+
+def default_get(url, headers, timeout=15.0):
+    from .fetch import http_fetch
+
+    r = http_fetch(url, headers, timeout)
+    return r.status, r.body
+
+
+def _json(body):
+    try:
+        return json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return {}
+
+
+def usage_text(service, key, get=default_get):
+    if service == "tavily":
+        code, body = get(
+            "https://api.tavily.com/usage", {"Authorization": f"Bearer {key}"}
+        )
+        if code != 200:
+            return f"HTTP {code}"
+        account = _json(body).get("account") or {}
+        usage, limit = account.get("plan_usage"), account.get("plan_limit")
+        if usage is None or limit is None:
+            return "usage reported"
+        return f"{usage}/{limit} credits"
+    if service == "scrapegraph":
+        code, body = get(
+            "https://v2-api.scrapegraphai.com/api/credits", {"SGAI-APIKEY": key}
+        )
+        if code != 200:
+            return f"HTTP {code}"
+        data = _json(body)
+        remaining, used = data.get("remaining"), data.get("used")
+        if remaining is None:
+            return "usage reported"
+        return f"{remaining} left" + (f" ({used} used)" if used is not None else "")
+    if service == "apify":
+        code, body = get(
+            "https://api.apify.com/v2/users/me/limits",
+            {"Authorization": f"Bearer {key}"},
+        )
+        if code != 200:
+            return f"HTTP {code}"
+        data = _json(body).get("data") or {}
+        current = data.get("current") or {}
+        used = current.get("monthlyUsageUsd")
+        limits = data.get("limits") or {}
+        limit = limits.get("maxMonthlyUsageUsd") or current.get("maxMonthlyUsageUsd")
+        if used is None:
+            return "usage reported"
+        used = float(used)
+        if limit is not None:
+            return f"${used:.2f} used / ${float(limit):.2f}"
+        return f"${used:.2f} used"
+    if service == "brightdata":
+        code, body = get(
+            "https://api.brightdata.com/customer/balance",
+            {"Authorization": f"Bearer {key}"},
+        )
+        if code == 403:
+            return "403: token lacks account-read permission"
+        if code != 200:
+            return f"HTTP {code}"
+        data = _json(body)
+        balance, credit = data.get("balance"), data.get("credit")
+        if balance is None:
+            return "usage reported"
+        return f"balance ${balance}" + (
+            f" (credit ${credit})" if credit is not None else ""
+        )
+    if service == "tinyfish":
+        return "n/a (no documented usage endpoint)"
+    if service == "exa":
+        return "n/a (no usage API)"
+    if service == "zenrows":
+        code, body = get(
+            "https://api.zenrows.com/v1/subscriptions/self/details",
+            {"X-API-Key": key},
+        )
+        if code != 200:
+            return f"HTTP {code}"
+        data = _json(body)
+        used, limit = data.get("usage_credits"), data.get("credit_limit")
+        if used is None or limit is None:
+            return "usage reported"
+        pct = data.get("usage_percent")
+        period = data.get("period_ends_at")
+        return (
+            f"{used}/{limit} credits used"
+            + (f" ({pct}%)" if pct is not None else "")
+            + (f", period ends {period}" if period else "")
+        )
+    if service == "firecrawl":
+        # https://docs.firecrawl.dev/api-reference/endpoint/credit-usage
+        code, body = get(
+            "https://api.firecrawl.dev/v2/team/credit-usage",
+            {"Authorization": f"Bearer {key}"},
+        )
+        if code != 200:
+            return f"HTTP {code}"
+        data = _json(body).get("data") or {}
+        remaining, plan = data.get("remainingCredits"), data.get("planCredits")
+        if remaining is None:
+            return "usage reported"
+        return f"{remaining} credits left" + (
+            f" of {plan} plan" if plan is not None else ""
+        )
+    return "n/a (no usage API)"
+
+
+def keystate_mark(state_path, pool, fp):
+    try:
+        data = json.loads(Path(state_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "none"
+    entry = (data.get("keys") or {}).get(pool, {}).get(fp)
+    if not entry:
+        return "none"
+    return f"exhausted_at={entry.get('exhausted_at')} reset={entry.get('reset')}"
+
+
+def usage_rows(dotenv, services, get=default_get, state_path=None):
+    rows = []
+    for svc in services:
+        pool = get_pool(dotenv, svc)
+        if not pool:
+            rows.append(f"{svc:<12} pool empty")
+            continue
+        for n in sorted(pool):
+            fp = fingerprint(pool[n])
+            mark = keystate_mark(state_path, svc, fp) if state_path else "none"
+            rows.append(
+                f"{svc:<12} {n}({fp})  {usage_text(svc, pool[n], get):<26}  state: {mark}"
+            )
+    return rows
+
+
+def fingerprint_rows(dotenv, pools):
+    rows = []
+    for svc in pools:
+        pool = get_pool(dotenv, svc)
+        active = get_active_account(pool, get_active_value(_services()[svc]["env"]))
+        rows += [
+            "\t".join(
+                [svc, fingerprint(pool[n]), n, "active" if n == active else "-"]
+            )
+            for n in sorted(pool)
+        ]
+    return rows
+
+
+def main(argv=None, get=default_get):
+    from . import workspace
+
+    services = _services()
+    parser = argparse.ArgumentParser(
+        description=(
+            "Rotate a masked pool of API keys. The active key is the User-scope "
+            "environment variable each CLI and POST script reads."
+        )
+    )
+    parser.add_argument("--service", choices=[*sorted(services), "all"])
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument(
+        "--usage",
+        action="store_true",
+        help="show each key's vendor-reported usage next to its keystate mark",
+    )
+    parser.add_argument(
+        "--state-root",
+        type=Path,
+        default=workspace.keystate_file().parent,
+        help="where keystate.json lives (default: ~/.rigor)",
+    )
+    parser.add_argument(
+        "--fingerprints",
+        action="store_true",
+        help="print pool, fingerprint, account, active flag per key",
+    )
+    parser.add_argument("--set", dest="set_account", default=None)
+    parser.add_argument("--next", action="store_true")
+    parser.add_argument("--env-path", default=str(Path.home() / ".secrets"))
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    if args.service is None:
+        if not (args.fingerprints or args.usage):
+            parser.error("--service is required")
+        args.service = "all"
+
+    try:
+        dotenv = get_dotenv_map(Path(args.env_path))
+
+        if args.usage:
+            targets = sorted(services) if args.service == "all" else [args.service]
+            for row in usage_rows(
+                dotenv,
+                targets,
+                get=get,
+                state_path=workspace.keystate_file(args.state_root),
+            ):
+                print(row)
+            sys.exit(0)
+
+        if args.fingerprints:
+            targets = sorted(services) if args.service == "all" else [args.service]
+            for row in fingerprint_rows(dotenv, targets):
+                print(row)
+            sys.exit(0)
+
+        if args.service == "all":
+            if args.set_account or args.next:
+                raise ValueError("'-all' supports listing only (no -Set/-Next)")
+            for svc in services:
+                print(show_pool_state(dotenv, svc))
+            sys.exit(0)
+
+        if args.list or (not args.set_account and not args.next):
+            print(show_pool_state(dotenv, args.service))
+            sys.exit(0)
+
+        env_var = services[args.service]["env"]
+        pool = get_pool(dotenv, args.service)
+        if not pool:
+            raise ValueError(f"pool empty for {args.service}: move to next chain step")
+        names = sorted(pool.keys())
+        active = get_active_value(env_var)
+        active_acct = get_active_account(pool, active)
+
+        target_acct = args.set_account
+        if not target_acct:
+            if active_acct:
+                i = names.index(active_acct)
+                target_acct = names[(i + 1) % len(names)]
+            else:
+                target_acct = names[0]
+        if target_acct not in pool:
+            raise ValueError(
+                f"account '{target_acct}' not in {args.service} pool: {', '.join(names)}"
+            )
+
+        target_fp = fingerprint(pool[target_acct])
+        if active_acct == target_acct:
+            print(f"{args.service}: already active {target_acct}({target_fp})")
+            sys.exit(0)
+
+        if args.dry_run:
+            print(f"{args.service}: WHATIF -> {target_acct}({target_fp}). (no write)")
+        else:
+            set_user(env_var, pool[target_acct])
+            os.environ[env_var] = pool[target_acct]
+            broadcast_change()
+            if active_acct:
+                from_desc = f"{active_acct}({fingerprint(pool[active_acct])})"
+            else:
+                from_desc = "UNSET"
+            print(
+                f"{args.service}: {from_desc} -> {target_acct}({target_fp}). "
+                f"User env var {env_var} updated; CLIs and POST scripts read it on their next start."
+            )
+    except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

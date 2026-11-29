@@ -1,6 +1,6 @@
 """Append one attempt record to attempts.jsonl (ADR 0015). Agents call this once per attempt, any route.
 
-Record: claim, round, query_variant, url, surface, paradigm, ladder, route, status, error_class, content_hash, at.
+Record: claim, round, query_variant, url, surface, paradigm, ladder, route, status, error_class, reason (HTTP status or why; set on every failed attempt), content_hash, at.
 Surface, route and ladder are validated against the registry, so a typo or an unwired surface fails loudly.
 """
 
@@ -17,8 +17,23 @@ QUERY_VARIANTS = ("supporting", "opposing", "primary", "other-language", "fetch"
 ATTEMPT_STATUSES = ("ok", "error", "blocked", "empty")
 
 
+MAX_FAILED_TRIES = 3
+
+
 class AttemptError(ValueError):
     pass
+
+
+def failed_tries(attempts, url, last_surface):
+    n = 0
+    for a in attempts:
+        if a.get("claim") != "fetch" or a.get("url") != url:
+            continue
+        if a["status"] == "ok":
+            n = 0
+        elif a["surface"] == last_surface:
+            n += 1
+    return n
 
 
 def build_record(
@@ -33,6 +48,7 @@ def build_record(
     query_variant="supporting",
     error_class=None,
     content=None,
+    reason=None,
     now=None,
 ):
     surf = registry.surfaces(reg).get(surface)
@@ -69,6 +85,7 @@ def build_record(
         "route": route,
         "status": status,
         "error_class": error_class,
+        "reason": None if status == "ok" else reason or error_class or status,
         "content_hash": hashlib.sha256(content).hexdigest()[:16]
         if content is not None
         else None,
@@ -93,6 +110,7 @@ def main(argv=None):
     ap.add_argument("--status", required=True, choices=ATTEMPT_STATUSES)
     ap.add_argument("--query-variant", default="supporting", choices=QUERY_VARIANTS)
     ap.add_argument("--error-class", default=None)
+    ap.add_argument("--reason", default=None, help="HTTP status or reason for a failed attempt")
     ap.add_argument("--content-file", type=Path, default=None)
     args = ap.parse_args(argv)
     try:
@@ -106,6 +124,7 @@ def main(argv=None):
             status=args.status,
             query_variant=args.query_variant,
             error_class=args.error_class,
+            reason=args.reason,
             content=args.content_file.read_bytes() if args.content_file else None,
         )
     except AttemptError as err:

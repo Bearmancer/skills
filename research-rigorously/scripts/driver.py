@@ -41,6 +41,7 @@ PHASES = {
 }
 BOOT_PHASES = ["infer_mode"]
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
+WAVE_TIMEOUT = 1800.0
 
 DONE, FAILED, SUSPENDED, RUNNING, WAITING = (
     "done",
@@ -375,7 +376,11 @@ class Driver:
         )
         (self.run_dir / "REPORT.md").write_text(
             f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n"
-            "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n",
+            + (
+                f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n"
+                if st.context.get("undo_problems") and not st.context.get("reverted")
+                else "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n"
+            ),
             encoding="utf-8",
         )
 
@@ -520,7 +525,7 @@ def _write_batch(batches_dir, role, batch, batch_lines):
     batch_lines.append(str(path))
 
 
-GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.")
+GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
 
 def _gathering_asks(directory):
     return [
@@ -538,7 +543,7 @@ class HandRunner:
 
     `max_asks` caps asks raised by the gathering phases: the files themselves are
     the counter (a file counts when its name starts with `ingest.`, `discover.`,
-    `extract.`, `verify.` or `aspects.`), so nothing else persists it. An ask that
+    `extract.`, `verify.`, `aspects.` or `fetch.`), so nothing else persists it. An ask that
     already exists is not new and does not count again. At the limit a run with
     unanswered gathering asks waits for those replies and writes no new ask; once
     every gathering ask has its reply it raises `AskBudgetExhausted`. The phase

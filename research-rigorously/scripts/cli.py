@@ -6,7 +6,7 @@ Runs:
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
 Tools:
-  rr ledger-check    rr urlaudit    rr keys
+  rr urlaudit    rr keys
   rr gen-routing     rr vendor (request|exa-agent-run|exa-batches|scrapegraph-crawl)
   rr selfcheck
 
@@ -24,18 +24,13 @@ No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<h
 loaded the skill, which writes the reply file and resumes. `--model` records which model answered. `--max-asks`
 caps the ask files a non-ship phase may write; at the ceiling the run keeps the open claims that meet the true
 rule as `true`, marks the rest `unchecked`, and goes on to the gates.
-Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md). When
-`RESEARCH_RIGOROUSLY_NOTIFY` names a command, it is run with one message argument whenever a run fails or
-suspends, so an unattended run does not stop in silence.
+Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md).
 """
 
 import argparse
 import importlib
-import os
 import re
-import shlex
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -158,23 +153,6 @@ def slug_type(value):
     return value
 
 
-def notify(message, env=None):
-    command = (
-        (env if env is not None else os.environ).get("RESEARCH_RIGOROUSLY_NOTIFY", "").strip()
-    )
-    if not command:
-        return False
-    try:
-        parts = shlex.split(command, posix=sys.platform != "win32")
-        if parts:
-            parts[0] = shutil.which(parts[0]) or parts[0]
-        return (
-            subprocess.run([*parts, message], timeout=60, check=False).returncode == 0
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
 def run_main(
     argv=None,
     services=real_services,
@@ -215,7 +193,7 @@ def run_main(
         s.add_argument(
             f"--{flag}",
             type=int,
-            help="run budget (defaults: 50 claims, asks 8x claims (400), 3 chunks per source)",
+            help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)",
         )
     s.add_argument(
         "--state-root",
@@ -280,6 +258,12 @@ def run_main(
 
     if args.cmd == "start":
         if previous is not None:
+            if previous.context.get("undo_problems") and not previous.context.get("reverted"):
+                print(
+                    f"error: the publish for {args.topic} is live and its undo did not finish; "
+                    f"retry the undo with `rr.py resume --topic {args.topic}`"
+                )
+                return 1
             if previous.status in (
                 driver.RUNNING,
                 driver.WAITING,
@@ -358,16 +342,13 @@ def run_main(
     print(summary)
     if d.state.status == driver.WAITING:
         print(f"asks: {run_dir / 'ASKS.md'}")
-    if d.state.status in (driver.FAILED, driver.SUSPENDED):
-        notify(f"research-rigorously {args.topic}: {summary}. See {run_dir}")
     return code
 
 
 RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
-    "ledger-check": "scripts.ledger_check",
     "urlaudit": "scripts.urlaudit",
-    "keys": "scripts.switch_api_key",
+    "keys": "scripts.keys",
     "gen-routing": "scripts.gen_routing_table",
     "selfcheck": "scripts.selfcheck",
 }
@@ -390,7 +371,6 @@ HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <com
   rr start ...       start a run (--help for its arguments)
   rr resume ...      resume a topic's run
   rr remove ...      delete a topic's pages and state
-  rr ledger-check    check a run's ledger (--publish for the gate)
   rr urlaudit        audit URLs (200 only passes)
   rr keys            rotate or list the masked API key pools
   rr gen-routing     regenerate references/routing.md (--check to verify)

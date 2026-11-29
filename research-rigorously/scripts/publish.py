@@ -3,8 +3,8 @@ import subprocess
 from collections import namedtuple
 from pathlib import Path
 
-from . import workspace
-from .keystate import file_lock
+from . import site, workspace
+from .keys import file_lock
 
 PAGES_BRANCH = "main"  # the branch GitHub Pages serves
 # Always rebuilt from the clone at publish; the render dir holds one topic only.
@@ -115,13 +115,91 @@ class GitPublisher:
                 self.pages_branch,
             )
 
-    def _commit_push(self, paths, message, base):
-        self.git(self.main_root, "add", "--", *paths)
-        if not _ok(self.main_root, "diff", "--cached", "--quiet"):
-            self.git(self.main_root, "commit", "-q", "-m", message)
-        sha = self.git(self.main_root, "rev-parse", "HEAD")
+    @property
+    def pending_path(self):
+        return self.lock_path.with_suffix(".pending")
+
+    def _g(self, *args, check=True):
+        return self.git(self.main_root, *args, check=check)
+
+    def _require_idle(self):
+        git_dir = Path(self._g("rev-parse", "--absolute-git-dir"))
+        busy = ("REVERT_HEAD", "CHERRY_PICK_HEAD", "MERGE_HEAD")
+        if any((git_dir / name).exists() for name in busy) or self._g(
+            "diff", "--name-only", "--diff-filter=U"
+        ):
+            raise PublishError(
+                "the site clone has a revert, cherry-pick or merge in progress; "
+                "finish or abort it first"
+            )
+        self._g("update-index", "-q", "--refresh")
+
+    def _on_remote(self, sha):
+        self._g("fetch", "-q", self.remote, self.pages_branch)
+        return _ok(self.main_root, "merge-base", "--is-ancestor", sha, "FETCH_HEAD")
+
+    def _drop(self, base):
+        held = self._g("diff", "--cached", "--name-only").splitlines()
+        self._g("reset", "-q", "--keep", base)
+        if held:
+            self._g("add", "--", *held, check=False)
+
+    def _restore(self, paths):
+        self._g("revert", "--quit", check=False)
+        self._g("reset", "-q", "--", *paths, check=False)
+        tracked = self._g(
+            "ls-tree", "-r", "--name-only", "HEAD", "--", *paths, check=False
+        ).splitlines()
+        if tracked:
+            self._g("restore", "--source=HEAD", "--worktree", "--", *tracked, check=False)
+        self._g("clean", "-fdq", "--", *paths, check=False)
+
+    def _recover(self):
+        if not (self.has_remote and self.pending_path.exists()):
+            return
+        sha, base = self.pending_path.read_text(encoding="utf-8").split()
+        if _ok(
+            self.main_root, "merge-base", "--is-ancestor", sha, "HEAD"
+        ) and not self._on_remote(sha):
+            if self.head() != sha:
+                raise PublishError(
+                    f"commit {sha[:8]} from an earlier run is unpushed and has other "
+                    "commits on top; push or remove it by hand"
+                )
+            self._drop(base)
+        self.pending_path.unlink(missing_ok=True)
+
+    def recover(self, own=None):
+        with file_lock(self.lock_path, timeout=self.lock_timeout):
+            # Dropping a commit resets the branch checked out: guard it first.
+            self._require_main()
+            self._require_idle()
+            if own and self.has_remote:
+                self.pending_path.write_text(" ".join(own), encoding="utf-8")
+            self._recover()
+
+    def deleted_in(self, sha):
+        return self._g(
+            "diff-tree", "-r", "--no-commit-id", "--name-only", "--diff-filter=D", sha
+        ).splitlines()
+
+    def _commit_push(self, paths, message, base, add=True):
+        if add:
+            self._g("add", "--", *paths)
+        if not _ok(self.main_root, "diff", "--cached", "--quiet", "--", *paths):
+            self._g("commit", "-q", "-m", message, "--", *paths)
+        sha = self.head()
         if self.has_remote:
-            self.git(self.main_root, "push", "-q", self.remote, self.pages_branch)
+            if sha != base:
+                self.pending_path.write_text(f"{sha} {base}", encoding="utf-8")
+            try:
+                self._g("push", "-q", self.remote, self.pages_branch)
+            except PublishError:
+                if not self._on_remote(sha):
+                    self._drop(base)
+                    self.pending_path.unlink(missing_ok=True)
+                    raise
+            self.pending_path.unlink(missing_ok=True)
         return PublishResult(
             sha=sha, base=base, branch=self.pages_branch, pushed=self.has_remote
         )
@@ -130,11 +208,18 @@ class GitPublisher:
         paths = list(paths)
         with file_lock(self.lock_path, timeout=self.lock_timeout):
             self._require_main()
+            self._require_idle()
+            self._recover()
             self._require_clean(paths)
             self._pull()
-            base = self.git(self.main_root, "rev-parse", "HEAD")
-            extra = list(change() or ())
-            return self._commit_push([*paths, *extra], message, base)
+            base = self.head()
+            extra = []
+            try:
+                extra = list(change() or ())
+                return self._commit_push([*paths, *extra], message, base)
+            except Exception:
+                self._restore([*paths, *extra])
+                raise
 
     def publish(self, paths, source_root, message, generated=(), after=None):
         def change():
@@ -155,13 +240,38 @@ class GitPublisher:
             return PublishResult()
         with file_lock(self.lock_path, timeout=self.lock_timeout):
             self._require_main()
-            self.git(self.main_root, "revert", "--no-edit", result.sha)
-            sha = self.git(self.main_root, "rev-parse", "HEAD")
-            if self.has_remote:
-                self.git(self.main_root, "push", "-q", self.remote, self.pages_branch)
-            return PublishResult(
-                sha=sha, base=result.sha, branch=self.pages_branch, pushed=self.has_remote
-            )
+            self._require_idle()
+            self._recover()
+            self._pull()
+            changed = self._g(
+                "diff-tree", "-r", "--no-commit-id", "--name-only", result.sha
+            ).splitlines()
+            pages = [p for p in changed if p not in HOME_INDEX]
+            base = self.head()
+            if pages and _ok(
+                self.main_root, "diff", "--quiet", f"{result.sha}^", "HEAD", "--", *pages
+            ):
+                return PublishResult(
+                    sha=base, base=result.sha, branch=self.pages_branch, pushed=self.has_remote
+                )
+            paths = [*pages, *HOME_INDEX]
+            self._require_clean(paths)
+            try:
+                try:
+                    self._g("revert", "--no-commit", result.sha)
+                except PublishError:
+                    unmerged = self._g("diff", "--name-only", "--diff-filter=U").splitlines()
+                    if not unmerged or set(unmerged) - set(HOME_INDEX):
+                        raise
+                    site.regenerate_index(self.main_root)
+                    self._g("add", "--", *HOME_INDEX)
+                subject = self._g("log", "-1", "--format=%s", result.sha)
+                message = f'Revert "{subject}"\n\nThis reverts commit {result.sha}.'
+                done = self._commit_push(paths, message, base, add=False)
+                return done._replace(base=result.sha)
+            except Exception:
+                self._restore(paths)
+                raise
 
     def cleanup(self):
         return None

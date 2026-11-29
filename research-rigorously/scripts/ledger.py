@@ -4,6 +4,7 @@ import re
 import unicodedata
 from collections import namedtuple
 from pathlib import Path
+from urllib.parse import urlparse
 
 import yaml
 
@@ -17,6 +18,12 @@ MAX_ROUNDS = registry.load()["max_rounds"]
 CREDIBLE_TIERS = ("T1", "T2")
 ASK_BUDGET_REASON = "ask budget"
 CLAIM_ID = re.compile(r"^c[0-9]+$")
+LEAD_ONLY = tuple(
+    "." + host
+    for line in (ROOT / "references/domains/general/exclusions.md").read_text(encoding="utf-8").splitlines()
+    if line.startswith("- Proof bans")
+    for host in re.findall(r"`([^`]+)`", line)
+)
 
 
 class Violation(
@@ -111,6 +118,10 @@ def _words(text):
     return len(text.split())
 
 
+def lead_only(url):
+    return ("." + (urlparse(url).hostname or "").rstrip(".")).endswith(LEAD_ONLY)
+
+
 def _supporting(
     claim,
     sources,
@@ -131,7 +142,7 @@ def _by_stance(claim, sources, stance, tiers):
     out = []
     for ev in claim.get("evidence", []):
         src = sources.get(ev["source"])
-        if src is None or src.get("status") != "read":
+        if src is None or src.get("status") != "read" or lead_only(src["url"]):
             continue
         if ev["stance"] != stance:
             continue
@@ -139,6 +150,17 @@ def _by_stance(claim, sources, stance, tiers):
             continue
         out.append((ev, src))
     return out
+
+
+def origin_count(pairs):
+    """Separate reporting chains behind the T1/T2 rows; a link through any row joins them (ADR 0019)."""
+    groups = []
+    for _, row in pairs:
+        keys = {row["id"], *filter(None, map(normalize_text, row.get("cites") or []))}
+        merged = [g for g in groups if g & keys]
+        groups = [g for g in groups if not g & keys] + [keys.union(*merged)]
+    credible = {row["id"] for _, row in pairs if row["tier"] in CREDIBLE_TIERS}
+    return sum(bool(g & credible) for g in groups)
 
 
 def _meets_bar(pairs):
@@ -149,7 +171,7 @@ def _meets_bar(pairs):
     has_rationale = any(
         (ev.get("independence_rationale") or "").strip() for ev, _ in credible
     )
-    return len(credible) >= 2 and len(publishers) >= 2 and has_rationale
+    return origin_count(pairs) >= 2 and len(publishers) >= 2 and has_rationale
 
 
 supporting = _supporting
@@ -255,7 +277,7 @@ def _check_status(
                     Violation(
                         "true-bar",
                         cid,
-                        "needs one T1 source, or two T1/T2 sources from distinct publishers with an independence_rationale",
+                        "needs one T1 source, or two T1/T2 sources from distinct publishers and origins with an independence_rationale",
                     )
                 )
             if con_cred:
@@ -296,6 +318,7 @@ def _check_status(
             for p in positions:
                 if not any(
                     sources.get(s, {}).get("tier") in CREDIBLE_TIERS
+                    and not lead_only(sources[s]["url"])
                     for s in p["sources"]
                 ):
                     out.append(
@@ -356,6 +379,23 @@ def _check_visual_read(claim, supporting):
 def true_violations(claim, sources):
     """The status-true checks alone, for settling at the ask ceiling (ADR 0037)."""
     return _check_status({**claim, "status": "true"}, sources, publish=False)
+
+
+def reopen_unmet(claims, sources):
+    """Reopen the true and untrue claims that no longer meet the gate's bar (ADR 0019).
+
+    A link recorded while judging another claim binds the shared sources, so an
+    earlier verdict can lose its second origin; its independence note goes too.
+    """
+    reopened = []
+    for claim in claims:
+        side = {"true": _supporting, "untrue": _contradicting}.get(claim["status"])
+        if side and not _meets_bar(side(claim, sources)):
+            claim["status"] = "open"
+            for ev in claim["evidence"]:
+                ev.pop("independence_rationale", None)
+            reopened.append(claim["id"])
+    return reopened
 
 
 def sync_rounds(claim, attempts):
