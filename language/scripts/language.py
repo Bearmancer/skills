@@ -94,14 +94,14 @@ async def attest(c, word):
 
 
 async def main():
-    terms = [t.strip().lower() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
+    terms = [t.strip() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
     async with httpx.AsyncClient(timeout=60) as c:
         if sys.argv[1:2] == ["--attest"]:
             return await attest(c, " ".join(" ".join(sys.argv[2:]).split()))
         tags = {t: [] for t in terms}
         if len(terms) == 1:
             r = await c.get("https://api.datamuse.com/words", params={"ml": terms[0], "max": 40, "md": "pf"})
-            tags |= {w["word"]: w.get("tags", []) for w in r.json() if w["word"] != terms[0]}
+            tags |= {w["word"]: w.get("tags", []) for w in r.json() if w["word"].lower() != terms[0].lower()}
         if not os.environ.get("EXA_API_KEY"):
             return await wiktionary(c, tags)
         urls = {f"https://www.etymonline.com/word/{w.replace(' ', '%20')}": w for w in tags}
