@@ -7,7 +7,7 @@ Every delegation to Exa, Tavily or Firecrawl enumerates **all sources that have 
 | Site | Route | Failure | What to do instead |
 | --- | --- | --- | --- |
 | musicbrainz.org | `ws/2` search via a plain web-fetch tool | 503 (measured) | Direct API fetch with pacing and 503 retry; else Firecrawl/Tavily on `musicbrainz.org/release/<mbid>` |
-| allmusic.com | plain fetch | 403 bot block | Firecrawl scrape (OpenCode: just-scrape) |
+| allmusic.com | plain fetch | 403 bot block | Firecrawl scrape |
 | prestomusic.com (formerly prestoclassical.co.uk) | product page via plain fetch | 403 Cloudflare challenge | Read `Recorded:` lines from the search snippet; else Firecrawl scrape (proven 2026-11-25) |
 | europadisc.co.uk | any fetch | Cloudflare challenge; retrying does not help | Move to the next rank |
 | jpc.de | any fetch | 451 | Move to the next rank |

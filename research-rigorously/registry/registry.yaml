@@ -30,9 +30,9 @@ fetch_ladder:
   - scrapegraph.scrape
   - zenrows.fetch
   - tinyfish.fetch
-  - firecrawl.fetch
   - brightdata.scrape
   - apify.rag-web-browser
+  - firecrawl.fetch
 
 # Source tiers by type. Per-domain overrides go in tier_overrides.
 tiers:

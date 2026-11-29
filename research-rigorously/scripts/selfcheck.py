@@ -1996,7 +1996,7 @@ def _():
     assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
     assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
     assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
-    assert "firecrawl.fetch" in reg["fetch_ladder"]
+    assert reg["fetch_ladder"][-1] == "firecrawl.fetch"
 
     def get(url, headers, timeout=15.0):
         assert "credit-usage" in url
