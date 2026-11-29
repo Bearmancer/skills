@@ -200,6 +200,21 @@ def pages_text(text):
     return "\n\n".join(marked), len(pages)
 
 
+def vendor_failure(text, url):
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or data.get("results"):
+        return None
+    if data.get("error"):
+        return str(data["error"])[:200]
+    for item in data.get("failed_results") or []:
+        if isinstance(item, dict) and item.get("url") == url:
+            return str(item.get("error") or "failed")[:200]
+    return None
+
+
 def is_video_url(url):
     host = urlparse(url).netloc.lower()
     return any(host == h or host.endswith("." + h) for h in VIDEO_HOSTS)
@@ -624,6 +639,10 @@ class LadderFetcher:
         if data.get("ok") and dest.exists():
             text = dest.read_text(encoding="utf-8", errors="replace")
             dest.unlink(missing_ok=True)
+            reason = vendor_failure(text, url)
+            if reason:
+                self._log(ctx, sid, route, url, "error", "unknown", reason=reason)
+                return FetchResult(False, error=reason)
             # A usable agent fetch settles the URL however short the text is;
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():
