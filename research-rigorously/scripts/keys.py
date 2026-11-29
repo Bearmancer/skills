@@ -707,7 +707,11 @@ def main(argv=None, get=default_get, run=subprocess.run):
         nargs=argparse.REMAINDER,
         help="run the rest of the line with --service's key read afresh; reports set or unset",
     )
-    args = parser.parse_args(argv)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cut = argv.index("--run") if "--run" in argv else len(argv)
+    args = parser.parse_args(argv[:cut])
+    if cut < len(argv):
+        args.run = argv[cut + 1 :]
     if args.run is not None and (args.service in (None, "all") or not args.run):
         parser.error("--run needs one --service and a command after it")
     if args.usage and args.service == "exa":

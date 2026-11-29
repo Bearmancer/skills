@@ -1617,6 +1617,13 @@ def _():
             command, env = seen[-1]
             assert command == ["tvly", "--json"], command
             assert (env["TAVILY_API_KEY"] == value) if value else env is None
+        command = ["tvly", "extract", "--", "-x", "--service", "exa", "--run"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                keys.main(["--service", "tavily", "--run", *command], run=fake_run)
+            except SystemExit as exc:
+                code = exc.code
+        assert code == 7 and seen[-1][0] == command, (code, seen[-1][0])
     finally:
         keys.get_active_value = real
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
