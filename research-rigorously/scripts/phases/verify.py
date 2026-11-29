@@ -38,7 +38,7 @@ def _payload(
     surfaces,
 ):
     lines = "\n".join(
-        f"- {s.id} (cost {s.cost}) "
+        f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) "
         + "; ".join(
             f"{kind}: "
             + ", ".join(
@@ -47,6 +47,7 @@ def _payload(
             )
             for kind, names in s.routes.items()
         )
+        + registry.key_note(ctx.reg, s)
         for s in surfaces
     )
     return (
@@ -405,9 +406,7 @@ def _do_round(ctx, cid, fatal):
         n = claim["rounds"] + 1
         paradigms = registry.round_paradigms(ctx.reg, n)
         variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
-        surfaces = [
-            s for p in paradigms for s in registry.discovery_surfaces(ctx.reg, p)
-        ]
+        surfaces = registry.search_surfaces(ctx.reg, paradigms)
         gens = common.pool_generations(ctx, surfaces)
         rows = {}
         rejected = []

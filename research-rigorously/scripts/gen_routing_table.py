@@ -49,7 +49,7 @@ def render(reg):
         "",
         "## Pick by capability",
         "",
-        "| Capability | Surfaces, cheapest first |",
+        "| Capability | Surfaces, cheapest first, last-resort servers last |",
         "|---|---|",
     ]
     by_cap = {}
@@ -61,7 +61,10 @@ def render(reg):
                 raise ValueError(f"{s.id}: mcp route {name!r} names unknown server")
         by_cap.setdefault(s.capability, []).append(s)
     for cap in sorted(by_cap):
-        ordered = sorted(by_cap[cap], key=lambda s: (COST_ORDER[s.cost], s.id))
+        ordered = sorted(
+            by_cap[cap],
+            key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
+        )
         lines.append(
             f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |"
         )
@@ -92,7 +95,11 @@ def render(reg):
         "## Key policy",
         "",
         "The active key is the User-scope env var; `rr keys` rotates it. A running shell keeps the old value, so run",
-        "every CLI route with its key refreshed: `$env:<VAR> = [Environment]::GetEnvironmentVariable('<VAR>', 'User'); <cli ...>`.",
+        "every keyed CLI route through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`.",
+        "It reads the key from User scope (the process environment when User scope has none), prints `<VAR>: set` or",
+        "`<VAR>: unset` to stderr, never the value, and starts the CLI with it. The calling shell is left unchanged.",
+        "`<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those routes only: that server's HTTP",
+        "route uses no key.",
         "POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only",
         "when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation",
         "reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the",
@@ -103,8 +110,16 @@ def render(reg):
     ]
     for name, srv in reg["servers"].items():
         if not srv.get("keyed"):
+            lent = sorted({registry.lender(reg, s) for s in surfs.values() if s.server == name} - {None})
+            env, pool = (
+                ", ".join(f"`{v}` (mcp, cli)" for v in values) or "`-`"
+                for values in (
+                    [reg["servers"][n]["key"]["env"] for n in lent],
+                    [reg["servers"][n]["pool"] for n in lent],
+                )
+            )
             lines.append(
-                f"| {name} | `-` | `-` | - | {srv.get('auth') or '-'} | keyless (no rotation) | "
+                f"| {name} | {env} | {pool} | - | {srv.get('auth') or '-'} | keyless (no rotation) | "
                 f"{'yes' if srv.get('wired') else 'no'} |"
             )
             continue

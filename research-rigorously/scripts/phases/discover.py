@@ -17,17 +17,18 @@ MAX_MIS_TASKS = 3
 
 def discovery_surface_lines(ctx):
     rows = []
-    for paradigm in ctx.reg["paradigms"]:
-        for s in registry.discovery_surfaces(ctx.reg, paradigm):
-            routes = "; ".join(
-                f"{kind}: "
-                + ", ".join(
-                    registry.mcp_tool(s.server, name) if kind == "mcp" else name
-                    for name in names
-                )
-                for kind, names in s.routes.items()
+    for s in registry.search_surfaces(ctx.reg, ctx.reg["paradigms"]):
+        routes = "; ".join(
+            f"{kind}: "
+            + ", ".join(
+                registry.mcp_tool(s.server, name) if kind == "mcp" else name
+                for name in names
             )
-            rows.append(f"- {s.id} ({paradigm}, cost {s.cost}) {routes}")
+            for kind, names in s.routes.items()
+        )
+        rows.append(
+            f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}{registry.key_note(ctx.reg, s)}"
+        )
     return "\n".join(rows)
 
 
@@ -64,11 +65,7 @@ def _task(
     step = f"discover.w{wave}.{name}"
     key = "discover-wave" if kind == "wave" else "discover-misconception"
     try:
-        surfaces = [
-            s
-            for p in ctx.reg["paradigms"]
-            for s in registry.discovery_surfaces(ctx.reg, p)
-        ]
+        surfaces = registry.search_surfaces(ctx.reg, ctx.reg["paradigms"])
         gens = common.pool_generations(ctx, surfaces)
         reply = {}
         rejected = []

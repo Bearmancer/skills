@@ -12,6 +12,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -34,6 +35,7 @@ from . import (
     infer_mode,
     keys,
     ledger,
+    log_attempt,
     registry,
     remove,
     render,
@@ -1587,9 +1589,92 @@ def _():
     dotenv = {"ACCT1_TAVILY_API_KEY": "secretkeyvalue123456"}
     rows = keys.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
     text = "\n".join(rows)
-    assert "12/1000 credits" in text and "ACCT1" in text
+    assert "used=12 limit=1000 reset=n/a" in text and "ACCT1" in text
     assert "secretkeyvalue123456" not in text
     assert calls and all("secretkeyvalue123456" not in url for url, _headers in calls)
+
+
+@check("keys.run-loader", "new")
+def _():
+    seen = []
+
+    def fake_run(command, env=None, check=False):
+        seen.append((command, env))
+        return SimpleNamespace(returncode=7)
+
+    real = keys.get_active_value
+    try:
+        for value, word in (("tvfakevalue123456", "set"), (None, "unset")):
+            keys.get_active_value = lambda name, value=value: value
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    keys.main(["--service", "tavily", "--env-path", "absent", "--run", "tvly", "--json"], run=fake_run)
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 7 and out.getvalue() == "", (code, out.getvalue())
+            assert err.getvalue().splitlines() == [f"TAVILY_API_KEY: {word}"], err.getvalue()
+            command, env = seen[-1]
+            assert command == ["tvly", "--json"], command
+            assert (env["TAVILY_API_KEY"] == value) if value else env is None
+        command = ["tvly", "extract", "--", "-x", "--service", "exa", "--run"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            try:
+                keys.main(["--service", "tavily", "--run", *command], run=fake_run)
+            except SystemExit as exc:
+                code = exc.code
+        assert code == 7 and seen[-1][0] == command, (code, seen[-1][0])
+        calls = len(seen)
+        for flags in (["--list"], ["--usage"], ["--fingerprints"], ["--set", "A1"], ["--next"], ["--dry-run"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    keys.main(["--service", "tavily", *flags, "--env-path", "absent", "--run", "tvly"], run=fake_run)
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 2 and flags[0] in err.getvalue() and len(seen) == calls, (flags, code, err.getvalue())
+    finally:
+        keys.get_active_value = real
+    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    assert "--run <cli ...>" in text and "GetEnvironmentVariable" not in text
+
+
+@check("keys.run-resolves-path-only", "new")
+def _():
+    name, suffix = "bea582probe", ".exe" if sys.platform == "win32" else ""
+    seen = []
+    real_path, real_run, real = os.environ["PATH"], keys.subprocess.run, keys.get_active_value
+    with tempfile.TemporaryDirectory() as tmp:
+        here, there = Path(tmp) / "here", Path(tmp) / "there"
+        for folder in (here, there):
+            folder.mkdir()
+        for file in (here / f"{name}{suffix}", here / "onlyhere.exe", there / f"{name}{suffix}", there / "batch.cmd"):
+            file.write_bytes(b"")
+            file.chmod(0o755)
+        try:
+            keys.subprocess.run = lambda command, **kwargs: seen.append(command)
+            keys.get_active_value = lambda name: None
+            with contextlib.chdir(here):
+                os.environ["PATH"] = os.pathsep.join([".", "", str(there)])
+                keys.run_on_path([name, "a&b"])
+                assert Path(seen[-1][0]).parent == there and seen[-1][1:] == ["a&b"], seen
+                for bad in ("onlyhere.exe", f".{os.sep}{name}{suffix}", str(here / f"{name}{suffix}")):
+                    assert raises(FileNotFoundError, lambda bad=bad: keys.run_on_path([bad])), bad
+                if sys.platform == "win32":
+                    assert raises(OSError, lambda: keys.run_on_path(["batch", "a&b"]))
+                assert len(seen) == 1, seen
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    keys.main(["--service", "tavily", "--run", "no-such-bea582-tool"])
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 1 and "no-such-bea582-tool" in err.getvalue(), (code, err.getvalue())
+        finally:
+            os.environ["PATH"], keys.subprocess.run, keys.get_active_value = real_path, real_run, real
 
 
 @check("independence.neutral-example", "new")
@@ -1673,6 +1758,13 @@ def _():
     bad = copy.deepcopy(registry.load())
     routes = bad["servers"]["tavily"]["capabilities"]["extract"]["routes"]
     bad["servers"]["tavily"]["capabilities"]["extract"]["routes"] = {"cli": routes["cli"], "mcp": routes["mcp"]}
+    assert raises(registry.RegistryError, lambda: registry.validate(bad))
+
+
+@check("routing.last-resort-names", "new")
+def _():
+    bad = copy.deepcopy(registry.load())
+    bad["last_resort_servers"] = ["firecrawl", "no-such-server"]
     assert raises(registry.RegistryError, lambda: registry.validate(bad))
 
 
@@ -1938,12 +2030,93 @@ def _():
     for sid, tool in expected.items():
         assert tool in surfs[sid].routes.get("mcp", []), sid
         assert surfs[sid].routes.get("mcp", [])[0] == tool
-    assert surfs["wayback.fetch"].routes["mcp"] == ["fetch.fetch"]
-    assert surfs["wikisource.search"].routes["mcp"] == ["fetch.fetch"]
-    assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
-    for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn", "fetch"):
+    assert "mcp" not in surfs["wayback.fetch"].routes
+    assert surfs["wikisource.search"].routes["mcp"] == ["tinyfish.search"]
+    for sid in ("arxiv.search", "wikidata.query", "wikisource.search"):
+        assert surfs[sid].routes["cli"][0].startswith("tinyfish search query"), sid
+    assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
+    for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn"):
         assert reg["servers"][name].get("mcp_key"), name
     assert "browserbase" not in reg["servers"]
+
+
+@check("routing.mcp-tool-brackets", "new")
+def _():
+    reg = registry.load()
+    assert registry.mcp_tool("tavily", "tavily_extract") == "tools.tavily.tavily_extract"
+    assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
+    assert registry.mcp_tool("apify", "apify--rag-web-browser") == 'tools.apify["apify--rag-web-browser"]'
+    assert registry.mcp_tool("microsoft-learn", "microsoft_docs_search") == 'tools["microsoft-learn"].microsoft_docs_search'
+    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+    assert 'tools["microsoft-learn"].microsoft_docs_search' in listing
+    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    assert 'tools.apify["apify--rag-web-browser"]' in text
+    assert "tools.apify.apify--rag-web-browser" not in text
+
+
+@check("routing.search-firecrawl-last", "new")
+def _():
+    reg = registry.load()
+    ids = [s.id for s in registry.search_surfaces(reg, reg["paradigms"])]
+    listed = [line.split()[1] for line in discover.discovery_surface_lines(SimpleNamespace(reg=reg)).splitlines()]
+    for order in (ids, listed):
+        others = [i for i, x in enumerate(order) if not x.startswith("firecrawl.")]
+        assert order.index("firecrawl.search") > max(others), order
+    search = [s.id for s in registry.search_surfaces(reg, reg["paradigms"]) if s.capability == "search"]
+    assert search[-1] == "firecrawl.search", search
+    assert reg["servers"]["firecrawl"]["capabilities"]["search"]["cost"] == "low"
+    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| search |"))
+    assert row.endswith("`firecrawl.search` (low) |"), row
+
+
+@check("verify.rounds-firecrawl-last", "new")
+def _():
+    class Captured(Exception):
+        pass
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = tmp_ledger_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        ctx.runner = driver.HandRunner(tmp / "agent")
+        seen = []
+
+        def capture(ctx_, claim_, n, paradigms, variant, surfaces):
+            seen.append([s.id for s in surfaces])
+            raise Captured()
+
+        original = verify._payload
+        verify._payload = capture
+        try:
+            for n in range(1, ctx.reg["max_rounds"] + 1):
+                claim["rounds"] = n - 1
+                assert raises(Captured, lambda: verify._do_round(ctx, claim["id"], [])), n
+        finally:
+            verify._payload = original
+    assert len(seen) == ctx.reg["max_rounds"], seen
+    assert any("firecrawl.search" in ids for ids in seen), seen
+    for ids in seen:
+        fc = [i for i, x in enumerate(ids) if x.startswith("firecrawl.")]
+        rest = [i for i, x in enumerate(ids) if not x.startswith("firecrawl.")]
+        assert not fc or not rest or min(fc) > max(rest), ids
+
+
+@check("log.search-mcp-route", "new")
+def _():
+    reg = registry.load()
+    for surface in ("arxiv.search", "wikidata.query", "wikisource.search", "tinyfish.search", "brightdata.search"):
+        log_attempt.build_record(reg, claim="c", round_no=1, surface=surface, route="mcp", url="https://x.test/a", status="ok")
+    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+    assert "- arxiv.search (scholarly-archive, cost low, include_domains arxiv.org)" in listing, listing
+    payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["scholarly-archive"], "supporting", [s for s in registry.search_surfaces(reg, ["scholarly-archive"]) if s.id == "arxiv.search"])
+    assert "- arxiv.search (cost low, include_domains arxiv.org)" in payload, payload
+
+
+@check("routing.brightdata-search-zone", "new")
+def _():
+    cli = registry.surfaces(registry.load())["brightdata.search"].routes["cli"]
+    assert cli and all("--zone " in line for line in cli), cli
 
 
 @check("routing.no-browserbase", "new")
@@ -1966,20 +2139,75 @@ def _():
 
 @check("keys.usage-formats", "new")
 def _():
+    replies = {
+        "api.tavily.com/usage": {"account": {"plan_usage": 12, "plan_limit": 1000}},
+        "scrapegraphai.com/api/credits": {"remaining": 480, "used": 20},
+        "zenrows.com/v1/subscriptions/self/details": {
+            "usage_credits": 1649, "credit_limit": 5000, "period_ends_at": "2026-12-14T23:01:31Z",
+        },
+        "apify.com/v2/users/me/limits": {"data": {
+            "monthlyUsageCycle": {"endAt": "2026-12-01T23:59:59.999Z"},
+            "current": {"monthlyUsageUsd": 7.079914212226868e-07},
+            "limits": {"maxMonthlyUsageUsd": 5},
+        }},
+    }
+
     def get(url, headers, timeout=15.0):
-        if "zenrows" in url:
-            return 200, json.dumps({
-                "usage_credits": 1649, "credit_limit": 5000, "usage_percent": 32,
-                "period_ends_at": "2026-11-14T23:01:31Z",
-            }).encode()
-        if "apify" in url:
-            return 200, json.dumps({"data": {"current": {"monthlyUsageUsd": 7.079914212226868e-07}, "limits": {"maxMonthlyUsageUsd": 300}}}).encode()
+        for part, reply in replies.items():
+            if part in url:
+                return 200, json.dumps(reply).encode()
         return 403, b"forbidden"
 
-    assert "1649/5000 credits used" in keys.usage_text("zenrows", "k", get)
-    assert "$0.00 used / $300.00" in keys.usage_text("apify", "k", get)
-    assert "token lacks" in keys.usage_text("brightdata", "k", get)
-    assert "no documented usage endpoint" in keys.usage_text("tinyfish", "k", get)
+    seen = []
+
+    def run(command, env=None, **kwargs):
+        seen.append((command, env["TINYFISH_API_KEY"]))
+        return SimpleNamespace(returncode=0, stdout=b'{"available_balance": "3.50", "currency": "USD"}')
+
+    def missing(command, **kwargs):
+        raise FileNotFoundError(command[0])
+
+    assert keys.usage_fields("tavily", "k", get) == (12, 1000, None, "")
+    assert keys.usage_fields("scrapegraph", "k", get) == (20, None, None, "480 credits left")
+    assert keys.usage_fields("zenrows", "k", get) == (1649, 5000, "2026-12-14T23:01:31Z", "")
+    assert keys.usage_fields("apify", "k", get) == ("$0.00", "$5.00", "2026-12-01T23:59:59.999Z", "")
+    assert "token lacks" in keys.usage_fields("brightdata", "k", get)[3]
+    funded = keys.usage_fields("brightdata", "k", lambda url, headers: (200, b'{"balance": 2, "credit": 0}'))
+    assert funded == (None, None, None, "balance $2, credit $0"), funded
+    assert keys.usage_fields("tinyfish", "k", get, run) == (None, None, None, "wallet balance 3.50 USD")
+    assert seen == [(["tinyfish", "wallet", "status"], "k")], seen
+    assert keys.usage_fields("tinyfish", "k", get, missing) == (None, None, None, "FileNotFoundError")
+    rows = keys.usage_rows({"ACCT1_EXA_API_KEY": "exfakevalue123456"}, sorted(keys._services()), get=get)
+    assert sorted(row.split()[0] for row in rows) == sorted([*keys.USAGE_URLS, "tinyfish"]), rows
+    assert all(row.endswith("used=n/a limit=n/a reset=n/a (pool empty)") for row in rows), rows
+
+
+@check("keys.run-needs-one-service", "new")
+def _():
+    seen = []
+    real = keys.get_active_value
+    try:
+        keys.get_active_value = lambda name: None
+        for service in ([], ["--service", "all"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    keys.main([*service, "--run", "tvly"], run=lambda command, **kwargs: seen.append(command) or SimpleNamespace(returncode=0))
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 2 and "--run needs one --service" in err.getvalue() and not seen, (service, code, err.getvalue(), seen)
+    finally:
+        keys.get_active_value = real
+
+
+@check("keys.usage-error-note-hides-key", "new")
+def _():
+    key = "fakekeyvalue123456"
+    for service in keys.USAGE_URLS:
+        for status in (401, 403, 500):
+            fields = keys.usage_fields(service, key, lambda url, headers, status=status: (status, key.encode()))
+            assert str(status) in fields[3] and key not in keys.usage_cells(*fields), (service, status)
 
 
 @check("keys.firecrawl", "new")
@@ -1994,15 +2222,16 @@ def _():
     assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
     assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
     assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
-    assert "firecrawl.fetch" in reg["fetch_ladder"]
+    assert reg["fetch_ladder"][-1] == "firecrawl.fetch"
 
     def get(url, headers, timeout=15.0):
         assert "credit-usage" in url
-        return 200, json.dumps({"data": {"remainingCredits": 940, "planCredits": 1000}}).encode()
+        reply = {"remainingCredits": 940, "planCredits": 1000, "billingPeriodEnd": "2026-12-01T00:00:00Z"}
+        return 200, json.dumps({"data": reply}).encode()
 
-    text = keys.usage_text("firecrawl", "fcsecretvalue123", get)
-    assert "940 credits left" in text and "1000 plan" in text, text
-    assert "fcsecretvalue123" not in text
+    fields = keys.usage_fields("firecrawl", "fcsecretvalue123", get)
+    assert fields == (None, 1000, "2026-12-01T00:00:00Z", "940 credits left"), fields
+    assert "fcsecretvalue123" not in keys.usage_cells(*fields)
 
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "Firecrawl.env").write_text("FIRECRAWL_API_KEY=fcsecretvalue123\n", encoding="utf-8")
@@ -2099,6 +2328,34 @@ def _():
         assert ".again-" in _asked(lambda: verify.verify(ctx, d)).name
         marked = keys.KeyState(ctx.keys.state_path).data["keys"][surf.pool]
         assert list(marked) == ["fp1"], marked
+
+
+@check("keys.borrowed-pool-rotates", "new")
+def _():
+    reg = registry.load()
+    surfs = registry.surfaces(reg)
+    for sid in ("arxiv.search", "wikisource.search", "wikidata.query"):
+        assert registry.lender(reg, surfs[sid]) == "tinyfish", sid
+        for route, named, switched in (("cli", False, 1), ("mcp", True, 1), ("http", False, 0), ("http", True, 0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                km = FakeKM(reg, Path(tmp) / "keystate.json")
+                keys.KeyState(km.state_path).bump_generation("tinyfish")
+                ctx = SimpleNamespace(reg=reg, keys=km, ledger=SimpleNamespace(dir=Path(tmp)))
+                gens = common.pool_generations(ctx, [surfs[sid]])
+                assert gens == {"tinyfish": 1}, gens
+                for n in (1, 2):
+                    url = f"https://x.test/{n}"
+                    error = {"surface": sid, "status": 402, "url": url} | ({"route": route} if named else {})
+                    attempts = [] if named else [{"surface": sid, "route": route, "url": url, "status": "error"}]
+                    common.handle_errors(ctx, {"errors": [error], "attempts": attempts}, gens, f"s{n}")
+                assert len(km.switches) == switched, (sid, route, named, km.switches)
+        assert "--service tinyfish" in registry.key_note(reg, surfs[sid]), sid
+    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+    payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["semantic"], "supporting", [surfs["wikidata.query"]])
+    for text in (listing, payload):
+        assert "--service tinyfish]" in text, text
+    table = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    assert "| arxiv | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) |" in table
 
 
 @check("resume.rate-limit-asks-again", "new")

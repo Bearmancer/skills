@@ -30,9 +30,11 @@ fetch_ladder:
   - scrapegraph.scrape
   - zenrows.fetch
   - tinyfish.fetch
-  - firecrawl.fetch
   - brightdata.scrape
   - apify.rag-web-browser
+  - firecrawl.fetch
+
+last_resort_servers: [firecrawl]
 
 # Source tiers by type. Per-domain overrides go in tier_overrides.
 tiers:
@@ -64,7 +66,7 @@ servers:
 
   tavily:
     pool: tavily
-    auth: "MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is broken on this host and stays the fallback"
+    auth: "MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is the fallback"
     wired: true
     keyed: true
     key: {
@@ -177,7 +179,7 @@ servers:
 
   scrapegraph:
     pool: scrapegraph
-    auth: "SGAI_API_KEY (just-scrape); debug with SGAI_DEBUG=1, history with `just-scrape history scrape --json`"
+    auth: "MCP tools read SGAI_API_KEY from the host config"
     wired: true
     keyed: true
     key: {
@@ -188,19 +190,19 @@ servers:
       base_url: "https://v2-api.scrapegraphai.com/api",
     }
     mcp_key: { env: SGAI_API_KEY }
-    reset: unknown # no vendor doc found stating the free-credit reset (docs.scrapegraphai.com pricing page unclear)
+    reset: monthly
     capabilities:
       search: {
         paradigm: keyword,
         ladder: discovery,
         cost: med,
-        routes: { mcp: [search], cli: ["just-scrape search"] },
+        routes: { mcp: [search] },
       }
       scrape: {
         paradigm: structured-extraction,
         ladder: fetch,
         cost: med,
-        routes: { mcp: [scrape, extract], cli: ["just-scrape scrape <url>"] },
+        routes: { mcp: [scrape, extract] },
       }
       crawl: {
         paradigm: crawl-map,
@@ -208,10 +210,6 @@ servers:
         cost: high,
         routes: {
           mcp: [crawl_start, crawl_get, crawl_pages, crawl_stop, crawl_resume, crawl_delete],
-          cli: ["just-scrape crawl"],
-          post: [
-            "uv run <skill dir>/rr.py vendor scrapegraph-crawl start|status|stop|resume|delete|pages",
-          ],
         },
       }
     errors:
@@ -315,7 +313,7 @@ servers:
       base_url: null,
     }
     mcp_key: { env: ZENROWS_API_KEY }
-    reset: unknown
+    reset: monthly
     capabilities:
       fetch: {
         paradigm: browser-unlocker,
@@ -340,6 +338,12 @@ servers:
     mcp_key: { env: TINYFISH_API_KEY }
     reset: unknown
     capabilities:
+      search: {
+        paradigm: keyword,
+        ladder: discovery,
+        cost: med,
+        routes: { mcp: [search], cli: ["tinyfish search query <q>"] },
+      }
       fetch: {
         paradigm: browser-unlocker,
         ladder: fetch,
@@ -366,6 +370,12 @@ servers:
     mcp_key: { env: BRIGHTDATA_API_KEY }
     reset: unknown
     capabilities:
+      search: {
+        paradigm: keyword,
+        ladder: discovery,
+        cost: med,
+        routes: { mcp: [search_engine], cli: ["brightdata search <q> --zone cli_unlocker --json"] },
+      }
       scrape: {
         paradigm: browser-unlocker,
         ladder: fetch,
@@ -396,15 +406,6 @@ servers:
           http: ["GET learn.microsoft.com/api/search?search=<q>", "GET <hit url>"],
         },
       }
-
-  # The official reference fetch server (keyless). Wayback and Wikisource take
-  # its `fetch` tool as their MCP route, with their HTTP routes as fallback.
-  fetch:
-    pool: null
-    wired: true
-    keyed: false
-    mcp_key: { keyless: true }
-    capabilities: {}
 
   # Free lawful surfaces (no key).
   openalex:
@@ -449,7 +450,12 @@ servers:
         paradigm: scholarly-archive,
         ladder: discovery,
         cost: low,
-        routes: { http: ["GET export.arxiv.org/api/query"] },
+        include_domains: [arxiv.org],
+        routes: {
+          mcp: ["tinyfish.search"],
+          cli: ["tinyfish search query <q> --include-domains arxiv.org"],
+          http: ["GET export.arxiv.org/api/query"],
+        },
       }
   unpaywall:
     pool: null
@@ -472,7 +478,6 @@ servers:
         ladder: fetch,
         cost: low,
         routes: {
-          mcp: ["fetch.fetch"],
           http: [
             "GET archive.org/wayback/available",
             "GET web.archive.org/cdx/search/cdx",
@@ -499,8 +504,10 @@ servers:
         paradigm: scholarly-archive,
         ladder: discovery,
         cost: low,
+        include_domains: [wikisource.org],
         routes: {
-          mcp: ["fetch.fetch"],
+          mcp: ["tinyfish.search"],
+          cli: ["tinyfish search query <q> --include-domains wikisource.org"],
           http: ["GET wikisource.org/w/api.php"],
         },
       }
@@ -513,7 +520,12 @@ servers:
         paradigm: semantic,
         ladder: discovery,
         cost: low,
-        routes: { http: ["GET wikidata.org/w/api.php"] },
+        include_domains: [wikidata.org],
+        routes: {
+          mcp: ["tinyfish.search"],
+          cli: ["tinyfish search query <q> --include-domains wikidata.org"],
+          http: ["GET wikidata.org/w/api.php"],
+        },
       }
   bgg:
     pool: null

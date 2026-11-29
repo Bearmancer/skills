@@ -41,9 +41,9 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
   - Previn: Warner HMV/Teldec 20817913; RCA/Columbia 13658873
 - OPS rejects Discogs image URLs server-side. Rehost them.
 
-## AllMusic (via Firecrawl; OpenCode: just-scrape)
+## AllMusic (via Firecrawl)
 
-- AllMusic has no API and blocks plain fetchers (403). Render the album page through Firecrawl (OpenCode host: just-scrape, since Firecrawl is disabled there).
+- AllMusic has no API and blocks plain fetchers (403). Render the album page through Firecrawl.
 - The Credits tab HTML is in the page: each row is an artist anchor plus a credit-role span. Multi-role credits are comma-stacked ("Interviewee, Piano"), so judge every part.
 - AllMusic never lists composers, so fill Composers from the tracklist or another source. "Director" (conductor) rows are dropped, so a conductor who plays (Bernstein at the piano) lands in Soloists correctly.
 

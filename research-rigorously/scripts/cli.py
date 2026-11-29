@@ -7,7 +7,7 @@ Runs:
 
 Tools:
   rr urlaudit    rr keys
-  rr gen-routing     rr vendor (request|exa-agent-run|exa-batches|scrapegraph-crawl)
+  rr gen-routing     rr vendor (request|exa-agent-run|exa-batches)
   rr selfcheck
 
 State lives under the state root (default `~/.rigor`): `keystate.json` and `publish.lock` at its top, then one
@@ -355,7 +355,6 @@ TOOLS = {
 VENDOR_SCRIPTS = {
     "exa-agent-run": "scripts.post.exa_agent_run",
     "exa-batches": "scripts.post.exa_batches",
-    "scrapegraph-crawl": "scripts.post.scrapegraph_crawl",
 }
 VENDOR_HELP = (
     "vendor: call a vendor REST API or one of its folded POST scripts.\n\n"
@@ -363,7 +362,6 @@ VENDOR_HELP = (
     "      generic REST call\n"
     "  rr vendor exa-agent-run stop|cancel <run_id>\n"
     "  rr vendor exa-batches start|status|cancel\n"
-    "  rr vendor scrapegraph-crawl start|status|stop|resume|delete|pages\n"
 )
 
 HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <command> ...`.

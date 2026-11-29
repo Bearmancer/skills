@@ -16,7 +16,7 @@ class RegistryError(ValueError):
 
 
 Surface = namedtuple(
-    "Surface", "id server capability paradigm ladder cost routes wired pool"
+    "Surface", "id server capability paradigm ladder cost routes wired pool domains"
 )
 
 
@@ -41,6 +41,7 @@ def surfaces(reg):
                 routes=cap["routes"],
                 wired=bool(server.get("wired", False)),
                 pool=server.get("pool"),
+                domains=tuple(cap.get("include_domains", ())),
             )
     return out
 
@@ -55,6 +56,31 @@ def discovery_surfaces(reg, paradigm, wired_only=True):
     ]
 
 
+def last_resort(reg, surf):
+    return surf.server in reg.get("last_resort_servers", [])
+
+
+def search_surfaces(reg, paradigms):
+    found = [s for p in paradigms for s in discovery_surfaces(reg, p)]
+    return sorted(found, key=lambda s: last_resort(reg, s))
+
+
+def domain_note(surf):
+    return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
+
+
+def lender(reg, surf):
+    if surf.pool:
+        return None
+    heads = (n.split(".", 1)[0] for n in surf.routes.get("mcp", []) if "." in n)
+    return next((h for h in heads if reg["servers"].get(h, {}).get("keyed")), None)
+
+
+def key_note(reg, surf):
+    name = lender(reg, surf)
+    return f" [mcp and cli spend the {name} key: --service {reg['servers'][name]['pool']}]" if name else ""
+
+
 def round_paradigms(reg, round_no):
     order = reg["round_order"]
     if not 1 <= round_no <= len(order):
@@ -62,12 +88,16 @@ def round_paradigms(reg, round_no):
     return list(order[round_no - 1])
 
 
+def _tool_part(name):
+    return f'["{name}"]' if "-" in name else f".{name}"
+
+
 def mcp_tool(server, name):
     """The tool path an agent calls. A bare name belongs to `server`; a dotted
-    `server.tool` names another configured server (e.g. `fetch.fetch`)."""
+    `server.tool` names another configured server (e.g. `tinyfish.search`)."""
     if "." in name:
-        return f"tools.{name}"
-    return f"tools.{server}.{name}"
+        server, name = name.split(".", 1)
+    return "tools" + _tool_part(server) + _tool_part(name)
 
 
 def validate(reg):
@@ -116,6 +146,9 @@ def validate(reg):
     for sid in reg.get("fetch_ladder", []):
         if sid not in sids:
             problems.append(f"fetch_ladder: unknown surface {sid}")
+    for name in reg.get("last_resort_servers", []):
+        if name not in reg.get("servers", {}):
+            problems.append(f"last_resort_servers: unknown server {name}")
     for i, rnd in enumerate(reg.get("round_order", []), 1):
         if not any(
             cap["paradigm"] in rnd

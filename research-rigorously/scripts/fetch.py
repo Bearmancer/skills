@@ -494,8 +494,6 @@ class LadderFetcher:
         if sid == "direct.fetch":
             return self._direct(url, ctx)
         if sid == "wayback.fetch":
-            if allow_mcp and surf.routes.get("mcp"):
-                return self._agent(sid, surf, url, ctx, retried, allow_mcp=True)
             return self._wayback(url, ctx)
         return self._agent(sid, surf, url, ctx, retried, allow_mcp=allow_mcp)
 
@@ -549,7 +547,7 @@ class LadderFetcher:
         self._log(ctx, "direct.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "direct.fetch")
 
-    def _wayback(self, url, ctx, allow_mcp=True):
+    def _wayback(self, url, ctx):
         meta = self.http_get(
             "https://archive.org/wayback/available?url=" + quote(url, safe="")
         )

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -34,6 +35,14 @@ RETRY, NEXT_SURFACE, RATE_LIMITED, GIVE_UP = (
 )
 ROTATE_CLASSES = ("out_of_credit", "bad_key")
 SECTION_ALIASES = {"scrapegraphai": "scrapegraph"}
+USAGE_URLS = {
+    "tavily": ("https://api.tavily.com/usage", "Authorization", "Bearer "),
+    "scrapegraph": ("https://v2-api.scrapegraphai.com/api/credits", "SGAI-APIKEY", ""),
+    "zenrows": ("https://api.zenrows.com/v1/subscriptions/self/details", "X-API-Key", ""),
+    "apify": ("https://api.apify.com/v2/users/me/limits", "Authorization", "Bearer "),
+    "firecrawl": ("https://api.firecrawl.dev/v2/team/credit-usage", "Authorization", "Bearer "),
+    "brightdata": ("https://api.brightdata.com/customer/balance", "Authorization", "Bearer "),
+}
 
 
 def get_user(name):
@@ -544,6 +553,19 @@ def show_pool_state(dotenv, svc):
     return f"{svc:<11} {state:<22} pool: {' '.join(parts)}"
 
 
+def run_on_path(command, check=False, **kwargs):
+    name = command[0]
+    if Path(name).name != name:
+        raise FileNotFoundError(f"give a program name found on PATH, not a path: {name}")
+    dirs = (Path(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d)
+    found = next((f for d in dirs if d.is_absolute() and (f := shutil.which(d / name))), None)
+    if found is None:
+        raise FileNotFoundError(f"command not found on PATH: {name}")
+    if sys.platform == "win32" and Path(found).suffix.lower() not in (".exe", ".com"):
+        raise OSError(f"refusing to run {found}: only .exe, because cmd.exe would interpret arguments such as &")
+    return subprocess.run([str(found), *command[1:]], check=check, **kwargs)
+
+
 def default_get(url, headers, timeout=15.0):
     from .fetch import http_fetch
 
@@ -553,106 +575,71 @@ def default_get(url, headers, timeout=15.0):
 
 def _json(body):
     try:
-        return json.loads(body.decode("utf-8", "replace"))
+        data = json.loads(body.decode("utf-8", "replace"))
     except ValueError:
         return {}
+    return data if isinstance(data, dict) else {}
 
 
-def usage_text(service, key, get=default_get):
-    if service == "tavily":
-        code, body = get(
-            "https://api.tavily.com/usage", {"Authorization": f"Bearer {key}"}
-        )
-        if code != 200:
-            return f"HTTP {code}"
-        account = _json(body).get("account") or {}
-        usage, limit = account.get("plan_usage"), account.get("plan_limit")
-        if usage is None or limit is None:
-            return "usage reported"
-        return f"{usage}/{limit} credits"
-    if service == "scrapegraph":
-        code, body = get(
-            "https://v2-api.scrapegraphai.com/api/credits", {"SGAI-APIKEY": key}
-        )
-        if code != 200:
-            return f"HTTP {code}"
-        data = _json(body)
-        remaining, used = data.get("remaining"), data.get("used")
-        if remaining is None:
-            return "usage reported"
-        return f"{remaining} left" + (f" ({used} used)" if used is not None else "")
-    if service == "apify":
-        code, body = get(
-            "https://api.apify.com/v2/users/me/limits",
-            {"Authorization": f"Bearer {key}"},
-        )
-        if code != 200:
-            return f"HTTP {code}"
-        data = _json(body).get("data") or {}
-        current = data.get("current") or {}
-        used = current.get("monthlyUsageUsd")
-        limits = data.get("limits") or {}
-        limit = limits.get("maxMonthlyUsageUsd") or current.get("maxMonthlyUsageUsd")
-        if used is None:
-            return "usage reported"
-        used = float(used)
-        if limit is not None:
-            return f"${used:.2f} used / ${float(limit):.2f}"
-        return f"${used:.2f} used"
-    if service == "brightdata":
-        code, body = get(
-            "https://api.brightdata.com/customer/balance",
-            {"Authorization": f"Bearer {key}"},
-        )
-        if code == 403:
-            return "403: token lacks account-read permission"
-        if code != 200:
-            return f"HTTP {code}"
-        data = _json(body)
-        balance, credit = data.get("balance"), data.get("credit")
-        if balance is None:
-            return "usage reported"
-        return f"balance ${balance}" + (
-            f" (credit ${credit})" if credit is not None else ""
-        )
+def usage_fields(service, key, get=default_get, run=run_on_path):
+    used = limit = reset = None
+    note = ""
     if service == "tinyfish":
-        return "n/a (no documented usage endpoint)"
-    if service == "exa":
-        return "n/a (no usage API)"
-    if service == "zenrows":
-        code, body = get(
-            "https://api.zenrows.com/v1/subscriptions/self/details",
-            {"X-API-Key": key},
-        )
-        if code != 200:
-            return f"HTTP {code}"
-        data = _json(body)
-        used, limit = data.get("usage_credits"), data.get("credit_limit")
-        if used is None or limit is None:
-            return "usage reported"
-        pct = data.get("usage_percent")
-        period = data.get("period_ends_at")
-        return (
-            f"{used}/{limit} credits used"
-            + (f" ({pct}%)" if pct is not None else "")
-            + (f", period ends {period}" if period else "")
-        )
-    if service == "firecrawl":
-        # https://docs.firecrawl.dev/api-reference/endpoint/credit-usage
-        code, body = get(
-            "https://api.firecrawl.dev/v2/team/credit-usage",
-            {"Authorization": f"Bearer {key}"},
-        )
-        if code != 200:
-            return f"HTTP {code}"
-        data = _json(body).get("data") or {}
-        remaining, plan = data.get("remainingCredits"), data.get("planCredits")
-        if remaining is None:
-            return "usage reported"
-        return f"{remaining} credits left" + (
-            f" of {plan} plan" if plan is not None else ""
-        )
-    return "n/a (no usage API)"
+        try:
+            proc = run(
+                ["tinyfish", "wallet", "status"],
+                env={**os.environ, "TINYFISH_API_KEY": key},
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return used, limit, reset, type(exc).__name__
+        if proc.returncode:
+            return used, limit, reset, f"exit {proc.returncode}"
+        data = _json(proc.stdout)
+        if data.get("available_balance") is not None:
+            note = f"wallet balance {data['available_balance']} {data.get('currency', '')}".rstrip()
+        return used, limit, reset, note
+    url, header, prefix = USAGE_URLS[service]
+    code, body = get(url, {header: prefix + key})
+    if code != 200:
+        denied = service == "brightdata" and code == 403
+        return used, limit, reset, "403: token lacks account-read permission" if denied else f"HTTP {code}"
+    data = _json(body)
+    if service == "tavily":
+        account = data.get("account") or {}
+        used, limit = account.get("plan_usage"), account.get("plan_limit")
+    elif service == "scrapegraph":
+        used = data.get("used")
+        if data.get("remaining") is not None:
+            note = f"{data['remaining']} credits left"
+    elif service == "zenrows":
+        used, limit, reset = (data.get(f) for f in ("usage_credits", "credit_limit", "period_ends_at"))
+    elif service == "apify":
+        data = data.get("data") or {}
+        used = (data.get("current") or {}).get("monthlyUsageUsd")
+        limit = (data.get("limits") or {}).get("maxMonthlyUsageUsd")
+        used, limit = (None if v is None else f"${float(v):.2f}" for v in (used, limit))
+        reset = (data.get("monthlyUsageCycle") or {}).get("endAt")
+    elif service == "firecrawl":
+        data = data.get("data") or {}
+        limit, reset = data.get("planCredits"), data.get("billingPeriodEnd")
+        if data.get("remainingCredits") is not None:
+            note = f"{data['remainingCredits']} credits left"
+    elif data.get("balance") is not None:
+        note = f"balance ${data['balance']}"
+        if data.get("credit") is not None:
+            note += f", credit ${data['credit']}"
+    return used, limit, reset, note
+
+
+def usage_cells(used=None, limit=None, reset=None, note=""):
+    cells = " ".join(
+        f"{name}={'n/a' if value is None else value}"
+        for name, value in (("used", used), ("limit", limit), ("reset", reset))
+    )
+    return f"{cells} ({note})" if note else cells
 
 
 def keystate_mark(state_path, pool, fp):
@@ -666,19 +653,20 @@ def keystate_mark(state_path, pool, fp):
     return f"exhausted_at={entry.get('exhausted_at')} reset={entry.get('reset')}"
 
 
-def usage_rows(dotenv, services, get=default_get, state_path=None):
+def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_path):
     rows = []
     for svc in services:
+        if svc == "exa":
+            continue
         pool = get_pool(dotenv, svc)
         if not pool:
-            rows.append(f"{svc:<12} pool empty")
+            rows.append(f"{svc:<12} {usage_cells(note='pool empty')}")
             continue
         for n in sorted(pool):
             fp = fingerprint(pool[n])
             mark = keystate_mark(state_path, svc, fp) if state_path else "none"
-            rows.append(
-                f"{svc:<12} {n}({fp})  {usage_text(svc, pool[n], get):<26}  state: {mark}"
-            )
+            cells = usage_cells(*usage_fields(svc, pool[n], get, run))
+            rows.append(f"{svc:<12} {n}({fp})  {cells}  state: {mark}")
     return rows
 
 
@@ -696,7 +684,7 @@ def fingerprint_rows(dotenv, pools):
     return rows
 
 
-def main(argv=None, get=default_get):
+def main(argv=None, get=default_get, run=run_on_path):
     from . import workspace
 
     services = _services()
@@ -711,7 +699,7 @@ def main(argv=None, get=default_get):
     parser.add_argument(
         "--usage",
         action="store_true",
-        help="show each key's vendor-reported usage next to its keystate mark",
+        help="show each key's vendor-reported used, limit and reset (n/a when not reported) and keystate mark; exa is left out",
     )
     parser.add_argument(
         "--state-root",
@@ -728,13 +716,47 @@ def main(argv=None, get=default_get):
     parser.add_argument("--next", action="store_true")
     parser.add_argument("--env-path", default=str(Path.home() / ".secrets"))
     parser.add_argument("--dry-run", action="store_true")
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--run",
+        nargs=argparse.REMAINDER,
+        help="run the rest of the line with --service's key read afresh; reports set or unset",
+    )
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cut = argv.index("--run") if "--run" in argv else len(argv)
+    args = parser.parse_args(argv[:cut])
+    if cut < len(argv):
+        args.run = argv[cut + 1 :]
+    if args.run is not None and (args.service in (None, "all") or not args.run):
+        parser.error("--run needs one --service and a command after it")
+    clashes = [
+        flag
+        for flag, on in (
+            ("--list", args.list),
+            ("--usage", args.usage),
+            ("--fingerprints", args.fingerprints),
+            ("--set", args.set_account is not None),
+            ("--next", args.next),
+            ("--dry-run", args.dry_run),
+        )
+        if on
+    ]
+    if args.run is not None and clashes:
+        parser.error(f"--run takes only --service before it; drop {' '.join(clashes)}")
+    if args.usage and args.service == "exa":
+        parser.error("--usage leaves out exa")
     if args.service is None:
         if not (args.fingerprints or args.usage):
             parser.error("--service is required")
         args.service = "all"
 
     try:
+        if args.run:
+            env_var = services[args.service]["env"]
+            value = get_active_value(env_var)
+            print(f"{env_var}: {'set' if value else 'unset'}", file=sys.stderr, flush=True)
+            env = {**os.environ, env_var: value} if value else None
+            sys.exit(run(args.run, env=env, check=False).returncode)
+
         dotenv = get_dotenv_map(Path(args.env_path))
 
         if args.usage:
@@ -744,6 +766,7 @@ def main(argv=None, get=default_get):
                 targets,
                 get=get,
                 state_path=workspace.keystate_file(args.state_root),
+                run=run,
             ):
                 print(row)
             sys.exit(0)

@@ -17,7 +17,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 
 ## Pick by capability
 
-| Capability | Surfaces, cheapest first |
+| Capability | Surfaces, cheapest first, last-resort servers last |
 |---|---|
 | actor | `apify.actor` (high) |
 | agent | `exa.agent` (high) |
@@ -25,7 +25,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 | crawl | `tavily.crawl` (med), `scrapegraph.crawl` (high) |
 | docs | `microsoft-learn.docs` (low) |
 | extract | `tavily.extract` (low) |
-| fetch | `direct.fetch` (low), `exa.fetch` (low), `wayback.fetch` (low), `firecrawl.fetch` (med), `tinyfish.fetch` (med), `zenrows.fetch` (med) |
+| fetch | `direct.fetch` (low), `exa.fetch` (low), `wayback.fetch` (low), `tinyfish.fetch` (med), `zenrows.fetch` (med), `firecrawl.fetch` (med) |
 | fulltext | `internet-archive.fulltext` (low) |
 | lookup | `unpaywall.lookup` (low) |
 | map | `firecrawl.map` (low) |
@@ -34,7 +34,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 | read | `ocr.read` (low) |
 | research | `tavily.research` (high) |
 | scrape | `scrapegraph.scrape` (med), `brightdata.scrape` (high) |
-| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `firecrawl.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `scrapegraph.search` (med) |
+| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `brightdata.search` (med), `scrapegraph.search` (med), `tinyfish.search` (med), `firecrawl.search` (low) |
 | transcript | `ytdlp.transcript` (low) |
 | xmlapi | `bgg.xmlapi` (low) |
 
@@ -47,18 +47,22 @@ Every step exhausted: the URL is blocked; never guess its content.
 1. `direct.fetch` - http: `GET <url>`
 2. `tavily.extract` - mcp: `tools.tavily.tavily_extract`; cli: `tvly extract <url...(max 20)> --json -o <file>`
 3. `exa.fetch` - mcp: `tools.exa.web_fetch_exa`; post: `uv run <skill dir>/rr.py vendor exa POST /contents --body <json|@file>`
-4. `wayback.fetch` - mcp: `tools.fetch.fetch`; http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
-5. `scrapegraph.scrape` - mcp: `tools.scrapegraph.scrape`, `tools.scrapegraph.extract`; cli: `just-scrape scrape <url>`
+4. `wayback.fetch` - http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
+5. `scrapegraph.scrape` - mcp: `tools.scrapegraph.scrape`, `tools.scrapegraph.extract`
 6. `zenrows.fetch` - mcp: `tools.zenrows.scrape`; cli: `zenrows fetch <url>`
 7. `tinyfish.fetch` - mcp: `tools.tinyfish.fetch_content`; cli: `tinyfish fetch content get <url>`
-8. `firecrawl.fetch` - mcp: `tools.firecrawl.firecrawl_scrape`; cli: `firecrawl scrape <url>`
-9. `brightdata.scrape` - mcp: `tools.brightdata.web_fetch`; cli: `brightdata scrape <url> --zone cli_unlocker`
-10. `apify.rag-web-browser` - mcp: `tools.apify.apify--rag-web-browser`; cli: `apify actors call apify/rag-web-browser`
+8. `brightdata.scrape` - mcp: `tools.brightdata.web_fetch`; cli: `brightdata scrape <url> --zone cli_unlocker`
+9. `apify.rag-web-browser` - mcp: `tools.apify["apify--rag-web-browser"]`; cli: `apify actors call apify/rag-web-browser`
+10. `firecrawl.fetch` - mcp: `tools.firecrawl.firecrawl_scrape`; cli: `firecrawl scrape <url>`
 
 ## Key policy
 
 The active key is the User-scope env var; `rr keys` rotates it. A running shell keeps the old value, so run
-every CLI route with its key refreshed: `$env:<VAR> = [Environment]::GetEnvironmentVariable('<VAR>', 'User'); <cli ...>`.
+every keyed CLI route through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`.
+It reads the key from User scope (the process environment when User scope has none), prints `<VAR>: set` or
+`<VAR>: unset` to stderr, never the value, and starts the CLI with it. The calling shell is left unchanged.
+`<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those routes only: that server's HTTP
+route uses no key.
 POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only
 when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation
 reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the
@@ -67,25 +71,24 @@ rotated-out key keeps failing on that route and the ask falls back.
 | Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |
 |---|---|---|---|---|---|---|
 | direct | `-` | `-` | - | - | keyless (no rotation) | yes |
-| tavily | `TAVILY_API_KEY` | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is broken on this host and stays the fallback | `TAVILY_API_KEY` env reference | yes |
+| tavily | `TAVILY_API_KEY` | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is the fallback | `TAVILY_API_KEY` env reference | yes |
 | exa | `EXA_API_KEY` | `exa` | `x-api-key: <key>` | MCP tools read EXA_API_KEY from the host config; the POST scripts are the fallback | `EXA_API_KEY` env reference | yes |
-| scrapegraph | `SGAI_API_KEY` | `scrapegraph` | `SGAI-APIKEY: <key>` | SGAI_API_KEY (just-scrape); debug with SGAI_DEBUG=1, history with `just-scrape history scrape --json` | `SGAI_API_KEY` env reference | yes |
+| scrapegraph | `SGAI_API_KEY` | `scrapegraph` | `SGAI-APIKEY: <key>` | MCP tools read SGAI_API_KEY from the host config | `SGAI_API_KEY` env reference | yes |
 | firecrawl | `FIRECRAWL_API_KEY` | `firecrawl` | `Authorization: Bearer <key>` | MCP tools read FIRECRAWL_API_KEY from the host config; the firecrawl CLI is the fallback (`firecrawl --status` reports auth and credits) | `FIRECRAWL_API_KEY` env reference | yes |
 | apify | `APIFY_TOKEN` | `apify` | `Authorization: Bearer <key>` | APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`) | `APIFY_TOKEN` env reference | yes |
 | zenrows | `ZENROWS_API_KEY` | `zenrows` | - | MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`) | `ZENROWS_API_KEY` env reference | yes |
 | tinyfish | `TINYFISH_API_KEY` | `tinyfish` | - | TINYFISH_API_KEY (overrides a key saved with `tinyfish auth set`); check `tinyfish auth status` | `TINYFISH_API_KEY` env reference | yes |
 | brightdata | `BRIGHTDATA_API_KEY` | `brightdata` | - | BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker` | `BRIGHTDATA_API_KEY` env reference | yes |
 | microsoft-learn | `-` | `-` | - | - | keyless (no rotation) | yes |
-| fetch | `-` | `-` | - | - | keyless (no rotation) | yes |
 | openalex | `-` | `-` | - | - | keyless (no rotation) | yes |
 | crossref | `-` | `-` | - | - | keyless (no rotation) | yes |
 | semantic-scholar | `-` | `-` | - | - | keyless (no rotation) | yes |
-| arxiv | `-` | `-` | - | - | keyless (no rotation) | yes |
+| arxiv | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) | - | - | keyless (no rotation) | yes |
 | unpaywall | `-` | `-` | - | - | keyless (no rotation) | yes |
 | wayback | `-` | `-` | - | - | keyless (no rotation) | yes |
 | internet-archive | `-` | `-` | - | - | keyless (no rotation) | yes |
-| wikisource | `-` | `-` | - | - | keyless (no rotation) | yes |
-| wikidata | `-` | `-` | - | - | keyless (no rotation) | yes |
+| wikisource | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) | - | - | keyless (no rotation) | yes |
+| wikidata | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) | - | - | keyless (no rotation) | yes |
 | bgg | `-` | `-` | - | - | keyless (no rotation) | yes |
 | ytdlp | `-` | `-` | - | - | keyless (no rotation) | yes |
 | ocr | `-` | `-` | - | - | keyless (no rotation) | yes |
