@@ -1,11 +1,11 @@
 import re
 import threading
+from collections import Counter
 
 from .. import agents, domains, driver, ledger, registry
 from ..driver import GateFailed, PhaseResult
 from . import common, discover
 
-CREDIBLE = ledger.CREDIBLE_TIERS
 ROUND_FAILURE_LIMIT = 3
 MIN_ROUNDS_TRUE = 2
 INDEPENDENCE_KINDS = (
@@ -18,7 +18,6 @@ INDEPENDENCE_KINDS = (
 )
 # A recorded pair like this is one reporting chain, whatever the reply says (ADR 0019).
 BLOCKING_RELATIONS = ("cites", "relays", "reprints", "same-wire", "same-author")
-_NUM_RE = re.compile(r"\d[\d,]*\.?\d*")
 
 
 def round_attempts(ctx, cid, n):
@@ -29,25 +28,9 @@ def round_attempts(ctx, cid, n):
     ]
 
 
-def _payload(
-    ctx,
-    claim,
-    n,
-    paradigms,
-    variant,
-    surfaces,
-):
+def _payload(ctx, claim, n, paradigms, variant, surfaces):
     lines = "\n".join(
-        f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) "
-        + "; ".join(
-            f"{kind}: "
-            + ", ".join(
-                registry.mcp_tool(s.server, name) if kind == "mcp" else name
-                for name in names
-            )
-            for kind, names in s.routes.items()
-        )
-        + registry.key_note(ctx.reg, s)
+        f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) {discover.route_text(ctx.reg, s)}"
         for s in surfaces
     )
     return (
@@ -64,10 +47,6 @@ def _check_quotes(data):
         q = str(ev.get("quote", ""))
         if "..." in q or "\u2026" in q:
             raise agents.AgentReplyError(f"spliced quote: {q[:40]!r}")
-
-
-def _numeric_tokens(text):
-    return [m.replace(",", "").rstrip(".") for m in _NUM_RE.findall(text)]
 
 
 def _add_evidence(ctx, claim, row, text, step):
@@ -113,18 +92,20 @@ def _add_evidence(ctx, claim, row, text, step):
             ):
                 added += 1
     if added == 0:
-        tokens = _numeric_tokens(claim["text"])
-        normed = re.sub(r"\s+", " ", text.lower())
-        if tokens and all(t.lower() in normed for t in tokens):
+        tokens = [
+            m.replace(",", "").rstrip(".")
+            for m in re.findall(r"\d[\d,]*\.?\d*", claim["text"])
+        ]
+        if tokens and all(t in text for t in tokens):
             with ctx.ledger.lock:
                 if row["id"] not in claim.get("suspect_empty", []):
                     claim.setdefault("suspect_empty", []).append(row["id"])
     return added
 
 
-def _evidence_rows(claim, sources, pairs):
+def _evidence_rows(pairs):
     return "\n".join(
-        f"- source {ev['source']} ({sources[ev['source']]['publisher']}, {src['tier']}, {src['url']}): {ev['stance']}, {ev['locator']}: {ev['quote']}"
+        f"- source {ev['source']} ({src['publisher']}, {src['tier']}, {src['url']}): {ev['stance']}, {ev['locator']}: {ev['quote']}"
         for ev, src in pairs
     )
 
@@ -191,22 +172,18 @@ def _record_relations(ctx, claim, allowed, data, n):
     _cite_recorded(ctx)
 
 
-def _relation_lines(ctx, allowed):
-    rows = _relations(ctx, allowed)
-    return "\n".join(f"- {rel['from']} {rel['kind']} {rel['to']}" for rel in rows)
-
-
-def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
+def _ask_independence(ctx, claim, credible, allowed, n):
     """Ask the independence question once per claim and source set; record relations."""
     asked = ctx.step_data.setdefault("independence", {})
-    memo = f"{claim['id']}|{','.join(memo_sig)}"
+    memo = f"{claim['id']}|{','.join(sorted(ev['source'] for ev, _ in credible))}"
     if memo in asked:
         return None
     asked[memo] = True
-    sources = ctx.ledger.sources_by_id()
-    listed = _relation_lines(ctx, allowed)
+    listed = "\n".join(
+        f"- {rel['from']} {rel['kind']} {rel['to']}" for rel in _relations(ctx, allowed)
+    )
     payload = (
-        f"claim: {claim['text']}\nsupporting T1/T2 evidence from distinct publishers:\n{_evidence_rows(claim, sources, credible)}\n"
+        f"claim: {claim['text']}\nsupporting T1/T2 evidence from distinct publishers:\n{_evidence_rows(credible)}\n"
         f"recorded relations among these sources:\n{listed or '- none recorded'}\n"
         "Sources that share one origin count once, also when the origin is not listed here: "
         "name it in `relations` (`from`: each of those sources, `to`: the origin's name, the same text each time). "
@@ -238,14 +215,7 @@ def _independent(ctx, claim, pairs, n):
         t2 = [(ev, src) for ev, src in pairs if src["tier"] == "T2"]
         if len({src["publisher"].strip().lower() for _, src in t2}) >= 2:
             t2_allowed = {ev["source"] for ev, _ in t2}
-            _ask_independence(
-                ctx,
-                claim,
-                t2,
-                t2_allowed,
-                n,
-                sorted(ev["source"] for ev, _ in t2),
-            )
+            _ask_independence(ctx, claim, t2, t2_allowed, n)
             if _conflicts(_relations(ctx, t2_allowed)):
                 _log_independence(ctx, claim, "T2 pair chained; T1 row still decides")
         if conflicts:
@@ -254,7 +224,7 @@ def _independent(ctx, claim, pairs, n):
     if len(pairs) >= 2 and len({src["publisher"].strip().lower() for _, src in pairs}) < 2:
         _log_independence(ctx, claim, "same publisher")
         return False
-    credible = [(ev, src) for ev, src in pairs if src["tier"] in CREDIBLE]
+    credible = [(ev, src) for ev, src in pairs if src["tier"] in ledger.CREDIBLE_TIERS]
     if len({src["publisher"].strip().lower() for _, src in credible}) < 2:
         if conflicts:
             _log_independence(ctx, claim, _why(conflicts))
@@ -264,8 +234,7 @@ def _independent(ctx, claim, pairs, n):
     if conflicts and any(ev.get("independence_rationale") for ev, _ in credible):
         _log_independence(ctx, claim, _why(conflicts))
         return False
-    signature = sorted(ev["source"] for ev, _ in credible)
-    data = _ask_independence(ctx, claim, credible, allowed, n, signature)
+    data = _ask_independence(ctx, claim, credible, allowed, n)
     if data is None:
         if conflicts:
             _log_independence(ctx, claim, _why(conflicts))
@@ -289,12 +258,12 @@ def _positions(ctx, claim, n):
         (ev, sources[ev["source"]])
         for ev in claim["evidence"]
         if ev["source"] in sources
-        and sources[ev["source"]]["tier"] in CREDIBLE
+        and sources[ev["source"]]["tier"] in ledger.CREDIBLE_TIERS
         and sources[ev["source"]]["status"] == "read"
         and not ledger.lead_only(sources[ev["source"]]["url"])
     ]
     allowed = {ev["source"] for ev, _ in pairs}
-    payload = f"claim: {claim['text']}\ncredible supporting and contradicting evidence:\n{_evidence_rows(claim, sources, pairs)}\n"
+    payload = f"claim: {claim['text']}\ncredible supporting and contradicting evidence:\n{_evidence_rows(pairs)}\n"
     data = agents.call(
         ctx.runner,
         "verifier",
@@ -339,8 +308,8 @@ def settle(ctx, cid, n):
     sources = ctx.ledger.sources_by_id()
     sup, con = ledger.supporting(claim, sources), ledger.contradicting(claim, sources)
     sup_c, con_c = (
-        ledger.supporting(claim, sources, CREDIBLE),
-        ledger.contradicting(claim, sources, CREDIBLE),
+        ledger.supporting(claim, sources, ledger.CREDIBLE_TIERS),
+        ledger.contradicting(claim, sources, ledger.CREDIBLE_TIERS),
     )
     last = n >= ctx.reg["max_rounds"]
     if sup_c and con_c:
@@ -475,21 +444,12 @@ def _do_round(ctx, cid, fatal):
                 asks += exc.asks
         if asks:
             raise driver.NeedsAgent(asks)
-        with ctx.ledger.lock:
-            claim["rounds"] = n
-            claim["paradigms_tried"] = list(
-                dict.fromkeys(
-                    a["paradigm"]
-                    for a in sorted(
-                        ctx.ledger.attempts(), key=lambda a: int(a["round"])
-                    )
-                    if a["claim"] == cid and a.get("ladder") == "discovery"
-                )
-            )
         read_ids = sorted(
             sid for sid, (row, _) in rows.items() if row.get("status") == "read"
         )
         with ctx.ledger.lock:
+            ledger.sync_rounds(claim, ctx.ledger.attempts())
+            claim["rounds"] = n
             seen = {s for r in claim.get("round_log", []) for s in r["sources"]}
             claim.setdefault("round_log", []).append(
                 {
@@ -575,7 +535,4 @@ def verify(ctx, d):
         d.save()
         if asks := driver.waiting(results):
             raise asks
-    counts = {}
-    for c in ctx.ledger.claims:
-        counts[c["status"]] = counts.get(c["status"], 0) + 1
-    return PhaseResult(data=counts)
+    return PhaseResult(data=dict(Counter(c["status"] for c in ctx.ledger.claims)))

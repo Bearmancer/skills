@@ -15,21 +15,23 @@ ASPECTS_PER_PASS = 8
 MAX_MIS_TASKS = 3
 
 
+def route_text(reg, s):
+    routes = "; ".join(
+        f"{kind}: "
+        + ", ".join(
+            registry.mcp_tool(s.server, name) if kind == "mcp" else name
+            for name in names
+        )
+        for kind, names in s.routes.items()
+    )
+    return routes + registry.key_note(reg, s)
+
+
 def discovery_surface_lines(ctx):
-    rows = []
-    for s in registry.search_surfaces(ctx.reg, ctx.reg["paradigms"]):
-        routes = "; ".join(
-            f"{kind}: "
-            + ", ".join(
-                registry.mcp_tool(s.server, name) if kind == "mcp" else name
-                for name in names
-            )
-            for kind, names in s.routes.items()
-        )
-        rows.append(
-            f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}{registry.key_note(ctx.reg, s)}"
-        )
-    return "\n".join(rows)
+    return "\n".join(
+        f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {route_text(ctx.reg, s)}"
+        for s in registry.search_surfaces(ctx.reg, ctx.reg["paradigms"])
+    )
 
 
 ATTEMPTS_INSTRUCTION = (
@@ -52,22 +54,12 @@ def _wave_payload(ctx, d, wave, kind, text):
     )
 
 
-def _task(
-    ctx,
-    d,
-    wave,
-    name,
-    kind,
-    text,
-    max_new,
-    exhausted,
-):
+def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
     step = f"discover.w{wave}.{name}"
     key = "discover-wave" if kind == "wave" else "discover-misconception"
     try:
         surfaces = registry.search_surfaces(ctx.reg, ctx.reg["paradigms"])
         gens = common.pool_generations(ctx, surfaces)
-        reply = {}
         rejected = []
         for attempt in range(2):
             reply = agents.call(
@@ -170,26 +162,23 @@ def discover(ctx, d):
             plan = {f"a{i}": ["wave", a] for i, a in enumerate(aspects, 1)}
             plan.update({f"m{i}": ["mis", m] for i, m in enumerate(mis, 1)})
             st["plans"][str(wave)] = plan
-        tasks = {name: tuple(task) for name, task in plan.items()}
-        aspect_names = [name for name in tasks if tasks[name][0] == "wave"]
+        aspect_names = [name for name in plan if plan[name][0] == "wave"]
         # Every aspect gets an equal share of the cap, so no part of the prompt
         # crowds the others out (ADR 0037).
         share = st.setdefault("shares", {}).get(str(wave))
         if share is None:
             share = max(1, -(-ctx.cfg.max_claims // max(len(aspect_names), 1)))
             st["shares"][str(wave)] = share
-        tasks = {
-            name: (*task, share) if len(task) == 2 else task
-            for name, task in tasks.items()
-        }
-        if not tasks and wave > 1:
+        if not plan and wave > 1:
             break
         before_clusters = _cluster_keys(ctx)
         before_claims = len(ctx.ledger.claims)
         exhausted = []
         results, _size = driver.run_wave(
-            {name: name for name in tasks},
-            lambda name, w=wave, tasks=tasks, exhausted=exhausted: _task(ctx, d, w, name, *tasks[name], exhausted),
+            {name: name for name in plan},
+            lambda name, w=wave, plan=plan, share=share, exhausted=exhausted: _task(
+                ctx, d, w, name, *plan[name], share, exhausted
+            ),
             timeout=driver.WAVE_TIMEOUT,
         )
         for exc in exhausted:
@@ -198,9 +187,9 @@ def discover(ctx, d):
         if asks := driver.waiting(results):
             ctx.ledger.save()
             raise asks
-        for name in tasks:
-            if tasks[name][0] == "mis" and results[name].ok:
-                st["mis_done"].append(ledger.normalize_text(tasks[name][1]))
+        for name, (kind, text) in plan.items():
+            if kind == "mis" and results[name].ok:
+                st["mis_done"].append(ledger.normalize_text(text))
         ctx.ledger.save()
         new = _cluster_keys(ctx) - before_clusters
         st["last_new"] = sorted(new)
