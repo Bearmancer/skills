@@ -1,5 +1,4 @@
 import re
-from pathlib import Path
 
 import yaml
 
@@ -9,7 +8,7 @@ from ..workspace import normalize_url
 
 PUBLISHABLE = ("true", "interpretive", "untrue")
 COMPOSING = re.compile(r"\b(composed|wrote|written|composer)\b", re.IGNORECASE)
-LAYOUTS_MD = Path(__file__).resolve().parent.parent.parent / "references" / "layouts.md"
+LAYOUTS_MD = ledger.ROOT / "references" / "layouts.md"
 
 
 def drafts_dir(ctx):
@@ -107,16 +106,9 @@ def _media_chapters(ctx, d):
 def _title_chapters(ctx, d):
     if d.state.mode == "recommend":
         return _pick_chapters(ctx, d)
-    if (
-        d.state.mode == "learn"
-        and len(
-            media := _media_chapters(ctx, d)
-            if d.state.context.get("media_chapters")
-            else []
-        )
-        > 1
-    ):
-        return media
+    if d.state.mode == "learn" and d.state.context.get("media_chapters"):
+        if len(media := _media_chapters(ctx, d)) > 1:
+            return media
     by_cluster = {}
     for c in publishable(ctx):
         by_cluster.setdefault(c.get("cluster") or "General", []).append(c)
@@ -198,16 +190,14 @@ def normalize_draft(data):
         )
         (errata if block == "errata" else body).append(_norm_sentence(item, block))
     errata += [_norm_sentence(item, "errata") for item in data.get("errata") or []]
-    n = 0
-    out = {
+    for n, s in enumerate([answer, *body, *errata], 1):
+        s["id"] = f"s{n}"
+    return {
         "title": " ".join(str(data.get("title") or "").split()),
         "answer": answer,
         "sentences": body,
         "errata": errata,
     }
-    for n, s in enumerate([answer, *body, *errata], 1):
-        s["id"] = f"s{n}"
-    return out
 
 
 def draft_sentences(draft):
@@ -272,7 +262,6 @@ def write(ctx, d):
             raise GateFailed("write", [f"chapter {ch['n']} has no publishable claims"])
         ids = {c["id"] for c in claims}
         problems = []
-        draft = {}
         for attempt in range(2):
             note = (
                 ""
@@ -339,10 +328,11 @@ def conformance(ctx, d):
             f"conformance.ch{ch['n']}",
             required=("sentences",),
         )
-        seen = {}
-        for item in data["sentences"] or []:
-            if isinstance(item, dict) and item.get("id"):
-                seen[str(item["id"])] = item
+        seen = {
+            str(item["id"]): item
+            for item in data["sentences"] or []
+            if isinstance(item, dict) and item.get("id")
+        }
         for s in sentences:
             item = seen.get(s["id"])
             if item is None:
@@ -383,7 +373,6 @@ def layout(ctx, d):
         draft = load_draft(ctx, ch["n"])
         want = _signature(draft_sentences(draft))
         problems = []
-        doc = {}
         for attempt in range(2):
             note = (
                 ""
