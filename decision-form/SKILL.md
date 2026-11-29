@@ -75,7 +75,7 @@ No limit: questions, boxes per question, ticks. Never trim or merge to shorten.
 ### Granular, mandatory
 
 - One box, one thing. No list, group or combo inside a box.
-- Banned in `label`: `,` `;` `/` `+` `&` `|`, and, or, nor, plus, all, both, every, everything, either, each, rest, etc. Script refuses form.
+- Banned in `label`: `,` `;` `/` and the word "and". Script refuses form.
 - Script sees words only. Agent checks meaning: "Vendor backups", "Safety checks" hide groups. One box per member.
 - Never "Keep all" or "Remove all". User ticks each.
 

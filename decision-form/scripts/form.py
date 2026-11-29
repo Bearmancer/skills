@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PAGE = Path(__file__).parents[1] / "assets" / "form.html"
-BUNDLED = re.compile(r"[,;/+&|]|\b(?:and|or|nor|plus|all|both|every|everything|either|each|rest|etc)\b", re.IGNORECASE)
+BUNDLED = re.compile(r"[,;/]|\band\b", re.IGNORECASE)
 SHAPE = {"projects": ("name", "url"), "issues": ("id", "title", "url", "status"), "labels": ("name",), "documents": ("title", "url")}
 
 
