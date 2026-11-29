@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import sys
+from html import unescape
 
 import httpx
 
@@ -19,6 +20,53 @@ def age(text):
     return int(year)
 
 
+async def etymologies(c, words):
+    api, agent = "https://en.wiktionary.org/w/api.php", {"User-Agent": "language-skill/1.0"}
+    form = {"format": "json", "formatversion": 2}
+    text, source, reason = {}, {}, "no content"
+    try:
+        r = await c.get(api, headers=agent, params=form | {"action": "query", "prop": "revisions", "rvprop": "content", "rvslots": "main", "titles": "|".join(words)})
+        r.raise_for_status()
+        pages = {p["title"]: p for p in r.json()["query"]["pages"]}
+        for i, word in enumerate(words):
+            page = pages.get(word, {})
+            if page.get("missing"):
+                text[word] = "no Wiktionary entry"
+            elif "revisions" in page:
+                english = re.search(r"^==English==$(.*?)(?=^==[^=]|\Z)", page["revisions"][0]["slots"]["main"]["content"], re.MULTILINE | re.DOTALL)
+                if parts := re.findall(r"^===+ *Etymology[ \d]*===+ *$(.*?)(?=^==|\Z)", english[1] if english else "", re.MULTILINE | re.DOTALL):
+                    source[i] = re.sub(r"\{\{(?:senseno|sno)\|[^{}]*\}\}", "This sense", "\n\n".join(parts))
+                else:
+                    text[word] = "no English etymology on its Wiktionary page"
+        if source:
+            blob = "\n\n".join(f"<div>@@{i}@@</div>\n{part}" for i, part in source.items())
+            r = await c.post(api, headers=agent, data=form | {"action": "parse", "contentmodel": "wikitext", "prop": "text", "text": blob})
+            r.raise_for_status()
+            chunks = re.split(r"@@(\d+)@@", r.json()["parse"]["text"])
+            for i, body in zip(map(int, chunks[1::2]), chunks[2::2]):
+                prose = " ".join(re.findall(r"<p\b[^>]*>(.*?)</p>", body, re.DOTALL))
+                if re.search(r'scribunto-error|class="error|title="Template:', prose):
+                    text[words[i]] = "READ FAILED (Wiktionary render error)"
+                    continue
+                prose = unescape(re.sub(r"<[^>]*>", "", re.sub(r"<(style|sup)\b.*?</\1>", "", prose, flags=re.DOTALL)))
+                prose = re.sub(r"\((?:[^()]*; )?[Ss]ee\b(?:[^()]|\([^()]*\))*\)|Related:.*|#", "", prose)
+                text[words[i]] = " ".join(prose.split())[:700] or "no etymology prose on its Wiktionary page"
+    except (httpx.HTTPError, KeyError, ValueError) as e:
+        reason = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+    return {word: text.get(word, f"READ FAILED ({reason})") for word in words}
+
+
+async def wiktionary(c, tags):
+    words = list(tags)
+    batches = await asyncio.gather(*(etymologies(c, words[i:i + 21]) for i in range(0, len(words), 21)))
+    text = {word: note for batch in batches for word, note in batch.items()}
+    print("Source: Wiktionary (EXA_API_KEY not set)")
+    for word in sorted(words, key=lambda w: age(text[w])):
+        print(f"{word} {tags[word]} | {text[word]}")
+    if any(note.startswith("READ FAILED") for note in text.values()):
+        sys.exit(1)
+
+
 async def main():
     terms = [t.strip().lower() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
     async with httpx.AsyncClient(timeout=60) as c:
@@ -26,6 +74,8 @@ async def main():
         if len(terms) == 1:
             r = await c.get("https://api.datamuse.com/words", params={"ml": terms[0], "max": 40, "md": "pf"})
             tags |= {w["word"]: w.get("tags", []) for w in r.json() if w["word"] != terms[0]}
+        if not os.environ.get("EXA_API_KEY"):
+            return await wiktionary(c, tags)
         urls = {f"https://www.etymonline.com/word/{w.replace(' ', '%20')}": w for w in tags}
         r = await c.post("https://api.exa.ai/contents", headers={"x-api-key": os.environ["EXA_API_KEY"]},
                          json={"urls": list(urls), "text": {"maxCharacters": 700}, "maxAgeHours": -1})
