@@ -70,9 +70,7 @@ def _numeric_tokens(text):
 
 def _add_evidence(ctx, claim, row, text, step):
     added = 0
-    for i, piece in enumerate(
-        common.chunks(text, ctx.cfg.max_source_chars)[: ctx.cfg.max_source_chunks], 1
-    ):
+    for i, piece in enumerate(common.pieces(ctx, row, text), 1):
         payload = f"claim: {claim['text']}\nsource: {row['url']}\n{agents.source_block(piece)}"
         try:
             data = agents.call(

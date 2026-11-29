@@ -73,7 +73,7 @@ class Config:
         url_audit=True,
         min_rounds_true=2,
         min_text_chars=200,
-        max_source_chunks=3,
+        max_source_chunks=None,
         max_claims=50,
         max_asks=None,
         max_mis_tasks=3,

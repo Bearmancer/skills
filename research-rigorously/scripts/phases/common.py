@@ -1,4 +1,5 @@
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -34,22 +35,23 @@ def host_of(url):
 
 
 def chunks(text, limit):
-    out = []
-    cur = ""
-    for para in re.split(r"\n\s*\n", text):
-        while len(para) > limit:
-            if cur:
-                out.append(cur)
-                cur = ""
-            out.append(para[:limit])
-            para = para[limit:]
-        if cur and len(cur) + len(para) + 2 > limit:
-            out.append(cur)
-            cur = ""
-        cur = f"{cur}\n\n{para}" if cur else para
-    if cur.strip():
-        out.append(cur)
-    return out or [text]
+    out = [""]
+    for line in text.splitlines(keepends=True):
+        if out[-1] and len(out[-1]) + len(line) > limit:
+            out.append("")
+        out[-1] += line
+    return out
+
+
+def pieces(ctx, row, text):
+    found = chunks(text, ctx.cfg.max_source_chars)
+    kept = found[: ctx.cfg.max_source_chunks]
+    if skipped := sum(map(len, found[len(kept) :])):
+        print(
+            f"{row['id']}: piece limit {ctx.cfg.max_source_chunks} skipped {skipped} of {len(text)} characters",
+            file=sys.stderr,
+        )
+    return kept
 
 
 def store_source(
@@ -125,8 +127,7 @@ def extract_claims(
         room = min(room, max_new)
     if room <= 0:
         return out
-    pieces = chunks(text, ctx.cfg.max_source_chars)[: ctx.cfg.max_source_chunks]
-    for i, piece in enumerate(pieces, 1):
+    for i, piece in enumerate(pieces(ctx, row, text), 1):
         if room <= 0:
             break
         try:

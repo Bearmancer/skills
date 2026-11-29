@@ -194,7 +194,7 @@ def run_main(
         s.add_argument(
             f"--{flag}",
             type=int,
-            help="run budget (defaults: 50 claims, asks 8x claims (400), 3 chunks per source)",
+            help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)",
         )
     s.add_argument(
         "--state-root",
