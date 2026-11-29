@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import json
 import re
 import shutil
@@ -72,7 +73,7 @@ def http_fetch(url, headers, timeout=30.0, max_body=None, waits=(), sleep=time.s
                 )
         except urllib.error.HTTPError as exc:
             return HttpResponse(exc.code, final=url)
-        except Exception as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             if wait is None:
                 return HttpResponse(0, error=type(exc).__name__, final=url)
             sleep(wait)
@@ -88,7 +89,7 @@ def default_http_get(url, timeout=30.0):
 
 
 class _Text(HTMLParser):
-    BLOCK = {
+    BLOCK = frozenset({
         "p",
         "div",
         "br",
@@ -107,8 +108,8 @@ class _Text(HTMLParser):
         "ol",
         "dd",
         "dt",
-    }
-    SKIP = {"script", "style", "noscript", "svg", "head"}
+    })
+    SKIP = frozenset({"script", "style", "noscript", "svg", "head"})
 
     def __init__(self):
         super().__init__(convert_charrefs=True)

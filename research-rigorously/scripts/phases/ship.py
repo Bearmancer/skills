@@ -364,7 +364,7 @@ def recheck_url(ctx, url):
             result = ctx.fetcher.read_url(url, ctx, allow_mcp=False)
         except NeedsAgent:
             raise
-        except Exception as exc:  # a vendor failure is a failed route, not a crash
+        except Exception as exc:  # noqa: BLE001 - a vendor failure is a failed route, not a crash
             result = None
             routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
         if result is not None:

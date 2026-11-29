@@ -159,6 +159,14 @@ def _cite(ctx, source, to):
             cites.append(to)
 
 
+def _cite_recorded(ctx):
+    """Copy every recorded blocking relation onto its source, where chains are counted."""
+    sources = ctx.ledger.sources_by_id()
+    for rel in _conflicts(ctx.ledger.sources_doc.get("relations") or []):
+        if rel.get("from") in sources:
+            _cite(ctx, sources[rel["from"]], rel["to"])
+
+
 def _record_relations(ctx, claim, allowed, data, n):
     """Persist the relations the verifier states, in the sources ledger (ADR 0019)."""
     rows = ctx.ledger.sources_doc.setdefault("relations", [])
@@ -179,9 +187,7 @@ def _record_relations(ctx, claim, allowed, data, n):
             )
         if kind in BLOCKING_RELATIONS:
             _cite(ctx, sources[frm], to)
-    for rel in rows:
-        if rel.get("kind") in BLOCKING_RELATIONS and rel.get("from") in sources:
-            _cite(ctx, sources[rel["from"]], rel["to"])
+    _cite_recorded(ctx)
 
 
 def _relation_lines(ctx, allowed):
@@ -220,6 +226,7 @@ def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
 def _independent(ctx, claim, pairs, n):
     if not pairs:
         return False
+    _cite_recorded(ctx)
     allowed = {ev["source"] for ev, _ in pairs}
     conflicts = _conflicts(_relations(ctx, allowed))
     t1 = [(ev, src) for ev, src in pairs if src["tier"] == "T1"]
@@ -230,7 +237,7 @@ def _independent(ctx, claim, pairs, n):
         t2 = [(ev, src) for ev, src in pairs if src["tier"] == "T2"]
         if len({src["publisher"].strip().lower() for _, src in t2}) >= 2:
             t2_allowed = {ev["source"] for ev, _ in t2}
-            data = _ask_independence(
+            _ask_independence(
                 ctx,
                 claim,
                 t2,
@@ -238,9 +245,7 @@ def _independent(ctx, claim, pairs, n):
                 n,
                 sorted(ev["source"] for ev, _ in t2),
             )
-            if data is not None and _conflicts(_relations(ctx, t2_allowed)):
-                _log_independence(ctx, claim, "T2 pair chained; T1 row still decides")
-            elif data is None and _conflicts(_relations(ctx, t2_allowed)):
+            if _conflicts(_relations(ctx, t2_allowed)):
                 _log_independence(ctx, claim, "T2 pair chained; T1 row still decides")
         if conflicts:
             _log_independence(ctx, claim, "ignored; T1 row decides")
@@ -255,6 +260,9 @@ def _independent(ctx, claim, pairs, n):
         return False
     if ledger.meets_bar(pairs):
         return True
+    if conflicts and any(ev.get("independence_rationale") for ev, _ in credible):
+        _log_independence(ctx, claim, _why(conflicts))
+        return False
     signature = sorted(ev["source"] for ev, _ in credible)
     data = _ask_independence(ctx, claim, credible, allowed, n, signature)
     if data is None:
@@ -262,8 +270,10 @@ def _independent(ctx, claim, pairs, n):
             _log_independence(ctx, claim, _why(conflicts))
         return False
     rationale = " ".join(str(data.get("rationale") or "").split())
-    if ledger.origin_count(src for _, src in credible) < 2:
-        _log_independence(ctx, claim, "sources share one origin")
+    # A recorded link, or an origin the reply names, overrides "independent" (ADR 0019).
+    if ledger.origin_count(pairs) < 2:
+        late = _conflicts(_relations(ctx, allowed))
+        _log_independence(ctx, claim, _why(late) or "sources share one origin")
         return False
     if data["independent"] is True and rationale:
         with ctx.ledger.lock:
@@ -531,7 +541,7 @@ def verify(ctx, d):
         fatal = []
         results, _size = driver.run_wave(
             {cid: cid for cid in todo},
-            lambda cid: _guarded_round(ctx, cid, fatal),
+            lambda cid, fatal=fatal: _guarded_round(ctx, cid, fatal),
             timeout=driver.WAVE_TIMEOUT,
         )
         for exc in fatal:

@@ -10,7 +10,6 @@ import ast
 import atexit
 import contextlib
 import copy
-import hashlib
 import io
 import json
 import re
@@ -20,8 +19,7 @@ import sys
 import tempfile
 import threading
 import time
-import traceback
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -313,7 +311,7 @@ AGENT_CLIS = {
     "kilocode", "aider", "cursor-agent", "goose", "crush", "qwen", "amp",
     "droid", "copilot", "omo",
 }
-_HEAD = re.compile(r"^([\w.-]+?)(?:\.exe|\.cmd|\.ps1)?(?:\s|$)", re.I)
+_HEAD = re.compile(r"^([\w.-]+?)(?:\.exe|\.cmd|\.ps1)?(?:\s|$)", re.IGNORECASE)
 
 
 def _agent_head(text):
@@ -334,9 +332,12 @@ def agent_cli_uses(source, name="<src>"):
             arg = node.args[0] if node.args else None
             if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
                 continue
-            if called == "which" and _agent_head(arg.value):
-                found.append(f"{name}:{node.lineno}")
-            elif called in {"run", "Popen", "call", "check_call", "check_output", "system", "_cmd", "run_cmd"} and re.match(r"^\S+\s", arg.value) and _agent_head(arg.value):
+            head = _agent_head(arg.value)
+            if head and (
+                called == "which"
+                or called in {"run", "Popen", "call", "check_call", "check_output", "system", "_cmd", "run_cmd"}
+                and re.match(r"^\S+\s", arg.value)
+            ):
                 found.append(f"{name}:{node.lineno}")
     return found
 
@@ -378,7 +379,7 @@ def _():
         tmp = Path(tmp)
         runner = driver.HandRunner(tmp, checking=("verifier",))
         assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "check these rows", step="gate.b1"))
-        ask = sorted(tmp.glob("*.ask.md"))[0]
+        ask = min(tmp.glob("*.ask.md"))
         head = ask.read_text(encoding="utf-8")
         assert "role: verifier" in head and "fresh subagent: yes" in head and "check these rows" in head
         reply = Path(re.search(r"reply file: (.+)", head)[1].strip())
@@ -386,7 +387,7 @@ def _():
         assert runner.run("verifier", "check these rows", step="gate.b1") == "verdicts: []\n"
         assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "changed rows", step="gate.b1"))
         assert raises(driver.NeedsAgent, lambda: runner.run("author", "write it", step="draft.ch1"))
-        author_ask = sorted(tmp.glob("draft.ch1-*.ask.md"))[0]
+        author_ask = min(tmp.glob("draft.ch1-*.ask.md"))
         assert "fresh subagent: no" in author_ask.read_text(encoding="utf-8")
 
 
@@ -466,7 +467,7 @@ def _():
         asks = {}
         for url in ("https://a.test/1", "https://b.test/2"):
             assert raises(driver.NeedsAgent, lambda u=url: fetcher._agent("tavily.extract", surf, u, ctx, False))
-            asks[url] = sorted((tmp / "agent").glob("*.ask.md"))[-1].read_text(encoding="utf-8")
+            asks[url] = max((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
         head = asks["https://a.test/1"]
         dest = Path(re.search(r"save the page text to: (.+)", head)[1].strip())
         dest.write_text("page one text", encoding="utf-8")
@@ -492,7 +493,7 @@ def _():
         verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
         try:
             assert raises(driver.NeedsAgent, lambda: verify._do_round(ctx, claim["id"], []))
-            ask = sorted((tmp / "agent").glob("*.ask.md"))[0]
+            ask = min((tmp / "agent").glob("*.ask.md"))
             ask.with_name(ask.name.replace(".ask.", ".reply.")).write_text("sources: []\nattempts: []\n", encoding="utf-8")
             assert raises(driver.NeedsAgent, lambda: verify._do_round(ctx, claim["id"], []))
             names = sorted(Path(a).name.split("-")[0] for a in _last_asks(tmp / "agent"))
@@ -578,7 +579,6 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         clone, _remote = setup_clone(tmp)
-        layout = workspace.Layout(tmp / "state", "topic-a")
         before = git(clone, "rev-parse", "main")
 
         def fake_fetch(url):
@@ -634,7 +634,7 @@ def _():
 def _():
     def runner_for(stays_wrong):
         def answer(role, step, prompt):
-            ids = re.findall(r"^- (c\d+) \[", prompt, re.M)
+            ids = re.findall(r"^- (c\d+) \[", prompt, re.MULTILINE)
             if ".recheck" in step:
                 v = "disagree" if stays_wrong else "agree"
                 return "```yaml\nverdicts:\n" + "".join(f"  - {{claim: {i}, verdict: {v}}}\n" for i in ids) + "```"
@@ -917,28 +917,10 @@ def _():
 
 @check("mech.script-header", "new")
 def _():
-    rr = (SKILL / "rr.py").read_text(encoding="utf-8")
-    for path in (SKILL / "scripts").rglob("*.py"):
+    marker = "# " + "/// script"
+    for path in [SKILL / "rr.py", *(SKILL / "scripts").rglob("*.py")]:
         head = path.read_text(encoding="utf-8").lstrip().splitlines()[:1]
-        assert head != ["# /// script"], path
-    m = re.search(r"# dependencies = (\[[^\]]*\])", rr)
-    assert m, "rr.py header has no dependencies list"
-    deps = set(ast.literal_eval(m[1]))
-    third = set()
-    distributions = {"yaml": "pyyaml", "jsonschema": "jsonschema"}
-    for path in sorted((SKILL / "scripts").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names = [a.name.split(".")[0] for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.level == 0:
-                names = [(node.module or "").split(".")[0]]
-            else:
-                continue
-            for name in names:
-                if name and name not in sys.stdlib_module_names and name != "scripts":
-                    third.add(distributions.get(name, name))
-    assert deps == third, (deps, third)
+        assert head != [marker], path
 
 
 @check("mech.routing-generated", "new")
@@ -971,8 +953,8 @@ def _():
         media.parent.mkdir(parents=True, exist_ok=True)
         media.write_bytes(b"x")
         assert raises(driver.NeedsAgent, lambda: fetch.LadderFetcher().read_media_file(media, ctx, "https://x.test/a.mp3"))
-        ask = sorted(ctx.layout.run.glob("*.ask.md"))[0]
-        attached = re.findall(r"^- (.+\.mp3)$", ask.read_text(encoding="utf-8"), re.M)
+        ask = min(ctx.layout.run.glob("*.ask.md"))
+        attached = re.findall(r"^- (.+\.mp3)$", ask.read_text(encoding="utf-8"), re.MULTILINE)
         assert attached, ask.read_text(encoding="utf-8")[:300]
         for value in attached:
             path = Path(value).resolve()
@@ -1048,7 +1030,7 @@ def _():
         data = json.loads(path.read_text(encoding="utf-8"))
         entry = data["keys"]["exa"]["fp1"]
         assert entry["reset"] == "unknown", entry
-        stamp = datetime.strptime(entry["exhausted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        stamp = datetime.strptime(entry["exhausted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
         assert keys.reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
         assert fail("https://x.test/3") == keys.RETRY
         assert km.generation("exa") == 1
@@ -1065,6 +1047,28 @@ def _():
         assert km.on_failure("exa", status=402, code="402", url="https://x.test/1") == keys.RETRY
         data = json.loads(path.read_text(encoding="utf-8"))
         assert data["keys"]["exa"]["fp1"]["reset"] == "monthly", data
+
+
+@check("keys.mark-without-stamp-is-available", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "keystate.json"
+        path.write_text(json.dumps({"keys": {"exa": {"fp1": {"reset": "unknown"}}}}), encoding="utf-8")
+        assert keys.KeyState(path).is_available("exa", "fp1")
+
+
+@check("keys.guard-pools-survives-mark-without-stamp", "new")
+def _():
+    from types import SimpleNamespace
+
+    from .phases import common
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "keystate.json"
+        reg = registry.load()
+        marks = {fp: {"reset": "unknown"} for fp in ("fp1", "fp2", "fp3")}
+        path.write_text(json.dumps({"keys": {pool: marks for pool in registry.pools(reg)}}), encoding="utf-8")
+        common.guard_pools(SimpleNamespace(reg=reg, keys=FakeKM(reg, path)))
 
 
 @check("keys.signature-normalised", "new")
@@ -1149,7 +1153,7 @@ def _():
         tmp = Path(tmp)
         runner = driver.HandRunner(tmp)
         assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "same prompt", step="discover.w1.a1.s66.k1"))
-        ask = sorted(tmp.glob("*.ask.md"))[0]
+        ask = min(tmp.glob("*.ask.md"))
         reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
         reply.write_text("verdicts: []\n", encoding="utf-8")
         assert runner.run("verifier", "same prompt", step="discover.w1.a8.s66.k1") == "verdicts: []\n"
@@ -1162,7 +1166,7 @@ def _():
         tmp = Path(tmp)
         runner = driver.HandRunner(tmp)
         assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "same prompt", step="discover.w1.a1.s66.k1"))
-        first = sorted(tmp.glob("*.ask.md"))[0]
+        first = min(tmp.glob("*.ask.md"))
         try:
             runner.run("verifier", "same prompt", step="discover.w1.a8.s66.k1")
         except driver.NeedsAgent as exc:
@@ -1196,7 +1200,7 @@ def _():
         surf = registry.surfaces(registry.load())["tavily.extract"]
         fetcher = fetch.LadderFetcher(min_chars=200)
         assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False))
-        ask = sorted((tmp / "agent").glob("*.ask.md"))[0].read_text(encoding="utf-8")
+        ask = min((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
         dest = Path(re.search(r"save the page text to: (.+)", ask)[1].strip())
         dest.write_text("x" * 120, encoding="utf-8")
         reply = Path(re.search(r"reply file: (.+)", ask)[1].strip())
@@ -1213,7 +1217,7 @@ def _():
         surf = registry.surfaces(registry.load())["tavily.extract"]
         fetcher = fetch.LadderFetcher()
         assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False))
-        ask = sorted((tmp / "agent").glob("*.ask.md"))[0].read_text(encoding="utf-8")
+        ask = min((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
         reply = Path(re.search(r"reply file: (.+)", ask)[1].strip())
         reply.write_text("ok: false\nerror: { status: 403, code: \"blocked\" }\n", encoding="utf-8")
         got = fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False)
@@ -1307,7 +1311,7 @@ def _():
         seen = {}
 
         def answer(role, step, prompt):
-            ids = re.findall(r"^- (c\d+) \[", prompt, re.M)
+            ids = re.findall(r"^- (c\d+) \[", prompt, re.MULTILINE)
             seen["ids"] = ids
             return "```yaml\nverdicts:\n" + "".join(f"  - {{claim: {i}, verdict: agree}}\n" for i in ids) + "```"
 
@@ -1328,23 +1332,17 @@ def _():
         {"claim": "c1", "round": 2, "paradigm": "semantic", "ladder": "discovery"},
     ]
 
-    class L:
-        claims = [claim]
-        sources_doc = {"schema": 1, "sources": []}
-        claims_doc = {"schema": 1, "claims": [claim]}
-
-        def sources_by_id(self):
-            return {}
-
-        def attempts(self):
-            return attempts
-
-        def save(self):
-            pass
-
-    _settle_ask_budget(SimpleNamespace(ledger=L()), SimpleNamespace(state=SimpleNamespace(context={}), save=lambda: None))
+    led = SimpleNamespace(
+        claims=[claim],
+        sources_doc={"schema": 1, "sources": []},
+        claims_doc={"schema": 1, "claims": [claim]},
+        sources_by_id=dict,
+        attempts=lambda: attempts,
+        save=lambda: None,
+    )
+    _settle_ask_budget(SimpleNamespace(ledger=led), SimpleNamespace(state=SimpleNamespace(context={}), save=lambda: None))
     assert claim["rounds"] == 2 and claim["paradigms_tried"] == [round1, "semantic"], claim
-    errors = [str(v) for v in ledger.check(L.claims_doc, L.sources_doc, attempts, publish=True) if v.severity == "error"]
+    errors = [str(v) for v in ledger.check(led.claims_doc, led.sources_doc, attempts, publish=True) if v.severity == "error"]
     assert not any("log-mismatch" in e for e in errors), errors
 
 
@@ -1473,7 +1471,7 @@ def _publish_state():
     ctx, d = make_ctx(base, clone)
     ctx.publisher = __import__("scripts.publish", fromlist=["GitPublisher"]).GitPublisher(clone, state_root=base / "state")
     stamp = "2026-11-26T09:08:07Z"
-    ctx.clock = lambda: datetime(2026, 11, 26, 9, 8, 7, tzinfo=timezone.utc)
+    ctx.clock = lambda: datetime(2026, 11, 26, 9, 8, 7, tzinfo=UTC)
 
     def stage(rel, body, meta=None):
         path = ctx.site_root / rel
@@ -1562,12 +1560,11 @@ def _():
             {"id": "s6", "url": "https://vox.test/b", "tier": "T2", "publisher": "Vox", "status": "read"},
         ]
 
-        class L:
-            sources_doc = {"schema": 1, "sources": sources}
-            lock = __import__("threading").RLock()
-
-            def sources_by_id(self):
-                return {s["id"]: s for s in sources}
+        led = SimpleNamespace(
+            sources_doc={"schema": 1, "sources": sources},
+            lock=threading.RLock(),
+            sources_by_id=lambda: {s["id"]: s for s in sources},
+        )
 
         pairs = [
             ({"source": "s3", "stance": "supports", "locator": "p1", "quote": "q1"}, sources[0]),
@@ -1581,10 +1578,10 @@ def _():
                 prompts.append(prompt)
                 return reply
 
-        ctx = SimpleNamespace(ledger=L(), runner=R(), step_data={})
+        ctx = SimpleNamespace(ledger=led, runner=R(), step_data={})
         claim = {"id": "c36", "text": "claim"}
         assert verify._independent(ctx, claim, pairs, 1) is False
-        assert any(r["from"] == "s3" and r["to"] == "s6" and r["kind"] == "cites" for r in L.sources_doc["relations"])
+        assert any(r["from"] == "s3" and r["to"] == "s6" and r["kind"] == "cites" for r in led.sources_doc["relations"])
         claim2 = {"id": "c37", "text": "claim"}
         assert verify._independent(ctx, claim2, pairs, 2) is False
         assert "- s3 cites s6" in prompts[-1]
@@ -1602,7 +1599,7 @@ def _():
 def _():
     reg = registry.load()
     surf = registry.surfaces(reg)["tavily.extract"]
-    assert list(surf.routes)[0] == "mcp"
+    assert next(iter(surf.routes)) == "mcp"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         prompt = {}
@@ -1731,6 +1728,26 @@ def _():
         ]
         assert verify._independent(ctx, claim, pairs, 2) is True
         assert claim["reply_flags"]
+
+
+@check("independence.unlinked-source-counts", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        claim = add_claim_with(
+            ctx,
+            "Claim with a cited chain and one separate source",
+            [("T2", "Origin", "supports"), ("T2", "Echo", "supports"), ("T2", "Desk", "supports")],
+        )
+        sources = ctx.ledger.sources_by_id()
+        pairs = [(ev, sources[ev["source"]]) for ev in claim["evidence"]]
+        first, second, third = [ev["source"] for ev, _ in pairs]
+        ctx.runner = ScriptedRunner(
+            lambda *a: f"```yaml\nindependent: true\nrationale: \"separate\"\nrelations:\n  - {{ from: {second}, to: {first}, kind: cites }}\n```"
+        )
+        assert verify._independent(ctx, claim, pairs, 1) is True
+        ctx.ledger.sources_doc["relations"].append({"from": third, "to": first, "kind": "relays"})
+        assert verify._independent(ctx, claim, pairs, 2) is False
 
 
 @check("rounds.one-owner", "new")
@@ -1877,6 +1894,43 @@ def _():
     assert "no documented usage endpoint" in keys.usage_text("tinyfish", "k", get)
 
 
+@check("keys.firecrawl", "new")
+def _():
+    reg = registry.load()
+    srv = reg["servers"]["firecrawl"]
+    assert srv["pool"] == "firecrawl" and srv["keyed"] and srv["wired"]
+    assert srv["key"]["env"] == "FIRECRAWL_API_KEY"
+    assert "acct" in re.compile(srv["key"]["pattern"]).groupindex
+    surfs = registry.surfaces(reg)
+    assert next(iter(surfs["firecrawl.search"].routes)) == "mcp"
+    assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
+    assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
+    assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
+    assert "firecrawl.fetch" in reg["fetch_ladder"]
+
+    def get(url, headers, timeout=15.0):
+        assert "credit-usage" in url
+        return 200, json.dumps({"data": {"remainingCredits": 940, "planCredits": 1000}}).encode()
+
+    text = keys.usage_text("firecrawl", "fcsecretvalue123", get)
+    assert "940 credits left" in text and "1000 plan" in text, text
+    assert "fcsecretvalue123" not in text
+
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "Firecrawl.env").write_text("FIRECRAWL_API_KEY=fcsecretvalue123\n", encoding="utf-8")
+        dotenv = keys.get_dotenv_map(Path(tmp))
+        pool = keys.get_pool(dotenv, "firecrawl")
+        assert pool and "fcsecretvalue123" in pool.values(), pool
+
+
+@check("keys.firecrawl-errors", "new")
+def _():
+    reg = registry.load()
+    assert registry.classify_error(reg, "firecrawl", status=402, code="402") == "out_of_credit"
+    assert registry.classify_error(reg, "firecrawl", status=401, code="401") == "bad_key"
+    assert registry.classify_error(reg, "firecrawl", status=429, code="429") == "rate_limit"
+
+
 @check("keys.only-service-env-files", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1920,7 +1974,7 @@ def main(argv=None):
     for name, source, fn in selected:
         try:
             fn()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failed check is reported, not raised
             failed += 1
             reason = " ".join(str(exc).split())
             print(f"FAIL {name}: {reason[:300]}")

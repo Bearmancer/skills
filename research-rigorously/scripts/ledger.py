@@ -152,13 +152,15 @@ def _by_stance(claim, sources, stance, tiers):
     return out
 
 
-def origin_count(rows):
+def origin_count(pairs):
+    """Separate reporting chains behind the T1/T2 rows; a link through any row joins them (ADR 0019)."""
     groups = []
-    for row in rows:
+    for _, row in pairs:
         keys = {row["id"], *filter(None, map(normalize_text, row.get("cites") or []))}
         merged = [g for g in groups if g & keys]
         groups = [g for g in groups if not g & keys] + [keys.union(*merged)]
-    return len(groups)
+    credible = {row["id"] for _, row in pairs if row["tier"] in CREDIBLE_TIERS}
+    return sum(bool(g & credible) for g in groups)
 
 
 def _meets_bar(pairs):
@@ -169,8 +171,7 @@ def _meets_bar(pairs):
     has_rationale = any(
         (ev.get("independence_rationale") or "").strip() for ev, _ in credible
     )
-    origins = origin_count(src for _, src in credible)
-    return origins >= 2 and len(publishers) >= 2 and has_rationale
+    return origin_count(pairs) >= 2 and len(publishers) >= 2 and has_rationale
 
 
 supporting = _supporting

@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import registry
@@ -62,8 +62,8 @@ def broadcast_change():
         ctypes.windll.user32.SendMessageTimeoutW(
             0xFFFF, 0x1A, 0, "Environment", 2, 1000, ctypes.byref(result)
         )
-    except Exception:
-        pass
+    except (AttributeError, OSError) as exc:
+        print(f"warning: WM_SETTINGCHANGE broadcast failed: {exc}", file=sys.stderr)
 
 
 def get_active_value(name):
@@ -75,11 +75,11 @@ def fingerprint(key):
 
 
 def _parse(ts):
-    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
 def _stamp(dt):
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def reset_at(exhausted_at, reset):
@@ -181,7 +181,7 @@ class KeyState:
             self.data = self._read()
 
     def mark_exhausted(self, pool, fp, now=None, reset="unknown"):
-        stamp = _stamp(now or datetime.now(timezone.utc))
+        stamp = _stamp(now or datetime.now(UTC))
 
         def mark(d):
             d["keys"].setdefault(pool, {})[fp] = {"exhausted_at": stamp, "reset": reset}
@@ -190,9 +190,9 @@ class KeyState:
 
     def is_available(self, pool, fp, now=None):
         entry = self.data["keys"].get(pool, {}).get(fp)
-        if entry is None:
+        if entry is None or "exhausted_at" not in entry:
             return True
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         return now >= reset_at(
             _parse(entry["exhausted_at"]), entry.get("reset", "unknown")
         )
@@ -253,7 +253,7 @@ def rotate_once(
 
 
 def _utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _no_evidence(status, code):
@@ -417,8 +417,7 @@ class DotEnv(dict):
 
 
 def _parse_assignment(line):
-    if line.startswith("export "):
-        line = line[len("export ") :]
+    line = line.removeprefix("export ")
     idx = line.find("=")
     if idx < 1:
         return None
@@ -623,6 +622,21 @@ def usage_text(service, key, get=default_get):
             + (f" ({pct}%)" if pct is not None else "")
             + (f", period ends {period}" if period else "")
         )
+    if service == "firecrawl":
+        # https://docs.firecrawl.dev/api-reference/endpoint/credit-usage
+        code, body = get(
+            "https://api.firecrawl.dev/v2/team/credit-usage",
+            {"Authorization": f"Bearer {key}"},
+        )
+        if code != 200:
+            return f"HTTP {code}"
+        data = _json(body).get("data") or {}
+        remaining, plan = data.get("remainingCredits"), data.get("planCredits")
+        if remaining is None:
+            return "usage reported"
+        return f"{remaining} credits left" + (
+            f" of {plan} plan" if plan is not None else ""
+        )
     return "n/a (no usage API)"
 
 
@@ -775,7 +789,7 @@ def main(argv=None, get=default_get):
                 f"{args.service}: {from_desc} -> {target_acct}({target_fp}). "
                 f"User env var {env_var} updated; CLIs and POST scripts read it on their next start."
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(str(exc), file=sys.stderr)
         sys.exit(1)
 
