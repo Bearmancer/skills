@@ -1,6 +1,6 @@
 ---
 name: language
-description: Synonyms, etymology and word origins, whether two words are related, archaic or anachronistic terms, and formal alternatives for words or verbal phrases/idioms. Use whenever the user asks for synonyms, "another word for", "terms for X", word origins, "where does X come from", "is X related to Y", "X == Y?", fancier/formal/older words, or a better way to say a phrase, even if they never say "thesaurus" or "etymology", and even when you think you know the answer, because popular word origins are often wrong. When nothing is specified, presume synonyms. Returns 20 terms in chronological order with etymologies as lineages, from fetched sources.
+description: Synonyms, etymology and word origins, whether two words are related, archaic or anachronistic terms, and formal alternatives for words or verbal phrases/idioms. Use whenever the user asks for synonyms, "another word for", "terms for X", word origins, "where does X come from", "is X related to Y", "X == Y?", fancier/formal/older words, or a better way to say a phrase, even if they never say "thesaurus" or "etymology", and even when you think you know the answer, because popular word origins are often wrong. When nothing is specified, presume synonyms. Returns 20 terms in chronological order with etymologies as lineages, from fetched sources. Also use for literary attestation: a published passage, quotation or example from a book that uses a word.
 ---
 
 # Language
@@ -24,6 +24,16 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 - **Filling gaps from memory.** "no Etymonline entry" is not evidence. Read Wiktionary, name it, and report disagreements between sources.
 - **Dumping raw text.** Condense each entry to one lineage, oldest stage first, with no `{{...}}` markup, cross-references or "Related:" tails.
 - **Fetching etymonline.com directly.** Cloudflare returns 403. With a key, the script reads it through Exa.
+
+## A passage that uses the word
+
+When the user asks for a book passage, quotation or attestation of a word, run this instead of the list:
+
+```
+uv run "$HOME/.agents/skills/language/scripts/language.py" --attest "<word or phrase>"
+```
+
+It prints up to 5 passages that literally contain the exact form typed, in search order. Report the first one that uses the word in a sentence of the language asked about, skipping word lists, definitions and OCR noise: work, author, passage as printed, date with its label, link and `Source` URL. Quote only what the run printed. It is the first one found, never the earliest use, and a play or poem in a later edition is older than the date shown. `READ FAILED` (exit 1) means the search was not read; report that, never "no passage". "No qualifying passage" covers only the hits it counts.
 
 ## Where a word comes from only
 
