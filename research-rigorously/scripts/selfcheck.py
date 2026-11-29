@@ -1553,6 +1553,18 @@ def _():
         assert d.state.context["reverted"]
 
 
+@check("publish.recover-keeps-other-branch", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        clone, _remote = setup_clone(Path(tmp))
+        git(clone, "checkout", "-q", "-b", "side")
+        git(clone, "commit", "-q", "--allow-empty", "-m", "side work")
+        head, parent = git(clone, "rev-parse", "HEAD"), git(clone, "rev-parse", "HEAD^")
+        pub = publishing.GitPublisher(clone, state_root=Path(tmp) / "state")
+        assert raises(publishing.PublishError, lambda: pub.recover(own=(head, parent)))
+        assert git(clone, "rev-parse", "side") == head and not pub.pending_path.exists()
+
+
 @check("publish.empty-undo-not-reverted", "new")
 def _():
     ctx = SimpleNamespace(publisher=SimpleNamespace(revert=lambda result: publishing.PublishResult()))

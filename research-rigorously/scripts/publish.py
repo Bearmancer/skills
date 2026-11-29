@@ -171,6 +171,9 @@ class GitPublisher:
 
     def recover(self, own=None):
         with file_lock(self.lock_path, timeout=self.lock_timeout):
+            # Dropping a commit resets the branch checked out: guard it first.
+            self._require_main()
+            self._require_idle()
             if own and self.has_remote:
                 self.pending_path.write_text(" ".join(own), encoding="utf-8")
             self._recover()
