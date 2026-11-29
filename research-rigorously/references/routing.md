@@ -47,8 +47,8 @@ Every step exhausted: the URL is blocked; never guess its content.
 1. `direct.fetch` - http: `GET <url>`
 2. `tavily.extract` - mcp: `tools.tavily.tavily_extract`; cli: `tvly extract <url...(max 20)> --json -o <file>`
 3. `exa.fetch` - mcp: `tools.exa.web_fetch_exa`; post: `uv run <skill dir>/rr.py vendor exa POST /contents --body <json|@file>`
-4. `wayback.fetch` - mcp: `tools.fetch.fetch`; http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
-5. `scrapegraph.scrape` - mcp: `tools.scrapegraph.scrape`, `tools.scrapegraph.extract`; cli: `just-scrape scrape <url>`
+4. `wayback.fetch` - http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
+5. `scrapegraph.scrape` - mcp: `tools.scrapegraph.scrape`, `tools.scrapegraph.extract`
 6. `zenrows.fetch` - mcp: `tools.zenrows.scrape`; cli: `zenrows fetch <url>`
 7. `tinyfish.fetch` - mcp: `tools.tinyfish.fetch_content`; cli: `tinyfish fetch content get <url>`
 8. `firecrawl.fetch` - mcp: `tools.firecrawl.firecrawl_scrape`; cli: `firecrawl scrape <url>`
@@ -67,16 +67,15 @@ rotated-out key keeps failing on that route and the ask falls back.
 | Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |
 |---|---|---|---|---|---|---|
 | direct | `-` | `-` | - | - | keyless (no rotation) | yes |
-| tavily | `TAVILY_API_KEY` | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is broken on this host and stays the fallback | `TAVILY_API_KEY` env reference | yes |
+| tavily | `TAVILY_API_KEY` | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is the fallback | `TAVILY_API_KEY` env reference | yes |
 | exa | `EXA_API_KEY` | `exa` | `x-api-key: <key>` | MCP tools read EXA_API_KEY from the host config; the POST scripts are the fallback | `EXA_API_KEY` env reference | yes |
-| scrapegraph | `SGAI_API_KEY` | `scrapegraph` | `SGAI-APIKEY: <key>` | SGAI_API_KEY (just-scrape); debug with SGAI_DEBUG=1, history with `just-scrape history scrape --json` | `SGAI_API_KEY` env reference | yes |
+| scrapegraph | `SGAI_API_KEY` | `scrapegraph` | `SGAI-APIKEY: <key>` | MCP tools read SGAI_API_KEY from the host config | `SGAI_API_KEY` env reference | yes |
 | firecrawl | `FIRECRAWL_API_KEY` | `firecrawl` | `Authorization: Bearer <key>` | MCP tools read FIRECRAWL_API_KEY from the host config; the firecrawl CLI is the fallback (`firecrawl --status` reports auth and credits) | `FIRECRAWL_API_KEY` env reference | yes |
 | apify | `APIFY_TOKEN` | `apify` | `Authorization: Bearer <key>` | APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`) | `APIFY_TOKEN` env reference | yes |
 | zenrows | `ZENROWS_API_KEY` | `zenrows` | - | MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`) | `ZENROWS_API_KEY` env reference | yes |
 | tinyfish | `TINYFISH_API_KEY` | `tinyfish` | - | TINYFISH_API_KEY (overrides a key saved with `tinyfish auth set`); check `tinyfish auth status` | `TINYFISH_API_KEY` env reference | yes |
 | brightdata | `BRIGHTDATA_API_KEY` | `brightdata` | - | BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker` | `BRIGHTDATA_API_KEY` env reference | yes |
 | microsoft-learn | `-` | `-` | - | - | keyless (no rotation) | yes |
-| fetch | `-` | `-` | - | - | keyless (no rotation) | yes |
 | openalex | `-` | `-` | - | - | keyless (no rotation) | yes |
 | crossref | `-` | `-` | - | - | keyless (no rotation) | yes |
 | semantic-scholar | `-` | `-` | - | - | keyless (no rotation) | yes |

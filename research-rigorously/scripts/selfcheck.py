@@ -1938,10 +1938,10 @@ def _():
     for sid, tool in expected.items():
         assert tool in surfs[sid].routes.get("mcp", []), sid
         assert surfs[sid].routes.get("mcp", [])[0] == tool
-    assert surfs["wayback.fetch"].routes["mcp"] == ["fetch.fetch"]
-    assert surfs["wikisource.search"].routes["mcp"] == ["fetch.fetch"]
+    assert "mcp" not in surfs["wayback.fetch"].routes
+    assert "mcp" not in surfs["wikisource.search"].routes
     assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
-    for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn", "fetch"):
+    for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn"):
         assert reg["servers"][name].get("mcp_key"), name
     assert "browserbase" not in reg["servers"]
 
