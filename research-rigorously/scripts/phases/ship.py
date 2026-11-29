@@ -580,6 +580,15 @@ def _subject(ctx, sha):
     return ctx.publisher.git(ctx.main_root, "log", "-1", "--format=%s", sha)
 
 
+def _own_commit(ctx, message):
+    """The newest commit whose subject is this run's publish message, or None."""
+    rows = ctx.publisher.git(
+        ctx.main_root, "log", "--fixed-strings", f"--grep={message}", "--format=%H %s"
+    )
+    pairs = (row.partition(" ") for row in rows.splitlines())
+    return next((sha for sha, _, subject in pairs if subject == message), None)
+
+
 def publish(ctx, d):
     d.state.context["record"] = build_record(ctx, d)
     message = f"Publish {d.state.mode} {ctx.topic} ({d.state.run_id})"
@@ -587,8 +596,6 @@ def publish(ctx, d):
     if _subject(ctx, head) == message:
         parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{head}^")
         ctx.publisher.recover(own=(head, parent))
-        head = parent
-    d.state.context.setdefault("pre_publish_base", head)
     d.save()
     staged = rendered_files(ctx.layout.site)
     # The home index is rebuilt from the clone: a render dir holds only this
@@ -618,9 +625,15 @@ def publish(ctx, d):
     )
     if not result.sha:
         raise PublishError("publish returned no commit id; the run is not marked published")
-    if result.sha == result.base and _subject(ctx, result.sha) == message:
-        result = result._replace(base=d.state.context["pre_publish_base"])
-        deleted[:] = ctx.publisher.deleted_in(result.sha)
+    if result.sha == result.base:
+        # Nothing new to commit: an earlier attempt made this run's commit, maybe
+        # under later commits by others, which are never taken for it.
+        own = _own_commit(ctx, message)
+        if own is None:
+            raise PublishError(f"no {message!r} commit is on main; the run is not marked published")
+        parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{own}^")
+        result = result._replace(sha=own, base=parent)
+        deleted[:] = ctx.publisher.deleted_in(own)
     d.state.context["published"] = result._asdict()
     d.state.context["published_deleted"] = deleted
     d.write_record(status="published")
@@ -673,9 +686,11 @@ def _undo(ctx, d):
         if d.state.context.get("published")
         else PublishResult()
     )
-    ctx.publisher.revert(published)
+    problems = d.state.context["undo_problems"]
+    if not ctx.publisher.revert(published).sha:
+        raise GateFailed(
+            "live-check",
+            [*problems, "nothing was reverted: no publish commit is recorded; check main by hand"],
+        )
     d.state.context["reverted"] = True
-    raise GateFailed(
-        "live-check",
-        [*d.state.context["undo_problems"], "the publish was reverted on main"],
-    )
+    raise GateFailed("live-check", [*problems, "the publish was reverted on main"])

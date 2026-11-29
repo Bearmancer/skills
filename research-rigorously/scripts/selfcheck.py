@@ -1524,6 +1524,43 @@ def _():
     assert not (clone / "topic-c/lessons/02-ch2-b.html").exists()
 
 
+def _published_run(tmp):
+    clone, remote = setup_clone(tmp)
+    ctx, d = make_ctx(tmp, clone)
+    ctx.publisher = publishing.GitPublisher(clone, state_root=tmp / "state")
+    page = ctx.site_root / "topic-c/index.html"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("<html><body>c</body></html>", encoding="utf-8")
+    ship.publish(ctx, d)
+    ctx.live_fetch, ctx.sleep = lambda url: (500, b""), lambda _s: None
+    return clone, remote, ctx, d
+
+
+@check("publish.resume-reverts-own-commit", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        clone, remote, ctx, d = _published_run(Path(tmp))
+        own = d.state.context.pop("published")["sha"]  # the run died before it saved
+        (clone / "other.txt").write_text("keep", encoding="utf-8")
+        git(clone, "add", "other.txt")
+        git(clone, "commit", "-q", "-m", "another commit on top")
+        git(clone, "push", "-q")
+        ship.publish(ctx, d)
+        assert d.state.context["published"]["sha"] == own, d.state.context["published"]
+        assert raises(driver.GateFailed, lambda: ship.live_check(ctx, d))
+        files = git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+        assert "topic-c/index.html" not in files and "other.txt" in files, files
+        assert d.state.context["reverted"]
+
+
+@check("publish.empty-undo-not-reverted", "new")
+def _():
+    ctx = SimpleNamespace(publisher=SimpleNamespace(revert=lambda result: publishing.PublishResult()))
+    d = SimpleNamespace(state=SimpleNamespace(context={"undo_problems": ["index.html: HTTP 500"]}))
+    assert raises(driver.GateFailed, lambda: ship._undo(ctx, d))
+    assert "reverted" not in d.state.context, d.state.context
+
+
 # ---------------------------------------------------------------- misc new
 
 
