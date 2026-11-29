@@ -1,6 +1,6 @@
 ---
 name: research-rigorously
-description: "Use when learning, understanding, researching, explaining or fact-checking a topic, or for board-game rules and classical-music picks (modes: learn, answer, verify, reference, rules, picks). Every claim is ledgered, verified and published."
+description: "Use when learning, understanding, researching, explaining or fact-checking a topic, or for board-game rules and classical-music picks (modes: learn, rules, answer, verify, recommend). Every claim is ledgered, verified and published."
 ---
 
 Installed skill. Design record: `references/design.md` (ADRs, numbered; code comments cite them). Agent-internal text: light caveman-style terse compression.
