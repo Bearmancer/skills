@@ -78,26 +78,9 @@ def default_http_get(url, timeout=30.0):
 
 
 class _Text(HTMLParser):
-    BLOCK = frozenset({
-        "p",
-        "div",
-        "br",
-        "li",
-        "tr",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "section",
-        "article",
-        "table",
-        "ul",
-        "ol",
-        "dd",
-        "dt",
-    })
+    BLOCK = frozenset(
+        {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "table", "ul", "ol", "dd", "dt"}
+    )
     SKIP = frozenset({"script", "style", "noscript", "svg", "head"})
 
     def __init__(self):
@@ -154,33 +137,23 @@ def _video_info(out):
 
 
 def vtt_to_text(raw):
-    cues = []
+    out, prev = [], []
     for block in raw.replace("\r\n", "\n").split("\n\n"):
         lines = block.strip().splitlines()
         m = TS.match(lines[0]) if lines else None
-        if not m:
-            continue
-        t = int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) + int(m[4]) / 1000
-        cues.append((t, " ".join(VTT_TAG.sub("", " ".join(lines[1:])).split())))
-    out = []
-    prev = []
-    for t, text in cues:
-        toks = text.split()
+        toks = VTT_TAG.sub("", " ".join(lines[1:])).split() if m else []
         if not toks:
             continue
         overlap = next((j for j in range(min(len(toks), len(prev)), 0, -1) if prev[-j:] == toks[:j]), 0)
         prev = toks
         if toks[overlap:]:
+            t = int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3]) + int(m[4]) / 1000
             out.append(f"[{_clock(t)}] {' '.join(toks[overlap:])}")
     return "\n".join(out)
 
 
 def pages_text(text):
-    pages = text.split("\f")
-    if pages and not pages[-1].strip():
-        pages.pop()
-    marked = [f"[p. {i}]\n{p.strip()}" for i, p in enumerate(pages, 1) if p.strip()]
-    return "\n\n".join(marked), len(pages)
+    return "\n\n".join(f"[p. {i}]\n{p.strip()}" for i, p in enumerate(text.split("\f"), 1) if p.strip())
 
 
 def vendor_failure(text, url):
@@ -264,12 +237,11 @@ class LadderFetcher:
             return self.read_media_file(path, ctx, str(path))
         if suffix in TEXT_SUFFIXES or not suffix:
             raw = path.read_bytes()
-            text = (
-                vtt_to_text(raw.decode("utf-8", errors="replace"))
-                if suffix == ".vtt"
-                else html_to_text(raw) if suffix in (".html", ".htm") else raw.decode("utf-8", errors="replace")
-            )
-            return FetchResult(bool(text.strip()), text, "local", None if text.strip() else "empty file")
+            text = html_to_text(raw) if suffix in (".html", ".htm") else raw.decode("utf-8", errors="replace")
+            if suffix == ".vtt":
+                text = vtt_to_text(text)
+            found = bool(text.strip())
+            return FetchResult(found, text, "local", None if found else "empty file")
         return FetchResult(False, error=f"unsupported file type {suffix}")
 
     def read_pdf(self, path, ctx, url):
@@ -290,8 +262,7 @@ class LadderFetcher:
                 error=f"ocr.read failed ({proc.returncode})" if proc.returncode else "ocr.read returned no text",
                 tried=["ocr.read"],
             )
-        text, _pages = pages_text(ocr_text)
-        return FetchResult(True, text, "ocr.read", ocr_text=ocr_text, tried=["ocr.read"])
+        return FetchResult(True, pages_text(ocr_text), "ocr.read", ocr_text=ocr_text, tried=["ocr.read"])
 
     def read_media_file(self, path, ctx, url):
         try:
@@ -301,9 +272,9 @@ class LadderFetcher:
                 step="ingest.media.file",
                 context={"files": [str(path)]},
             )
+            reason = agents.unanswerable(text)
         except agents.Unanswerable as exc:
-            return FetchResult(False, error=f"media ask unanswerable: {exc.reason}")
-        reason = agents.unanswerable(text)
+            reason = exc.reason
         if reason is not None:
             return FetchResult(False, error=f"media ask unanswerable: {reason}")
         text = text.strip()
@@ -411,7 +382,7 @@ class LadderFetcher:
                 path.write_bytes(resp.body)
                 ocr_cmd = registry.surfaces(ctx.reg)["ocr.read"].routes["cli"][0].split()
                 proc = self._cmd([*ocr_cmd, str(path)])
-                return pages_text(proc.stdout or "")[0] if proc.returncode == 0 else ""
+                return pages_text(proc.stdout or "") if proc.returncode == 0 else ""
         if "html" in resp.content_type.lower() or resp.body[:200].lstrip().lower().startswith((b"<!doctype", b"<html")):
             return html_to_text(resp.body)
         return resp.body.decode("utf-8", errors="replace")
