@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import registry
 
-QUERY_VARIANTS = ("supporting", "opposing", "primary", "other-language", "fetch")
+QUERY_VARIANTS = ("supporting", "opposing", "primary", "fetch")
 ATTEMPT_STATUSES = ("ok", "error", "blocked", "empty")
 
 

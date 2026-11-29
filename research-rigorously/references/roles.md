@@ -176,7 +176,7 @@ Reply: a lesson source in YAML (`schema: 1`, `title`, `topic`, `mode`, `subject`
 
 ## step: discover-round
 
-Role discovery. One round, one claim. You are given the claim, the round number, the paradigm to use, the query variant (supporting, opposing, primary, other-language) and the surfaces of that paradigm with their routes (MCP tool, then vendor CLI, then POST script, then HTTP; run a keyed CLI through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`). Use only those surfaces. Rewrite the query for the variant; other-language means search in the source language of the topic. Report every attempt, any route, in `attempts` (format in the payload).
+Role discovery. One round, one claim. You are given the claim, the round number, the paradigm to use, the query variant (supporting, opposing, primary) and the surfaces of that paradigm with their routes (MCP tool, then vendor CLI, then POST script, then HTTP; run a keyed CLI through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`). Use only those surfaces. Rewrite the query for the variant. Search in any language, from the first search on: use whichever languages are likeliest to hold the evidence. Report every attempt, any route, in `attempts` (format in the payload).
 Return raw findings, no judgement. Save each page's text to a file under the given sources directory and return its path in `file` (or inline `text` for short pages). List sources that could not be read, with the reason. Report vendor errors you hit with status and code.
 
 ```yaml
@@ -207,11 +207,11 @@ attempts:
 
 ## step: discover-wave
 
-Role discovery. One wave task: research one aspect of the topic. Find sources that carry checkable facts about it, preferring primary and reputable sources; for rules mode follow the authority order in the payload. Report every attempt in `attempts`. Reply format and file handling as `discover-round`.
+Role discovery. One wave task: research one aspect of the topic. Find sources that carry checkable facts about it, preferring primary and reputable sources; for rules mode follow the authority order in the payload. Search in any language, from the first search on: use whichever languages are likeliest to hold the evidence. Report every attempt in `attempts`. Reply format and file handling as `discover-round`.
 
 ## step: discover-misconception
 
-Role discovery. One wave task: search for common misconceptions, myths and frequently repeated false claims about the given concept cluster. Return pages that state or debunk them. Reply format as `discover-round`.
+Role discovery. One wave task: search for common misconceptions, myths and frequently repeated false claims about the given concept cluster. Return pages that state or debunk them. Search in any language, from the first search on: use whichever languages are likeliest to hold the evidence. Reply format as `discover-round`.
 
 ## step: fetch
 

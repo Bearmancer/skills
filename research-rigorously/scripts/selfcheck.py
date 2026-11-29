@@ -767,7 +767,17 @@ def _():
         assert any(f"Role {role}" in body for body in steps.values()), role
 
 
-# ---------------------------------------------------------------- routing (2 new)
+# ---------------------------------------------------------------- routing (3 new)
+
+
+@check("rounds.any-language", "new")
+def _():
+    steps = agents._steps()
+    for key in ("discover-round", "discover-wave", "discover-misconception"):
+        assert "any language" in steps[key], key
+    text = "".join(steps.values()) + discover.ATTEMPTS_INSTRUCTION + "".join(common.VARIANTS + log_attempt.QUERY_VARIANTS)
+    assert "other-language" not in text
+    assert registry.load()["max_rounds"] == len(common.VARIANTS) == 3
 
 
 @check("routing.one-job-list", "new")

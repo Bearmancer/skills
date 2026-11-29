@@ -9,7 +9,7 @@ from ..workspace import normalize_url, source_kinds, tier_for
 
 INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
 PATH_TOKEN = re.compile(r"\"([^\"]+)\"|'([^']+)'|(\S+)")
-VARIANTS = ("supporting", "opposing", "primary", "other-language")
+VARIANTS = ("supporting", "opposing", "primary")
 MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
 MAX_CLAIM_WORDS = 45
 MAX_SOURCE_CHARS = 60000
