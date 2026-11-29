@@ -192,7 +192,7 @@ sources:
 failed:
   - { url: "...", reason: "403" }
 errors:
-  - { surface: "tavily.search", status: 402, code: "...", url: "..." }
+  - { surface: "tavily.search", route: cli, status: 402, code: "...", url: "..." }
 attempts:
   - {
       surface: "tavily.search",

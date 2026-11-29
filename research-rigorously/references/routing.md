@@ -61,6 +61,8 @@ The active key is the User-scope env var; `rr keys` rotates it. A running shell 
 every keyed CLI route through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`.
 It reads the key from User scope (the process environment when User scope has none), prints `<VAR>: set` or
 `<VAR>: unset` to stderr, never the value, and starts the CLI with it. The calling shell is left unchanged.
+`<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those routes only: that server's HTTP
+route uses no key.
 POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only
 when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation
 reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the
@@ -81,12 +83,12 @@ rotated-out key keeps failing on that route and the ask falls back.
 | openalex | `-` | `-` | - | - | keyless (no rotation) | yes |
 | crossref | `-` | `-` | - | - | keyless (no rotation) | yes |
 | semantic-scholar | `-` | `-` | - | - | keyless (no rotation) | yes |
-| arxiv | `-` | `-` | - | - | keyless (no rotation) | yes |
+| arxiv | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) | - | - | keyless (no rotation) | yes |
 | unpaywall | `-` | `-` | - | - | keyless (no rotation) | yes |
 | wayback | `-` | `-` | - | - | keyless (no rotation) | yes |
 | internet-archive | `-` | `-` | - | - | keyless (no rotation) | yes |
-| wikisource | `-` | `-` | - | - | keyless (no rotation) | yes |
-| wikidata | `-` | `-` | - | - | keyless (no rotation) | yes |
+| wikisource | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) | - | - | keyless (no rotation) | yes |
+| wikidata | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) | - | - | keyless (no rotation) | yes |
 | bgg | `-` | `-` | - | - | keyless (no rotation) | yes |
 | ytdlp | `-` | `-` | - | - | keyless (no rotation) | yes |
 | ocr | `-` | `-` | - | - | keyless (no rotation) | yes |

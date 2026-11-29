@@ -2248,6 +2248,34 @@ def _():
         assert list(marked) == ["fp1"], marked
 
 
+@check("keys.borrowed-pool-rotates", "new")
+def _():
+    reg = registry.load()
+    surfs = registry.surfaces(reg)
+    for sid in ("arxiv.search", "wikisource.search", "wikidata.query"):
+        assert registry.lender(reg, surfs[sid]) == "tinyfish", sid
+        for route, named, switched in (("cli", False, 1), ("mcp", True, 1), ("http", False, 0), ("http", True, 0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                km = FakeKM(reg, Path(tmp) / "keystate.json")
+                keys.KeyState(km.state_path).bump_generation("tinyfish")
+                ctx = SimpleNamespace(reg=reg, keys=km, ledger=SimpleNamespace(dir=Path(tmp)))
+                gens = common.pool_generations(ctx, [surfs[sid]])
+                assert gens == {"tinyfish": 1}, gens
+                for n in (1, 2):
+                    url = f"https://x.test/{n}"
+                    error = {"surface": sid, "status": 402, "url": url} | ({"route": route} if named else {})
+                    attempts = [] if named else [{"surface": sid, "route": route, "url": url, "status": "error"}]
+                    common.handle_errors(ctx, {"errors": [error], "attempts": attempts}, gens, f"s{n}")
+                assert len(km.switches) == switched, (sid, route, named, km.switches)
+        assert "--service tinyfish" in registry.key_note(reg, surfs[sid]), sid
+    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+    payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["semantic"], "supporting", [surfs["wikidata.query"]])
+    for text in (listing, payload):
+        assert "--service tinyfish]" in text, text
+    table = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    assert "| arxiv | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) |" in table
+
+
 @check("resume.rate-limit-asks-again", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

@@ -98,6 +98,8 @@ def render(reg):
         "every keyed CLI route through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`.",
         "It reads the key from User scope (the process environment when User scope has none), prints `<VAR>: set` or",
         "`<VAR>: unset` to stderr, never the value, and starts the CLI with it. The calling shell is left unchanged.",
+        "`<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those routes only: that server's HTTP",
+        "route uses no key.",
         "POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only",
         "when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation",
         "reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the",
@@ -108,8 +110,16 @@ def render(reg):
     ]
     for name, srv in reg["servers"].items():
         if not srv.get("keyed"):
+            lent = sorted({registry.lender(reg, s) for s in surfs.values() if s.server == name} - {None})
+            env, pool = (
+                ", ".join(f"`{v}` (mcp, cli)" for v in values) or "`-`"
+                for values in (
+                    [reg["servers"][n]["key"]["env"] for n in lent],
+                    [reg["servers"][n]["pool"] for n in lent],
+                )
+            )
             lines.append(
-                f"| {name} | `-` | `-` | - | {srv.get('auth') or '-'} | keyless (no rotation) | "
+                f"| {name} | {env} | {pool} | - | {srv.get('auth') or '-'} | keyless (no rotation) | "
                 f"{'yes' if srv.get('wired') else 'no'} |"
             )
             continue

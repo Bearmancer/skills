@@ -69,6 +69,18 @@ def domain_note(surf):
     return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
 
 
+def lender(reg, surf):
+    if surf.pool:
+        return None
+    heads = (n.split(".", 1)[0] for n in surf.routes.get("mcp", []) if "." in n)
+    return next((h for h in heads if reg["servers"].get(h, {}).get("keyed")), None)
+
+
+def key_note(reg, surf):
+    name = lender(reg, surf)
+    return f" [mcp and cli spend the {name} key: --service {reg['servers'][name]['pool']}]" if name else ""
+
+
 def round_paradigms(reg, round_no):
     order = reg["round_order"]
     if not 1 <= round_no <= len(order):

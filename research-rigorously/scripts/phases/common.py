@@ -365,9 +365,21 @@ def _attempt_key(a):
     )
 
 
-def server_of(ctx, surface):
-    surf = registry.surfaces(ctx.reg).get(surface)
-    return surf.server if surf else None
+def server_of(ctx, reply, err):
+    surf = registry.surfaces(ctx.reg).get(str(err.get("surface") or ""))
+    if surf is None:
+        return None
+    routes = {str(err.get("route"))}
+    if not err.get("route"):
+        tried = [
+            a
+            for a in reply.get("attempts") or []
+            if isinstance(a, dict) and a.get("surface") == surf.id and a.get("status") in ("error", "blocked")
+        ]
+        same = [a for a in tried if a.get("url") == err.get("url")]
+        routes = {str(a.get("route")) for a in same or tried}
+    keyed = routes and routes <= {"mcp", "cli"}
+    return (keyed and registry.lender(ctx.reg, surf)) or surf.server
 
 
 def handle_errors(ctx, reply, generations, step):
@@ -379,7 +391,7 @@ def handle_errors(ctx, reply, generations, step):
 def _decide(ctx, reply, generations):
     decisions = []
     for err in reply["errors"]:
-        server = server_of(ctx, str(err.get("surface") or ""))
+        server = server_of(ctx, reply, err)
         if server is None:
             continue
         srv = ctx.reg["servers"][server]
@@ -402,7 +414,9 @@ def _decide(ctx, reply, generations):
 def pool_generations(ctx, surfaces):
     if ctx.keys is None:
         return {}
-    return {s.pool: ctx.keys.generation(s.pool) for s in surfaces if s.pool}
+    lenders = (registry.lender(ctx.reg, s) for s in surfaces)
+    pools = [s.pool for s in surfaces] + [ctx.reg["servers"][n]["pool"] for n in lenders if n]
+    return {p: ctx.keys.generation(p) for p in pools if p}
 
 
 def guard_pools(ctx):

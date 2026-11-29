@@ -47,6 +47,7 @@ def _payload(
             )
             for kind, names in s.routes.items()
         )
+        + registry.key_note(ctx.reg, s)
         for s in surfaces
     )
     return (
