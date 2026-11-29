@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import http.client
 import json
@@ -187,7 +188,7 @@ class LadderFetcher:
         self.min_chars = min_chars
         self.rate_limit_wait = rate_limit_wait
 
-    def _step_id(self, ctx, label, url):
+    def _step_id(self, label, url):
         # Stable across a resume, so a replayed fetch finds the agent's reply.
         return f"fetch.{label}.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
 
@@ -202,21 +203,11 @@ class LadderFetcher:
             check=False,
         )
 
-    def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None):
+    def _log(self, ctx, surface, route, url, status, error_class=None, **detail):
         try:
             rec = log_attempt.build_record(
-                ctx.reg,
-                claim="fetch",
-                round_no=1,
-                surface=surface,
-                route=route,
-                url=url,
-                status=status,
-                query_variant="fetch",
-                error_class=error_class,
-                content=content,
-                reason=reason,
-                now=ctx.clock() if ctx.clock else None,
+                ctx.reg, claim="fetch", round_no=1, query_variant="fetch", surface=surface, route=route, url=url,
+                status=status, error_class=error_class, now=ctx.clock() if ctx.clock else None, **detail
             )
         except log_attempt.AttemptError:
             return
@@ -244,24 +235,17 @@ class LadderFetcher:
             return FetchResult(found, text, "local", None if found else "empty file")
         return FetchResult(False, error=f"unsupported file type {suffix}")
 
+    def _ocr(self, path, ctx):
+        return self._cmd([*registry.surfaces(ctx.reg)["ocr.read"].routes["cli"][0].split(), str(path)])
+
     def read_pdf(self, path, ctx, url):
-        ocr_cmd = registry.surfaces(ctx.reg)["ocr.read"].routes["cli"][0].split()
-        proc = self._cmd([*ocr_cmd, str(path)])
+        proc = self._ocr(path, ctx)
         ocr_text = (proc.stdout or "").strip() if proc.returncode == 0 else ""
-        self._log(
-            ctx,
-            "ocr.read",
-            "cli",
-            url,
-            "ok" if len(ocr_text) > 8 else "empty",
-            reason=f"ocr exit {proc.returncode}",
-        )
+        status = "ok" if len(ocr_text) > 8 else "empty"
+        self._log(ctx, "ocr.read", "cli", url, status, reason=f"ocr exit {proc.returncode}")
         if not ocr_text:
-            return FetchResult(
-                False,
-                error=f"ocr.read failed ({proc.returncode})" if proc.returncode else "ocr.read returned no text",
-                tried=["ocr.read"],
-            )
+            error = f"ocr.read failed ({proc.returncode})" if proc.returncode else "ocr.read returned no text"
+            return FetchResult(False, error=error, tried=["ocr.read"])
         return FetchResult(True, pages_text(ocr_text), "ocr.read", ocr_text=ocr_text, tried=["ocr.read"])
 
     def read_media_file(self, path, ctx, url):
@@ -311,16 +295,9 @@ class LadderFetcher:
                 if text.strip():
                     self._log(ctx, "ytdlp.transcript", "local", url, "ok", content=text.encode("utf-8"))
                     return FetchResult(True, text, "ytdlp.transcript", tried=["ytdlp.transcript"], **info)
-            code = "blocked" if "429" in (proc.stderr or "") else None
-            self._log(
-                ctx,
-                "ytdlp.transcript",
-                "local",
-                url,
-                "blocked" if code else "empty",
-                error_class=code,
-                reason="HTTP 429" if code else "no captions",
-            )
+            blocked = "429" in (proc.stderr or "")
+            status, error_class, why = ("blocked", "blocked", "HTTP 429") if blocked else ("empty", None, "no captions")
+            self._log(ctx, "ytdlp.transcript", "local", url, status, error_class, reason=why)
             got = self._cmd(
                 ["yt-dlp", "--no-warnings", "-x", "--audio-format", "mp3", "-o", str(out / "audio.%(ext)s"), url]
             )
@@ -331,15 +308,10 @@ class LadderFetcher:
                     error=f"no captions and no audio ({(got.stderr or proc.stderr or '').strip()[:120]})",
                     tried=["ytdlp.transcript"],
                 )
-            stable = media_dir / f"{self._step_id(ctx, 'media', url)}{audio[0].suffix}"
+            stable = media_dir / f"{self._step_id('media', url)}{audio[0].suffix}"
             shutil.move(str(audio[0]), stable)
             res = self.read_media_file(stable, ctx, url)
-            res.tried = ["ytdlp.transcript"]
-            res.duration, res.chapters, res.description = (
-                info.get("duration"),
-                info.get("chapters"),
-                info.get("description"),
-            )
+            vars(res).update(info, tried=["ytdlp.transcript"])
             return res
 
     def read_url(self, url, ctx, allow_mcp=True):
@@ -350,9 +322,7 @@ class LadderFetcher:
         rungs = [
             sid
             for sid in reg["fetch_ladder"]
-            if (surf := surfaces.get(sid))
-            and surf.wired
-            and not surf.id.startswith(("ytdlp.", "ocr."))
+            if (surf := surfaces.get(sid)) and surf.wired and not sid.startswith(("ytdlp.", "ocr."))
         ]
         if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
             return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
@@ -360,7 +330,8 @@ class LadderFetcher:
             surf = surfaces[sid]
             if surf.pool and ctx.keys is not None:
                 ctx.keys.guard(surf.server)
-            res = self._try(sid, surf, url, ctx, allow_mcp=allow_mcp)
+            own = {"direct.fetch": self._direct, "wayback.fetch": self._wayback}.get(sid)
+            res = own(url, ctx) if own else self._agent(sid, surf, url, ctx, False, allow_mcp=allow_mcp)
             tried.append(sid)
             if res.ok:
                 res.tried = tried
@@ -368,20 +339,12 @@ class LadderFetcher:
             problems.append(f"{sid}: {res.error}")
         return FetchResult(False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried)
 
-    def _try(self, sid, surf, url, ctx, retried=False, allow_mcp=True):
-        if sid == "direct.fetch":
-            return self._direct(url, ctx)
-        if sid == "wayback.fetch":
-            return self._wayback(url, ctx)
-        return self._agent(sid, surf, url, ctx, retried, allow_mcp=allow_mcp)
-
     def _body_text(self, url, resp, ctx):
         if "pdf" in resp.content_type.lower() or url.lower().split("?")[0].endswith(".pdf"):
             with tempfile.TemporaryDirectory(dir=ctx.work_file("pdf").parent) as tmp:
                 path = Path(tmp) / "doc.pdf"
                 path.write_bytes(resp.body)
-                ocr_cmd = registry.surfaces(ctx.reg)["ocr.read"].routes["cli"][0].split()
-                proc = self._cmd([*ocr_cmd, str(path)])
+                proc = self._ocr(path, ctx)
                 return pages_text(proc.stdout or "") if proc.returncode == 0 else ""
         if "html" in resp.content_type.lower() or resp.body[:200].lstrip().lower().startswith((b"<!doctype", b"<html")):
             return html_to_text(resp.body)
@@ -390,19 +353,12 @@ class LadderFetcher:
     def _direct(self, url, ctx):
         resp = self.http_get(url)
         if resp.error or resp.status == 0:
-            self._log(ctx, "direct.fetch", "http", url, "error", "unknown", reason=resp.error or "no response")
-            return FetchResult(False, error=resp.error or "no response")
+            why = resp.error or "no response"
+            self._log(ctx, "direct.fetch", "http", url, "error", "unknown", reason=why)
+            return FetchResult(False, error=why)
         if resp.status >= 400:
-            blocked = resp.status in BLOCKED_STATUS
-            self._log(
-                ctx,
-                "direct.fetch",
-                "http",
-                url,
-                "blocked" if blocked else "error",
-                "blocked" if blocked else "unknown",
-                reason=f"HTTP {resp.status}",
-            )
+            status, error_class = ("blocked", "blocked") if resp.status in BLOCKED_STATUS else ("error", "unknown")
+            self._log(ctx, "direct.fetch", "http", url, status, error_class, reason=f"HTTP {resp.status}")
             return FetchResult(False, error=f"HTTP {resp.status}")
         text = self._body_text(url, resp, ctx)
         if len(text.strip()) < self.min_chars:
@@ -415,26 +371,16 @@ class LadderFetcher:
         meta = self.http_get("https://archive.org/wayback/available?url=" + quote(url, safe=""))
         snap = None
         if meta.status == 200:
-            try:
+            with contextlib.suppress(ValueError):
                 snap = (json.loads(meta.body.decode("utf-8")).get("archived_snapshots") or {}).get("closest")
-            except ValueError:
-                snap = None
         if not snap or not snap.get("available") or not snap.get("url"):
             self._log(ctx, "wayback.fetch", "http", url, "empty", reason="no archived snapshot")
             return FetchResult(False, error="no archived snapshot")
         resp = self.http_get(snap["url"])
         text = self._body_text(url, resp, ctx) if resp.status == 200 else ""
         if len(text.strip()) < self.min_chars:
-            self._log(
-                ctx,
-                "wayback.fetch",
-                "http",
-                url,
-                "error" if resp.status != 200 else "empty",
-                reason=f"HTTP {resp.status}"
-                if resp.status != 200
-                else "no readable text",
-            )
+            status, why = ("error", f"HTTP {resp.status}") if resp.status != 200 else ("empty", "no readable text")
+            self._log(ctx, "wayback.fetch", "http", url, status, reason=why)
             return FetchResult(False, error="archived snapshot unreadable")
         self._log(ctx, "wayback.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "wayback.fetch")
@@ -443,7 +389,7 @@ class LadderFetcher:
         routes = {kind: names for kind, names in surf.routes.items() if allow_mcp or kind != "mcp"}
         if not routes:
             return FetchResult(False, error="no non-MCP route on this surface")
-        step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
+        step = self._step_id(sid, url) + (".retry" if retried else "")
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -482,27 +428,18 @@ class LadderFetcher:
         err = data.get("error") or {}
         status, code = err.get("status"), err.get("code")
         cls = registry.classify_error(ctx.reg, surf.server, status, code)
-        self._log(
-            ctx,
-            sid,
-            route,
-            url,
-            "blocked" if cls == "blocked" else "error",
-            cls,
-            reason=f"{status or '-'} {code or 'failed'}",
-        )
-        decision = (
-            keys.once(
+        why = f"{status or '-'} {code or 'failed'}"
+        self._log(ctx, sid, route, url, "blocked" if cls == "blocked" else "error", cls, reason=why)
+        decision = keys.NEXT_SURFACE
+        if ctx.keys is not None:
+            decision = keys.once(
                 ctx.ledger.dir,
                 step,
                 data,
                 lambda: [ctx.keys.on_failure(surf.server, status=status, code=code, url=url, seen_generation=gen)],
             )[0]
-            if ctx.keys is not None
-            else keys.NEXT_SURFACE
-        )
         if decision == keys.RETRY and not retried:
             return self._agent(sid, surf, url, ctx, True, allow_mcp=allow_mcp)
         if decision == keys.RATE_LIMITED:
             ctx.sleep(self.rate_limit_wait)
-        return FetchResult(False, error=f"{status or '-'} {code or 'failed'}")
+        return FetchResult(False, error=why)
