@@ -1,18 +1,9 @@
-from .. import driver, infer_mode, ledger
+from .. import driver, ledger
 from ..driver import PhaseResult
 from . import discover, ingest, ship, verify, write
 
 
-def _infer(ctx, d):
-    declared = d.state.context.get("mode_override")
-    if declared:
-        return PhaseResult(data={"reason": "declared with --mode"}, mode=declared)
-    mode, reason = infer_mode.infer_mode(d.state.prompt)
-    return PhaseResult(data={"reason": reason}, mode=mode)
-
-
 PHASE_FUNCTIONS = {
-    "infer_mode": _infer,
     "ingest": ingest.ingest,
     "extract": ingest.extract,
     "discover": discover.discover,

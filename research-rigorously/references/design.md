@@ -44,9 +44,9 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0024 Site shell.** Shared assets live in `assets/`. The topic select is the page's name and navigation: no title above it. The feed lists courses (with chapters when more than one) then single pages; verify pages stay unlisted and show their own title. The home index is one section per subject, numbered rows. One run per topic; publish is serialized by a lock at the state root.
 
-**0025 Front-loaded questions.** One batch at the start (mode, depth, scope), then unattended; the mode goes in as `--mode`. The only mid-run stop is `NEEDS_YOU.md`.
+**0025 Front-loaded questions.** One batch at the start (mode, depth, scope), then unattended. The loading agent names the job kind as `--mode` on every `start`; the driver never infers it from the prompt. `start` without it is refused, and a run state that carries no kind fails instead of getting one guessed. The only mid-run stop is `NEEDS_YOU.md`.
 
-**0026 Answer mode.** One cited-prose page, layout `concept`, never chapters. "Is it true" is an answer, not a verify. Vague wording becomes measurable aspects.
+**0026 Answer mode.** One cited-prose page, layout `concept`, never chapters. "Is it true" is an answer, not a verify; the agent applies this when it names the kind (SKILL.md "Modes"). Vague wording becomes measurable aspects.
 
 **0027 Recommend mode and domain rules.** Classical picks; every pick fact is a ledger claim; a pick survives only if all its claims are true or interpretive. Domain files live in `references/domains/`; the streaming-host ban and the composer ban list are enforced in code.
 

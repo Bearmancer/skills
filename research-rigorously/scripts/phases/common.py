@@ -30,7 +30,7 @@ def find_inputs(prompt):
 
 def bind_domain(ctx, d):
     ctx.step_data.setdefault(
-        "domain", domains.domain_for(d.state.mode or "learn", d.state.prompt)
+        "domain", domains.domain_for(d.state.mode, d.state.prompt)
     )
 
 

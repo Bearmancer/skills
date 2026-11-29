@@ -32,7 +32,6 @@ from . import (
     domains,
     driver,
     fetch,
-    infer_mode,
     keys,
     ledger,
     log_attempt,
@@ -403,8 +402,8 @@ def _():
             return driver.PhaseResult(data={"reply": runner.run("extractor", "split it", step="extract.s1")})
 
         handlers = {p: (lambda d: driver.PhaseResult()) for p in driver.PHASES["verify"]}
-        handlers.update(infer_mode=lambda d: driver.PhaseResult(mode="verify"), ingest=step)
-        d = driver.Driver.start(tmp, "t", "p", handlers, run_id="r1")
+        handlers.update(ingest=step)
+        d = driver.Driver.start(tmp, "t", "p", handlers, "verify", run_id="r1")
         assert d.run() == driver.EXIT[driver.WAITING] == 3
         asks = (tmp / "ASKS.md").read_text(encoding="utf-8")
         ask = Path(re.search(r"- (\S+\.ask\.md)", asks)[1])
@@ -684,14 +683,6 @@ def _():
         assert ctx.ledger.attempts() == logged and "earlier round" in problems[0]
 
 
-@check("robust.declared-mode-wins", "old-KEEP")
-def _():
-    from .phases import _infer
-
-    d = SimpleNamespace(state=SimpleNamespace(prompt="is it true that X", context={"mode_override": "learn"}))
-    assert _infer(None, d).mode == "learn"
-
-
 @check("robust.input-hardening", "old-KEEP")
 def _():
     import argparse
@@ -775,23 +766,20 @@ def _():
         assert any(f"Role {role}" in body for body in steps.values()), role
 
 
-# ---------------------------------------------------------------- routing (1 old)
+# ---------------------------------------------------------------- routing (1 new)
 
 
-@check("routing.mode-table", "old-KEEP")
+@check("routing.job-kind-required", "new")
 def _():
-    cases = [
-        ("fact-check this: the moon is 4.5 billion years old", "verify"),
-        ("how do I play Ark Nova", "rules"),
-        ("teach me how transformers work, chapter by chapter", "learn"),
-        ("is it true that Irish people are genetically predisposed to alcoholism", "answer"),
-        ("did the Sony deal really close in 1988", "answer"),
-        ("I'm bored of Beethoven, give me Soviet symphonies", "recommend"),
-        ("why do wifi printers drop off the network", "answer"),
-        ("is it true that this study shows coffee stunts growth", "answer"),
-    ]
-    for prompt, mode in cases:
-        assert infer_mode.infer_mode(prompt)[0] == mode, prompt
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        argv = ["start", "--site-root", str(tmp), "--topic", "t", "--state-root", str(tmp / "state"), "why is the sky blue"]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            assert raises(SystemExit, lambda: cli.run_main(argv, services=lambda *a: cli.Services(None, None)))
+        assert "--mode" in err.getvalue() and not (tmp / "state").exists(), err.getvalue()
+        d = driver.Driver.start(tmp / "run", "t", "why is the sky blue", {}, None)
+        assert d.run() == driver.EXIT[driver.FAILED] and "no job kind" in d.state.failure["reason"], d.state.failure
 
 
 # ---------------------------------------------------------------- frontmatter (1 old)
@@ -1817,7 +1805,6 @@ def _():
         assert name not in cli.TOOLS
         assert f"rr {name}" not in cli.HELP
     assert (SKILL / "scripts" / "log_attempt.py").is_file()
-    assert (SKILL / "scripts" / "infer_mode.py").is_file()
 
 
 @check("ceiling.counts-gathering-only", "new")

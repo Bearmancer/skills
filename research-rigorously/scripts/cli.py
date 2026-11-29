@@ -1,7 +1,7 @@
 """The `rr` command of the research-rigorously skill, run as `uv run <skill dir>/rr.py <command> ...`.
 
 Runs:
-  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--mode learn|rules|answer|verify|recommend] [--kind narrative|explainer] [--subject <name>] [--model <id>] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
+  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] --mode learn|rules|answer|verify|recommend [--kind narrative|explainer] [--subject <name>] [--model <id>] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
   rr resume --topic <slug> [--model <id>] [--state-root <dir>]
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
@@ -167,9 +167,10 @@ def run_main(
     s.add_argument("--site-url", default=DEFAULT_SITE_URL)
     s.add_argument(
         "--mode",
+        required=True,
         metavar="MODE",
         choices=_Lazy(_phase_modes),
-        help="declare the mode (confirmed in the question batch; values: see the usage docstring or the invalid-choice error); default infers it from the prompt",
+        help="the job kind (confirmed in the question batch; values: see the usage docstring or the invalid-choice error); never inferred",
     )
     s.add_argument(
         "--kind",
@@ -316,11 +317,9 @@ def run_main(
         )
     handlers = make_handlers(ctx)
     if args.cmd == "start":
-        d = driver.Driver.start(run_dir, args.topic, prompt, handlers, run_id=run_id)
+        d = driver.Driver.start(run_dir, args.topic, prompt, handlers, args.mode, run_id=run_id)
         d.state.context["site_root"] = str(main_root)
         d.state.context["site_url"] = cfg.site_url
-        if args.mode:
-            d.state.context["mode_override"] = args.mode
         if args.kind:
             d.state.context["course_kind"] = args.kind
         if args.subject:

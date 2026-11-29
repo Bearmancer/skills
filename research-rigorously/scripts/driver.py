@@ -11,7 +11,6 @@ from pathlib import Path
 import yaml
 
 _LEARN_PHASES = [
-    "infer_mode",
     "ingest",
     "discover",
     "verify",
@@ -29,7 +28,6 @@ PHASES = {
     "answer": _LEARN_PHASES,
     "recommend": _LEARN_PHASES,
     "verify": [
-        "infer_mode",
         "ingest",
         "extract",
         "verify",
@@ -39,7 +37,6 @@ PHASES = {
         "live_check",
     ],
 }
-BOOT_PHASES = ["infer_mode"]
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
 WAVE_TIMEOUT = 1800.0
 
@@ -89,9 +86,8 @@ class AskBudgetExhausted(Exception):
 
 
 class PhaseResult:
-    def __init__(self, data=None, mode=None):
+    def __init__(self, data=None):
         self.data = data if data is not None else {}
-        self.mode = mode
 
 
 class RunState:
@@ -101,7 +97,7 @@ class RunState:
         topic,
         prompt,
         mode=None,
-        phase="infer_mode",
+        phase="ingest",
         status=RUNNING,
         log=None,
         needs_user=None,
@@ -162,6 +158,7 @@ class Driver:
         topic,
         prompt,
         handlers,
+        mode,
         run_id=None,
         clock=now,
     ):
@@ -170,6 +167,7 @@ class Driver:
             run_id=run_id or new_run_id(clock),
             topic=topic,
             prompt=prompt,
+            mode=mode,
             created_at=clock(),
         )
         d = cls(run_dir, state, handlers, clock)
@@ -202,12 +200,14 @@ class Driver:
         (self.run_dir / "run.yaml").write_text(done.to_yaml(), encoding="utf-8")
 
     def phases(self):
-        return PHASES[self.state.mode] if self.state.mode else BOOT_PHASES
+        return PHASES[self.state.mode]
 
     def run(self):
         st = self.state
         if st.status == DONE:
             return EXIT[DONE]
+        if st.mode not in PHASES:
+            self._fail(st.phase, f"run has no job kind (mode {st.mode!r}): start again with --mode", [])
         while st.status == RUNNING:
             phase = st.phase
             handler = self.handlers.get(phase)
@@ -232,13 +232,6 @@ class Driver:
                 )
                 break
             st.log.append({"phase": phase, "at": self.clock(), "data": result.data})
-            if phase == "infer_mode":
-                if result.mode not in PHASES:
-                    self._fail(
-                        phase, f"infer_mode returned unknown mode {result.mode!r}", []
-                    )
-                    break
-                st.mode = result.mode
             phases = self.phases()
             idx = phases.index(phase)
             if idx + 1 >= len(phases):
