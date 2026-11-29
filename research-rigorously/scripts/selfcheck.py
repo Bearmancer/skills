@@ -2016,6 +2016,38 @@ def _():
     assert row.endswith("`firecrawl.search` (low) |"), row
 
 
+@check("verify.rounds-firecrawl-last", "new")
+def _():
+    class Captured(Exception):
+        pass
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = tmp_ledger_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        ctx.runner = driver.HandRunner(tmp / "agent")
+        seen = []
+
+        def capture(ctx_, claim_, n, paradigms, variant, surfaces):
+            seen.append([s.id for s in surfaces])
+            raise Captured()
+
+        original = verify._payload
+        verify._payload = capture
+        try:
+            for n in range(1, ctx.reg["max_rounds"] + 1):
+                claim["rounds"] = n - 1
+                assert raises(Captured, lambda: verify._do_round(ctx, claim["id"], [])), n
+        finally:
+            verify._payload = original
+    assert len(seen) == ctx.reg["max_rounds"], seen
+    assert any("firecrawl.search" in ids for ids in seen), seen
+    for ids in seen:
+        fc = [i for i, x in enumerate(ids) if x.startswith("firecrawl.")]
+        rest = [i for i, x in enumerate(ids) if not x.startswith("firecrawl.")]
+        assert not fc or not rest or min(fc) > max(rest), ids
+
+
 @check("log.search-mcp-route", "new")
 def _():
     reg = registry.load()
