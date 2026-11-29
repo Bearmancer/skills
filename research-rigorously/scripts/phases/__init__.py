@@ -1,3 +1,5 @@
+from collections import Counter
+
 from .. import driver, ledger
 from ..driver import PhaseResult
 from . import discover, ingest, ship, verify, write
@@ -28,25 +30,21 @@ def _settle_ask_budget(ctx, d):
     sources = ctx.ledger.sources_by_id()
     attempts = ctx.ledger.attempts()
     ledger.reopen_unmet(ctx.ledger.claims, sources)
-    settled_true = settled_unchecked = 0
+    settled = Counter()
     for c in ctx.ledger.claims:
         ledger.sync_rounds(c, attempts)
         if c["status"] != "open":
             continue
-        if ledger.true_violations(c, sources):
-            c["status"] = "unchecked"
-            settled_unchecked += 1
-        else:
-            c["status"] = "true"
-            settled_true += 1
+        c["status"] = "unchecked" if ledger.true_violations(c, sources) else "true"
+        settled[c["status"]] += 1
     ctx.ledger.save()
     d.state.context["ask_budget_exhausted"] = True
     d.save()
     return PhaseResult(
         data={
             "ask_budget": "exhausted",
-            "settled_true": settled_true,
-            "settled_unchecked": settled_unchecked,
+            "settled_true": settled["true"],
+            "settled_unchecked": settled["unchecked"],
         }
     )
 
