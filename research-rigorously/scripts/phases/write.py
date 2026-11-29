@@ -106,9 +106,12 @@ def _media_chapters(ctx, d):
 def _title_chapters(ctx, d):
     if d.state.mode == "recommend":
         return _pick_chapters(ctx, d)
-    if d.state.mode == "learn" and d.state.context.get("media_chapters"):
-        if len(media := _media_chapters(ctx, d)) > 1:
-            return media
+    if (
+        d.state.mode == "learn"
+        and d.state.context.get("media_chapters")
+        and len(media := _media_chapters(ctx, d)) > 1
+    ):
+        return media
     by_cluster = {}
     for c in publishable(ctx):
         by_cluster.setdefault(c.get("cluster") or "General", []).append(c)
