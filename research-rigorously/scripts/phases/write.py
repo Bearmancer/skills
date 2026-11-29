@@ -4,11 +4,10 @@ from pathlib import Path
 import yaml
 
 from .. import agents, domains, ledger, lesson, render, site
-from ..driver import GateFailed, PhaseResult
+from ..driver import JOBS, SINGLE_MODES, GateFailed, PhaseResult
 from ..workspace import normalize_url
 
 PUBLISHABLE = ("true", "interpretive", "untrue")
-SINGLE_PAGE_MODES = ("rules", "answer", "recommend")
 COMPOSING = re.compile(r"\b(composed|wrote|written|composer)\b", re.IGNORECASE)
 LAYOUTS_MD = Path(__file__).resolve().parent.parent.parent / "references" / "layouts.md"
 
@@ -126,7 +125,7 @@ def _title_chapters(ctx, d):
             "write", ["no claim reached true, interpretive or untrue; nothing to write"]
         )
     clusters = list(by_cluster)
-    if d.state.mode in SINGLE_PAGE_MODES or len(clusters) == 1:
+    if d.state.mode in SINGLE_MODES or len(clusters) == 1:
         return [{"n": 1, "title": topic_title(ctx), "clusters": clusters}]
     rows = "\n".join(
         f"- {name}: " + "; ".join(f"{c['id']} {c['text']}" for c in by_cluster[name])
@@ -378,7 +377,7 @@ def _signature(sentences):
 def layout(ctx, d):
     lessons_dir(ctx).mkdir(parents=True, exist_ok=True)
     table = LAYOUTS_MD.read_text(encoding="utf-8")
-    allowed = ", ".join(lesson.MODE_LAYOUTS[d.state.mode])
+    allowed = ", ".join(JOBS[d.state.mode]["layouts"])
     chosen = {}
     for ch in d.state.context["chapters"]:
         draft = load_draft(ctx, ch["n"])

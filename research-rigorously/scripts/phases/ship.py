@@ -6,7 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from .. import agents, footnotes, ledger, lesson, registry, site, urlaudit, workspace
-from ..driver import GateFailed, NeedsAgent, PhaseResult
+from ..driver import SINGLE_MODES, GateFailed, NeedsAgent, PhaseResult
 from ..fetch import http_fetch
 from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
 from . import common, write
@@ -108,7 +108,7 @@ def render_pages(ctx, d):
             shutil.copyfile(published_index, topic_dir / "index.html")
         for ch in d.state.context["chapters"]:
             doc = lesson.load(write.lessons_dir(ctx) / f"ch{ch['n']}.yaml")
-            if d.state.mode in site.SINGLE_MODES:
+            if d.state.mode in SINGLE_MODES:
                 path = site.write_single(
                     ctx.site_root, doc, claims_doc, sources_doc, record=record
                 )

@@ -34,6 +34,7 @@ from . import (
     fetch,
     keys,
     ledger,
+    lesson,
     log_attempt,
     registry,
     remove,
@@ -401,7 +402,7 @@ def _():
         def step(d):
             return driver.PhaseResult(data={"reply": runner.run("extractor", "split it", step="extract.s1")})
 
-        handlers = {p: (lambda d: driver.PhaseResult()) for p in driver.PHASES["verify"]}
+        handlers = {p: (lambda d: driver.PhaseResult()) for p in driver.JOBS["verify"]["phases"]}
         handlers.update(ingest=step)
         d = driver.Driver.start(tmp, "t", "p", handlers, "verify", run_id="r1")
         assert d.run() == driver.EXIT[driver.WAITING] == 3
@@ -766,7 +767,19 @@ def _():
         assert any(f"Role {role}" in body for body in steps.values()), role
 
 
-# ---------------------------------------------------------------- routing (1 new)
+# ---------------------------------------------------------------- routing (2 new)
+
+
+@check("routing.one-job-list", "new")
+def _():
+    from .phases import PHASE_FUNCTIONS
+
+    schema = json.loads(lesson.SCHEMA_PATH.read_text(encoding="utf-8"))["properties"]
+    assert "enum" not in schema["mode"]
+    for kind, job in driver.JOBS.items():
+        assert set(job["phases"]) <= PHASE_FUNCTIONS.keys() and set(job["layouts"]) <= set(schema["layout"]["enum"]), kind
+    for bad in ("verify", "bogus"):
+        assert any(e.startswith("mode:") for e in lesson.validate({"mode": bad})), bad
 
 
 @check("routing.job-kind-required", "new")

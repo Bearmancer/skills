@@ -58,7 +58,7 @@ class _Lazy:
 def _phase_modes():
     from . import driver
 
-    return sorted(driver.PHASES)
+    return sorted(driver.JOBS)
 
 
 def _course_kinds():

@@ -3,23 +3,9 @@ import json
 import yaml
 from jsonschema import Draft202012Validator
 
-from . import ledger
+from . import driver, ledger
 
 SCHEMA_PATH = ledger.SCHEMA_DIR / "lesson.schema.json"
-MODE_LAYOUTS = {
-    "learn": (
-        "concept",
-        "glossary",
-        "qa",
-        "table",
-        "timeline",
-        "cause-effect",
-        "diagram",
-    ),
-    "rules": ("concept", "glossary", "table", "decision-tree", "steps", "cheat-sheet"),
-    "answer": ("concept",),
-    "recommend": ("concept", "table"),
-}
 
 
 def load(path):
@@ -56,6 +42,7 @@ def sentences(doc):
 
 def validate(doc):
     schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    schema["properties"]["mode"]["enum"] = [kind for kind, job in driver.JOBS.items() if job["layouts"]]
     errors = [
         f"{'/'.join(str(p) for p in e.absolute_path) or '<root>'}: {e.message}"
         for e in sorted(
@@ -69,7 +56,7 @@ def validate(doc):
     dupes = sorted({i for i in ids if ids.count(i) > 1})
     if dupes:
         errors.append(f"duplicate sentence ids {dupes}")
-    if doc["layout"] not in MODE_LAYOUTS[doc["mode"]]:
+    if doc["layout"] not in driver.JOBS[doc["mode"]]["layouts"]:
         errors.append(f"layout {doc['layout']} is not offered in mode {doc['mode']}")
     if doc["layout"] == "diagram":
         node_ids = {n["id"] for n in doc["body"]["nodes"]}

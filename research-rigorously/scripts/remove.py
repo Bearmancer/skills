@@ -4,10 +4,10 @@ import time
 from pathlib import Path
 
 from . import site, workspace
+from .driver import SINGLE_MODES
 from .phases.ship import default_live_fetch, live_check_until
 from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult
 
-SINGLE_REMOVE_MODES = ("answer", "rules", "recommend")
 INDEX_PATHS = HOME_INDEX
 HREF = re.compile(r'href="([^"]*)"')
 
@@ -15,7 +15,7 @@ HREF = re.compile(r'href="([^"]*)"')
 def resolve_footprint(site_root, topic):
     """The topic's published files: single pages, verify cards, the course's files."""
     found = []
-    for mode in SINGLE_REMOVE_MODES:
+    for mode in SINGLE_MODES:
         path = site.single_path(site_root, mode, topic)
         if path.is_file():
             found.append(path)

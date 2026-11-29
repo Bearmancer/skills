@@ -10,33 +10,16 @@ from pathlib import Path
 
 import yaml
 
-_LEARN_PHASES = [
-    "ingest",
-    "discover",
-    "verify",
-    "write",
-    "conformance",
-    "layout",
-    "render",
-    "gates",
-    "publish",
-    "live_check",
-]
-PHASES = {
-    "learn": _LEARN_PHASES,
-    "rules": _LEARN_PHASES,
-    "answer": _LEARN_PHASES,
-    "recommend": _LEARN_PHASES,
-    "verify": [
-        "ingest",
-        "extract",
-        "verify",
-        "render",
-        "gates",
-        "publish",
-        "live_check",
-    ],
+_WRITTEN = ("ingest", "discover", "verify", "write", "conformance", "layout", "render", "gates", "publish", "live_check")
+_CARDS = ("ingest", "extract", "verify", "render", "gates", "publish", "live_check")
+JOBS = {
+    "learn": {"phases": _WRITTEN, "single_page": False, "layouts": ("concept", "glossary", "qa", "table", "timeline", "cause-effect", "diagram")},
+    "rules": {"phases": _WRITTEN, "single_page": True, "layouts": ("concept", "glossary", "table", "decision-tree", "steps", "cheat-sheet")},
+    "answer": {"phases": _WRITTEN, "single_page": True, "layouts": ("concept",)},
+    "recommend": {"phases": _WRITTEN, "single_page": True, "layouts": ("concept", "table")},
+    "verify": {"phases": _CARDS, "single_page": False, "layouts": ()},
 }
+SINGLE_MODES = tuple(kind for kind, job in JOBS.items() if job["single_page"])
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
 WAVE_TIMEOUT = 1800.0
 
@@ -200,13 +183,13 @@ class Driver:
         (self.run_dir / "run.yaml").write_text(done.to_yaml(), encoding="utf-8")
 
     def phases(self):
-        return PHASES[self.state.mode]
+        return JOBS[self.state.mode]["phases"]
 
     def run(self):
         st = self.state
         if st.status == DONE:
             return EXIT[DONE]
-        if st.mode not in PHASES:
+        if st.mode not in JOBS:
             self._fail(st.phase, f"run has no job kind (mode {st.mode!r}): start again with --mode", [])
         while st.status == RUNNING:
             phase = st.phase

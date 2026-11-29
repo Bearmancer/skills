@@ -7,7 +7,7 @@ Claim-ledger research skill: fetch, verify, then publish pages to `bearmancer.gi
 ```
 rr.py                  entry point: `uv run <skill dir>/rr.py <command>`
 scripts/cli.py         `rr` commands: start, resume, remove and the tool subcommands (`rr --help`)
-scripts/driver.py      phase order, retries, asks (HandRunner), gates
+scripts/driver.py      job kinds (`JOBS`: phases, layouts), retries, asks (HandRunner), gates
 scripts/publish.py     in-place commit/push into the site clone, revert on live-check failure
 scripts/remove.py      topic removal (ADR 0030)
 scripts/phases/        discover, ingest, write, verify, ship, common

@@ -86,7 +86,6 @@ KINDS = ("narrative", "explainer")
 INDEX_EXTRAS = re.compile(r'<nav class="index-extras">.*?</nav>', re.DOTALL)
 
 
-SINGLE_MODES = ("rules", "answer", "recommend")
 SUBJECT_META = re.compile(r'<meta name="subject" content="([^"]*)">')
 COURSE_KIND_META = re.compile(r'<meta name="course-kind" content="([^"]*)">')
 
