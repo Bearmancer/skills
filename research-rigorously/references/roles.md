@@ -35,21 +35,6 @@ skipped: { opinions: 0, predictions: 0 }
 ignored_instructions: []
 ```
 
-## step: split
-
-Role extractor. Input: the length of one recording and an outline of its transcript (one marked line per five minutes). The recording has no chapters of its own. Decide whether it should be read in chapters and where they begin, from its length and how its content is structured: a long talk with distinct parts splits; a short or single-topic piece does not. Chapters start at `00:00`, ascend, and are at least a few minutes long. Say why in one sentence.
-Reply:
-
-```yaml
-split: true
-reason: "Three lectures back to back, topic changes at 31:10 and 1:02:40."
-chapters:
-  - { title: "Origins", start: "00:00" }
-  - { title: "The treaty", start: "31:10" }
-```
-
-With `split: false` leave `chapters` out.
-
 ## step: evidence
 
 Role extractor. Input: one claim and one source text. Find passages that support or contradict the claim as worded. A passage about a different claim is not evidence. Quote verbatim, 25 words or fewer; give the locator (page, section, paragraph or timestamp). If the source says nothing relevant, return an empty list.

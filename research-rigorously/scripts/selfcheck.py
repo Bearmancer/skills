@@ -44,7 +44,7 @@ from . import (
     workspace,
 )
 from . import publish as publishing
-from .phases import common, discover, ingest, ship, verify
+from .phases import common, discover, ingest, ship, verify, write
 
 SKILL = registry.ROOT
 CHECKS = []
@@ -1310,6 +1310,45 @@ def _():
         second = common.take_sources(ctx, reply)
         assert calls == ["https://x.test/a"], calls
         assert first and second and second[0][1]
+
+
+# ---------------------------------------------------------------- media (1 new)
+
+
+@check("media.chapters-split-any-length", "new")
+def _():
+    def helper(info):
+        def run(args, **_kw):
+            out = Path(args[args.index("-o") + 1]).parent
+            (out / "subs.info.json").write_text(json.dumps(info), encoding="utf-8")
+            cues = "00:00:05.000 --> 00:00:09.000\nalpha\n\n00:05:05.000 --> 00:05:09.000\nbravo\n"
+            (out / "subs.en.vtt").write_text(f"WEBVTT\n\n{cues}", encoding="utf-8")
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        return run
+
+    chapters = [{"title": "One", "start_time": 0}, {"title": "Two", "start_time": 300}]
+    for info, basis in (
+        ({"duration": 600, "chapters": chapters}, "metadata"),
+        ({"duration": 600, "description": "0:00 One\n5:00 Two"}, "description"),
+        ({"duration": 7200}, None),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            fetcher = fetch.LadderFetcher(run_cmd=helper(info))
+            cfg = workspace.Config(state_root=tmp / "state")
+            ctx = workspace.Context(tmp / "site", tmp / "clone", "t", registry.load(), None, fetcher, None, cfg=cfg)
+            d = driver.Driver(ctx.layout.run, driver.RunState("r1", "t", "https://youtu.be/x", mode="learn"), {})
+            ingest.ingest(ctx, d)
+            assert [m["basis"] for m in d.state.context.get("media_split", [])] == ([basis] if basis else []), info
+            slices = [common.source_text(ctx, s) for s in ctx.ledger.sources if "#ch" in s["url"]]
+            assert slices == (["[00:05] alpha", "[05:05] bravo"] if basis else []), (info, slices)
+            for ch in d.state.context.get("media_chapters", []):
+                claim, _created = ctx.ledger.add_claim(f"{ch['title']} fact", origin="discovered")
+                claim["status"] = "true"
+                ch["claim_ids"].append(claim["id"])
+            if basis:
+                assert [c["title"] for c in write._title_chapters(ctx, d)] == ["One", "Two"], info
 
 
 # ---------------------------------------------------------------- ceiling (3 new)

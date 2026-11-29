@@ -1,4 +1,4 @@
-from .. import agents, domains, ledger, media
+from .. import domains, ledger, media
 from ..driver import PhaseResult
 from ..fetch import FetchResult, is_local
 from ..workspace import normalize_url
@@ -35,38 +35,14 @@ def _split_media(ctx, d, row):
     text = common.source_text(ctx, row)
     info = row.get("media") or {}
     duration = media.duration_seconds(text, info.get("duration"))
-    if not media.is_long(duration):
-        return
-    basis, reason = "metadata", "the recording's own chapters"
-    chapters = media.plan(duration, info.get("chapters"))
-    if not chapters and info.get("description"):
-        basis, reason = "description", "chapter timestamps in the description"
-        chapters = media.plan(
-            duration, media.chapters_from_description(info["description"])
-        )
+    basis, chapters = "metadata", media.plan(duration, info.get("chapters"))
     if not chapters:
-        basis = "agent"
-        payload = f"duration: {media.clock(duration)}\n{agents.source_block(media.outline(text))}\n"
-        data = agents.call(
-            ctx.runner,
-            "extractor",
-            "split",
-            payload,
-            f"ingest.split.{row['id']}",
-            required=("split",),
-        )
-        reason = " ".join(str(data.get("reason") or "no reason given").split())
-        if data.get("split") is True:
-            chapters = media.from_decision(duration, data.get("chapters"))
-            if not chapters:
-                reason += " (the proposed chapters were unusable: no split)"
+        found = media.chapters_from_description(info.get("description"))
+        basis, chapters = "description", media.plan(duration, found)
+    if not chapters:
+        return
     d.state.context.setdefault("media_split", []).append(
-        {
-            "source": row["id"],
-            "basis": basis,
-            "reason": reason,
-            "chapters": len(chapters),
-        }
+        {"source": row["id"], "basis": basis, "chapters": len(chapters)}
     )
     for ch in chapters:
         sid = ctx.ledger.next_source_id()

@@ -50,7 +50,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0027 Recommend mode and domain rules.** Classical picks; every pick fact is a ledger claim; a pick survives only if all its claims are true or interpretive. Domain files live in `references/domains/`. The music bans (streaming hosts, composers, eras) are plain data lists there, one entry per line in `banned-*.txt`; `scripts/domains.py` reads them, appends them to the discovery payload and enforces them. On a music run a URL on a banned host is refused unfetched, both as a prompt input and as a discovery source (the target of a redirect is not checked); a banned composer or era drops the recommend pick.
 
-**0028 Long media.** Only a recording over the long-media threshold (`scripts/media.py`) is split: built-in chapters first, else the extractor decides. Answer pages never split.
+**0028 Media chapters.** A recording of any length is split by its own chapters: metadata first, else description timestamps. One with none is read whole and a course groups it by topic, like any other source; no length threshold, no AI guess at boundaries. Answer pages never split.
 
 **0029 Subject order.** The home index groups courses under their subject, sorted by subject name.
 
