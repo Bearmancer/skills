@@ -2041,6 +2041,79 @@ def _():
     assert surfs["ocr.read"].routes["cli"] == ["toolbox azure docintel"]
 
 
+# ---------------------------------------------------------------- resume
+
+
+def _search_run(tmp):
+    reg = registry.load()
+    ctx = workspace.Context(
+        tmp / "site", tmp / "clone", "t", reg, None, None, None,
+        cfg=workspace.Config(state_root=tmp / "state"), keys=FakeKM(reg, tmp / "keystate.json"),
+    )
+    ctx.runner = driver.HandRunner(ctx.layout.run)
+    ctx.ledger.add_claim("The sky is blue", origin="discovered")
+    d = SimpleNamespace(state=SimpleNamespace(mode="verify", prompt="p", context={"reopened": True}), save=lambda: None)
+    return ctx, d, registry.surfaces(reg)["scrapegraph.search"]
+
+
+def _asked(fn):
+    try:
+        fn()
+    except driver.NeedsAgent as exc:
+        return Path(exc.asks[0])
+    raise AssertionError("no ask")
+
+
+def _answer(ask, data):
+    ask.with_name(ask.name.replace(".ask.md", ".reply.md")).write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def _failed_search(surf, *statuses):
+    attempt = {"surface": surf.id, "route": next(iter(surf.routes)), "url": "https://q.test/1", "status": "empty"}
+    return {"sources": [], "attempts": [attempt], "errors": [{"surface": surf.id, "status": s} for s in statuses]}
+
+
+@check("resume.error-reply-rotates-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d, surf = _search_run(Path(tmp))
+        _answer(_asked(lambda: verify.verify(ctx, d)), _failed_search(surf, 402))
+        again = [_asked(lambda: verify.verify(ctx, d)).name for _ in range(3)]
+        assert len(ctx.keys.switches) == 1 and ".again-" in again[-1], (ctx.keys.switches, again)
+        fetcher = fetch.LadderFetcher()
+        exa = registry.surfaces(ctx.reg)["exa.fetch"]
+
+        def read():
+            fetcher._agent("exa.fetch", exa, "https://x.test/a", ctx, False)
+
+        _answer(_asked(read), {"ok": False, "error": {"status": 402}})
+        for _ in range(3):
+            _asked(read)
+        assert len(ctx.keys.switches) == 2, ctx.keys.switches
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d, surf = _search_run(Path(tmp))
+        ctx.keys._fps = {"fp1": {"account": "A1", "active": True}}
+        _answer(_asked(lambda: verify.verify(ctx, d)), _failed_search(surf, 402))
+        assert raises(driver.PoolExhausted, lambda: verify.verify(ctx, d))
+        ctx.keys._fps = {"fp1": {"account": "A1", "active": False}, "fp2": {"account": "A2", "active": True}}
+        assert ".again-" in _asked(lambda: verify.verify(ctx, d)).name
+        marked = keys.KeyState(ctx.keys.state_path).data["keys"][surf.pool]
+        assert list(marked) == ["fp1"], marked
+
+
+@check("resume.rate-limit-asks-again", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d, surf = _search_run(Path(tmp))
+        ask = _asked(lambda: verify.verify(ctx, d))
+        for searches in (1, 2):
+            _answer(ask, _failed_search(surf, 429, 402))
+            assert raises(driver.PoolExhausted, lambda: verify.verify(ctx, d))
+            assert _asked(lambda: verify.verify(ctx, d)) == ask
+            assert len(ctx.keys.switches) == searches, ctx.keys.switches
+        assert ctx.ledger.claims[0]["rounds"] == 0
+
+
 # ---------------------------------------------------------------- runner
 
 

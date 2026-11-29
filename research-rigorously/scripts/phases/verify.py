@@ -427,22 +427,24 @@ def _do_round(ctx, cid, fatal):
                 + (f" (rejected: {'; '.join(rejected)[:600]})" if rejected else "")
                 + ". Run the round again with only this round's surfaces and report every attempt.\n"
             )
+            step = f"verify.{cid}.r{n}.discover" + ("" if attempt == 0 else ".again")
             reply = agents.call(
                 ctx.runner,
                 "discovery",
                 "discover-round",
                 payload + note,
-                f"verify.{cid}.r{n}.discover" + ("" if attempt == 0 else ".again"),
+                step,
                 {"sources": str(ctx.drop_dir), "claim": cid, "round": n},
                 required=("sources",),
             )
             rejected += common.log_reply_attempts(
                 ctx, reply, cid, n, allowed=set(paradigms), earlier=earlier
             )
-            decisions = common.handle_errors(ctx, reply, gens)
+            decisions = common.handle_errors(ctx, reply, gens, step)
             for row, text in common.take_sources(ctx, reply):
                 rows[row["id"]] = (row, text)
             if "rate_limited" in decisions and not rows:
+                (ctx.ledger.dir / f"{step}.limited").touch()
                 raise driver.RateLimited()
             if round_attempts(ctx, cid, n) and not (
                 attempt == 0 and "retry" in decisions
@@ -534,6 +536,10 @@ def verify(ctx, d):
     common.guard_pools(ctx)
     common.bind_domain(ctx, d)
     failures = d.state.context.setdefault("round_failures", {})
+    run = ctx.ledger.dir
+    for mark in run.glob("*.limited"):
+        for spent in [*run.glob(f"{mark.stem}*-*.reply.md"), *run.glob(f"{mark.stem}*-*.handled"), mark]:
+            spent.unlink()
     while True:
         todo = [c["id"] for c in ctx.ledger.claims if c["status"] == "open"]
         if not todo:

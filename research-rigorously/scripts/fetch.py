@@ -665,9 +665,12 @@ class LadderFetcher:
             reason=f"{status or '-'} {code or 'failed'}",
         )
         decision = (
-            ctx.keys.on_failure(
-                surf.server, status=status, code=code, url=url, seen_generation=gen
-            )
+            keys.once(
+                ctx.ledger.dir,
+                step,
+                data,
+                lambda: [ctx.keys.on_failure(surf.server, status=status, code=code, url=url, seen_generation=gen)],
+            )[0]
             if ctx.keys is not None
             else keys.NEXT_SURFACE
         )

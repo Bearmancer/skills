@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .. import agents, domains, driver, ledger, log_attempt, registry, urlaudit
+from .. import agents, domains, driver, keys, ledger, log_attempt, registry, urlaudit
 from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult
 from ..workspace import normalize_url, source_kinds, tier_for
 
@@ -370,11 +370,15 @@ def server_of(ctx, surface):
     return surf.server if surf else None
 
 
-def handle_errors(ctx, reply, generations):
+def handle_errors(ctx, reply, generations, step):
+    if ctx.keys is None or not reply.get("errors"):
+        return []
+    return keys.once(ctx.ledger.dir, step, reply, lambda: _decide(ctx, reply, generations))
+
+
+def _decide(ctx, reply, generations):
     decisions = []
-    if ctx.keys is None:
-        return decisions
-    for err in reply.get("errors") or []:
+    for err in reply["errors"]:
         server = server_of(ctx, str(err.get("surface") or ""))
         if server is None:
             continue
