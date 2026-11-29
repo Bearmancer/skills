@@ -34,6 +34,8 @@ fetch_ladder:
   - apify.rag-web-browser
   - firecrawl.fetch
 
+last_resort_servers: [firecrawl]
+
 # Source tiers by type. Per-domain overrides go in tier_overrides.
 tiers:
   T1: [

@@ -55,6 +55,15 @@ def discovery_surfaces(reg, paradigm, wired_only=True):
     ]
 
 
+def last_resort(reg, surf):
+    return surf.server in reg.get("last_resort_servers", [])
+
+
+def search_surfaces(reg, paradigms):
+    found = [s for p in paradigms for s in discovery_surfaces(reg, p)]
+    return sorted(found, key=lambda s: last_resort(reg, s))
+
+
 def round_paradigms(reg, round_no):
     order = reg["round_order"]
     if not 1 <= round_no <= len(order):

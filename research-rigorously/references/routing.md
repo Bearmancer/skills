@@ -17,7 +17,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 
 ## Pick by capability
 
-| Capability | Surfaces, cheapest first |
+| Capability | Surfaces, cheapest first, last-resort servers last |
 |---|---|
 | actor | `apify.actor` (high) |
 | agent | `exa.agent` (high) |
@@ -25,7 +25,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 | crawl | `tavily.crawl` (med), `scrapegraph.crawl` (high) |
 | docs | `microsoft-learn.docs` (low) |
 | extract | `tavily.extract` (low) |
-| fetch | `direct.fetch` (low), `exa.fetch` (low), `wayback.fetch` (low), `firecrawl.fetch` (med), `tinyfish.fetch` (med), `zenrows.fetch` (med) |
+| fetch | `direct.fetch` (low), `exa.fetch` (low), `wayback.fetch` (low), `tinyfish.fetch` (med), `zenrows.fetch` (med), `firecrawl.fetch` (med) |
 | fulltext | `internet-archive.fulltext` (low) |
 | lookup | `unpaywall.lookup` (low) |
 | map | `firecrawl.map` (low) |
@@ -34,7 +34,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 | read | `ocr.read` (low) |
 | research | `tavily.research` (high) |
 | scrape | `scrapegraph.scrape` (med), `brightdata.scrape` (high) |
-| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `firecrawl.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `brightdata.search` (med), `scrapegraph.search` (med), `tinyfish.search` (med) |
+| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `brightdata.search` (med), `scrapegraph.search` (med), `tinyfish.search` (med), `firecrawl.search` (low) |
 | transcript | `ytdlp.transcript` (low) |
 | xmlapi | `bgg.xmlapi` (low) |
 

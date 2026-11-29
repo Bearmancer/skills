@@ -1962,6 +1962,22 @@ def _():
     assert "tools.apify.apify--rag-web-browser" not in text
 
 
+@check("routing.search-firecrawl-last", "new")
+def _():
+    reg = registry.load()
+    ids = [s.id for s in registry.search_surfaces(reg, reg["paradigms"])]
+    listed = [line.split()[1] for line in discover.discovery_surface_lines(SimpleNamespace(reg=reg)).splitlines()]
+    for order in (ids, listed):
+        others = [i for i, x in enumerate(order) if not x.startswith("firecrawl.")]
+        assert order.index("firecrawl.search") > max(others), order
+    search = [s.id for s in registry.search_surfaces(reg, reg["paradigms"]) if s.capability == "search"]
+    assert search[-1] == "firecrawl.search", search
+    assert reg["servers"]["firecrawl"]["capabilities"]["search"]["cost"] == "low"
+    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| search |"))
+    assert row.endswith("`firecrawl.search` (low) |"), row
+
+
 @check("routing.no-browserbase", "new")
 def _():
     assert not (SKILL / "scripts" / "post" / "browserbase_agent_run.py").exists()

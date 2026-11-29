@@ -49,7 +49,7 @@ def render(reg):
         "",
         "## Pick by capability",
         "",
-        "| Capability | Surfaces, cheapest first |",
+        "| Capability | Surfaces, cheapest first, last-resort servers last |",
         "|---|---|",
     ]
     by_cap = {}
@@ -61,7 +61,10 @@ def render(reg):
                 raise ValueError(f"{s.id}: mcp route {name!r} names unknown server")
         by_cap.setdefault(s.capability, []).append(s)
     for cap in sorted(by_cap):
-        ordered = sorted(by_cap[cap], key=lambda s: (COST_ORDER[s.cost], s.id))
+        ordered = sorted(
+            by_cap[cap],
+            key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
+        )
         lines.append(
             f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |"
         )
