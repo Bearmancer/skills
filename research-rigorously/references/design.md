@@ -30,7 +30,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0016 Round order and query variants.** Round order is `round_order` in `registry/registry.yaml`. Each round rewrites the query for the variant the discovery payload names.
 
-**0017 Key state.** Exhaustion is recorded per key fingerprint; one rotation per exhaustion event, under a lock. An unknown error retries once and rotates only when URLs fail alike; the window and the URL count are in `scripts/keys.py`. A failure carrying neither a status nor a code is no evidence of a key problem: it moves to the next surface and never counts toward a rotation. A rotation consumes the matching URL evidence, so the next one needs fresh URLs. The old key gets the `unknown` window; only `out_of_credit` and `bad_key` rotations use the registry's reset. Raw fetches stay outside the clone, under the state root (ADR 0038).
+**0017 Key state.** Exhaustion is recorded per key fingerprint; one rotation per exhaustion event, under a lock. An unknown error retries once and rotates only when different URLs fail alike; the window and the URL count are in `scripts/keys.py`. A failure carrying neither a status nor a code is no evidence of a key problem: it moves to the next surface and never counts toward a rotation. A rotation consumes the matching URL evidence, so the next one needs fresh URLs. The old key gets the `unknown` window; only `out_of_credit` and `bad_key` rotations use the registry's reset. Raw fetches stay outside the clone, under the state root (ADR 0038).
 
 **0018 Ledger layout.** Per topic under `run/`: `claims.yaml`, `sources.yaml`, and one `attempts.jsonl` the driver fills from the agent's reply. Evidence needs a locator and a verbatim quote. A reply counts only as one fenced block; one whose quote was spliced is re-asked once, then flagged in the run state. An empty extraction from a page carrying every number in the claim flags `suspect_empty` and blocks the barren stop.
 
@@ -90,4 +90,4 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0044 Secrets files are service files.** `rr keys` reads only `<Service>.env` files whose stem maps to a registry pool. It never opens unrelated `~/.secrets/*.env` files and warns only about the service files it reads. Usage columns come from each vendor's documented endpoint; where none exists, or the token lacks permission, the row says so.
 
-**0045 Admin scripts run only through a ps-wizard.** An admin script (one that needs elevation or a physical step) runs through the `ps-wizard` skill, never by a direct shell call.
+**0045 Admin scripts run only through a ps-wizard.** An admin script runs through the `ps-wizard` skill, never by a direct shell call.
