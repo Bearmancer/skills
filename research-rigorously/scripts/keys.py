@@ -714,6 +714,20 @@ def main(argv=None, get=default_get, run=subprocess.run):
         args.run = argv[cut + 1 :]
     if args.run is not None and (args.service in (None, "all") or not args.run):
         parser.error("--run needs one --service and a command after it")
+    clashes = [
+        flag
+        for flag, on in (
+            ("--list", args.list),
+            ("--usage", args.usage),
+            ("--fingerprints", args.fingerprints),
+            ("--set", args.set_account is not None),
+            ("--next", args.next),
+            ("--dry-run", args.dry_run),
+        )
+        if on
+    ]
+    if args.run is not None and clashes:
+        parser.error(f"--run takes only --service before it; drop {' '.join(clashes)}")
     if args.usage and args.service == "exa":
         parser.error("--usage leaves out exa")
     if args.service is None:

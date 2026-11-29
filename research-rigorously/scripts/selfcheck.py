@@ -1624,6 +1624,16 @@ def _():
             except SystemExit as exc:
                 code = exc.code
         assert code == 7 and seen[-1][0] == command, (code, seen[-1][0])
+        calls = len(seen)
+        for flags in (["--list"], ["--usage"], ["--fingerprints"], ["--set", "A1"], ["--next"], ["--dry-run"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    keys.main(["--service", "tavily", *flags, "--env-path", "absent", "--run", "tvly"], run=fake_run)
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 2 and flags[0] in err.getvalue() and len(seen) == calls, (flags, code, err.getvalue())
     finally:
         keys.get_active_value = real
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
