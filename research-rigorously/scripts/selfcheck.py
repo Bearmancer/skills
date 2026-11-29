@@ -1592,6 +1592,36 @@ def _():
     assert calls and all("secretkeyvalue123456" not in url for url, _headers in calls)
 
 
+@check("keys.run-loader", "new")
+def _():
+    seen = []
+
+    def fake_run(command, env=None, check=False):
+        seen.append((command, env))
+        return SimpleNamespace(returncode=7)
+
+    real = keys.get_active_value
+    try:
+        for value, word in (("tvfakevalue123456", "set"), (None, "unset")):
+            keys.get_active_value = lambda name, value=value: value
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    keys.main(["--service", "tavily", "--env-path", "absent", "--run", "tvly", "--json"], run=fake_run)
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 7 and out.getvalue() == "", (code, out.getvalue())
+            assert err.getvalue().splitlines() == [f"TAVILY_API_KEY: {word}"], err.getvalue()
+            command, env = seen[-1]
+            assert command == ["tvly", "--json"], command
+            assert (env["TAVILY_API_KEY"] == value) if value else env is None
+    finally:
+        keys.get_active_value = real
+    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    assert "--run <cli ...>" in text and "GetEnvironmentVariable" not in text
+
+
 @check("independence.neutral-example", "new")
 def _():
     text = agents.step_prompt("independence")

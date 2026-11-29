@@ -696,7 +696,7 @@ def fingerprint_rows(dotenv, pools):
     return rows
 
 
-def main(argv=None, get=default_get):
+def main(argv=None, get=default_get, run=subprocess.run):
     from . import workspace
 
     services = _services()
@@ -728,13 +728,27 @@ def main(argv=None, get=default_get):
     parser.add_argument("--next", action="store_true")
     parser.add_argument("--env-path", default=str(Path.home() / ".secrets"))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--run",
+        nargs=argparse.REMAINDER,
+        help="run the rest of the line with --service's key read afresh; reports set or unset",
+    )
     args = parser.parse_args(argv)
+    if args.run is not None and (args.service in (None, "all") or not args.run):
+        parser.error("--run needs one --service and a command after it")
     if args.service is None:
         if not (args.fingerprints or args.usage):
             parser.error("--service is required")
         args.service = "all"
 
     try:
+        if args.run:
+            env_var = services[args.service]["env"]
+            value = get_active_value(env_var)
+            print(f"{env_var}: {'set' if value else 'unset'}", file=sys.stderr, flush=True)
+            env = {**os.environ, env_var: value} if value else None
+            sys.exit(run(args.run, env=env, check=False).returncode)
+
         dotenv = get_dotenv_map(Path(args.env_path))
 
         if args.usage:
