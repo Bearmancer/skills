@@ -52,7 +52,7 @@ Every step exhausted: the URL is blocked; never guess its content.
 6. `zenrows.fetch` - mcp: `tools.zenrows.scrape`; cli: `zenrows fetch <url>`
 7. `tinyfish.fetch` - mcp: `tools.tinyfish.fetch_content`; cli: `tinyfish fetch content get <url>`
 8. `brightdata.scrape` - mcp: `tools.brightdata.web_fetch`; cli: `brightdata scrape <url> --zone cli_unlocker`
-9. `apify.rag-web-browser` - mcp: `tools.apify.apify--rag-web-browser`; cli: `apify actors call apify/rag-web-browser`
+9. `apify.rag-web-browser` - mcp: `tools.apify["apify--rag-web-browser"]`; cli: `apify actors call apify/rag-web-browser`
 10. `firecrawl.fetch` - mcp: `tools.firecrawl.firecrawl_scrape`; cli: `firecrawl scrape <url>`
 
 ## Key policy

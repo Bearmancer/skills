@@ -1948,6 +1948,20 @@ def _():
     assert "browserbase" not in reg["servers"]
 
 
+@check("routing.mcp-tool-brackets", "new")
+def _():
+    reg = registry.load()
+    assert registry.mcp_tool("tavily", "tavily_extract") == "tools.tavily.tavily_extract"
+    assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
+    assert registry.mcp_tool("apify", "apify--rag-web-browser") == 'tools.apify["apify--rag-web-browser"]'
+    assert registry.mcp_tool("microsoft-learn", "microsoft_docs_search") == 'tools["microsoft-learn"].microsoft_docs_search'
+    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+    assert 'tools["microsoft-learn"].microsoft_docs_search' in listing
+    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
+    assert 'tools.apify["apify--rag-web-browser"]' in text
+    assert "tools.apify.apify--rag-web-browser" not in text
+
+
 @check("routing.no-browserbase", "new")
 def _():
     assert not (SKILL / "scripts" / "post" / "browserbase_agent_run.py").exists()

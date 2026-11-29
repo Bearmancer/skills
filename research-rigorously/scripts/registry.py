@@ -62,12 +62,16 @@ def round_paradigms(reg, round_no):
     return list(order[round_no - 1])
 
 
+def _tool_part(name):
+    return f'["{name}"]' if "-" in name else f".{name}"
+
+
 def mcp_tool(server, name):
     """The tool path an agent calls. A bare name belongs to `server`; a dotted
     `server.tool` names another configured server (e.g. `fetch.fetch`)."""
     if "." in name:
-        return f"tools.{name}"
-    return f"tools.{server}.{name}"
+        server, name = name.split(".", 1)
+    return "tools" + _tool_part(server) + _tool_part(name)
 
 
 def validate(reg):
