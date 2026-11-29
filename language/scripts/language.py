@@ -67,9 +67,37 @@ async def wiktionary(c, tags):
         sys.exit(1)
 
 
+async def attest(c, word):
+    if not word:
+        sys.exit('usage: language.py --attest "<word or phrase>"')
+    literal, found = re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])", re.IGNORECASE), []
+    try:
+        r = await c.get("https://openlibrary.org/search/inside.json", headers={"User-Agent": "language-skill/1.0"}, params={"q": f'"{word}"'})
+        r.raise_for_status()
+        body = r.json()
+        hits, total = body["hits"]["hits"], body["hits"]["total"]
+        for hit in hits:
+            field = {key: value[0] for key, value in hit["fields"].items() if value}
+            title = field.get("meta_title", "untitled")
+            passages = (" ".join(re.sub(r"\{\{\{|\}\}\}", "", t).split()) for t in hit["highlight"]["text"])
+            if "meta_year" in field and not re.search(r"dictionar|thesaurus|glossar|vocabular|lexic|spelling|crossword|wordsmanship|\bwords?\b", title, re.IGNORECASE) and (passage := next(filter(literal.search, passages), None)):
+                found.append(f"Work: {title} | {field.get('meta_creator', 'author not given')} | language: {field.get('meta_languageSorter', 'not given')}\n"
+                             f"Date: {field['meta_year']} (year of this scanned edition per its Internet Archive record; not first publication)\n"
+                             f"Link: {httpx.URL('https://archive.org/details/' + field['identifier'], params={'q': word})}\n"
+                             f"Passage (OCR): {passage}")
+        if not found and (body.get("timed_out") or body.get("_shards", {}).get("failed")):
+            raise ValueError("partial search")
+    except (httpx.HTTPError, KeyError, ValueError) as e:
+        sys.exit(f"READ FAILED ({f'HTTP {e.response.status_code}' if isinstance(e, httpx.HTTPStatusError) else type(e).__name__}): Open Library full-text search was not read")
+    print(f"Source: {r.url} (Open Library full-text search of Internet Archive scans; relevance order, not date order)")
+    print("\n\n".join(found[:5]) or f"No qualifying passage in the first {len(hits)} of {total} hits")
+
+
 async def main():
     terms = [t.strip().lower() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
     async with httpx.AsyncClient(timeout=60) as c:
+        if sys.argv[1:2] == ["--attest"]:
+            return await attest(c, " ".join(" ".join(sys.argv[2:]).split()))
         tags = {t: [] for t in terms}
         if len(terms) == 1:
             r = await c.get("https://api.datamuse.com/words", params={"ml": terms[0], "max": 40, "md": "pf"})
