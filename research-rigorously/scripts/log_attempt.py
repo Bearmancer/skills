@@ -15,8 +15,6 @@ from . import registry
 
 QUERY_VARIANTS = ("supporting", "opposing", "primary", "fetch")
 ATTEMPT_STATUSES = ("ok", "error", "blocked", "empty")
-
-
 MAX_FAILED_TRIES = 3
 
 
@@ -73,7 +71,6 @@ def build_record(
         raise AttemptError(f"unknown error_class {error_class}")
     if status == "ok" and error_class:
         raise AttemptError("ok attempt cannot carry an error_class")
-    stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "claim": claim,
         "round": round_no,
@@ -89,7 +86,7 @@ def build_record(
         "content_hash": hashlib.sha256(content).hexdigest()[:16]
         if content is not None
         else None,
-        "at": stamp,
+        "at": (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
 
@@ -103,7 +100,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--file", type=Path, required=True, help="attempts.jsonl")
     ap.add_argument("--claim", required=True)
-    ap.add_argument("--round", type=int, required=True)
+    ap.add_argument(
+        "--round", type=int, required=True, dest="round_no", metavar="ROUND"
+    )
     ap.add_argument("--surface", required=True, help="<server>.<capability>")
     ap.add_argument("--route", required=True, choices=registry.ROUTE_KINDS)
     ap.add_argument("--url", default="")
@@ -112,25 +111,16 @@ def main(argv=None):
     ap.add_argument("--error-class", default=None)
     ap.add_argument("--reason", default=None, help="HTTP status or reason for a failed attempt")
     ap.add_argument("--content-file", type=Path, default=None)
-    args = ap.parse_args(argv)
+    fields = vars(ap.parse_args(argv))
+    path, blob = fields.pop("file"), fields.pop("content_file")
     try:
         rec = build_record(
-            registry.load(),
-            claim=args.claim,
-            round_no=args.round,
-            surface=args.surface,
-            route=args.route,
-            url=args.url,
-            status=args.status,
-            query_variant=args.query_variant,
-            error_class=args.error_class,
-            reason=args.reason,
-            content=args.content_file.read_bytes() if args.content_file else None,
+            registry.load(), content=blob.read_bytes() if blob else None, **fields
         )
     except AttemptError as err:
         print(json.dumps({"error": str(err)}), file=sys.stderr)
         return 1
-    append(args.file, rec)
+    append(path, rec)
     print(json.dumps(rec, sort_keys=True))
     return 0
 
