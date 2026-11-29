@@ -21,6 +21,7 @@ uv run --quiet scripts/curate.py plan   <disc folder> [--research overrides.json
 uv run --quiet scripts/curate.py plan   <disc folder> --strategy b --manifest <approved-A.json> [--research overrides.json] --out manifest-B.json
 uv run --quiet scripts/curate.py merge  <disc folder> --manifest manifest.json --out-dir <dir> --approved-by "<owner ruling>"
 uv run --quiet scripts/curate.py verify <disc folder> --manifest manifest.json --out-dir <dir>
+uv run --quiet scripts/firstcurate.py <manifest.json>   # whole-title first curation, see below
 ```
 
 `plan` detects the rip shape, groups works from tags.json (never filenames), applies the
@@ -35,6 +36,15 @@ stream-copy ranges out of `title NN.mkv`, remaps and names the inner chapters fr
 research, and proves each cut against the folder's approved merged outputs (names,
 chapters, durations, title bytes) plus full chapter coverage. Evidence mechanics:
 `references/verification.md`.
+
+**Whole-title first curation** — a disc folder holding only whole-title rips plus
+`tags.json` has no first-curation path in the base seam (plan needs an approved
+strategy-A manifest; merge A merges per-movement rips; strategy B re-curates an
+approved plan). For that shape use `scripts/firstcurate.py <manifest.json>`: it cuts
+keyframe-snapped stream-copy ranges out of the title rips — one verified, chapter-named
+file per work — through the same probe/check helpers as curate.py. Manifest schema,
+adapted checks and resume behaviour: `references/verification.md`.
+
 The PowerShell pipeline below remains the prior art until its retirement (EPIC 1.1.4).
 
 ## Ground rules

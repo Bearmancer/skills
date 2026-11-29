@@ -119,3 +119,26 @@ Only manifest-listed movement sources delete, only after every output in the fol
 passes, only in merge mode without -NoDelete. Whole-title rips (`title NN.mkv`) are
 snapshotted (name/length/mtime) before and after every run and must be unchanged.
 The census proves the end state on disk — never trust exit codes or logs alone.
+
+## Whole-title first curation (firstcurate.py)
+
+Cut geometry comes from these two probes; run them before writing the manifest:
+
+- chapter map: `ffprobe -v error -show_chapters -of json <title>.mkv`
+- header census: `mkvmerge -J <title>.mkv` (container properties, tracks, chapter count)
+
+Manifest schema: `folder`; `outputs` = one entry per work with `name`, `source`
+(whole-title rip), `chapters` (1-based, contiguous, rising), `chapterNames` (one per
+chapter, applied in order), `title` (filename stem, no `.mkv`); optional
+`deleteAfterVerify` (clip filenames), `moves` (relocations), `folderRename`. A manifest
+with no outputs must carry `preVerifiedNote` saying who verified the kept works; clips
+never delete without it. The six checks are adapted from the merge set: chapters (names
+equal), duration (video-stream packets vs the chapter range, 5% or 2 s), codecs (output
+equals source), size (range video packets + CBR audio rate within 2%), decode
+(`-xerror`), title (name == segment title == global TITLE). Cuts are stream-copied, so
+they land on the keyframe at or before each chapter mark (at most one GOP, ~0.5 s early).
+
+Contract identical to the base seam: existing outputs are re-verified, never
+overwritten, first failure stops the folder, sources and locked folders untouched,
+one lane per folder (`.firstcurate.lock`), runlog beside the manifest as
+`firstcurate-runlog.jsonl`.
