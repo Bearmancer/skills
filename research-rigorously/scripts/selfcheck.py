@@ -1973,7 +1973,7 @@ def _():
     assert surfs["wikisource.search"].routes["mcp"] == ["tinyfish.search"]
     for sid in ("arxiv.search", "wikidata.query", "wikisource.search"):
         assert surfs[sid].routes["cli"][0].startswith("tinyfish search query"), sid
-    assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
+    assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
     for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn"):
         assert reg["servers"][name].get("mcp_key"), name
     assert "browserbase" not in reg["servers"]
@@ -1983,7 +1983,7 @@ def _():
 def _():
     reg = registry.load()
     assert registry.mcp_tool("tavily", "tavily_extract") == "tools.tavily.tavily_extract"
-    assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
+    assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
     assert registry.mcp_tool("apify", "apify--rag-web-browser") == 'tools.apify["apify--rag-web-browser"]'
     assert registry.mcp_tool("microsoft-learn", "microsoft_docs_search") == 'tools["microsoft-learn"].microsoft_docs_search'
     listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))

@@ -82,7 +82,7 @@ def _tool_part(name):
 
 def mcp_tool(server, name):
     """The tool path an agent calls. A bare name belongs to `server`; a dotted
-    `server.tool` names another configured server (e.g. `fetch.fetch`)."""
+    `server.tool` names another configured server (e.g. `tinyfish.search`)."""
     if "." in name:
         server, name = name.split(".", 1)
     return "tools" + _tool_part(server) + _tool_part(name)
