@@ -56,14 +56,14 @@ async def etymologies(c, words):
     return {word: text.get(word, f"READ FAILED ({reason})") for word in words}
 
 
-async def wiktionary(c, tags):
+async def wiktionary(c, tags, failed=False):
     words = list(tags)
     batches = await asyncio.gather(*(etymologies(c, words[i:i + 21]) for i in range(0, len(words), 21)))
     text = {word: note for batch in batches for word, note in batch.items()}
     print("Source: Wiktionary (EXA_API_KEY not set)")
     for word in sorted(words, key=lambda w: age(text[w])):
         print(f"{word} {tags[word]} | {text[word]}")
-    if any(note.startswith("READ FAILED") for note in text.values()):
+    if failed or any(note.startswith("READ FAILED") for note in text.values()):
         sys.exit(1)
 
 
@@ -94,23 +94,36 @@ async def attest(c, word):
 
 
 async def main():
-    terms = [t.strip().lower() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
+    terms = [t.strip() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
+    failed = False
     async with httpx.AsyncClient(timeout=60) as c:
         if sys.argv[1:2] == ["--attest"]:
             return await attest(c, " ".join(" ".join(sys.argv[2:]).split()))
         tags = {t: [] for t in terms}
         if len(terms) == 1:
             r = await c.get("https://api.datamuse.com/words", params={"ml": terms[0], "max": 40, "md": "pf"})
-            tags |= {w["word"]: w.get("tags", []) for w in r.json() if w["word"] != terms[0]}
+            if r.is_error:
+                failed = True
+                print(f"DATAMUSE FAILED: HTTP {r.status_code}. Typed word only.")
+            else:
+                tags |= {w["word"]: w.get("tags", []) for w in r.json() if w["word"].lower() != terms[0].lower()}
         if not os.environ.get("EXA_API_KEY"):
-            return await wiktionary(c, tags)
-        urls = {f"https://www.etymonline.com/word/{w.replace(' ', '%20')}": w for w in tags}
+            return await wiktionary(c, tags, failed)
+        urls = {f"https://www.etymonline.com/word/{w.lower().replace(' ', '%20')}": w for w in tags}
         r = await c.post("https://api.exa.ai/contents", headers={"x-api-key": os.environ["EXA_API_KEY"]},
                          json={"urls": list(urls), "text": {"maxCharacters": 700}, "maxAgeHours": -1})
-        r.raise_for_status()
-    text = {urls[x["id"]]: " ".join(x.get("text", "").split("## ", 1)[-1].split()) for x in r.json()["results"] if x["id"] in urls}
+        if r.is_error:
+            sys.exit(f"EXA FAILED: HTTP {r.status_code}. No page was read.")
+    body = r.json()
+    text = {urls[x["id"]]: " ".join(x.get("text", "").split("## ", 1)[-1].split()) for x in body["results"] if x["id"] in urls}
+    errors = {urls[s["id"]]: (s.get("error") or {}).get("tag", "read error") for s in body.get("statuses", []) if s.get("status") == "error" and s.get("id") in urls}
     for word in sorted(tags, key=lambda w: age(text.get(w, ""))):
-        print(f"{word} {tags[word]} | {text.get(word) or 'no Etymonline entry'}")
+        if not (note := text.get(word)):
+            failed |= errors.get(word) != "CRAWL_NOT_FOUND"
+            note = "no Etymonline entry" if errors.get(word) == "CRAWL_NOT_FOUND" else f"READ FAILED ({errors.get(word, 'no result')})"
+        print(f"{word} {tags[word]} | {note}")
+    if failed:
+        sys.exit(1)
 
 
 sys.stdout.reconfigure(encoding="utf-8")
