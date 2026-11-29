@@ -83,7 +83,7 @@ def _task(
                 required=("sources",),
             )
             rejected += common.log_reply_attempts(ctx, reply, f"wave{wave}", 1)
-            decisions = common.handle_errors(ctx, reply, gens)
+            decisions = common.handle_errors(ctx, reply, gens, step)
             if "rate_limited" in decisions:
                 raise driver.RateLimited()
             if "retry" not in decisions or attempt:
