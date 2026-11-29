@@ -151,6 +151,13 @@ def _log_independence(ctx, claim, reason):
         )
 
 
+def _cite(ctx, source, to):
+    with ctx.ledger.lock:
+        cites = source.setdefault("cites", [])
+        if to not in cites:
+            cites.append(to)
+
+
 def _record_relations(ctx, claim, allowed, data, n):
     """Persist the relations the verifier states, in the sources ledger (ADR 0019)."""
     rows = ctx.ledger.sources_doc.setdefault("relations", [])
@@ -170,10 +177,10 @@ def _record_relations(ctx, claim, allowed, data, n):
                 {"from": frm, "to": to, "kind": kind, "claim": claim["id"], "round": n}
             )
         if kind in BLOCKING_RELATIONS:
-            with ctx.ledger.lock:
-                cites = sources[frm].setdefault("cites", [])
-                if to not in cites:
-                    cites.append(to)
+            _cite(ctx, sources[frm], to)
+    for rel in rows:
+        if rel.get("kind") in BLOCKING_RELATIONS and rel.get("from") in sources:
+            _cite(ctx, sources[rel["from"]], rel["to"])
 
 
 def _relation_lines(ctx, allowed):

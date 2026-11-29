@@ -522,7 +522,7 @@ def _write_batch(batches_dir, role, batch, batch_lines):
     batch_lines.append(str(path))
 
 
-GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.")
+GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
 
 def _gathering_asks(directory):
     return [
@@ -540,7 +540,7 @@ class HandRunner:
 
     `max_asks` caps asks raised by the gathering phases: the files themselves are
     the counter (a file counts when its name starts with `ingest.`, `discover.`,
-    `extract.`, `verify.` or `aspects.`), so nothing else persists it. An ask that
+    `extract.`, `verify.`, `aspects.` or `fetch.`), so nothing else persists it. An ask that
     already exists is not new and does not count again. At the limit a run with
     unanswered gathering asks waits for those replies and writes no new ask; once
     every gathering ask has its reply it raises `AskBudgetExhausted`. The phase
