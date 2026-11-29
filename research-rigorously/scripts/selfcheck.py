@@ -1707,6 +1707,13 @@ def _():
     assert raises(registry.RegistryError, lambda: registry.validate(bad))
 
 
+@check("routing.last-resort-names", "new")
+def _():
+    bad = copy.deepcopy(registry.load())
+    bad["last_resort_servers"] = ["firecrawl", "no-such-server"]
+    assert raises(registry.RegistryError, lambda: registry.validate(bad))
+
+
 @check("driver.needs-you-lists-pending-asks", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

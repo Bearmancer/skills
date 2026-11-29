@@ -134,6 +134,9 @@ def validate(reg):
     for sid in reg.get("fetch_ladder", []):
         if sid not in sids:
             problems.append(f"fetch_ladder: unknown surface {sid}")
+    for name in reg.get("last_resort_servers", []):
+        if name not in reg.get("servers", {}):
+            problems.append(f"last_resort_servers: unknown server {name}")
     for i, rnd in enumerate(reg.get("round_order", []), 1):
         if not any(
             cap["paradigm"] in rnd
