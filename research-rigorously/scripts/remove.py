@@ -90,8 +90,8 @@ def main(
     if publisher and not dry_run:
         try:
             publisher.recover()
-        except PublishError as exc:
-            print(f"error: {exc}")
+        except (PublishError, OSError) as exc:
+            print(f"error: publish failed: {exc}")
             return 1
     removal = resolve_footprint(site_root, topic)
     sha = marker.read_text(encoding="utf-8").strip() if marker.is_file() and not removal else None
@@ -181,7 +181,7 @@ def main(
             print(f"  {problem}")
         try:
             publisher.revert(result)
-        except PublishError as exc:
+        except (PublishError, OSError) as exc:
             print(f"error: the undo failed: {exc}\nrun rr remove again to retry it")
             return 1
         marker.unlink(missing_ok=True)
