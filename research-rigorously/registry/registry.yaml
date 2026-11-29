@@ -342,7 +342,7 @@ servers:
         paradigm: keyword,
         ladder: discovery,
         cost: med,
-        routes: { cli: ["tinyfish search query <q>"] },
+        routes: { mcp: [search], cli: ["tinyfish search query <q>"] },
       }
       fetch: {
         paradigm: browser-unlocker,
@@ -374,7 +374,7 @@ servers:
         paradigm: keyword,
         ladder: discovery,
         cost: med,
-        routes: { cli: ["brightdata search <q> --json"] },
+        routes: { mcp: [search_engine], cli: ["brightdata search <q> --json"] },
       }
       scrape: {
         paradigm: browser-unlocker,
@@ -450,7 +450,9 @@ servers:
         paradigm: scholarly-archive,
         ladder: discovery,
         cost: low,
+        include_domains: [arxiv.org],
         routes: {
+          mcp: ["tinyfish.search"],
           cli: ["tinyfish search query <q> --include-domains arxiv.org"],
           http: ["GET export.arxiv.org/api/query"],
         },
@@ -502,7 +504,9 @@ servers:
         paradigm: scholarly-archive,
         ladder: discovery,
         cost: low,
+        include_domains: [wikisource.org],
         routes: {
+          mcp: ["tinyfish.search"],
           cli: ["tinyfish search query <q> --include-domains wikisource.org"],
           http: ["GET wikisource.org/w/api.php"],
         },
@@ -516,7 +520,9 @@ servers:
         paradigm: semantic,
         ladder: discovery,
         cost: low,
+        include_domains: [wikidata.org],
         routes: {
+          mcp: ["tinyfish.search"],
           cli: ["tinyfish search query <q> --include-domains wikidata.org"],
           http: ["GET wikidata.org/w/api.php"],
         },

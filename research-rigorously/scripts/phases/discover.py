@@ -26,7 +26,7 @@ def discovery_surface_lines(ctx):
             )
             for kind, names in s.routes.items()
         )
-        rows.append(f"- {s.id} ({s.paradigm}, cost {s.cost}) {routes}")
+        rows.append(f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}")
     return "\n".join(rows)
 
 

@@ -38,7 +38,7 @@ def _payload(
     surfaces,
 ):
     lines = "\n".join(
-        f"- {s.id} (cost {s.cost}) "
+        f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) "
         + "; ".join(
             f"{kind}: "
             + ", ".join(

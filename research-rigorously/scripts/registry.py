@@ -16,7 +16,7 @@ class RegistryError(ValueError):
 
 
 Surface = namedtuple(
-    "Surface", "id server capability paradigm ladder cost routes wired pool"
+    "Surface", "id server capability paradigm ladder cost routes wired pool domains"
 )
 
 
@@ -41,6 +41,7 @@ def surfaces(reg):
                 routes=cap["routes"],
                 wired=bool(server.get("wired", False)),
                 pool=server.get("pool"),
+                domains=tuple(cap.get("include_domains", ())),
             )
     return out
 
@@ -62,6 +63,10 @@ def last_resort(reg, surf):
 def search_surfaces(reg, paradigms):
     found = [s for p in paradigms for s in discovery_surfaces(reg, p)]
     return sorted(found, key=lambda s: last_resort(reg, s))
+
+
+def domain_note(surf):
+    return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
 
 
 def round_paradigms(reg, round_no):

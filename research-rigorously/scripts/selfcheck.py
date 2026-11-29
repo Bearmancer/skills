@@ -34,6 +34,7 @@ from . import (
     infer_mode,
     keys,
     ledger,
+    log_attempt,
     registry,
     remove,
     render,
@@ -1969,7 +1970,7 @@ def _():
         assert tool in surfs[sid].routes.get("mcp", []), sid
         assert surfs[sid].routes.get("mcp", [])[0] == tool
     assert "mcp" not in surfs["wayback.fetch"].routes
-    assert "mcp" not in surfs["wikisource.search"].routes
+    assert surfs["wikisource.search"].routes["mcp"] == ["tinyfish.search"]
     for sid in ("arxiv.search", "wikidata.query", "wikisource.search"):
         assert surfs[sid].routes["cli"][0].startswith("tinyfish search query"), sid
     assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
@@ -2006,6 +2007,17 @@ def _():
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| search |"))
     assert row.endswith("`firecrawl.search` (low) |"), row
+
+
+@check("log.search-mcp-route", "new")
+def _():
+    reg = registry.load()
+    for surface in ("arxiv.search", "wikidata.query", "wikisource.search", "tinyfish.search", "brightdata.search"):
+        log_attempt.build_record(reg, claim="c", round_no=1, surface=surface, route="mcp", url="https://x.test/a", status="ok")
+    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+    assert "- arxiv.search (scholarly-archive, cost low, include_domains arxiv.org)" in listing, listing
+    payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["scholarly-archive"], "supporting", [s for s in registry.search_surfaces(reg, ["scholarly-archive"]) if s.id == "arxiv.search"])
+    assert "- arxiv.search (cost low, include_domains arxiv.org)" in payload, payload
 
 
 @check("routing.no-browserbase", "new")
