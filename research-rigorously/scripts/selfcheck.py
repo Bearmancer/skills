@@ -12,6 +12,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1638,6 +1639,41 @@ def _():
         keys.get_active_value = real
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
     assert "--run <cli ...>" in text and "GetEnvironmentVariable" not in text
+
+
+@check("keys.run-resolves-path-only", "new")
+def _():
+    name, suffix = "bea582probe", ".exe" if sys.platform == "win32" else ""
+    seen = []
+    real_path, real_run = os.environ["PATH"], keys.subprocess.run
+    with tempfile.TemporaryDirectory() as tmp:
+        here, there = Path(tmp) / "here", Path(tmp) / "there"
+        for folder in (here, there):
+            folder.mkdir()
+        for file in (here / f"{name}{suffix}", here / "onlyhere.exe", there / f"{name}{suffix}", there / "batch.cmd"):
+            file.write_bytes(b"")
+            file.chmod(0o755)
+        try:
+            keys.subprocess.run = lambda command, **kwargs: seen.append(command)
+            with contextlib.chdir(here):
+                os.environ["PATH"] = os.pathsep.join([".", "", str(there)])
+                keys.run_on_path([name, "a&b"])
+                assert Path(seen[-1][0]).parent == there and seen[-1][1:] == ["a&b"], seen
+                for bad in ("onlyhere.exe", f".{os.sep}{name}{suffix}", str(here / f"{name}{suffix}")):
+                    assert raises(FileNotFoundError, lambda bad=bad: keys.run_on_path([bad])), bad
+                if sys.platform == "win32":
+                    assert raises(OSError, lambda: keys.run_on_path(["batch", "a&b"]))
+                assert len(seen) == 1, seen
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                try:
+                    keys.main(["--service", "tavily", "--run", "no-such-bea582-tool"])
+                    code = None
+                except SystemExit as exc:
+                    code = exc.code
+            assert code == 1 and "no-such-bea582-tool" in err.getvalue(), (code, err.getvalue())
+        finally:
+            os.environ["PATH"], keys.subprocess.run = real_path, real_run
 
 
 @check("independence.neutral-example", "new")

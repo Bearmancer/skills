@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -552,6 +553,19 @@ def show_pool_state(dotenv, svc):
     return f"{svc:<11} {state:<22} pool: {' '.join(parts)}"
 
 
+def run_on_path(command, check=False, **kwargs):
+    name = command[0]
+    if Path(name).name != name:
+        raise FileNotFoundError(f"give a program name found on PATH, not a path: {name}")
+    dirs = (Path(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d)
+    found = next((f for d in dirs if d.is_absolute() and (f := shutil.which(d / name))), None)
+    if found is None:
+        raise FileNotFoundError(f"command not found on PATH: {name}")
+    if sys.platform == "win32" and Path(found).suffix.lower() not in (".exe", ".com"):
+        raise OSError(f"refusing to run {found}: only .exe, because cmd.exe would interpret arguments such as &")
+    return subprocess.run([str(found), *command[1:]], check=check, **kwargs)
+
+
 def default_get(url, headers, timeout=15.0):
     from .fetch import http_fetch
 
@@ -567,7 +581,7 @@ def _json(body):
     return data if isinstance(data, dict) else {}
 
 
-def usage_fields(service, key, get=default_get, run=subprocess.run):
+def usage_fields(service, key, get=default_get, run=run_on_path):
     used = limit = reset = None
     note = ""
     if service == "tinyfish":
@@ -639,7 +653,7 @@ def keystate_mark(state_path, pool, fp):
     return f"exhausted_at={entry.get('exhausted_at')} reset={entry.get('reset')}"
 
 
-def usage_rows(dotenv, services, get=default_get, state_path=None, run=subprocess.run):
+def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_path):
     rows = []
     for svc in services:
         if svc == "exa":
@@ -670,7 +684,7 @@ def fingerprint_rows(dotenv, pools):
     return rows
 
 
-def main(argv=None, get=default_get, run=subprocess.run):
+def main(argv=None, get=default_get, run=run_on_path):
     from . import workspace
 
     services = _services()
