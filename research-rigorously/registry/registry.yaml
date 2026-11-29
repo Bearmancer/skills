@@ -336,6 +336,12 @@ servers:
     mcp_key: { env: TINYFISH_API_KEY }
     reset: unknown
     capabilities:
+      search: {
+        paradigm: keyword,
+        ladder: discovery,
+        cost: med,
+        routes: { cli: ["tinyfish search query <q>"] },
+      }
       fetch: {
         paradigm: browser-unlocker,
         ladder: fetch,
@@ -362,6 +368,12 @@ servers:
     mcp_key: { env: BRIGHTDATA_API_KEY }
     reset: unknown
     capabilities:
+      search: {
+        paradigm: keyword,
+        ladder: discovery,
+        cost: med,
+        routes: { cli: ["brightdata search <q> --json"] },
+      }
       scrape: {
         paradigm: browser-unlocker,
         ladder: fetch,
@@ -436,7 +448,10 @@ servers:
         paradigm: scholarly-archive,
         ladder: discovery,
         cost: low,
-        routes: { http: ["GET export.arxiv.org/api/query"] },
+        routes: {
+          cli: ["tinyfish search query <q> --include-domains arxiv.org"],
+          http: ["GET export.arxiv.org/api/query"],
+        },
       }
   unpaywall:
     pool: null
@@ -486,6 +501,7 @@ servers:
         ladder: discovery,
         cost: low,
         routes: {
+          cli: ["tinyfish search query <q> --include-domains wikisource.org"],
           http: ["GET wikisource.org/w/api.php"],
         },
       }
@@ -498,7 +514,10 @@ servers:
         paradigm: semantic,
         ladder: discovery,
         cost: low,
-        routes: { http: ["GET wikidata.org/w/api.php"] },
+        routes: {
+          cli: ["tinyfish search query <q> --include-domains wikidata.org"],
+          http: ["GET wikidata.org/w/api.php"],
+        },
       }
   bgg:
     pool: null

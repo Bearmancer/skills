@@ -1940,6 +1940,8 @@ def _():
         assert surfs[sid].routes.get("mcp", [])[0] == tool
     assert "mcp" not in surfs["wayback.fetch"].routes
     assert "mcp" not in surfs["wikisource.search"].routes
+    for sid in ("arxiv.search", "wikidata.query", "wikisource.search"):
+        assert surfs[sid].routes["cli"][0].startswith("tinyfish search query"), sid
     assert registry.mcp_tool("wayback", "fetch.fetch") == "tools.fetch.fetch"
     for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn"):
         assert reg["servers"][name].get("mcp_key"), name

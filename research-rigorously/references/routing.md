@@ -34,7 +34,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 | read | `ocr.read` (low) |
 | research | `tavily.research` (high) |
 | scrape | `scrapegraph.scrape` (med), `brightdata.scrape` (high) |
-| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `firecrawl.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `scrapegraph.search` (med) |
+| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `firecrawl.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `brightdata.search` (med), `scrapegraph.search` (med), `tinyfish.search` (med) |
 | transcript | `ytdlp.transcript` (low) |
 | xmlapi | `bgg.xmlapi` (low) |
 
