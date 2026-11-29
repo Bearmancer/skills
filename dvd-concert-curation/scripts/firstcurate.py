@@ -48,8 +48,14 @@ def log(row):
     print(f"  runlog: {json.dumps(row, ensure_ascii=False)[:240]}")
 
 
-def stats(folder, o, atoms, pkts, header):
-    """Cut geometry + expected size, independent of whether the output exists."""
+def stats(folder, o, atoms, pkts, header, allp):
+    """Cut geometry + expected size, independent of whether the output exists.
+
+    expectedBytes sums the packet sizes of ALL streams in the cut range (the cut is a
+    faithful stream copy, so the output's byte count equals the source's bytes whose
+    pts fall inside the range). Per-stream bit-rate math fails on mixed tracks (a
+    DTS-HD MA stream reports bits_per_sample 24 but is compressed), so no audio-rate
+    arithmetic is attempted here."""
     idx = o["chapters"]
     a0 = atoms[idx[0] - 1]
     last = atoms[idx[-1] - 1]
@@ -63,25 +69,22 @@ def stats(folder, o, atoms, pkts, header):
     chapter_times = [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in idx[1:]]
     range_sec = nominal_end - cut_start
     range_video = sum(sz for p, _, sz in pkts if cut_start <= p < nominal_end)
-    code, text = C.run_out(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
-                            "stream=codec_name,sample_rate,channels,bits_per_raw_sample,bits_per_sample,bit_rate",
-                            "-of", "json", str(folder / o["source"])])
-    if code != 0:
-        raise RuntimeError(f"ffprobe audio properties exit {code} on {o['source']}")
-    a_total, a_parts = 0.0, []
-    for s in json.loads(text).get("streams") or []:
-        abps, truth = C.audio_bps_of(s)
-        if abps is None:
-            raise RuntimeError(f"cannot determine audio BPS of {o['source']}")
-        a_total += abps
-        a_parts.append(f"{s.get('codec_name')} {abps:.1f} B/s ({truth})")
-    if not a_parts:
-        raise RuntimeError(f"no audio stream on {o['source']}")
+    expected = sum(sz for t, sz in allp if cut_start <= t < nominal_end)
     return {"cutStart": round(cut_start, 6), "nominalEnd": round(nominal_end, 6),
             "chapterTimes": chapter_times, "rangeSec": round(range_sec, 3),
-            "rangeVideoBytes": range_video, "audioBps": round(a_total, 1),
-            "audioTruth": "; ".join(a_parts),
-            "expectedBytes": int(range_video + a_total * range_sec)}
+            "rangeVideoBytes": range_video,
+            "audioTruth": "range packets, all streams",
+            "expectedBytes": int(expected)}
+
+
+def _all_stream_packets(path):
+    code, text = C.run_out(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time,size",
+                            "-of", "json", str(path)])
+    if code != 0:
+        raise RuntimeError(f"ffprobe packet scan failed on {path}")
+    return [(float(x["pts_time"]), int(x["size"]))
+            for x in json.loads(text).get("packets", [])
+            if x.get("pts_time") not in (None, "N/A") and x.get("size") is not None]
 
 
 def cut_one(folder, o, c):
@@ -161,17 +164,18 @@ def main():
     except FileExistsError:
         raise SystemExit(f"another lane holds {lock.name}; never run two writers on one folder")
     try:
-        atoms_cache, pkts_cache, header_cache = {}, {}, {}
+        atoms_cache, pkts_cache, header_cache, allp_cache = {}, {}, {}, {}
         for o in m["outputs"]:
             src = folder / o["source"]
             if src not in atoms_cache:
                 atoms_cache[src] = C.title_atoms(src)
                 header_cache[src] = C.probe_header(src)
                 pkts_cache[src] = C.video_packet_index(src)
+                allp_cache[src] = _all_stream_packets(src)
             row = {"rowType": "output", "folder": str(folder), "output": o["name"], "pass": False, "error": None}
             print(f"--- {o['name']}")
             try:
-                c = stats(folder, o, atoms_cache[src], pkts_cache[src], header_cache[src])
+                c = stats(folder, o, atoms_cache[src], pkts_cache[src], header_cache[src], allp_cache[src])
                 row.update(c)
                 if (folder / o["name"]).exists():
                     print("    existing output: re-verify, never overwritten")

@@ -134,8 +134,9 @@ chapter, applied in order), `title` (filename stem, no `.mkv`); optional
 with no outputs must carry `preVerifiedNote` saying who verified the kept works; clips
 never delete without it. The six checks are adapted from the merge set: chapters (names
 equal), duration (video-stream packets vs the chapter range, 5% or 2 s), codecs (output
-equals source), size (range video packets + the sum of every audio stream's data rate
-within 2% — multi-track titles need the sum, not the first stream), decode
+equals source), size (the source's own packet sizes for every stream inside the cut
+range, within 2% — per-stream bit-rate math fails on mixed tracks, so the truth is the
+packet index, not a rate), decode
 (`-xerror`), title (name == segment title == global TITLE). Cuts are stream-copied, so
 they land on the keyframe at or before each chapter mark (at most one GOP, ~0.5 s early).
 
