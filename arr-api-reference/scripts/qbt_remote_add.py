@@ -3,7 +3,7 @@
 usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]
 
 paramiko only — the `ssh`/`scp`/`sftp`/`tar` command-line binaries are blocked host-wide by
-the `ssh-paramiko-only` plugin, so the alias is resolved through `paramiko.SSHConfig`, files
+the `python-rules` guard, so the alias is resolved through `paramiko.SSHConfig`, files
 move over one `paramiko.SFTPClient` session, and the WebUI calls run in one remote bash.
 
 Same design as the shell script it replaced: one upload stream (not one upload per file),

@@ -95,7 +95,7 @@ Each machine's WebUI address and port are in `stack-state.md`; `qbt_base()` read
 
 ### Working on a remote box with paramiko
 
-The `ssh`, `scp`, `sftp` and `tar` command-line binaries are blocked host-wide by the `ssh-paramiko-only` plugin; every remote call goes through Python `paramiko` (`SSHClient.exec_command` for commands, `open_sftp()` for files).
+The `ssh`, `scp`, `sftp` and `tar` command-line binaries are blocked host-wide by the `python-rules` guard; every remote call goes through Python `paramiko` (`SSHClient.exec_command` for commands, `open_sftp()` for files).
 
 - Read `~/.ssh/config` before guessing what an alias is (an alias is an SSH host, whatever its name suggests). Resolve it with `paramiko.SSHConfig().lookup(alias)` instead of re-implementing it. The aliases for this stack are in `stack-state.md`.
 - Host keys are strict: `RejectPolicy` plus `~/.ssh/known_hosts`, fail closed. Recording an unknown key is the user's step: they run `paramiko-run <alias> --trust` in a real terminal after checking the fingerprint. Keys come from the config's `identityfile`, then `~/.ssh/id_*`; use the alias that carries the `identityfile`, not a bare hostname alias.

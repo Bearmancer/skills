@@ -61,7 +61,7 @@ Add `.torrent` files with `add_qbt_torrents`: it targets this machine's WebUI by
 
 Gotchas (silent no-op on known hashes, login bypass): "qBittorrent" in `references/api-reference.md`. Done when the torrent count rose by the number added. The aliases and ports for this stack's remote hosts are in `stack-state.md`.
 
-Remote work for this stack goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which are blocked host-wide by the `ssh-paramiko-only` plugin. One-off commands and file transfer: `paramiko-run <alias> ...` with the `~/.ssh/config` aliases.
+Remote work for this stack goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which are blocked host-wide by the `python-rules` guard. One-off commands and file transfer: `paramiko-run <alias> ...` with the `~/.ssh/config` aliases.
 
 ## Verify, don't assume
 
