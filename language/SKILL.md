@@ -24,3 +24,10 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 - **Filling gaps from memory.** "no Etymonline entry" is not evidence. Read Wiktionary, name it, and report disagreements between sources.
 - **Dumping raw text.** Condense each entry to one lineage, oldest stage first, with no `{{...}}` markup, cross-references or "Related:" tails.
 - **Fetching etymonline.com directly.** Cloudflare returns 403. With a key, the script reads it through Exa.
+
+## Where a word comes from only
+
+When the user asks only where a word comes from, give one answer, in this order:
+
+1. A deep dive on that word: its root, each source checked, and dates. Take the word's own line from the same single-word run that feeds the 20-term list. The script cuts each entry to 700 characters, so read the English Etymology section of `en.wiktionary.org/wiki/<word>` in full. Name each source checked, and any you could not read.
+2. The usual 20-term list, as above.
