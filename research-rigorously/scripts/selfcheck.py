@@ -1312,9 +1312,6 @@ def _():
         assert first and second and second[0][1]
 
 
-# ---------------------------------------------------------------- media (1 new)
-
-
 @check("media.chapters-split-any-length", "new")
 def _():
     def helper(info):
