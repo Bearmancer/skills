@@ -2,8 +2,8 @@ import hashlib
 import json
 import re
 import shutil
+import time
 from collections import Counter
-from pathlib import Path
 
 from .. import (
     agents,
@@ -18,7 +18,7 @@ from .. import (
 )
 from ..driver import SINGLE_MODES, GateFailed, NeedsAgent, PhaseResult
 from ..fetch import http_fetch
-from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
+from ..publish import HOME_INDEX, PublishError, PublishResult, _ok, rendered_files
 from . import common, write
 
 
@@ -58,17 +58,12 @@ def live_problems(fetch, base, expected, removed=()):
 
 def live_check_until(fetch, base, expected, removed=(), sleep=None):
     """The one retry loop; returns (problems, attempts)."""
-    import time
-
     sleep = sleep or time.sleep
-    attempts = 0
-    for attempt in range(LIVE_ATTEMPTS):
-        attempts = attempt + 1
+    for attempt in range(1, LIVE_ATTEMPTS + 1):
         problems = live_problems(fetch, base, expected, removed)
-        if not problems or attempt == LIVE_ATTEMPTS - 1:
-            return problems, attempts
+        if not problems or attempt == LIVE_ATTEMPTS:
+            return problems, attempt
         sleep(LIVE_DELAY)
-    return [], attempts
 
 
 def render_pages(ctx, d):
@@ -84,27 +79,23 @@ def render_pages(ctx, d):
     }
     pages = []
     if d.state.mode == "verify":
-        ctx_state = d.state.context
-        ctx_state.setdefault("verify_date", record["date"][:10])
-        skipped = ctx_state.get("skipped", {})
-        first = ctx.ledger.source(ctx_state["inputs"][0])
+        st = d.state.context
+        st.setdefault("verify_date", record["date"][:10])
+        skipped = st.get("skipped", {})
+        first = ctx.ledger.source(st["inputs"][0])
         meta = {
             "title": write.topic_title(ctx),
             "slug": ctx.topic,
-            "date": ctx_state["verify_date"],
+            "date": st["verify_date"],
             "skipped": skipped.get("opinions", 0) + skipped.get("predictions", 0),
             "input_ref": "pasted text"
             if first["url"].startswith("text:")
             else first["url"],
         }
-        pages.append(
-            _rel(
-                ctx,
-                site.write_verify(
-                    ctx.site_root, claims_doc, sources_doc, meta, record=record
-                ),
-            )
+        path = site.write_verify(
+            ctx.site_root, claims_doc, sources_doc, meta, record=record
         )
+        pages.append(_rel(ctx, path))
     else:
         published_kind = site.read_course_kind(ctx.main_root / ctx.topic)
         published_subject = site.read_course_subject(ctx.main_root / ctx.topic)
@@ -156,45 +147,47 @@ def _verifier_rows(ctx, claims):
     return "\n".join(out)
 
 
-def _gate_call(ctx, claims, step):
-    data = agents.call(
-        ctx.runner,
-        "verifier",
-        "gate",
-        _verifier_rows(ctx, claims) + "\n",
-        step,
-        required=("verdicts",),
-    )
-    return {
-        str(v.get("claim")): v for v in data["verdicts"] or [] if isinstance(v, dict)
-    }
+def _gate_wave(ctx, calls):
+    verdicts, asks = {}, []
+    for claims, step in calls:
+        try:
+            data = agents.call(
+                ctx.runner,
+                "verifier",
+                "gate",
+                _verifier_rows(ctx, claims) + "\n",
+                step,
+                required=("verdicts",),
+            )
+        except NeedsAgent as exc:
+            asks.extend(exc.asks)
+            continue
+        verdicts.update(
+            {str(v.get("claim")): v for v in data["verdicts"] or [] if isinstance(v, dict)}
+        )
+    if asks:
+        # Every missing ask goes out in one wave: one resume answers the lot.
+        raise NeedsAgent(asks)
+    return verdicts
 
 
 def verifier_problems(ctx):
     # `unchecked` claims assert nothing, so there is no verdict to give them.
     claims = [c for c in ctx.ledger.claims if c["status"] != "unchecked"]
-    verdicts, asks = {}, []
-    for i in range(0, len(claims), ctx.cfg.gate_batch):
-        batch = claims[i : i + ctx.cfg.gate_batch]
-        step = f"gate.b{i // ctx.cfg.gate_batch + 1}"
-        try:
-            verdicts.update(_gate_call(ctx, batch, step))
-        except NeedsAgent as exc:
-            asks.extend(exc.asks)
-    if asks:
-        # Every missing batch ask goes out in one wave: one resume answers the lot.
-        raise NeedsAgent(asks)
+    size = ctx.cfg.gate_batch
+    verdicts = _gate_wave(
+        ctx,
+        [
+            (claims[i : i + size], f"gate.b{i // size + 1}")
+            for i in range(0, len(claims), size)
+        ],
+    )
     disputed = [
         c for c in claims if (verdicts.get(c["id"]) or {}).get("verdict") != "agree"
     ]
-    asks = []
-    for c in disputed:
-        try:
-            verdicts.update(_gate_call(ctx, [c], f"gate.{c['id']}.recheck"))
-        except NeedsAgent as exc:
-            asks.extend(exc.asks)
-    if asks:
-        raise NeedsAgent(asks)
+    verdicts.update(
+        _gate_wave(ctx, [([c], f"gate.{c['id']}.recheck") for c in disputed])
+    )
     problems = []
     agree = 0
     for c in claims:
@@ -280,17 +273,13 @@ def course_problems(ctx, d):
     elif d.state.mode != "verify":
         for path in scan:
             if path.exists() and not site.read_page_subject(path):
-                problems.append(
-                    f"{path.relative_to(ctx.site_root).as_posix()}: page has no subject meta"
-                )
+                problems.append(f"{_rel(ctx, path)}: page has no subject meta")
     if kind == "explainer":
         if (ctx.site_root / ctx.topic / "reference" / "cast-map.html").exists():
             problems.append(f"{ctx.topic}: explainer has reference/cast-map.html")
         for path in scan:
             if path.exists() and CAST_LINK.search(path.read_text(encoding="utf-8")):
-                problems.append(
-                    f"{path.relative_to(ctx.site_root).as_posix()}: explainer links a Cast page"
-                )
+                problems.append(f"{_rel(ctx, path)}: explainer links a Cast page")
     return problems
 
 
@@ -322,16 +311,14 @@ def lesson_problems(ctx, d):
 def mcp_fetch_tools(reg):
     """Every fetch-ladder surface's MCP tools, in ladder order."""
     surfaces = registry.surfaces(reg)
-    out = []
-    for sid in reg["fetch_ladder"]:
-        surf = surfaces.get(sid)
-        if surf is None:
-            continue
-        for name in surf.routes.get("mcp", ()):
-            tool = registry.mcp_tool(surf.server, name)
-            if tool not in out:
-                out.append(tool)
-    return out
+    return list(
+        dict.fromkeys(
+            registry.mcp_tool(surfaces[sid].server, name)
+            for sid in reg["fetch_ladder"]
+            if sid in surfaces
+            for name in surfaces[sid].routes.get("mcp", ())
+        )
+    )
 
 
 SAME_PAGE_PERCENT = 90
@@ -371,16 +358,14 @@ def recheck_url(ctx, url):
     Returns (ok, routes) where routes records what was tried.
     """
     routes = []
-    result = None
     if ctx.fetcher is not None:
         try:
             result = ctx.fetcher.read_url(url, ctx, allow_mcp=False)
         except NeedsAgent:
             raise
         except Exception as exc:  # noqa: BLE001 - a vendor failure is a failed route, not a crash
-            result = None
             routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
-        if result is not None:
+        else:
             if result.ok and (why := recheck_refusal(ctx, url, result.text)):
                 result.ok, result.error = False, why
             routes.append(
@@ -391,8 +376,8 @@ def recheck_url(ctx, url):
                     "tried": list(result.tried),
                 }
             )
-        if result is not None and result.ok:
-            return True, routes
+            if result.ok:
+                return True, routes
     tools = mcp_fetch_tools(ctx.reg)
     if tools and ctx.runner is not None:
         step = "gate.urlaudit." + hashlib.sha256(url.encode()).hexdigest()[:10]
@@ -488,15 +473,13 @@ def gates(ctx, d):
     v_problems, v_counts = verifier_problems(ctx)
     verdicts["verifier"] = {**v_counts, "disagreements": len(v_problems)}
     problems += v_problems
-    l_problems = lesson_problems(ctx, d)
-    verdicts["lessons"] = {"problems": len(l_problems)}
-    problems += l_problems
-    p_problems = page_problems(ctx, d)
-    verdicts["pages"] = {"problems": len(p_problems)}
-    problems += p_problems
-    c_problems = course_problems(ctx, d) + url_problems(ctx)
-    verdicts["course"] = {"problems": len(c_problems)}
-    problems += c_problems
+    for name, found in (
+        ("lessons", lesson_problems(ctx, d)),
+        ("pages", page_problems(ctx, d)),
+        ("course", course_problems(ctx, d) + url_problems(ctx)),
+    ):
+        verdicts[name] = {"problems": len(found)}
+        problems += found
     a_problems, summary = audit_problems(ctx)
     verdicts["url_audit"] = {"result": summary, "problems": len(a_problems)}
     problems += a_problems
@@ -546,22 +529,15 @@ def build_record(ctx, d):
     }
 
 
-def _topic_footprint(site_root, topic):
-    """A topic's published files, shared with `rr remove` (never another topic's)."""
-    from ..remove import resolve_footprint
-
-    return resolve_footprint(site_root, topic)
-
-
 DATE_META = re.compile(r'<meta name="research-rigorously-date" content="[^"]*">')
 
 
 def _prune_topic(ctx, keep):
     """Delete clone files this topic owns but this run did not render; return their paths."""
-    from ..publish import _ok
+    from ..remove import resolve_footprint
 
     deleted = []
-    for path in _topic_footprint(ctx.main_root, ctx.topic):
+    for path in resolve_footprint(ctx.main_root, ctx.topic):
         rel = path.relative_to(ctx.main_root).as_posix()
         if rel in keep:
             continue
@@ -575,22 +551,11 @@ def _prune_topic(ctx, keep):
 
 def _stamp_date(root, paths, stamp):
     """Set the run-date meta on the pages about to be committed (ADR 0039)."""
+    meta = f'<meta name="research-rigorously-date" content="{stamp}">'
     for rel in paths:
-        if not rel.endswith(".html"):
-            continue
-        path = Path(root) / rel
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        new = DATE_META.sub(
-            f'<meta name="research-rigorously-date" content="{stamp}">', text
-        )
-        if new != text:
-            site.write_text(path, new)
-
-
-def _subject(ctx, sha):
-    return ctx.publisher.git(ctx.main_root, "log", "-1", "--format=%s", sha)
+        path = root / rel
+        if rel.endswith(".html") and path.is_file():
+            site.write_text(path, DATE_META.sub(meta, path.read_text(encoding="utf-8")))
 
 
 def _own_commit(ctx, message):
@@ -606,7 +571,7 @@ def publish(ctx, d):
     d.state.context["record"] = build_record(ctx, d)
     message = f"Publish {d.state.mode} {ctx.topic} ({d.state.run_id})"
     head = ctx.publisher.head()
-    if _subject(ctx, head) == message:
+    if ctx.publisher.git(ctx.main_root, "log", "-1", "--format=%s", head) == message:
         parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{head}^")
         ctx.publisher.recover(own=(head, parent))
     d.save()
@@ -674,14 +639,10 @@ def live_check(ctx, d):
         _undo(ctx, d)
     fetch = ctx.live_fetch or default_live_fetch
     base = ctx.cfg.site_url.rstrip("/")
-    names = rendered_files(ctx.layout.site)
+    names = list(dict.fromkeys([*rendered_files(ctx.layout.site), *HOME_INDEX]))
     # The clone holds the committed bytes: the home index it regenerated and the
     # pages stamped with the publish time (ADR 0039).
     expected = {rel: site.lf((ctx.main_root / rel).read_bytes()) for rel in names}
-    for rel in HOME_INDEX:
-        expected[rel] = site.lf((ctx.main_root / rel).read_bytes())
-        if rel not in names:
-            names.append(rel)
     removed = list(d.state.context.get("published_deleted") or [])
     problems, attempts = live_check_until(fetch, base, expected, removed, ctx.sleep)
     if not problems:
@@ -694,11 +655,7 @@ def live_check(ctx, d):
 
 
 def _undo(ctx, d):
-    published = (
-        PublishResult(**d.state.context["published"])
-        if d.state.context.get("published")
-        else PublishResult()
-    )
+    published = PublishResult(**(d.state.context.get("published") or {}))
     problems = d.state.context["undo_problems"]
     if not ctx.publisher.revert(published).sha:
         raise GateFailed(
