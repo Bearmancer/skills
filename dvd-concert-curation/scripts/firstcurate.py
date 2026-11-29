@@ -63,14 +63,25 @@ def stats(folder, o, atoms, pkts, header):
     chapter_times = [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in idx[1:]]
     range_sec = nominal_end - cut_start
     range_video = sum(sz for p, _, sz in pkts if cut_start <= p < nominal_end)
-    abps, audio_truth = C.audio_bps_of(C.audio_stream(folder / o["source"]))
-    if abps is None:
-        raise RuntimeError(f"cannot determine audio BPS of {o['source']}")
+    code, text = C.run_out(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                            "stream=codec_name,sample_rate,channels,bits_per_raw_sample,bits_per_sample,bit_rate",
+                            "-of", "json", str(folder / o["source"])])
+    if code != 0:
+        raise RuntimeError(f"ffprobe audio properties exit {code} on {o['source']}")
+    a_total, a_parts = 0.0, []
+    for s in json.loads(text).get("streams") or []:
+        abps, truth = C.audio_bps_of(s)
+        if abps is None:
+            raise RuntimeError(f"cannot determine audio BPS of {o['source']}")
+        a_total += abps
+        a_parts.append(f"{s.get('codec_name')} {abps:.1f} B/s ({truth})")
+    if not a_parts:
+        raise RuntimeError(f"no audio stream on {o['source']}")
     return {"cutStart": round(cut_start, 6), "nominalEnd": round(nominal_end, 6),
             "chapterTimes": chapter_times, "rangeSec": round(range_sec, 3),
-            "rangeVideoBytes": range_video, "audioBps": round(abps, 1),
-            "audioTruth": audio_truth,
-            "expectedBytes": int(range_video + abps * range_sec)}
+            "rangeVideoBytes": range_video, "audioBps": round(a_total, 1),
+            "audioTruth": "; ".join(a_parts),
+            "expectedBytes": int(range_video + a_total * range_sec)}
 
 
 def cut_one(folder, o, c):
