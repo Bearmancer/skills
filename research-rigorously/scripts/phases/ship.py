@@ -5,7 +5,17 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
-from .. import agents, footnotes, ledger, lesson, registry, site, urlaudit, workspace
+from .. import (
+    agents,
+    domains,
+    footnotes,
+    ledger,
+    lesson,
+    registry,
+    site,
+    urlaudit,
+    workspace,
+)
 from ..driver import SINGLE_MODES, GateFailed, NeedsAgent, PhaseResult
 from ..fetch import http_fetch
 from ..publish import HOME_INDEX, PublishError, PublishResult, rendered_files
@@ -63,7 +73,10 @@ def live_check_until(fetch, base, expected, removed=(), sleep=None):
 
 def render_pages(ctx, d):
     ctx.ledger.save()
+    domain = domains.domain_for(d.state.mode, d.state.prompt)
     claims_doc, sources_doc = ctx.ledger.claims_doc, ctx.ledger.sources_doc
+    shown = [s for s in sources_doc["sources"] if not domains.banned_host(s["url"], domain)]
+    sources_doc = {**sources_doc, "sources": shown}
     site.sync_assets(ctx.site_root)
     record = {
         "answered_by": list(d.state.context.get("answered_by") or []),

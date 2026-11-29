@@ -728,6 +728,15 @@ def _():
         assert raises(RuntimeError, lambda: ingest.ingest(ctx, d))
         common.take_sources(ctx, {"sources": [{"url": "https://tidal.com./track/1", "text": "y" * 400}]})
         assert not fetched and [s["status"] for s in ctx.ledger.sources] == ["failed", "failed"], (fetched, ctx.ledger.sources)
+        common.take_sources(ctx, {"failed": [{"url": u} for u in ("https://www.deezer.com/x", "music.apple.com/y", "https://dead.test/z")]})
+        read = ctx.ledger.add_source("https://ok.test/in", kind="input", tier="T3", publisher="ok.test")
+        ctx.site_root, ctx.topic, ctx.stamp = Path(tmp) / "site", "t", lambda: "2026-11-30T00:00:00Z"
+        d.state.mode, d.state.context = "verify", {"inputs": [read["id"]]}
+        ship.render_pages(ctx, d)
+        page = (ctx.site_root / d.state.context["pages"][0]).read_text(encoding="utf-8")
+        assert "Sources failed to grab (1)" in page and "https://dead.test/z" in page, page
+        assert not [w for w in ("spotify", "tidal", "deezer", "apple") if w in page], page
+        assert len(ship.build_record(ctx, d)["sources_failed"]) == 5
     assert domains.banned_composer("Dvorak: Symphony 9", "") == "dvorak" and domains.banned_era("a Baroque suite") == "baroque"
 
 

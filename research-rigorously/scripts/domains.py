@@ -66,7 +66,9 @@ def ban_list(rel):
 def banned_host(url, domain):
     if not domain.startswith("music/"):
         return False
-    host = re.sub(r"^www\.", "", (urlparse(url).hostname or "").lower().rstrip("."))
+    parts = urlparse(url)
+    bare = "" if parts.scheme else parts.path.split("/")[0]
+    host = re.sub(r"^www\.", "", (parts.hostname or bare).lower().rstrip("."))
     for pat in ban_list("music/banned-hosts.txt"):
         if pat.endswith(".*"):
             if host.startswith(pat[:-1]):
