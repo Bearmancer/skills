@@ -12,6 +12,7 @@ RULES_AUTHORITY = (
 RULES_STRATEGY = "easiest strategy to win (every claim in it is a matter of interpretation; attribute each to its holders)"
 RULES_BASICS = "the essential rules a new player needs, nothing about setup or endgame scoring unless the strategy needs it"
 ASPECTS_PER_PASS = 8
+MAX_MIS_TASKS = 3
 
 
 def discovery_surface_lines(ctx):
@@ -167,7 +168,7 @@ def discover(ctx, d):
                 for c in ctx.ledger.clusters()
                 if ledger.normalize_text(c) in last_new
                 and ledger.normalize_text(c) not in st["mis_done"]
-            ][: ctx.cfg.max_mis_tasks]
+            ][: MAX_MIS_TASKS]
             mis = [d.state.prompt] if wave == 1 else fresh
             plan = {f"a{i}": ["wave", a] for i, a in enumerate(aspects, 1)}
             plan.update({f"m{i}": ["mis", m] for i, m in enumerate(mis, 1)})
@@ -192,7 +193,7 @@ def discover(ctx, d):
         results, _size = driver.run_wave(
             {name: name for name in tasks},
             lambda name, w=wave: _task(ctx, d, w, name, *tasks[name], exhausted),
-            timeout=ctx.cfg.wave_timeout,
+            timeout=driver.WAVE_TIMEOUT,
         )
         common.raise_exhausted(exhausted)
         st["claims"] = len(ctx.ledger.claims)

@@ -429,8 +429,6 @@ def record_link_failure(ctx, url, routes):
 
 
 def audit_problems(ctx):
-    if not ctx.cfg.url_audit:
-        return [], "off"
     if ctx.audit_urls is None:
         return [], "skipped: no auditor configured"
     by_id = ctx.ledger.sources_by_id()

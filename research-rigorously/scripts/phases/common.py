@@ -11,6 +11,10 @@ INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
 PATH_TOKEN = re.compile(r"\"([^\"]+)\"|'([^']+)'|(\S+)")
 VARIANTS = ("supporting", "opposing", "primary", "other-language")
 MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
+MAX_CLAIM_WORDS = 45
+MAX_SOURCE_CHARS = 60000
+MAX_SOURCES_PER_ROUND = 6
+MIN_TEXT_CHARS = 200
 
 
 def find_inputs(prompt):
@@ -44,7 +48,7 @@ def chunks(text, limit):
 
 
 def pieces(ctx, row, text):
-    found = chunks(text, ctx.cfg.max_source_chars)
+    found = chunks(text, MAX_SOURCE_CHARS)
     kept = found[: ctx.cfg.max_source_chunks]
     if skipped := sum(map(len, found[len(kept) :])):
         print(
@@ -154,7 +158,7 @@ def extract_claims(
             locator = str(item.get("locator") or "").strip()
             if (
                 not claim_text
-                or len(claim_text.split()) > ctx.cfg.max_claim_words
+                or len(claim_text.split()) > MAX_CLAIM_WORDS
                 or not quote
                 or len(quote.split()) > MAX_QUOTE_WORDS
                 or not ctx.raw.contains(piece, quote)
@@ -225,7 +229,7 @@ def valid_drop_path(ctx, value):
 def take_sources(ctx, reply):
     kinds = set(source_kinds(ctx.reg))
     out = []
-    for src in (reply.get("sources") or [])[: ctx.cfg.max_sources_per_round]:
+    for src in (reply.get("sources") or [])[:MAX_SOURCES_PER_ROUND]:
         if not isinstance(src, dict):
             continue
         url = str(src.get("url") or "").strip()
@@ -270,7 +274,7 @@ def take_sources(ctx, reply):
                 path.unlink(missing_ok=True)
         text = text or str(src.get("text") or "")
         res = ctx.fetcher.read(url, ctx)
-        if not res.ok and len(text.strip()) >= ctx.cfg.min_text_chars:
+        if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS:
             res, kind = FetchResult(True, text, "agent"), "unknown"
         row = store_source(
             ctx,

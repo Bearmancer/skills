@@ -64,35 +64,19 @@ class Layout:
 class Config:
     def __init__(
         self,
-        wave_timeout=1800.0,
-        max_sources_per_round=6,
-        max_source_chars=60000,
-        max_claim_words=45,
         gate_batch=10,
         site_url=None,
-        url_audit=True,
-        min_rounds_true=2,
-        min_text_chars=200,
         max_source_chunks=None,
         max_claims=50,
         max_asks=None,
-        max_mis_tasks=3,
         state_root=None,
     ):
         self.state_root = _root(state_root)
         self.max_source_chunks = max_source_chunks
         self.max_claims = max_claims
         self.max_asks = ASKS_PER_CLAIM * max_claims if max_asks is None else max_asks
-        self.max_mis_tasks = max_mis_tasks
-        self.wave_timeout = wave_timeout
-        self.max_sources_per_round = max_sources_per_round
-        self.max_source_chars = max_source_chars
-        self.max_claim_words = max_claim_words
         self.gate_batch = gate_batch
         self.site_url = site_url
-        self.url_audit = url_audit
-        self.min_rounds_true = min_rounds_true
-        self.min_text_chars = min_text_chars
 
 
 BUDGET_KEYS = ("max_claims", "max_source_chunks", "max_asks")

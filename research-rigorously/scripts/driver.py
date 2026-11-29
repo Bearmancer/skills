@@ -40,6 +40,7 @@ PHASES = {
 }
 BOOT_PHASES = ["infer_mode"]
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
+WAVE_TIMEOUT = 1800.0
 
 DONE, FAILED, SUSPENDED, RUNNING, WAITING = (
     "done",

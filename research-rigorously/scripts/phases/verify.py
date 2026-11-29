@@ -7,6 +7,7 @@ from . import common, discover
 
 CREDIBLE = ledger.CREDIBLE_TIERS
 ROUND_FAILURE_LIMIT = 3
+MIN_ROUNDS_TRUE = 2
 INDEPENDENCE_KINDS = (
     "cites",
     "relays",
@@ -341,7 +342,7 @@ def settle(ctx, cid, n):
             return "interpretive"
         return None
     if _independent(ctx, claim, sup, n):
-        if n >= ctx.cfg.min_rounds_true or last:
+        if n >= MIN_ROUNDS_TRUE or last:
             return "true"
     elif _independent(ctx, claim, con, n):
         return "untrue"
@@ -531,7 +532,7 @@ def verify(ctx, d):
         results, _size = driver.run_wave(
             {cid: cid for cid in todo},
             lambda cid: _guarded_round(ctx, cid, fatal),
-            timeout=ctx.cfg.wave_timeout,
+            timeout=driver.WAVE_TIMEOUT,
         )
         for exc in fatal:
             raise exc
