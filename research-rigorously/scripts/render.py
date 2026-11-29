@@ -22,6 +22,17 @@ THEME_INIT = (
     "if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
 )
 STATUS_ORDER = ("true", "untrue", "interpretive", "not-found", "unchecked")
+SECTIONS = {
+    "concept": ("sections", "heading", "sentences", "{}", "<h2>{0}</h2>{1}"),
+    "glossary": ("entries", "term", "sentences", '<dl class="glossary">{}</dl>', '<dt id="term-{2}">{0}</dt><dd>{1}</dd>'),
+    "qa": ("items", "question", "answer", '<dl class="qa">{}</dl>', "<dt>{0}</dt><dd>{1}</dd>"),
+}
+LISTS = {
+    "steps": ("steps", None, '<ol class="steps">{}</ol>', "<li>{1}</li>", ""),
+    "timeline": ("events", "when", '<ul class="tl">{}</ul>', "<li><time>{0}</time><div>{1}</div></li>", ""),
+    "cause-effect": ("chain", None, '<div class="chain" role="list">{}</div>', '<span class="n" role="listitem">{1}</span>', '<span class="a" aria-hidden="true">&rarr;</span>'),
+    "cheat-sheet": ("cells", "label", '<div class="cheat">{}</div>', "<div><b>{0}</b>{1}</div>", ""),
+}
 
 
 def slug(text):
@@ -404,76 +415,32 @@ def _label(nodes, nid):
 
 def render_body(lesson, ctx):
     layout, b = lesson["layout"], lesson["body"]
+    if layout in SECTIONS:
+        key, head, sentences, wrap, item = SECTIONS[layout]
+        out = []
+        for e in b[key]:
+            ctx.skip_term = e[head].lower()
+            out.append(item.format(esc(e[head]), ctx.paras(e[sentences]), esc(slug(e[head]))))
+        ctx.skip_term = None
+        return wrap.format("".join(out))
+    if layout in LISTS:
+        key, label, wrap, item, between = LISTS[layout]
+        return wrap.format(
+            between.join(
+                item.format(esc(e[label]) if label else "", ctx.sentence(e["sentence"] if label else e))
+                for e in b[key]
+            )
+        )
     match layout:
-        case "concept":
-            return "".join(
-                f"<h2>{esc(s['heading'])}</h2>{ctx.paras(s['sentences'])}"
-                for s in b["sections"]
-            )
-        case "glossary":
-            out = []
-            for e in b["entries"]:
-                ctx.skip_term = e["term"].lower()
-                out.append(
-                    f'<dt id="term-{esc(slug(e["term"]))}">{esc(e["term"])}</dt><dd>{ctx.paras(e["sentences"])}</dd>'
-                )
-            ctx.skip_term = None
-            return f'<dl class="glossary">{"".join(out)}</dl>'
-        case "qa":
-            return (
-                '<dl class="qa">'
-                + "".join(
-                    f"<dt>{esc(i['question'])}</dt><dd>{ctx.paras(i['answer'])}</dd>"
-                    for i in b["items"]
-                )
-                + "</dl>"
-            )
         case "table":
             head = "".join(f'<th scope="col">{esc(c)}</th>' for c in b["columns"])
-            rows = []
-            for r in b["rows"]:
-                cells = r["cells"]
-                first_label = isinstance(cells[0], str)
-                tds = "".join(
-                    _cell(ctx, c, first_label and i == 0) for i, c in enumerate(cells)
-                )
-                rows.append(f"<tr>{tds}</tr>")
-            return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+            rows = "".join(
+                "<tr>" + "".join(_cell(ctx, c, i == 0 and isinstance(c, str)) for i, c in enumerate(r["cells"])) + "</tr>"
+                for r in b["rows"]
+            )
+            return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>'
         case "decision-tree":
             return f'<ul class="tree"><li>{_node(ctx, b["root"])}</li></ul>'
-        case "steps":
-            return (
-                '<ol class="steps">'
-                + "".join(f"<li>{ctx.sentence(s)}</li>" for s in b["steps"])
-                + "</ol>"
-            )
-        case "timeline":
-            return (
-                '<ul class="tl">'
-                + "".join(
-                    f"<li><time>{esc(e['when'])}</time><div>{ctx.sentence(e['sentence'])}</div></li>"
-                    for e in b["events"]
-                )
-                + "</ul>"
-            )
-        case "cause-effect":
-            parts = []
-            for i, s in enumerate(b["chain"]):
-                if i:
-                    parts.append('<span class="a" aria-hidden="true">&rarr;</span>')
-                parts.append(
-                    f'<span class="n" role="listitem">{ctx.sentence(s)}</span>'
-                )
-            return f'<div class="chain" role="list">{"".join(parts)}</div>'
-        case "cheat-sheet":
-            return (
-                '<div class="cheat">'
-                + "".join(
-                    f"<div><b>{esc(c['label'])}</b>{ctx.sentence(c['sentence'])}</div>"
-                    for c in b["cells"]
-                )
-                + "</div>"
-            )
         case "diagram":
             return f'<figure class="diagram">{diagram_svg(b["nodes"], b["edges"], lesson["title"])}<figcaption>{ctx.sentence(b["caption"])}</figcaption></figure>'
         case _:

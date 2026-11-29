@@ -820,6 +820,36 @@ def _():
         assert d.run() == driver.EXIT[driver.FAILED] and "no job kind" in d.state.failure["reason"], d.state.failure
 
 
+@check("routing.old-run-restarts", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        state, clone = tmp / "state", tmp / "clone"
+        subprocess.run(["git", "init", "-q", str(clone)], check=True, capture_output=True)
+        run_yaml = workspace.Layout(state, "t").run_yaml
+        run_yaml.parent.mkdir(parents=True)
+        stub = lambda *a: cli.Services(None, None)
+
+        def resume(phase, **context):
+            old = driver.RunState("r1", "t", "p", mode="learn", phase=phase, context={"site_root": str(clone), **context})
+            run_yaml.write_text(old.to_yaml(), encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.run_main(["resume", "--topic", "t", "--state-root", str(state)], services=stub)
+            return code, out.getvalue()
+
+        for phase in ("write", "render", "gates"):
+            code, said = resume(phase)
+            assert code == 1 and "start --restart" in said, (phase, code, said)
+            assert driver.RunState.from_file(run_yaml).status == driver.RUNNING, phase
+        for phase, context in (("live_check", {}), ("discover", {"format": cli.RUN_FORMAT})):
+            assert "start --restart" not in resume(phase, **context)[1], phase
+        argv = ["start", "--restart", "--site-root", str(clone), "--topic", "t", "--state-root", str(state), "--mode", "learn", "why"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert cli.run_main(argv, services=stub) == driver.EXIT[driver.WAITING]
+        assert driver.RunState.from_file(run_yaml).context["format"] == cli.RUN_FORMAT
+
+
 # ---------------------------------------------------------------- frontmatter (1 old)
 
 

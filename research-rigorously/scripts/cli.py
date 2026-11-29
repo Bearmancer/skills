@@ -97,6 +97,9 @@ def make_publisher(main_root, cfg=None):
     return GitPublisher(main_root, state_root=cfg.state_root if cfg else None)
 
 
+RUN_FORMAT = 2
+
+
 def build_context(
     main_root,
     topic,
@@ -285,6 +288,12 @@ def run_main(
         if previous is None:
             print(f"error: no run for {args.topic} in {layout.run} (run.yaml is missing)")
             return 1
+        if previous.context.get("format") != RUN_FORMAT and previous.phase not in ("publish", "live_check", "done"):
+            print(
+                f"error: the run for {args.topic} was started before the skill's lesson layouts changed and cannot be resumed; "
+                "start it again with `rr.py start --restart` (the sources stay)"
+            )
+            return 1
         main_root = Path(previous.context["site_root"])
         run_id = previous.run_id
         cfg = workspace.Config(
@@ -318,6 +327,7 @@ def run_main(
     handlers = make_handlers(ctx)
     if args.cmd == "start":
         d = driver.Driver.start(run_dir, args.topic, prompt, handlers, args.mode, run_id=run_id)
+        d.state.context["format"] = RUN_FORMAT
         d.state.context["site_root"] = str(main_root)
         d.state.context["site_url"] = cfg.site_url
         if args.kind:
