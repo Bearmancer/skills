@@ -2,7 +2,6 @@ from .. import driver, ledger
 from ..driver import PhaseResult
 from . import discover, ingest, ship, verify, write
 
-
 PHASE_FUNCTIONS = {
     "ingest": ingest.ingest,
     "extract": ingest.extract,
