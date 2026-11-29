@@ -252,6 +252,21 @@ def rotate_once(
         return True
 
 
+def once(run_dir, step, reply, handle):
+    from .driver import PoolExhausted
+
+    seen = run_dir / f"{step}-{fingerprint(repr(reply))}.handled"
+    if seen.exists():
+        return seen.read_text(encoding="utf-8").split()
+    try:
+        decisions = handle()
+    except PoolExhausted:
+        seen.write_text(RETRY, encoding="utf-8")
+        raise
+    seen.write_text(" ".join(decisions), encoding="utf-8")
+    return decisions
+
+
 def _utcnow():
     return datetime.now(UTC)
 
