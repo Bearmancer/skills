@@ -359,7 +359,7 @@ servers:
     pool: brightdata
     wired: true
     keyed: true
-    auth: "BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker`"
+    auth: "BRIGHTDATA_API_KEY plus a SERP zone for search and a Web Unlocker zone for scrape: pass --zone or `brightdata config set default_zone_serp cli_serp` and `default_zone_unlocker cli_unlocker`"
     key: {
       env: BRIGHTDATA_API_KEY,
       pattern: "^(?P<acct>[A-Z0-9]+)_BRIGHTDATA_API_KEY$",
@@ -374,7 +374,7 @@ servers:
         paradigm: keyword,
         ladder: discovery,
         cost: med,
-        routes: { mcp: [search_engine], cli: ["brightdata search <q> --json"] },
+        routes: { mcp: [search_engine], cli: ["brightdata search <q> --zone cli_serp --json"] },
       }
       scrape: {
         paradigm: browser-unlocker,

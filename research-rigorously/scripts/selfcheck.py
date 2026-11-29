@@ -2020,6 +2020,12 @@ def _():
     assert "- arxiv.search (cost low, include_domains arxiv.org)" in payload, payload
 
 
+@check("routing.brightdata-search-zone", "new")
+def _():
+    cli = registry.surfaces(registry.load())["brightdata.search"].routes["cli"]
+    assert cli and all("--zone " in line for line in cli), cli
+
+
 @check("routing.no-browserbase", "new")
 def _():
     assert not (SKILL / "scripts" / "post" / "browserbase_agent_run.py").exists()
