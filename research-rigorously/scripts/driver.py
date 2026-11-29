@@ -197,89 +197,54 @@ class Driver:
     def _wait(self, phase, exc):
         st = self.state
         st.status = WAITING
-        asks = [str(a) for a in exc.asks]
         # group fresh-subagent asks into batch files
         batches_dir = self.run_dir / "batches"
         batches_dir.mkdir(parents=True, exist_ok=True)
         # parse ask heads
         grouped = {}
-        order = []
-        for a in asks:
+        for a in exc.asks:
             p = Path(a)
-            role = "default"
-            step = ""
-            fresh = False
             try:
                 head = p.read_text(encoding="utf-8").split("---", 1)[0]
-                for line in head.splitlines():
-                    if line.startswith("role:"):
-                        role = line.split(":", 1)[1].strip()
-                    elif line.startswith("step:"):
-                        step = line.split(":", 1)[1].strip()
-                    elif line.startswith("fresh subagent:"):
-                        fresh = "yes" in line
             except (OSError, ValueError) as err:
                 print(f"warning: unreadable ask head {p}: {err}", file=sys.stderr)
                 continue
-            if not fresh:
-                continue
-            grouped.setdefault(role, []).append((step, a, p))
-            if role not in order:
-                order.append(role)
-        # caps
+            fields = dict(line.split(":", 1) for line in head.splitlines() if ":" in line)
+            if "yes" in fields.get("fresh subagent", ""):
+                role = fields.get("role", "default").strip()
+                grouped.setdefault(role, []).append((fields.get("step", "").strip(), a, p))
         caps = {"extractor": 6, "verifier": 10, "media": 1}
         batch_lines = []
-        for role in order:
-            items = sorted(grouped[role], key=lambda x: x[0])
-            cap = caps.get(role, 6)
-            # balanced split
-            n = len(items)
-            k = max(1, -(-n // cap))  # ceil
-            # size budget ~120k chars
-            # split into k balanced batches, but also split oversized
-            batches = [[] for _ in range(k)]
-            for i, it in enumerate(items):
-                batches[i % k].append(it)
-            for bi, batch in enumerate(batches):
-                if not batch:
-                    continue
-                # size budget check
-                total = sum(p.stat().st_size if p.exists() else 0 for _, _, p in batch)
-                if total > 120000 and len(batch) > 1:
-                    # split each oversized into own
-                    for it in batch:
-                        _write_batch(batches_dir, role, [it], batch_lines)
-                else:
-                    _write_batch(batches_dir, role, batch, batch_lines)
+        for role, found in grouped.items():
+            items = sorted(found, key=lambda x: x[0])
+            count = -(-len(items) // caps.get(role, 6))  # ceil
+            # split into balanced batches, but also split oversized (size budget ~120k chars)
+            for batch in (items[i::count] for i in range(count)):
+                oversized = len(batch) > 1 and sum(p.stat().st_size for _, _, p in batch if p.exists()) > 120000
+                for group in [[it] for it in batch] if oversized else [batch]:
+                    batch_lines.append(_write_batch(batches_dir, role, group))
         # A checking ask lives only in its batch file; the flat list stays non-checking.
         batched = {a for items in grouped.values() for _, a, _ in items}
-        loose = [a for a in asks if a not in batched]
         (self.run_dir / "ASKS.md").write_text(
             f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n"
-            f"- Progress: {self._progress(asks)}\n\n"
+            f"- Progress: {self._progress(exc.asks)}\n\n"
             "Answer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed "
             "here: it appears only in its batch file under `## batches`, one fresh subagent per batch file "
             "that sees only that batch.\n\n"
-            + "".join(f"- {a}\n" for a in loose)
+            + "".join(f"- {a}\n" for a in exc.asks if a not in batched)
             + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
             encoding="utf-8",
         )
 
     def _progress(self, asks):
         budget = self.state.context.get("budget") or {}
-        agents_dir = Path(asks[0]).parent if asks else None
-        ask_count = len(list(agents_dir.glob("*.ask.md"))) if agents_dir else 0
+        ask_count = len(list(Path(asks[0]).parent.glob("*.ask.md"))) if asks else 0
+        path = self.run_dir / "claims.yaml"
+        data = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None) or {}
         return (
-            f"claims {self._claims_count()}/{budget.get('max_claims', 'default')}"
+            f"claims {len(data.get('claims') or [])}/{budget.get('max_claims', 'default')}"
             f" · asks {ask_count}/{budget.get('max_asks', 'default')}"
         )
-
-    def _claims_count(self):
-        path = self.run_dir / "claims.yaml"
-        if not path.exists():
-            return 0
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        return len(data.get("claims") or [])
 
     def _pending_asks(self):
         pending = []
@@ -429,22 +394,16 @@ def waiting(results):
     return NeedsAgent(dict.fromkeys(asks)) if asks else None
 
 
-def _write_batch(batches_dir, role, batch, batch_lines):
-    import hashlib
-
+def _write_batch(batches_dir, role, batch):
     names = "".join(f"{s}|{a}" for s, a, _ in batch)
-    h = hashlib.sha256(names.encode()).hexdigest()[:8]
-    path = batches_dir / f"{role}-{h}.batch.md"
+    path = batches_dir / f"{role}-{hashlib.sha256(names.encode()).hexdigest()[:8]}.batch.md"
     lines = [f"# Batch {role} ({len(batch)} asks)\n"]
-    for step, ask, pp in batch:
-        reply = str(ask).replace(".ask.md", ".reply.md")
-        lines.append(f"- ask: {ask}")
-        lines.append(f"  reply: {reply}")
+    lines += [f"- ask: {ask}\n  reply: {ask.replace('.ask.md', '.reply.md')}" for _, ask, _ in batch]
     lines.append(
         "\nWorker procedure: read each source before answering; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead."
     )
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    batch_lines.append(str(path))
+    return str(path)
 
 
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
