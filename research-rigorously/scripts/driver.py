@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from .agents import Unanswerable, unanswerable
+
 _WRITTEN = ("ingest", "discover", "verify", "write", "conformance", "layout", "render", "gates", "publish", "live_check")
 _CARDS = ("ingest", "extract", "verify", "render", "gates", "publish", "live_check")
 JOBS = {
@@ -131,27 +133,23 @@ class Driver:
     @classmethod
     def resume(cls, run_dir, handlers, clock=now):
         state = RunState.from_file(run_dir / "run.yaml")
-        if state.status == DONE:
-            return cls(run_dir, state, handlers, clock)
-        state.status, state.needs_user, state.failure = RUNNING, None, None
-        (run_dir / "NEEDS_YOU.md").unlink(missing_ok=True)
-        (run_dir / "ASKS.md").unlink(missing_ok=True)
         d = cls(run_dir, state, handlers, clock)
-        d.save()
+        if state.status != DONE:
+            state.status, state.needs_user, state.failure = RUNNING, None, None
+            for name in ("NEEDS_YOU.md", "ASKS.md"):
+                (run_dir / name).unlink(missing_ok=True)
+            d.save()
         return d
 
-    def save(self):
-        (self.run_dir / "run.yaml").write_text(self.state.to_yaml(), encoding="utf-8")
+    def save(self, state=None):
+        (self.run_dir / "run.yaml").write_text((state or self.state).to_yaml(), encoding="utf-8")
 
     def save_finished(self):
         done = copy.copy(self.state)
-        done.status = DONE
-        done.phase = "done"
-        done.needs_user = None
-        done.failure = None
+        done.status, done.phase, done.needs_user, done.failure = DONE, "done", None, None
         if done.mode == "verify":
             done.prompt = f"[verify input withheld, sha256 {hashlib.sha256(done.prompt.encode()).hexdigest()[:12]}]"
-        (self.run_dir / "run.yaml").write_text(done.to_yaml(), encoding="utf-8")
+        self.save(done)
 
     def phases(self):
         return JOBS[self.state.mode]["phases"]
@@ -190,7 +188,6 @@ class Driver:
             else:
                 st.phase = phases[idx + 1]
             self.save()
-        self.save()
         self.write_record()
         return EXIT[st.status]
 
@@ -246,14 +243,6 @@ class Driver:
             f" · asks {ask_count}/{budget.get('max_asks', 'default')}"
         )
 
-    def _pending_asks(self):
-        pending = []
-        for ask in sorted(self.run_dir.glob("*.ask.md")):
-            reply = ask.with_name(ask.name.replace(".ask.md", ".reply.md"))
-            if not reply.exists():
-                pending.append(str(ask))
-        return pending
-
     def _suspend(self, phase, exc):
         st = self.state
         st.status = SUSPENDED
@@ -266,8 +255,7 @@ class Driver:
             "State is saved; settled claims are kept.\n"
         )
         # Resume deletes ASKS.md, so asks raised before the suspension are listed here.
-        pending = self._pending_asks()
-        if pending:
+        if pending := _unanswered(self.run_dir.glob("*.ask.md")):
             text += "\n## Pending asks\n\n" + "".join(f"{a}\n" for a in pending)
         (self.run_dir / "NEEDS_YOU.md").write_text(text, encoding="utf-8")
 
@@ -313,8 +301,8 @@ class TaskResult:
 def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=5):
     results = {}
     queue = list(tasks)
-    tries = {k: 0 for k in tasks}
-    rl_tries = {k: 0 for k in tasks}
+    tries = dict.fromkeys(tasks, 0)
+    rl_tries = dict.fromkeys(tasks, 0)
     timed_out = {}
     while queue:
         batch, queue = queue[:size], queue[size:]
@@ -325,11 +313,8 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
             if orig is None:
                 live.append(key)
             elif not orig.done():
-                results[key] = TaskResult(
-                    False,
-                    error=f"timeout after {timeout}s (original still running, not re-run)",
-                    attempts=tries[key],
-                )
+                error = f"timeout after {timeout}s (original still running, not re-run)"
+                results[key] = TaskResult(False, error=error, attempts=tries[key])
             elif orig.exception() is None:
                 results[key] = TaskResult(True, orig.result(), attempts=tries[key])
             else:
@@ -369,11 +354,8 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
                     timed_out[key] = fut
                     queue.append(key)
                 else:
-                    results[key] = TaskResult(
-                        False,
-                        error=f"timeout after {timeout}s (still running)",
-                        attempts=tries[key],
-                    )
+                    error = f"timeout after {timeout}s (still running)"
+                    results[key] = TaskResult(False, error=error, attempts=tries[key])
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         if halve:
@@ -412,6 +394,10 @@ def _gathering_asks(directory):
     return [p for p in directory.glob("*.ask.md") if p.name.startswith(GATHERING_STEPS)]
 
 
+def _unanswered(asks):
+    return [str(p) for p in sorted(asks) if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
+
+
 class HandRunner:
     """Hands every AI step to the agent that loaded the skill; the skill never calls a model.
 
@@ -440,8 +426,6 @@ class HandRunner:
 
     @staticmethod
     def _answered(path):
-        from .agents import Unanswerable, unanswerable
-
         text = path.read_text(encoding="utf-8")
         reason = unanswerable(text)
         if reason is not None:
@@ -453,27 +437,18 @@ class HandRunner:
         digest = hashlib.sha256("\0".join([role, prompt, *files]).encode("utf-8")).hexdigest()[:10]
         name = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', step) or 'step'}-{digest}"
         reply = self.dir / f"{name}.reply.md"
-        if reply.exists():
-            return self._answered(reply)
         # The digest covers role, prompt and files, so an identical ask under a
         # different step name reuses this reply instead of asking twice (ADR 0037).
-        twins = sorted(self.dir.glob(f"*-{digest}.reply.md"))
-        if twins:
-            return self._answered(twins[0])
+        if replies := [reply] if reply.exists() else sorted(self.dir.glob(f"*-{digest}.reply.md")):
+            return self._answered(replies[0])
         ask = self.dir / f"{name}.ask.md"
         if not ask.exists():
             # Same content already asked under another step name: wait for that ask.
-            twins = sorted(self.dir.glob(f"*-{digest}.ask.md"))
-            if twins:
-                raise NeedsAgent([twins[0]])
+            if twins := sorted(self.dir.glob(f"*-{digest}.ask.md")):
+                raise NeedsAgent(twins[:1])
             existing = self._ask_count()
             if self.max_asks is not None and existing >= self.max_asks:
-                pending = [
-                    str(p)
-                    for p in sorted(_gathering_asks(self.dir))
-                    if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()
-                ]
-                if pending:
+                if pending := _unanswered(_gathering_asks(self.dir)):
                     # Use the answers already asked for before declaring the budget spent.
                     raise NeedsAgent(pending)
                 raise AskBudgetExhausted(existing, self.max_asks)
