@@ -353,7 +353,7 @@ def recheck_refusal(ctx, url, text):
 
 
 def recheck_url(ctx, url):
-    """A blocked cited URL's second chance: every non-MCP route, then one MCP ask.
+    """A blocked cited URL's second chance: the non-MCP ladder, then one MCP ask.
 
     Returns (ok, routes) where routes records what was tried.
     """

@@ -72,7 +72,7 @@ Audit every URL emitted to the user or written to a file: citations, links, issu
 1. Run `uv run <skill dir>/rr.py urlaudit <url>...` or `-f <file>`. Only a final `200 OK` passes (exit 0).
 2. `BLOCKED` or `JS?`: re-check through the fast-path chain; the page must load and hold the cited claim.
 3. `BROKEN` (4xx, 5xx, soft 404, deep link redirected to root): find the correct URL and re-audit; else drop the link and mark `[link unverified]`.
-4. Keep the audit log internal and URL tables out of the answer. On failure, flag or drop the unverifiable claim. The publish gate runs the same audit; a blocked or failed cited URL is rechecked through every non-MCP fetch route in registry order, then by one gate ask naming every MCP fetch tool, and only then fails and is appended to `<state>/link-failures.jsonl`.
+4. Keep the audit log internal and URL tables out of the answer. On failure, flag or drop the unverifiable claim. The publish gate runs the same audit; a blocked or failed cited URL is rechecked through the non-MCP fetch ladder, then by one gate ask naming every MCP fetch tool; only a page matching the one read earlier, with its quoted words, passes (ADR 0042). Otherwise the gate fails and the URL is appended to `<state>/link-failures.jsonl`.
 
 ## Key rotation: single home
 
