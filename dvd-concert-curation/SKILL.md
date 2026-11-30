@@ -101,7 +101,16 @@ The PowerShell pipeline below remains the prior art until its retirement (EPIC 1
    changes, and every folder exit 0. Investigate anything else from the runlog
    (`runlog.json` is JSONL — one JSON object per line) before reporting done.
 
-5. **Close out** — record the decisions in the owning module's LEDGER (media work is
+5. **Name check** — no disc or batch is reported done while any kept, held or staged MKV
+   has a MakeMKV default name or a title that differs from its filename:
+   ```powershell
+   uv run scripts/namecheck.py <folder> [<folder> ...]
+   ```
+   Pass every folder that holds the disc's files, including extras, rip staging and
+   temporary work folders. Unidentified clips get a name describing what is visible.
+   *Done when*: exit 0.
+
+6. **Close out** — record the decisions in the owning module's LEDGER (media work is
    LEDGER-only on this host), deliver the per-folder summary, and purge the work
    directory, spec and tasks scaffolding per the owner's purge rule. Ask keep-or-delete
    for anything ambiguous.
