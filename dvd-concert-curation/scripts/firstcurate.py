@@ -4,11 +4,13 @@ approved manifest and merge A merges per-movement rips; a disc folder holding on
 whole-title rips (`A1_t00.mkv`, `title NN.mkv`, `<VolID>_tNN.mkv`) plus tags.json has
 no other path. Uses the same mechanics as the base seam's strategy-B cuts (keyframe-
 snapped stream-copy ranges, chapter/title metadata, the six checks adapted) and the
-same contract: nothing deletes until a folder passes; sources never touched; stop
-don't repair. Videos are stream-copied, so cuts land on keyframes just before the
+same contract: nothing deletes until a folder passes; stop, don't repair. A passing
+folder deletes each whole-title source in the same run, once every source chapter and
+every second of it (2 s slack) lies in a verified output; otherwise the source stays and
+the run exits 1. Videos are stream-copied, so cuts land on keyframes just before the
 chapter mark (at most one GOP, ~0.5 s).
 
-Usage: uv run --quiet scripts/firstcurate.py <manifest.json>
+Usage: uv run scripts/firstcurate.py <manifest.json>
 Manifest shape:
 {
   "folder": "<abs path>",
@@ -28,10 +30,12 @@ are re-verified, never overwritten. Exit 0 = folder passed; exit 1 = first failu
 stopped the folder. Per-folder lock: one lane per folder.
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -112,6 +116,30 @@ def cut_one(folder, o, c):
             "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
 
 
+def error_key(line):
+    return re.sub(r"\d+", "#", re.sub(r"(?<=@ )[0-9a-fA-Fx]+", "", line)).strip()
+
+
+def decode_errors(source_args):
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", *source_args,
+                        "-map", "0:v", "-map", "0:a", "-f", "null", "-"], capture_output=True)
+    lines = r.stderr.decode("utf-8", "replace").splitlines()
+    return r.returncode, Counter(error_key(x) for x in lines if x.strip())
+
+
+def gaps(spans, seconds, chapter_count, mapped, slack=2.0):
+    missing = sorted(set(range(1, chapter_count + 1)) - set(mapped))
+    found = [f"chapters not in any output: {missing}"] if missing else []
+    if not chapter_count:
+        found.append("source has no chapters to match")
+    reached = 0.0
+    for start, end in [*sorted(spans), (seconds, seconds)]:
+        if start - reached > slack:
+            found.append(f"{reached:.1f}-{start:.1f} s not in any output")
+        reached = max(reached, end)
+    return found
+
+
 def checks(folder, o, c):
     out_path = folder / o["name"]
     src = folder / o["source"]
@@ -123,8 +151,9 @@ def checks(folder, o, c):
     tol = max(2.0, 0.05 * c["rangeSec"])
     out_bytes = out_path.stat().st_size
     size_pct = (out_bytes - c["expectedBytes"]) / c["expectedBytes"] * 100
-    dec_code, dec_text = C.run(["ffmpeg", "-v", "error", "-xerror", "-i", out_path,
-                                "-map", "0:v", "-map", "0:a", "-f", "null", "-"])
+    cut_exit, cut_errors = decode_errors(["-i", out_path])
+    src_exit, src_errors = decode_errors(["-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-i", src])
+    added = dict(cut_errors - src_errors)
     _, jt = C.run_out(["mkvmerge", "-J", out_path])
     segment = json.loads(jt)["container"]["properties"].get("title")
     gtitle = C.global_title(out_path)
@@ -138,7 +167,9 @@ def checks(folder, o, c):
         "size": {"truth": f"range video packets + {c['audioTruth']}", "expectedBytes": c["expectedBytes"],
                  "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0,
                  "pass": abs(size_pct) <= 2.0},
-        "decode": {"exit": dec_code, "messages": dec_text.splitlines()[:20], "pass": dec_code == 0},
+        "decode": {"cutExit": cut_exit, "sourceExit": src_exit, "cutErrors": cut_errors.total(),
+                   "sourceErrors": src_errors.total(), "addedErrors": added,
+                   "pass": cut_exit in (0, src_exit) and not added},
         "title": {"expected": o["title"], "segment": segment, "global": gtitle, "stem": out_path.stem,
                   "pass": segment == gtitle == out_path.stem == o["title"]},
     }
@@ -165,6 +196,7 @@ def main():
         raise SystemExit(f"another lane holds {lock.name}; never run two writers on one folder")
     try:
         atoms_cache, pkts_cache, header_cache, allp_cache = {}, {}, {}, {}
+        spans, mapped = {}, {}
         for o in m["outputs"]:
             src = folder / o["source"]
             if src not in atoms_cache:
@@ -182,6 +214,8 @@ def main():
                 else:
                     row.update(cut_one(folder, o, c))
                 row["checks"], row["pass"] = checks(folder, o, c)
+                spans.setdefault(src, []).append((c["cutStart"], c["nominalEnd"]))
+                mapped.setdefault(src, []).extend(o["chapters"])
                 for k, v in row["checks"].items():
                     print(f"    {k}: {'PASS' if v['pass'] else 'FAIL'}  "
                           + json.dumps({x: y for x, y in v.items() if x not in ('pass', 'messages', 'expected', 'actual')},
@@ -204,10 +238,22 @@ def main():
             print(f"    clip deleted after verify: {clip} ({sz} B)")
         for mv in m.get("moves", []):
             a, b = folder / mv[0], folder / mv[1]
+            if not a.exists() and b.exists():
+                continue
             C.write_title(a, Path(mv[1]).stem, WORK)
             shutil.move(str(a), str(b))
             log({"rowType": "moved", "folder": str(folder), "from": mv[0], "to": mv[1]})
             print(f"    moved: {mv[0]} -> {mv[1]}")
+        unproven = {s.name: g for s in spans
+                    if (g := gaps(spans[s], header_cache[s]["seconds"], len(atoms_cache[s]), mapped[s]))}
+        if unproven:
+            log({"rowType": "source-kept", "folder": str(folder), "unproven": unproven})
+            sys.exit(1)
+        for src in spans:
+            sz = src.stat().st_size
+            src.unlink()
+            log({"rowType": "source-deleted", "folder": str(folder), "source": src.name, "bytes": sz})
+            print(f"    whole-title source deleted: {src.name} ({sz} B)")
         if m.get("folderRename"):
             new = folder.parent / m["folderRename"]
             shutil.move(str(folder), str(new))

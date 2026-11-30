@@ -115,10 +115,15 @@ ArgumentList, or strip the BOM (`TrimStart([char]0xFEFF)`) and parse with
 
 ## Delete-after-verify
 
-Only manifest-listed movement sources delete, only after every output in the folder
-passes, only in merge mode without -NoDelete. Whole-title rips (`title NN.mkv`) are
-snapshotted (name/length/mtime) before and after every run and must be unchanged.
-The census proves the end state on disk — never trust exit codes or logs alone.
+Movement sources delete only when listed in the manifest, after every output in the folder
+passes, in merge mode without -NoDelete. During a merge or strategy-B run, whole-title rips
+are snapshotted (name/length/mtime) and must be unchanged.
+
+Whole-disc files delete only through `firstcurate.py`, in the run that verified their
+outputs. Per source, every chapter number is in some output's `chapters` and the cut
+ranges leave no hole over 2 s from start to end. Otherwise the runlog gets a `source-kept`
+row naming what is unproven and the run exits 1. A source with no chapters is never
+proven. The census proves the end state on disk.
 
 ## Whole-title first curation (firstcurate.py)
 
@@ -137,10 +142,12 @@ equal), duration (video-stream packets vs the chapter range, 5% or 2 s), codecs 
 equals source), size (the source's own packet sizes for every stream inside the cut
 range, within 2% — per-stream bit-rate math fails on mixed tracks, so the truth is the
 packet index, not a rate), decode
-(`-xerror`), title (name == segment title == global TITLE). Cuts are stream-copied, so
+(the cut and the same section of its source are both decoded; pass only when the cut adds
+no error message beyond the source's, after masking numbers and decoder addresses, and its
+exit status is 0 or the source's), title (name == segment title == global TITLE). Cuts are stream-copied, so
 they land on the keyframe at or before each chapter mark (at most one GOP, ~0.5 s early).
 
 Contract identical to the base seam: existing outputs are re-verified, never
-overwritten, first failure stops the folder, sources and locked folders untouched,
+overwritten, first failure stops the folder, locked folders untouched, sources kept until proven,
 one lane per folder (`.firstcurate.lock`), runlog beside the manifest as
 `firstcurate-runlog.jsonl`.

@@ -1,4 +1,5 @@
-"""List MKVs that keep a MakeMKV default name or whose titles differ from the filename.
+"""List MKVs that keep a MakeMKV default name, whose titles differ from the filename, or
+that repeat what two or more sibling files already hold (a whole-disc file under any name).
 
 uv run scripts/namecheck.py <folder> [<folder> ...]
 
@@ -9,7 +10,7 @@ import re
 import sys
 from pathlib import Path
 
-from curate import global_title, run
+from curate import global_title, probe_header, run, title_atoms
 
 DEFAULT_RX = re.compile(r"(?i)^(?:title[ _]?t?\d+|.+_t\d{1,3})$")
 
@@ -28,9 +29,46 @@ def reason(path, read):
         return f"unreadable: {e}"
 
 
-def census(roots, read=titles):
-    files = (p for root in roots for p in sorted(root.rglob("*")) if p.suffix.lower() == ".mkv" and p.is_file())
-    return [(p, why) for p in files if (why := reason(p, read))]
+def chapter_lengths(path):
+    starts = [a["start"] for a in title_atoms(path)]
+    ends = [*starts[1:], probe_header(path)["seconds"]]
+    return [e - s for s, e in zip(starts or [0.0], ends)]
+
+
+def repeats(folder, slack=2.0):
+    whole = set()
+    for name, own in folder.items():
+        used, held = set(), 0
+        for other, part in folder.items():
+            if other == name or not 0 < len(part) < len(own):
+                continue
+            for i in range(len(own) - len(part) + 1):
+                run_ = set(range(i, i + len(part)))
+                if not run_ & used and all(abs(own[i + k] - v) <= slack for k, v in enumerate(part)):
+                    used |= run_
+                    held += 1
+                    break
+        if len(own) > 2 and held > 1 and sum(own[i] for i in used) >= 0.6 * sum(own):
+            whole.add(name)
+    return whole
+
+
+def census(roots, read=titles, lengths=chapter_lengths):
+    folders = {}
+    for p in (p for root in roots for p in sorted(root.rglob("*")) if p.suffix.lower() == ".mkv" and p.is_file()):
+        folders.setdefault(p.parent, []).append(p)
+    found = []
+    for files in folders.values():
+        sizes = {}
+        for p in files:
+            if why := reason(p, read):
+                found.append((p, why))
+            try:
+                sizes[p] = lengths(p)
+            except Exception as e:
+                found.append((p, f"unreadable chapters: {e}"))
+        found += [(p, "repeats sibling files (whole disc)") for p in sorted(repeats(sizes))]
+    return found
 
 
 def main(argv):

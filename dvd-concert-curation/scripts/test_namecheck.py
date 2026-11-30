@@ -30,18 +30,18 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / f"{stem}.MKV").touch()
     (root / "A1_t00.txt").touch()
 
-    found = dict(census([root], lambda p: (p.stem, p.stem)))
+    found = dict(census([root], lambda p: (p.stem, p.stem), lambda _: []))
     expect("every default name found, nothing else", sorted(p.stem for p in found) == sorted(DEFAULTS))
     expect("default reason", set(found.values()) == {"default name"})
 
     for label, titles in {"no segment": (None, "x"), "no global": ("x", None), "disc label": ("MAHLER5", None)}.items():
-        got = census([root], lambda p, t=titles: tuple(p.stem if v == "x" else v for v in t))
+        got = census([root], lambda p, t=titles: tuple(p.stem if v == "x" else v for v in t), lambda _: [])
         expect(f"{label} flags every kept file", sum(why == "title differs from filename" for _, why in got) == len(KEPT))
 
     def broken(_):
         raise OSError("unreadable")
 
-    expect("unreadable file is a finding", sum(why.startswith("unreadable") for _, why in census([root], broken)) == len(KEPT))
+    expect("unreadable file is a finding", sum(why.startswith("unreadable") for _, why in census([root], broken, lambda _: [])) == len(KEPT))
     expect("offender folder exits 1", main([str(root)]) == 1)
     expect("missing root exits 2", main([str(root / "nope")]) == 2)
     empty = root / "empty"

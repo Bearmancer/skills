@@ -1,9 +1,9 @@
 """Curate a concert disc folder into one verified MKV per work.
 
-uv run --quiet curate.py plan   <folder> [--out manifest.json] [--dest DIR] [--research overrides.json]
-uv run --quiet curate.py plan   <folder> --strategy b --manifest approved-A.json [--research overrides.json] --out B.json
-uv run --quiet curate.py merge  <folder> --manifest approved.json --out-dir DIR --approved-by "<owner ruling>"
-uv run --quiet curate.py verify <folder> --manifest approved.json --out-dir DIR
+uv run curate.py plan   <folder> [--out manifest.json] [--dest DIR] [--research overrides.json]
+uv run curate.py plan   <folder> --strategy b --manifest approved-A.json [--research overrides.json] --out B.json
+uv run curate.py merge  <folder> --manifest approved.json --out-dir DIR --approved-by "<owner ruling>"
+uv run curate.py verify <folder> --manifest approved.json --out-dir DIR
 
 Strategy A appends per-movement rips; strategy B cuts ranges out of kept whole-title
 rips. Shape is auto-detected; --strategy a|b overrides. The workflow, strategy-B proof
@@ -456,7 +456,7 @@ def title_atoms(path):
     if code >= 2:
         raise RuntimeError(f"mkvextract chapters exit {code} on {path}")
     atoms = []
-    for a in ET.fromstring(xml).iter("ChapterAtom"):
+    for a in ET.fromstring(xml).iter("ChapterAtom") if xml.strip() else []:
         st = a.find("ChapterTimeStart")
         if st is None:
             continue
