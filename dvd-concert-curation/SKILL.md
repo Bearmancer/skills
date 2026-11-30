@@ -72,13 +72,14 @@ becomes its own named output first.
    unproven; fix the manifest or ask the owner.
 
 4. **Name and leftover check.** Run on every folder holding the disc's files, including
-   extras, staging and temporary work folders:
+   the source disc folder, extras, staging and temporary work folders:
    ```
    uv run scripts/namecheck.py <folder> [<folder> ...]
    ```
-   It flags default names, titles that differ from filenames, and files whose chapters
-   repeat two or more siblings. Repeat detection needs chapters, so in a folder with
-   fewer than three videos also compare running times by hand.
+   It flags default names, titles that differ from filenames, files whose chapters
+   repeat two or more siblings, and `VIDEO_TS` folders left behind. Repeat detection
+   needs chapters, so in a folder with fewer than three videos also compare running
+   times by hand.
    *Done when* it exits 0.
 
 5. **Close out.** Record decisions in the owning LEDGER and report per folder. Purge the

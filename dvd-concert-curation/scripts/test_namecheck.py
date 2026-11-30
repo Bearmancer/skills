@@ -48,5 +48,13 @@ with tempfile.TemporaryDirectory() as tmp:
     empty.mkdir()
     expect("clean folder exits 0", main([str(empty)]) == 0)
 
+with tempfile.TemporaryDirectory() as tmp:
+    disc = Path(tmp) / "Madrid" / "VIDEO_TS"
+    disc.mkdir(parents=True)
+    leftover = [(disc, "disc structure left")]
+    expect("disc structure under a root is a finding", census([Path(tmp)]) == leftover)
+    expect("disc structure given as the root is a finding", census([disc]) == leftover)
+    expect("leftover disc structure exits 1", main([tmp]) == 1)
+
 print("FAIL: " + "; ".join(fails) if fails else "PASS")
 sys.exit(bool(fails))

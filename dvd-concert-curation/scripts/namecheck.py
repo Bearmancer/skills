@@ -1,5 +1,6 @@
 """List MKVs that keep a MakeMKV default name, whose titles differ from the filename, or
-that repeat what two or more sibling files already hold (a whole-disc file under any name).
+that repeat what two or more sibling files already hold (a whole-disc file under any name),
+and VIDEO_TS folders left behind.
 
 uv run scripts/namecheck.py <folder> [<folder> ...]
 
@@ -57,7 +58,8 @@ def census(roots, read=titles, lengths=chapter_lengths):
     folders = {}
     for p in (p for root in roots for p in sorted(root.rglob("*")) if p.suffix.lower() == ".mkv" and p.is_file()):
         folders.setdefault(p.parent, []).append(p)
-    found = []
+    found = [(p, "disc structure left") for root in roots for p in (root, *root.rglob("*"))
+             if p.name.upper() == "VIDEO_TS" and p.is_dir()]
     for files in folders.values():
         sizes = {}
         for p in files:
