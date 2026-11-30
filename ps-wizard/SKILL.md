@@ -52,7 +52,7 @@ Never read the module into context; `Get-Help <function> -Full` when a detail is
 1. Scope: read the machine first (installed programs, registry, env vars, configs, tasks). Show the owner the ordered stages and each captured value's sink and secrecy; confirm before writing.
 2. Map each stage's journey: exact URL, exact action, where the value lands. Never invent UI steps; check docs or ask.
 3. Fill the skeleton. One backup of exactly the sinks written. Register every install right after it. A failed goal check does not uninstall; only a thrown error does.
-4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>` — fix every FAIL. Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
+4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>` — fix every FAIL. Then `pwsh -File scripts/test-launch.ps1` — smoke: it launches a generated wizard through the .ps1 open verb, types a synthetic secret at the hidden prompt, and asserts completion plus the #348 no-trace checks (value absent from `wizard.log`, `transcript.log`, PSReadLine history; present only in the sink). Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
 
 Judgement rules the verifier cannot check:
 
