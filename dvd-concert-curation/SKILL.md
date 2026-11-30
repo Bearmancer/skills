@@ -24,6 +24,8 @@ metadata record beside every folder.
 - **Name early.** Every MKV, staged rips and unidentified clips included, gets a
   descriptive name as soon as it is ripped or sorted: filename == segment title == global
   TITLE. Describe what is visible rather than guessing a work, performer or date.
+- **Census recursively.** Every count of discs or files recurses to `VIDEO_TS` folders
+  and MKVs; a top-level listing is never evidence.
 - **Library only.** Finished files and rips awaiting a split live in the library, not
   only in a temporary or staging folder.
 - **tags.json first.** The folder's `tags.json` supersedes filename parsing and web
