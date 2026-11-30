@@ -1,6 +1,6 @@
 ---
 name: language
-description: Synonyms, etymology and word origins, whether two words are related, archaic or anachronistic terms, and formal alternatives for words or verbal phrases/idioms. Use whenever the user asks for synonyms, "another word for", "terms for X", word origins, "where does X come from", "is X related to Y", "X == Y?", fancier/formal/older words, or a better way to say a phrase, even if they never say "thesaurus" or "etymology", and even when you think you know the answer, because popular word origins are often wrong. When nothing is specified, presume synonyms. Returns 20 terms in chronological order with etymologies as lineages, from fetched sources. Also use for literary attestation, meaning a published passage, quotation or example from a book that uses a word.
+description: Synonyms, etymology and word origins, whether two words are related, archaic or anachronistic terms, and formal alternatives for words or verbal phrases/idioms. Use whenever the user asks for synonyms, "another word for", "terms for X", word origins, "where does X come from", "is X related to Y", "X == Y?", fancier/formal/older words, or a better way to say a phrase, even if they never say "thesaurus" or "etymology", and even when you think you know the answer, because popular word origins are often wrong. When nothing is specified, presume synonyms. Fetches dated etymologies for ~40 candidate terms per run; you pick the 20 and order them as lineages. Also use for literary attestation, meaning a published passage, quotation or example from a book that uses a word.
 ---
 
 # Language
@@ -10,9 +10,11 @@ uv run "$HOME/.agents/skills/language/scripts/language.py" "<word or phrase>"
 uv run "$HOME/.agents/skills/language/scripts/language.py" "<word>, <word>, ..."
 ```
 
-One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). With `EXA_API_KEY`, each line is the opening of the Etymonline page (all parts of speech run together), or "no Etymonline entry" when the site has no page. Without `EXA_API_KEY`, the output starts `Source: Wiktionary` and each line is that page's English etymology prose, which seldom dates first use. `READ FAILED (<tag>)`, `DATAMUSE FAILED` and `EXA FAILED` are failures, not missing entries: the script exits 1; report what was not read and never call it "no entry". Needs `httpx` (`uv pip install httpx`); `EXA_API_KEY` is optional; never print the key.
+Run the command bare: the output is already capped at ~41 lines, and piping it through `tail`/`grep` is guard-blocked.
 
-You do the judging: pick the 20 that fit the sense and part of speech asked, order them oldest first by first attestation (archaic words come first), write each etymology as a lineage, and say two words are related only when both entries show the shared root. Take nothing from memory; for a missing entry read Wiktionary and name it.
+One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). With `EXA_API_KEY`, each line is the opening of the Etymonline page (all parts of speech run together); a word Etymonline does not serve falls back to Wiktionary and its line is prefixed `WIKTIONARY:`, and "no Etymonline entry" means the site has no page. Fetched lines are cached per word in `~/.cache/language-etym.json` — only uncached words are fetched, in chunks of 10 with one retry; delete the file to force a refetch. Without `EXA_API_KEY`, the output starts `Source: Wiktionary` and each line is that page's English etymology prose, which seldom dates first use. `READ FAILED (<tag>)` and `DATAMUSE FAILED` are failures, not missing entries: any of them exits 1; report what was not read and never call it "no entry". Needs `httpx` (`uv pip install httpx`); `EXA_API_KEY` is optional; never print the key.
+
+You do the judging: pick the 20 that fit the sense and part of speech asked, order them oldest first by first attestation (archaic words come first), write each etymology as a lineage, and say two words are related only when both entries show the shared root. Take nothing from memory.
 
 ## Anti-patterns
 
@@ -21,7 +23,7 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 - **Padding to 20.** Datamuse returns loose associates (`strongly`, `demanding` for "urge"). Drop them; return fewer.
 - **Wrong part of speech.** Entries run all senses together. Use the tags to keep verbs with verbs, and cite the matching section.
 - **Stating relatedness from sound or spelling.** `salary`/`salt` needs both entries showing the shared root. `perpend` is not `prepend`. Answer for the exact word typed.
-- **Filling gaps from memory.** "no Etymonline entry" is not evidence. Read Wiktionary, name it, and report disagreements between sources.
+- **Filling gaps from memory.** "no Etymonline entry" is not proof of absence; a `WIKTIONARY:` line is that fallback's prose. Report disagreements between sources.
 - **Dumping raw text.** Condense each entry to one lineage, oldest stage first, with no `{{...}}` markup, cross-references or "Related:" tails.
 - **Fetching etymonline.com directly.** Cloudflare returns 403. With a key, the script reads it through Exa.
 
