@@ -1226,6 +1226,29 @@ def _():
         assert not got.ok
 
 
+@check("fetch.failure-logged-with-reason", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _agent_ctx(tmp)
+        ctx.topic = "t"
+        ctx.layout = workspace.Layout(tmp / "state", "t")
+        ctx.stamp = lambda: "2026-12-02T00:00:00Z"
+        surf = registry.surfaces(registry.load())["tavily.extract"]
+        fetcher = fetch.LadderFetcher()
+        for n, body in enumerate(("ok: false\n", "ok: false\nerror: { status: 403, code: \"blocked\" }\n")):
+            url = f"https://x.test/{n}"
+            assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, url, ctx, False))
+            ask = max((tmp / "agent").glob("*.ask.md"), key=lambda p: p.stat().st_mtime_ns).read_text(encoding="utf-8")
+            Path(re.search(r"reply file: (.+)", ask)[1].strip()).write_text(body, encoding="utf-8")
+            assert not fetcher._agent("tavily.extract", surf, url, ctx, False).ok
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert [r["url"] for r in rows] == ["https://x.test/0", "https://x.test/1"], rows
+        assert rows[0]["routes"][0]["code"] == "no status from agent", rows[0]
+        assert "403" in rows[1]["routes"][0]["code"], rows[1]
+        assert all(r["source"] == "fetch" for r in rows)
+
+
 @check("fetch.settled-url-not-refetched", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

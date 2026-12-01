@@ -416,16 +416,9 @@ def recheck_url(ctx, url):
 
 
 def record_link_failure(ctx, url, routes):
-    layout = workspace.Layout(ctx.cfg.state_root, ctx.topic)
-    layout.link_failures.parent.mkdir(parents=True, exist_ok=True)
-    line = {
-        "url": url,
-        "topic": ctx.topic,
-        "date": ctx.stamp(),
-        "routes": routes,
-    }
-    with layout.link_failures.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line, ensure_ascii=True) + "\n")
+    workspace.Layout(ctx.cfg.state_root, ctx.topic).record_link_failure(
+        {"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "gate", "routes": routes}
+    )
 
 
 def audit_problems(ctx):

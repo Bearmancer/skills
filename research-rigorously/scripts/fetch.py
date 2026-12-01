@@ -282,6 +282,23 @@ class LadderFetcher:
         except log_attempt.AttemptError:
             return
         ctx.ledger.append_attempt(rec)
+        layout = getattr(ctx, "layout", None)
+        if layout is not None and status in ("error", "blocked") and url.startswith(("http://", "https://")):
+            layout.record_link_failure(
+                {
+                    "url": url,
+                    "topic": ctx.topic,
+                    "date": ctx.stamp(),
+                    "source": "fetch",
+                    "routes": [
+                        {
+                            "route": route,
+                            "status": status,
+                            "code": reason or error_class or "no status from agent",
+                        }
+                    ],
+                }
+            )
 
     def read(self, source, ctx):
         if is_local(source):
@@ -653,6 +670,7 @@ class LadderFetcher:
         err = data.get("error") or {}
         status, code = err.get("status"), err.get("code")
         cls = registry.classify_error(ctx.reg, surf.server, status, code)
+        why = f"{status or '-'} {code or 'failed'}" if status or code else "no status from agent"
         self._log(
             ctx,
             sid,
@@ -660,7 +678,7 @@ class LadderFetcher:
             url,
             "blocked" if cls == "blocked" else "error",
             cls,
-            reason=f"{status or '-'} {code or 'failed'}",
+            reason=why,
         )
         decision = (
             keys.once(
@@ -676,4 +694,4 @@ class LadderFetcher:
             return self._agent(sid, surf, url, ctx, True, allow_mcp=allow_mcp)
         if decision == keys.RATE_LIMITED:
             ctx.sleep(self.rate_limit_wait)
-        return FetchResult(False, error=f"{status or '-'} {code or 'failed'}")
+        return FetchResult(False, error=why)
