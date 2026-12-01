@@ -51,14 +51,14 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Dvd-Paths.ps1')
 if (-not $DvdsRoot) { $DvdsRoot = Get-DvdRoot 'DVD_SOURCES' }
 
-$mkvmerge = Resolve-DvdTool 'mkvmerge'
-$mkvpropedit = Resolve-DvdTool 'mkvpropedit'
-$mkvextract = Resolve-DvdTool 'mkvextract'
-$mkvinfo = Resolve-DvdTool 'mkvinfo'
-$ffprobe = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\ffprobe.exe'
-$ffmpeg = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\ffmpeg.exe'
+$mkvmerge = 'mkvmerge'
+$mkvpropedit = 'mkvpropedit'
+$mkvextract = 'mkvextract'
+$mkvinfo = 'mkvinfo'
+$ffprobe = 'ffprobe'
+$ffmpeg = 'ffmpeg'
 foreach ($t in @($mkvmerge, $mkvpropedit, $mkvextract, $mkvinfo, $ffprobe, $ffmpeg)) {
-    if (-not (Test-Path -LiteralPath $t)) { throw "Required tool missing: $t" }
+    if (-not (Get-Command $t -CommandType Application -ErrorAction SilentlyContinue)) { throw "Required tool missing: $t" }
 }
 
 $runlogPath = Join-Path $PSScriptRoot 'runlog.json'
