@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-rebase.py: Isolated rebase runner for GitHub pull requests.
-Clones target repo, rebases the PR branch onto upstream base,
+rebase.py: Isolated CodeGraph-backed rebase runner for GitHub pull requests.
+Clones target repo, initializes CodeGraph, rebases the PR branch onto upstream base,
 and reports conflicts or pushes with lease protection.
 """
 
 import argparse
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,7 +34,7 @@ def run_cmd(cmd, cwd=None, env=None, timeout=None):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Rebase a PR branch in an isolated workspace."
+        description="Rebase a PR branch in an isolated CodeGraph environment."
     )
     parser.add_argument(
         "repo", help="Target upstream repository (e.g. code-yeongyu/oh-my-openagent)"
@@ -102,7 +103,17 @@ def main():
             ]
         )
 
-        # 4. Add user fork remote & fetch branch
+        # 4. Initialize CodeGraph
+        print("Initializing CodeGraph index on base...")
+        codegraph_bin = shutil.which("codegraph") or "codegraph"
+        run_cmd(
+            [codegraph_bin, "init", "-y"],
+            cwd=repo_dir,
+            env={**os.environ, "CODEGRAPH_PARSE_WORKERS": "2"},
+            timeout=900,
+        )  # CODEGRAPH-TEARDOWN v1
+
+        # 5. Add user fork remote & fetch branch
         print(f"Fetching fork branch {head_branch}...")
         run_cmd(
             ["git", "remote", "add", "fork", f"https://github.com/{fork_repo}.git"],
@@ -111,7 +122,7 @@ def main():
         run_cmd(["git", "fetch", "fork", head_branch], cwd=repo_dir)
         run_cmd(["git", "checkout", "-b", head_branch, "FETCH_HEAD"], cwd=repo_dir)
 
-        # 5. Rebase onto origin/base
+        # 6. Rebase onto origin/base
         print(f"Rebasing onto origin/{base_branch}...")
         rebase_res = run_cmd(["git", "rebase", f"origin/{base_branch}"], cwd=repo_dir)
 
@@ -136,7 +147,7 @@ def main():
             print("\n[CONFLICT] Rebase encountered merge conflicts:")
             print(status_res.stdout)
             print(
-                "\nResolve conflicts by reading the code in the workspace (method.md 'Locating code')."
+                "\nRun CodeGraph symbol exploration in workspace to resolve conflicts."
             )
             if not args.keep_workspace:
                 conflict_retained = True
