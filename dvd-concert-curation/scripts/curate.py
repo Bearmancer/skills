@@ -15,6 +15,7 @@ and never edits tags.json.
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -35,6 +36,16 @@ STANDALONE_KINDS = {"talk", "interview"}
 DROPPED_KINDS = {"trailer"}
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 OPUS_RX = re.compile(r"\s*,?\s*\b(?:Op\.|K\.|KV|D\.|BWV|Hob\.|WoO|TrV|AV|Anh\.|WAB)\s*\d+(?:\s*(?:No\.|Nr\.)\s*\d+)?")
+
+
+def mkv_tool(name):
+    """MKVToolNix executable: MKVTOOLNIX_DIR first, PATH fallback."""
+    d = os.environ.get("MKVTOOLNIX_DIR")
+    if d:
+        p = Path(d) / (f"{name}.exe" if os.name == "nt" else name)
+        if p.is_file():
+            return str(p)
+    return shutil.which(name) or name
 
 
 def run(args, check=False):
@@ -236,7 +247,7 @@ def name_violations(o, dirs):
 # ---------- plan ----------
 
 def probe_header(path):
-    code, text = run_out(["mkvmerge", "-J", path])
+    code, text = run_out([mkv_tool("mkvmerge"), "-J", path])
     if code != 0:
         raise RuntimeError(f"mkvmerge -J exit {code} on {path}")
     j = json.loads(text)
@@ -452,7 +463,7 @@ def fmt_time(sec):
 
 
 def title_atoms(path):
-    code, xml = run_out(["mkvextract", "chapters", path])
+    code, xml = run_out([mkv_tool("mkvextract"), "chapters", path])
     if code >= 2:
         raise RuntimeError(f"mkvextract chapters exit {code} on {path}")
     atoms = []
@@ -629,7 +640,7 @@ def cut_output(o, folder, path, work):
     tmp = work / "chapters-tmp.xml"
     tmp.write_text(xml, encoding="utf-8")
     try:
-        chap_code, _ = run(["mkvpropedit", path, "--chapters", tmp], check=True)
+        chap_code, _ = run([mkv_tool("mkvpropedit"), path, "--chapters", tmp], check=True)
     finally:
         tmp.unlink(missing_ok=True)
     title_code, _ = write_title(path, o["mkvTitle"], work)
@@ -637,7 +648,7 @@ def cut_output(o, folder, path, work):
 
 
 def video_seconds_tail(path):
-    _, jt = run_out(["mkvmerge", "-J", path])
+    _, jt = run_out([mkv_tool("mkvmerge"), "-J", path])
     dur = json.loads(jt)["container"]["properties"].get("duration", 0) / 1e9
     seek = max(0.0, dur - 5.0)
     code, text = run_out(["ffprobe", "-v", "error", "-read_intervals", f"{seek:.3f}", "-select_streams", "v:0",
@@ -676,10 +687,10 @@ def verify_output_b(o, folder, path, cut_exit):
     size_pct = (out_bytes - expected_bytes) / expected_bytes * 100
     _, audio_truth = audio_bps_of(audio_stream(rip))
     dec_code, dec_text = run(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-map", "0:v", "-map", "0:a", "-f", "null", "-"])
-    _, jt = run_out(["mkvmerge", "-J", path])
+    _, jt = run_out([mkv_tool("mkvmerge"), "-J", path])
     segment = json.loads(jt)["container"]["properties"].get("title")
     gtitle = global_title(path)
-    _, jat = run_out(["mkvmerge", "-J", approved])
+    _, jat = run_out([mkv_tool("mkvmerge"), "-J", approved])
     asegment = json.loads(jat)["container"]["properties"].get("title")
     aglobal = global_title(approved)
     checks = {
@@ -724,7 +735,7 @@ def print_plan_b(plan):
 # ---------- merge (strategy A) ----------
 
 def global_title(path):
-    code, text = run_out(["mkvextract", "tags", path])
+    code, text = run_out([mkv_tool("mkvextract"), "tags", path])
     if code != 0 or not text.strip():
         return None
     for tag in ET.fromstring(text).findall("Tag"):
@@ -743,14 +754,14 @@ def write_title(path, title, work):
     tmp = work / "tags-tmp.xml"
     tmp.write_text(xml, encoding="utf-8")
     try:
-        return run(["mkvpropedit", path, "--edit", "info", "--set", f"title={title}", "--tags", f"all:{tmp}"], check=True)
+        return run([mkv_tool("mkvpropedit"), path, "--edit", "info", "--set", f"title={title}", "--tags", f"all:{tmp}"], check=True)
     finally:
         tmp.unlink(missing_ok=True)
 
 
 def merge_output(o, folder, path, work):
     srcs = [folder / s["file"] for s in o["sources"]]
-    args = ["mkvmerge", "-o", path, "--title", o["mkvTitle"], "--generate-chapters", "when-appending"]
+    args = [mkv_tool("mkvmerge"), "-o", path, "--title", o["mkvTitle"], "--generate-chapters", "when-appending"]
     for i, (p, s) in enumerate(zip(srcs, o["sources"])):
         if i:
             args.append("+")
@@ -763,7 +774,7 @@ def merge_output(o, folder, path, work):
         xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Chapters>\n  <EditionEntry>\n    <ChapterAtom>\n      <ChapterTimeStart>00:00:00.000000000</ChapterTimeStart>\n'
                f'      <ChapterDisplay>\n        <ChapterString>{escape(names[0])}</ChapterString>\n      </ChapterDisplay>\n    </ChapterAtom>\n  </EditionEntry>\n</Chapters>\n')
     else:
-        _, xml = run_out(["mkvextract", "chapters", path])
+        _, xml = run_out([mkv_tool("mkvextract"), "chapters", path])
         found = list(re.finditer(r"<ChapterString>.*?</ChapterString>", xml, re.S))
         if len(found) != len(names):
             raise RuntimeError(f"extracted {len(found)} chapters != {len(names)} planned")
@@ -775,7 +786,7 @@ def merge_output(o, folder, path, work):
     tmp = work / "chapters-tmp.xml"
     tmp.write_text(xml, encoding="utf-8")
     try:
-        chap_code, _ = run(["mkvpropedit", path, "--chapters", tmp], check=True)
+        chap_code, _ = run([mkv_tool("mkvpropedit"), path, "--chapters", tmp], check=True)
     finally:
         tmp.unlink(missing_ok=True)
     title_code, _ = write_title(path, o["mkvTitle"], work)
@@ -826,7 +837,7 @@ def verify_output(o, folder, path, merge_exit):
     out_bytes = path.stat().st_size
     size_pct = (out_bytes - in_bytes) / in_bytes * 100
     dec_code, dec_text = run(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-map", "0:v", "-map", "0:a", "-f", "null", "-"])
-    _, jt = run_out(["mkvmerge", "-J", path])
+    _, jt = run_out([mkv_tool("mkvmerge"), "-J", path])
     segment = json.loads(jt)["container"]["properties"].get("title")
     gtitle = global_title(path)
     checks = {

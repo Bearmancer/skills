@@ -11,13 +11,13 @@ import re
 import sys
 from pathlib import Path
 
-from curate import global_title, probe_header, run, title_atoms
+from curate import global_title, mkv_tool, probe_header, run, title_atoms
 
 DEFAULT_RX = re.compile(r"(?i)^(?:title[ _]?t?\d+|.+_t\d{1,3})$")
 
 
 def titles(path):
-    _, text = run(["mkvmerge", "-J", path], check=True)
+    _, text = run([mkv_tool("mkvmerge"), "-J", path], check=True)
     return json.loads(text)["container"].get("properties", {}).get("title"), global_title(path)
 
 

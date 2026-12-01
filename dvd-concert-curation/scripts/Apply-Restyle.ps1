@@ -1,14 +1,16 @@
 #Requires -Version 7
 <#
-Apply-Restyle.ps1 - executes phase1-mapping.json v3 (FINAL) on D:\DVDs.
-applyOrder: 1 delete 6 trailers (old paths) -> 2 rename 17 folders -> 3 rename 83 files
--> 4 mkvpropedit segment+global TITLE (83) -> 5 tags.json sync (69 edits, title_file last)
--> 6 read-only surface verification (mkvmerge -J + mkvextract tags; never ffprobe).
+Apply-Restyle.ps1 - executes an approved phase-1 restyle mapping JSON (rows,
+trailerDelete, tagsSync) against the DVD sources root; roots resolve per SKILL.md
+(DVD_SOURCES, DVD_WORK, MKVTOOLNIX_DIR).
+applyOrder: delete the mapping's trailer rows (old paths) -> rename folders -> rename
+kept files -> mkvpropedit segment+global TITLE -> tags.json sync (title_file last)
+-> read-only surface verification (mkvmerge -J + mkvextract tags; never ffprobe).
 STOP-DON'T-REPAIR: first failure halts; apply-log.json records every action result.
--PreflightOnly runs all read-only gates without touching D:\DVDs.
+-PreflightOnly runs all read-only gates without touching the sources root.
 -VerifyOnly resumes step 6 after a halt (steps 1-5 must already be complete in apply-log.json).
-All MKVToolNix stdout is captured via Process with explicit UTF-8 decoding (console code page
-on this host is ibm437, which corrupts UTF-8 BOMs and accented titles if decoded natively).
+All MKVToolNix stdout is captured via Process with explicit UTF-8 decoding (a non-UTF-8
+console code page, e.g. ibm437, corrupts UTF-8 BOMs and accented titles if decoded natively).
 #>
 [CmdletBinding()]
 param([switch]$PreflightOnly, [switch]$VerifyOnly)
@@ -17,13 +19,14 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { Write-Verbose 'Console output encoding unchanged (display only; tool capture uses explicit UTF-8).' }
 
-$WorkDir     = 'C:\Users\Lance\AppData\Local\Temp\opencode\dvd-titles'
+. (Join-Path $PSScriptRoot 'Dvd-Paths.ps1')
+$WorkDir     = Get-DvdRoot 'DVD_WORK'
 $MappingPath = Join-Path $WorkDir 'phase1-mapping.json'
 $LogPath     = Join-Path $WorkDir 'apply-log.json'
 $BackupDir   = Join-Path $WorkDir 'tags-backups'
 $XmlDir      = Join-Path $WorkDir 'tags-xml'
-$MkvToolDir  = 'C:\Program Files\MKVToolNix'
-$Root        = 'D:\DVDs'
+$MkvToolDir  = Split-Path -Parent (Resolve-DvdTool 'mkvpropedit')
+$Root        = Get-DvdRoot 'DVD_SOURCES'
 $MaxPathLen  = 240
 
 $script:Log = [ordered]@{
@@ -445,7 +448,7 @@ try {
         if ($script:Log.halt) { $hist += $script:Log.halt }
         $script:Log | Add-Member -NotePropertyName haltHistory -NotePropertyValue $hist -Force
         $script:Log.halt = $null
-        $script:Log | Add-Member -NotePropertyName resumeNote -NotePropertyValue ([ordered]@{ utc = (Get-Date).ToUniversalTime().ToString('o'); mode = 'VerifyOnly'; reason = 'step 6 halted on mkvextract stdout BOM decoded under ibm437 console code page; tool capture switched to explicit UTF-8 Process decoding; steps 1-5 unchanged, step 6 re-run in full' }) -Force
+        $script:Log | Add-Member -NotePropertyName resumeNote -NotePropertyValue ([ordered]@{ utc = (Get-Date).ToUniversalTime().ToString('o'); mode = 'VerifyOnly'; reason = 'steps 1-5 unchanged from the completed apply; step 6 verification re-run in full' }) -Force
         $script:Log.verification = [ordered]@{ files = @(); tagsHarmony = @(); census = @(); passCount = 0; failCount = 0; maxPathLength = 0; maxPath = $null }
         $script:Log.status = 'running'
         Save-ApplyLog
@@ -570,7 +573,7 @@ try {
     $failedChecks = @($script:Log.preflight.checks | Where-Object { -not $_.pass })
     if ($failedChecks.Count -gt 0) {
         $script:Log.preflight.pass = $false
-        Stop-Apply 'preflight' "$($failedChecks.Count) preflight check(s) failed - NOTHING on D:\DVDs was changed" $failedChecks
+        Stop-Apply 'preflight' "$($failedChecks.Count) preflight check(s) failed - NOTHING on the sources root was changed" $failedChecks
     }
     $script:Log.preflight.pass = $true
     Write-Host "PREFLIGHT PASS - $($script:Log.preflight.checks.Count) checks" -ForegroundColor Green
