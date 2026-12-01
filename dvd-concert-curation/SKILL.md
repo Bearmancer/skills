@@ -26,14 +26,59 @@ metadata record beside every folder.
   TITLE. Describe what is visible rather than guessing a work, performer or date.
 - **Census recursively.** Every count of discs or files recurses to `VIDEO_TS` folders
   and MKVs; a top-level listing is never evidence.
-- **Library only.** Finished files and rips awaiting a split live in the library, not
-  only in a temporary or staging folder.
-- **Rip into the library.** A validated `VIDEO_TS`/disc rip lands under the library at
-  once (`<library>/_rips/<disc>/`), never only on a download volume; the split moves it
-  into its folder, and the source plus the download copy go in the run that proves
-  coverage. A rip is not valid until it opens as Matroska (EBML header, finalized), its
-  ffprobe duration matches the IFO within ±15 s and strict decode windows are clean —
-  size alone is never proof.
+- **Library only.** `<library>` is this machine's `G:/My Drive/Music/Concerts`
+  (per-machine paths below), filed `Classical/` or `Pop/` as the music fits.
+  Finished files live there; no finished work lives on any other disk. Raw
+  discs — whole-disc or whole-title rips pending a split — live in
+  `<library>/Raw/` and nowhere else; a split moves them into their genre folder
+  and deletes the raw in the run that proves coverage. A download volume holds
+  only the untouched source `VIDEO_TS`, never staging or finished work.
+- **Per-machine paths.** `<library>`, `<raw>` (`<library>/Raw`) and `<staging>`
+  (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment
+  variables when set, else this machine's defaults (`G:/My Drive/Music/Concerts`,
+  `%TEMP%/dvd-staging`). Another machine sets the variables; no path in this
+  skill is edited to move machines.
+- **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in
+  `<staging>`, then copy verified outputs to `<library>` in one sequential pass.
+  The library copy proves itself by SHA-256 equality with the staged file plus
+  EBML/ffprobe spot checks: identical bytes inherit the staged decode gate, so
+  no check is weakened and none is re-run at library speed. A rip is not valid
+  until it opens as Matroska (EBML header, finalized), its ffprobe duration
+  matches the IFO within ±15 s and strict decode windows are clean — size alone
+  is never proof.
+- **One pass per file.** Decode gate and silence detection run in a single
+  ffmpeg invocation over one read of the file. Successive discs pipeline across
+  volumes (rip disc N+1 while disc N gates while disc N−1 publishes); two heavy
+  jobs never share a volume.
+- **Staging discipline (C: is speed, never storage).** `<staging>` is the sole
+  fast-disk location: one subfolder per disc, one disc at a time, nothing else
+  ever writes there. `preflight.py` refuses the disc unless the staging volume
+  holds 3× the source size free (rip + outputs + work files), so a run can
+  never fill the disk mid-gate. The run that publishes also purges its staging
+  subfolder — only after the library hash matches — so staging returns to
+  empty after every disc. A staging subfolder left behind is a failed run to
+  resume or purge by name, never a place finished work accumulates, and a full
+  staging volume queues the disc instead of spilling onto another drive:
+  sprawl of locations is the failure this rule exists to prevent.
+- **One heavy job per volume.** Before any rip, decode or silence pass, run
+  `uv run scripts/preflight.py`; it refuses a second heavy job on a volume that
+  already has one. Rips and gates on different volumes may overlap; two gates on
+  one volume never do.
+- **Script-first.** `curate.py`/`firstcurate.py`/`Run-Batch.ps1` execute the
+  pipeline; the agent supervises, handles exceptions and records decisions. Each
+  pipeline step is one script invocation, never a hand-issued sequence of
+  rip/gate/split commands. Completion is an exit code (`FOLDER PASS`,
+  `namecheck` rc 0), never a prose claim.
+- **Heartbeat.** Any run over 10 minutes writes a progress file (step, file,
+  bytes done) beside its runlog and updates it per output. A supervisor reads
+  that file; it never polls process lists to guess live from dead.
+- **Preflight once.** The first worker on a disc writes `preflight.json` (tools,
+  free space, lock holder, source census, qB save path read through
+  arr-api-reference); every later worker reads it instead of re-probing.
+- **qBittorrent via arr-api-reference.** All qBittorrent work (add, category,
+  save path, state) goes through the `arr-api-reference` skill and its
+  `arr_scripts.py`; this skill never re-derives the qB WebAPI, its endpoints or
+  its credentials.
 - **No-clobber rips.** A re-rip writes a NEW file. An existing rip or output is never
   replaced through an auto-answered overwrite prompt; a partial leftover is owner-gated.
 - **tags.json first.** The folder's `tags.json` supersedes filename parsing and web
@@ -64,7 +109,23 @@ those works: it re-verifies each against the source, then applies the coverage r
 Content found only in the whole file (reported by strategy B as kept in the title rip)
 becomes its own named output first.
 
+## Handoff pointer
+
+A Desktop handoff for this skill is the newest `DVD-curation-handoff-*.md` on the
+Desktop; its first line names the ticket. Read it and BEA-725 in Linear before
+any disc work. One subagent per disc, each bound to one disc folder end to end.
+
+## Model tiering
+
+The supervising agent plans, rules on exceptions and writes Linear. A cheaper
+tier may run script invocations and read heartbeats; it never hand-drives
+pipeline steps or diagnoses a failed gate.
+
 ## Pipeline
+
+0. **Preflight.** Run `uv run scripts/preflight.py <folder>`; record
+   `preflight.json`. *Done when* it exits 0 (no competing heavy job on the
+   volume, tools present, source census recursive).
 
 1. **Research.** Fill or refresh `tags.json`: composer, work, movements, performers,
    performance date, venue, kind, confidence, evidence URLs. Method and schema:
@@ -75,10 +136,12 @@ becomes its own named output first.
    Naming, sanitization and extras folding: `references/naming-and-chapters.md`.
    *Done when* no chapter is unclassified and the owner has approved any judgement call.
 
-3. **Split or merge, verify, delete.** Run the tool from the table. Manifest schema, the
-   checks and runlog rows: `references/verification.md`.
+3. **Split or merge, verify, publish, delete.** Run the tool from the table in the
+   local work folder. Manifest schema, the checks and runlog rows:
+   `references/verification.md`. Publish the passing outputs to
+   `<library>/Classical/` or `<library>/Pop/` and hash-verify there.
    *Done when* the run's last line is `FOLDER PASS`, each `source-deleted` row matches a
-   file now gone, and the outputs exist on disk. A `source-kept` row lists what is
+   file now gone, and the outputs exist in the library. A `source-kept` row lists what is
    unproven; fix the manifest or ask the owner.
 
 4. **Name and leftover check.** Run on every folder holding the disc's files, including

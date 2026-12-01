@@ -1,5 +1,15 @@
 # Naming and chapters
 
+## Library filing
+
+Finished works file under `<library>/Classical/` (classical repertoire,
+concert works) or `<library>/Pop/` (pop/rock song programmes), as the music
+fits (`<library>` is per-machine; see SKILL.md). The library root holds no
+loose works. Talks and extras file beside the works of their disc, under the
+same genre folder. Raw discs awaiting a split (whole-disc or whole-title
+rips, descriptively named on arrival) file under `<library>/Raw/`; nothing in
+`Raw/` is a finished work and nothing awaiting a split files anywhere else.
+
 ## Output naming
 
 One file per musical work, possessive-surname style (owner ruling 2026-11-17):
