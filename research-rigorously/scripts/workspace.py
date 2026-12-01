@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import threading
 import time
@@ -55,6 +56,11 @@ class Layout:
         self.lessons = self.run / "lessons"
         self.media = self.run / "media"
         self.site = self.run / "site"
+
+    def record_link_failure(self, row):
+        self.link_failures.parent.mkdir(parents=True, exist_ok=True)
+        with self.link_failures.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=True) + "\n")
 
     def source_file(self, name):
         """The text file for source `name` (`sN`), one file per source."""
