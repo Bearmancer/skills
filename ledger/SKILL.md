@@ -23,16 +23,27 @@ What is still to do lives in the concern's EPIC. The ledger records how the work
 
 ## Write lock
 
-The lock stops two sessions interleaving entries; it is held only while writing, so concurrent units of work in one repo simply take turns.
+The lock stops two sessions interleaving entries. One session holds it for the whole chat: acquire once at the first write, release once at the end. Concurrent units of work in one repo simply take turns.
 
-1. Before an append, check `LEDGER.md.lock` beside the file (`session: <id>`, `at: <ISO UTC>`).
+1. When this session first writes to the ledger, check `LEDGER.md.lock` beside the file (`session: <id>`, `at: <ISO UTC>`).
    - Absent: create it.
    - Yours: continue.
    - Another session's: wait and re-check. After 10 minutes, ask Lance through the question tool whether to clear it, with the holder and its age; only he clears a foreign lock.
-2. Append the entry, then delete the lock.
-3. List `LEDGER.md.lock` in the repo's `.git/info/exclude` so it is never committed; other `*.lock` files (`uv.lock`, `bun.lock`) stay tracked.
+2. While the lock is yours, every later append continues: check it still names your session, append, no create or delete per write.
+3. At the end of the chat, release: remove the lock only when its `session` is your id, then verify it is gone. The release runs whether the last writes succeeded, failed, or were no-ops; a failed append still reports `LEDGER.md` state honestly.
+4. List `LEDGER.md.lock` in the repo's `.git/info/exclude` so it is never committed.
 
 Session id: `$env:OPENCODE_SESSION_ID` in OpenCode; elsewhere the harness's session id, or `<harness>-<ISO start>` when it exposes none.
+
+## Lock, cache, and temp
+
+| Thing | What it is | Correct action |
+|---|---|---|
+| `LEDGER.md.lock` | this session's ledger write lock, beside `LEDGER.md` | hold for the chat, release at the end, verify gone; never commit |
+| uv cache (`AppData\Local\uv\cache`) | uv's download and build cache | manage with `uv cache clean` / `prune` / `dir` / `size`; it rebuilds |
+| `AppData\Local\Temp\opencode` | harness scratch | delete known scratch artifacts only; the rest belongs to other sessions |
+| `uv.lock`, `bun.lock`, package locks | a repo's dependency lockfiles | commit and keep them, like `LEDGER.md` |
+| `.venv` | a local virtual environment | uv manages the interpreter; leave an existing one alone unless Lance confirms |
 
 ## Why it exists
 
