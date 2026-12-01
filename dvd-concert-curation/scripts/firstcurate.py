@@ -108,7 +108,7 @@ def cut_one(folder, o, c):
     tmp = WORK / "chapters-tmp.xml"
     tmp.write_text(xml, encoding="utf-8")
     try:
-        chap_code, _ = C.run([C.mkv_tool("mkvpropedit"), out_path, "--chapters", tmp], check=True)
+        chap_code, _ = C.run(["mkvpropedit", out_path, "--chapters", tmp], check=True)
     finally:
         tmp.unlink(missing_ok=True)
     title_code, _ = C.write_title(out_path, o["title"], WORK)
@@ -154,7 +154,7 @@ def checks(folder, o, c):
     cut_exit, cut_errors = decode_errors(["-i", out_path])
     src_exit, src_errors = decode_errors(["-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-i", src])
     added = dict(cut_errors - src_errors)
-    _, jt = C.run_out([C.mkv_tool("mkvmerge"), "-J", out_path])
+    _, jt = C.run_out(["mkvmerge", "-J", out_path])
     segment = json.loads(jt)["container"]["properties"].get("title")
     gtitle = C.global_title(out_path)
     cs = {

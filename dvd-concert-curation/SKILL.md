@@ -37,9 +37,9 @@ metadata record beside every folder.
   (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment variables
   when set, else this machine's defaults (library `G:/My Drive/Music/Concerts`,
   staging `%TEMP%/dvd-staging`), and the scripts' raw-disc root from `DVD_SOURCES`
-  (default `D:\DVDs`) and the MKVToolNix location from `MKVTOOLNIX_DIR`, else a
-  PATH lookup; another machine sets the variables — no path in this skill is
-  edited to move machines.
+  (default `D:\DVDs`); MKVToolNix, ffprobe and ffmpeg are found on PATH alone, so
+  a machine puts them on PATH. Another machine sets the variables — no path in
+  this skill is edited to move machines.
 - **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in
   `<staging>`, then copy verified outputs to `<library>` in one sequential pass.
   The library copy proves itself by SHA-256 equality with the staged file plus

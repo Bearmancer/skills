@@ -2,7 +2,7 @@
 <#
 Apply-Restyle.ps1 - executes an approved phase-1 restyle mapping JSON (rows,
 trailerDelete, tagsSync) against the DVD sources root; roots resolve per SKILL.md
-(DVD_SOURCES, DVD_WORK, MKVTOOLNIX_DIR).
+(DVD_SOURCES, DVD_WORK); MKVToolNix comes from PATH.
 applyOrder: delete the mapping's trailer rows (old paths) -> rename folders -> rename
 kept files -> mkvpropedit segment+global TITLE -> tags.json sync (title_file last)
 -> read-only surface verification (mkvmerge -J + mkvextract tags; never ffprobe).
@@ -25,7 +25,6 @@ $MappingPath = Join-Path $WorkDir 'phase1-mapping.json'
 $LogPath     = Join-Path $WorkDir 'apply-log.json'
 $BackupDir   = Join-Path $WorkDir 'tags-backups'
 $XmlDir      = Join-Path $WorkDir 'tags-xml'
-$MkvToolDir  = Split-Path -Parent (Resolve-DvdTool 'mkvpropedit')
 $Root        = Get-DvdRoot 'DVD_SOURCES'
 $MaxPathLen  = 240
 
@@ -266,7 +265,7 @@ function ConvertTo-XmlEscaped {
 
 function Get-MkvSegmentTitle {
     param([string]$FilePath)
-    $r = Invoke-Utf8Tool (Join-Path $MkvToolDir 'mkvmerge.exe') @('-J', $FilePath)
+    $r = Invoke-Utf8Tool 'mkvmerge' @('-J', $FilePath)
     if ($r.ExitCode -ne 0) { throw "mkvmerge -J exit $($r.ExitCode): $($r.StdErr)" }
     $j = $r.StdOut | ConvertFrom-Json
     $j.container.properties.title
@@ -274,7 +273,7 @@ function Get-MkvSegmentTitle {
 
 function Get-MkvGlobalTitle {
     param([string]$FilePath)
-    $r = Invoke-Utf8Tool (Join-Path $MkvToolDir 'mkvextract.exe') @('tags', $FilePath)
+    $r = Invoke-Utf8Tool 'mkvextract' @('tags', $FilePath)
     if ($r.ExitCode -ne 0) { throw "mkvextract tags exit $($r.ExitCode): $($r.StdErr)" }
     $tagsText = $r.StdOut
     $declIdx = $tagsText.IndexOf('<?xml')
@@ -490,7 +489,7 @@ try {
     Add-PreflightCheck 'ICA-intro-KEPT' ($null -ne $icaRow -and $icaRow.newFile -ceq 'Introduction to ICA Classics.mkv')
 
     foreach ($tool in 'mkvpropedit.exe','mkvmerge.exe','mkvextract.exe') {
-        Add-PreflightCheck "tool-$tool" (Test-Path -LiteralPath (Join-Path $MkvToolDir $tool))
+        Add-PreflightCheck "tool-$tool" ([bool](Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue))
     }
 
     $badChars = '[<>:"/\\|?*\x00-\x1F]'
@@ -654,7 +653,7 @@ try {
         [System.IO.File]::WriteAllText($xmlP, $xml, [System.Text.UTF8Encoding]::new($false))
         $sizeBefore = (Get-Item -LiteralPath $fileP).Length
         $propArgs = @($fileP, '--edit', 'info', '--set', "title=$($r.newTitle)", '--tags', "all:$xmlP")
-        $res = Invoke-Utf8Tool (Join-Path $MkvToolDir 'mkvpropedit.exe') $propArgs
+        $res = Invoke-Utf8Tool 'mkvpropedit' $propArgs
         $ec = $res.ExitCode
         $sizeAfter = (Get-Item -LiteralPath $fileP).Length
         $entry = [ordered]@{ index = $i; path = $fileP; newTitle = $r.newTitle; tagsXml = $xmlP; exitCode = $ec; output = ($res.StdOut + $res.StdErr).Trim(); sizeBefore = $sizeBefore; sizeAfter = $sizeAfter; ok = ($ec -eq 0) }
