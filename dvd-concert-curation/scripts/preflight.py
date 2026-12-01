@@ -3,8 +3,11 @@
 uv run scripts/preflight.py <folder> [--allow-contended]
 Writes preflight.json in the folder. Exit 0 ok, 1 contended, 2 bad folder.
 """
-import json, shutil, subprocess, sys
+import json, os, shutil, subprocess, sys
 from pathlib import Path
+
+LIBRARY = Path(os.environ.get("DVD_LIBRARY", "G:/My Drive/Music/Concerts"))
+STAGING = Path(os.environ.get("DVD_STAGING", str(Path(os.environ.get("TEMP", ".")) / "dvd-staging")))
 
 HEAVY = ("ffmpeg", "makemkvcon64")
 TOOLS = ("ffmpeg", "ffprobe", "mkvmerge", "mkvextract", "mkvpropedit")
@@ -34,6 +37,7 @@ def main(argv):
     volume = folder.drive or folder.anchor
     jobs = heavy_jobs(volume)
     snap = {
+        "library": str(LIBRARY), "raw": str(LIBRARY / "Raw"), "staging": str(STAGING),
         "folder": str(folder), "volume": volume,
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "freeBytes": shutil.disk_usage(folder).free,

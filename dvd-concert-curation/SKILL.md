@@ -26,20 +26,30 @@ metadata record beside every folder.
   TITLE. Describe what is visible rather than guessing a work, performer or date.
 - **Census recursively.** Every count of discs or files recurses to `VIDEO_TS` folders
   and MKVs; a top-level listing is never evidence.
-- **Library only.** The library is `G:/My Drive/Music/Concerts`, filed
-  `Classical/` or `Pop/` as the music fits. Finished files live there; no finished
-  work lives on any other disk. Raw discs — whole-disc or whole-title rips
-  pending a split into per-work MKVs — live in `G:/My Drive/Music/Concerts/Raw/`
-  and nowhere else; a split moves them into their genre folder and deletes the
-  raw in the run that proves coverage. A download volume holds only the
-  untouched source `VIDEO_TS`; it is never a staging or finished location.
-- **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in a
-  fast local work folder, then copy the verified outputs to the library in one
-  sequential pass and re-verify there (checksums plus the checks in
-  `references/verification.md`). A rip is not valid until it opens as Matroska
-  (EBML header, finalized), its ffprobe duration matches the IFO within ±15 s and
-  strict decode windows are clean — size alone is never proof. Publishing never
-  weakens a gate: every check runs on the staged copy and again on the library copy.
+- **Library only.** `<library>` is this machine's `G:/My Drive/Music/Concerts`
+  (per-machine paths below), filed `Classical/` or `Pop/` as the music fits.
+  Finished files live there; no finished work lives on any other disk. Raw
+  discs — whole-disc or whole-title rips pending a split — live in
+  `<library>/Raw/` and nowhere else; a split moves them into their genre folder
+  and deletes the raw in the run that proves coverage. A download volume holds
+  only the untouched source `VIDEO_TS`, never staging or finished work.
+- **Per-machine paths.** `<library>`, `<raw>` (`<library>/Raw`) and `<staging>`
+  (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment
+  variables when set, else this machine's defaults (`G:/My Drive/Music/Concerts`,
+  `%TEMP%/dvd-staging`). Another machine sets the variables; no path in this
+  skill is edited to move machines.
+- **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in
+  `<staging>`, then copy verified outputs to `<library>` in one sequential pass.
+  The library copy proves itself by SHA-256 equality with the staged file plus
+  EBML/ffprobe spot checks: identical bytes inherit the staged decode gate, so
+  no check is weakened and none is re-run at library speed. A rip is not valid
+  until it opens as Matroska (EBML header, finalized), its ffprobe duration
+  matches the IFO within ±15 s and strict decode windows are clean — size alone
+  is never proof.
+- **One pass per file.** Decode gate and silence detection run in a single
+  ffmpeg invocation over one read of the file. Successive discs pipeline across
+  volumes (rip disc N+1 while disc N gates while disc N−1 publishes); two heavy
+  jobs never share a volume.
 - **One heavy job per volume.** Before any rip, decode or silence pass, run
   `uv run scripts/preflight.py`; it refuses a second heavy job on a volume that
   already has one. Rips and gates on different volumes may overlap; two gates on
@@ -119,7 +129,7 @@ pipeline steps or diagnoses a failed gate.
 3. **Split or merge, verify, publish, delete.** Run the tool from the table in the
    local work folder. Manifest schema, the checks and runlog rows:
    `references/verification.md`. Publish the passing outputs to
-   `G:/My Drive/Music/Concerts/Classical/` or `.../Pop/` and re-verify there.
+   `<library>/Classical/` or `<library>/Pop/` and hash-verify there.
    *Done when* the run's last line is `FOLDER PASS`, each `source-deleted` row matches a
    file now gone, and the outputs exist in the library. A `source-kept` row lists what is
    unproven; fix the manifest or ask the owner.

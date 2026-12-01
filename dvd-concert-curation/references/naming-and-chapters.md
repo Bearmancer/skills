@@ -2,12 +2,12 @@
 
 ## Library filing
 
-Finished works file under `G:/My Drive/Music/Concerts/Classical/` (classical
-repertoire, concert works) or `G:/My Drive/Music/Concerts/Pop/` (pop/rock song
-programmes), as the music fits. The library root holds no loose works. Talks
-and extras file beside the works of their disc, under the same genre folder.
-Raw discs awaiting a split (whole-disc or whole-title rips, descriptively
-named on arrival) file under `G:/My Drive/Music/Concerts/Raw/`; nothing in
+Finished works file under `<library>/Classical/` (classical repertoire,
+concert works) or `<library>/Pop/` (pop/rock song programmes), as the music
+fits (`<library>` is per-machine; see SKILL.md). The library root holds no
+loose works. Talks and extras file beside the works of their disc, under the
+same genre folder. Raw discs awaiting a split (whole-disc or whole-title
+rips, descriptively named on arrival) file under `<library>/Raw/`; nothing in
 `Raw/` is a finished work and nothing awaiting a split files anywhere else.
 
 ## Output naming

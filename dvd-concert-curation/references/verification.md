@@ -83,11 +83,14 @@ any other exit stops the run with sources kept.
 
 ## Staging and heartbeat
 
-All checks run first on the staged (local) copy, then again on the published
-library copy; a check that only passed on staging never authorises a deletion.
-Long runs update a `progress.json` beside the runlog per output (step, file,
-bytes done, updated-at); a stale heartbeat (no update within the step's
-expected window) is a stop to investigate, not a pass.
+All checks run on the staged (local) copy. The published library copy is
+proven by SHA-256 equality with the staged file plus EBML-header and ffprobe
+duration spot checks; identical bytes inherit every staged check, so a
+deletion is authorised by the staged pass plus hash equality, never by size.
+Decode and silence detection share one ffmpeg read of the file. Long runs
+update a `progress.json` beside the runlog per output (step, file, bytes
+done, updated-at); a stale heartbeat (no update within the step's expected
+window) is a stop to investigate, not a pass.
 
 ## Concurrency and resilience
 
