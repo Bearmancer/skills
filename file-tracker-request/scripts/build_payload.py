@@ -5,7 +5,7 @@ request is never hand-assembled. A spec that breaks a rule exits 2 with every
 problem listed; nothing is written.
 
 Usage:
-  uv run --quiet build_payload.py <spec.json> <out_dir> [--sites red,ops]
+  uv run build_payload.py <spec.json> <out_dir> [--sites red,ops]
 
 The spec is one album object or a list of them (a batch). Album keys:
   title, label, catno, year, discs            required

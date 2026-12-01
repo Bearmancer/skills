@@ -1,7 +1,7 @@
 """Check namecheck.py flags default MakeMKV names, titles differing from filenames,
 unreadable files, leftover disc structure and correct exit codes.
 
-Runs with: uv run --quiet scripts/test_namecheck.py
+Runs with: uv run scripts/test_namecheck.py
 """
 
 import sys

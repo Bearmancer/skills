@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# /// script
-# requires-python = ">=3.12"
-# ///
 """
 purge_branches.py: Autonomous maximal branch purge for user forks.
 Deletes remote fork branches whose PRs are merged or closed and which carry 0 unique

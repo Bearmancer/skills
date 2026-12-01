@@ -8,7 +8,7 @@ description: "Use when tests are slow (a suite over 10 s, a test over 5 s, flaky
 Bench first: measuring costs less than guessing.
 
 ```
-uv run --quiet <this skill>/scripts/bench.py <suite-dir> [--with <pkg>] [--workers N] [--slow N]
+uv run <this skill>/scripts/bench.py <suite-dir> [--with <pkg>] [--workers N] [--slow N]
 ```
 
 `github-create` imports `ruamel.yaml`: pass `--with ruamel.yaml`. A library cannot go in `uv tool install` (uv drops packages without executables).
@@ -30,7 +30,7 @@ The unit is a **spawn**: each launch costs 0.1-0.25 s on this Windows box (`git 
 
 ## Parallel
 
-xdist is the first lever: `uv run --no-project --with pytest --with pytest-xdist python -W error -m pytest -q -n auto -p no:cacheprovider` took one suite from 285 s to 79 s (51-52 s after later cuts). Worker count is no lever on a 6-core/12-thread chip (12, 8, 6 workers = 72, 72, 82 s). Under load a test runs 2.5-3x slower than solo: judge a test by solo time and the suite by total work.
+xdist is the first lever: with `uv pip install pytest pytest-xdist` done once, `uv run python -m pytest -q -n auto -p no:cacheprovider` took one suite from 285 s to 79 s (51-52 s after later cuts). Worker count is no lever on a 6-core/12-thread chip (12, 8, 6 workers = 72, 72, 82 s). Under load a test runs 2.5-3x slower than solo: judge a test by solo time and the suite by total work.
 
 Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `sys.modules` and `sys.path` after any fixture suite (an inner `conftest.py` overwrote `sys.modules['conftest']` in workers and turned five tests red), and build session fixtures once per worker. A failure that appears only under load is a spawn storm: cut spawns; retries only hide it.
 

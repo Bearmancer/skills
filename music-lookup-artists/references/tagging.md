@@ -38,9 +38,9 @@ Library boxes (partial copies: fewer discs on disk than in MB, and unmatched MB 
    *Done when:* it exits 0 with a plan.
 4. **Read the plan.** Tally the changes by key, check the LABEL values, check the name fields for non-Latin residue (expect none), and confirm the DATE changes (normally none). Explain any pairing error (a duplicate track number, no matching row) before going on.
    *Done when:* every anomaly is explained or fixed.
-5. **Back up** every FLAC's tags:
+5. **Back up** every FLAC's tags (`uv pip install mutagen` once per machine):
    ```powershell
-   uv run --no-project --with mutagen python -I -c "import json,sys; from pathlib import Path; from mutagen.flac import FLAC; root=Path(sys.argv[1]); print(json.dumps({str(p):{k:list(v) for k,v in (FLAC(str(p)).tags or {}).items()} for p in sorted(root.rglob('*.flac'))}, ensure_ascii=False))" "<path>" > "$env:TEMP\opencode\backup_<name>.json"
+   uv run <skill dir>/scripts/backup_tags.py "<path>" "$env:TEMP\opencode\backup_<name>.json"
    ```
    *Done when:* the JSON covers every FLAC.
 6. **Apply, owner-gated.** Show the plan and get approval, then run the same command without `--dry-run`.

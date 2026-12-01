@@ -1,6 +1,6 @@
 """Benchmark a pytest suite: process costs, collection, serial/xdist walls, JUnit rankings, subprocess counts, bottlenecks.
 
-Stdlib only; pytest and pytest-xdist arrive via `uv run --with` at run time.
+Stdlib only; pytest, pytest-xdist and extra packages are installed once with `uv pip install`.
 Usage: uv run scripts/bench.py [suite] [--slow N] [--workers auto] [--no-serial] [--no-xdist]
 """
 
@@ -38,11 +38,8 @@ def sh(cmd, cwd=None, timeout=CALL_TIMEOUT):
 def uv_base(withs):
     # pytest-xdist is always in the env: the xdist wall run needs -n, and a
     # missing plugin turns into pytest exit 4 (usage error) instead of a timing.
-    base = ["uv", "run", "--no-project", "--with", "pytest", "--with", "pytest-xdist"]
-    for w in withs:
-        if w not in ("pytest", "pytest-xdist"):
-            base += ["--with", w]
-    return base + [
+    subprocess.run(["uv", "pip", "install", "pytest", "pytest-xdist", *withs], check=True)
+    return ["uv", "run",
         "python",
         "-W",
         "error",
@@ -57,17 +54,7 @@ def uv_base(withs):
 def process_costs():
     tmp = Path(tempfile.mkdtemp(prefix="bench-proc-"))
     probes = {
-        "uv run python -c pass": ["uv", "run", "--no-project", "python", "-c", "pass"],
-        "uv run --with pytest": [
-            "uv",
-            "run",
-            "--no-project",
-            "--with",
-            "pytest",
-            "python",
-            "-c",
-            "pass",
-        ],
+        "uv run python -c pass": ["uv", "run", "python", "-c", "pass"],
         "git --version": ["git", "--version"],
         "git init empty repo": ["git", "init", "-q", str(tmp / "r")],
     }
@@ -330,17 +317,7 @@ def full(suite, withs, slow_n, workers, want_serial, want_xdist):
                 print(f"  no nodeid for {f}::{n}, skipped")
                 continue
             try:
-                _, r = sh(
-                    [
-                        "uv",
-                        "run",
-                        "--no-project",
-                        "--with",
-                        "pytest",
-                        str(BENCH),
-                        "--spy",
-                        nid,
-                    ],
+                _, r = sh([sys.executable, str(BENCH), "--spy", nid],
                     cwd=suite,
                     timeout=SPY_TIMEOUT,
                 )
@@ -407,7 +384,7 @@ def add_options(ap):
         dest="withs",
         action="append",
         default=[],
-        help="extra uv --with package for the benchmarked env (repeatable)",
+        help="extra package to install for the benchmarked env (repeatable)",
     )
     ap.add_argument(
         "--no-serial",

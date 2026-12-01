@@ -1,6 +1,6 @@
 """Prove build_payload.py on the two 2026-11-24 defects and the happy path.
 
-Runs with: uv run --quiet scripts/test_build_payload.py
+Runs with: uv run scripts/test_build_payload.py
 """
 
 import copy
