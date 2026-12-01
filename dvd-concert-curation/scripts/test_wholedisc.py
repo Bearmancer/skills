@@ -1,4 +1,5 @@
-"""Prove the 2026-11-30 whole-disc defects: noisy decode comparison, unproven source deletion, renamed whole rips.
+"""Check whole-disc handling: decode-comparison noise is masked, source deletion is
+proven by coverage, renamed whole rips are detected as repeats.
 
 Runs with: uv run scripts/test_wholedisc.py
 """

@@ -12,16 +12,14 @@ rips, descriptively named on arrival) file under `<library>/Raw/`; nothing in
 
 ## Output naming
 
-One file per musical work, possessive-surname style (owner ruling 2026-11-17):
+One file per musical work, possessive-surname style:
 
 ```
 Surname's Work - Performers (Year).mkv
 ```
 
-Example: `Rossini's Il barbiere di Siviglia Overture - Georg Solti and Chicago Symphony Orchestra (1978).mkv`
-
-- The composer is the surname in possessive form (`Rossini's`, `Mendelssohn's`,
-  `Beethoven's`), never `Gioachino Rossini - Work`. First names drop from the name.
+- The composer is the surname in possessive form (`Surname's`), never
+  `First Last - Work`. First names drop from the name.
 - Performer enumeration: exactly two performers join with ` and `; three or more join
   with `, ` (commas). Roles stay curated (soloists, conductor, orchestra).
 - No track numbering anywhere in the name.
@@ -30,7 +28,8 @@ Example: `Rossini's Il barbiere di Siviglia Overture - Georg Solti and Chicago S
   (a curated pass once wrongly added the soloist to purely orchestral works).
 - Year is the performance year from tags.json, never the release year. When genuinely
   unknown, leave the year out and flag it (`missingYear`) rather than guess.
-- Accented names stay accented end-to-end (András Schiff). The MKV segment title and the
+- Accented names stay accented end-to-end (diacritics survive tags, filename and MKV
+  title). The MKV segment title and the
   global TITLE tag must equal the filename minus extension, byte-for-byte.
 
 ## Songs (pop/rock video)
@@ -46,17 +45,17 @@ No possessive, no composer/work split — the song title leads, then the perform
 ## Talks and interviews
 
 Standalone talk/interview extras use the song-parallel form, subject leading and the
-generic kind keyword dropped: `Idil Biret interview - Idil Biret (2008).mkv`. The
+generic kind keyword dropped: `<Subject> interview - <Person> (<Year>).mkv`. The
 manifest generator emits these via the standalone naming path (no possessive).
 
 ## Disc folder names
 
 Folder names are coherent descriptive disc titles, never default/incoherent strings
-(`Mahler_9_Barenboim_dvd`, `Beethoven {Solti-Perahia}`, `???`, underscore/bracket
-catalogue-style names). Name the disc by its content in the same possessive spirit
-(e.g. `Mahler's Symphony No. 9 (Barenboim)`); a multi-composer disc gets a descriptive
-title covering its composers. The ` / ` in the owner's example was illustrative, not a
-mandated join. Folder renames are owner-gated through the title-survey review.
+(underscore catalogue-style names like `Composer_Work_Conductor`, bracketed
+`Work {Duo-Name}`, `???`). Name the disc by its content in the same possessive spirit
+(e.g. `<Composer>'s <Work> (<Conductor>)`); a multi-composer disc gets a descriptive
+title covering its composers. A ` / ` join seen in one owner example was illustrative,
+not a mandated join. Folder renames are owner-gated through the title-survey review.
 
 ## Filename sanitization (Windows)
 
@@ -99,6 +98,6 @@ For each output, compare against the work's complete movement set in tags.json (
 music chapters of that work on the title, ripped or not). Record per missing entry:
 `{number, name, seconds, reason}` with reason ∈ {never ripped, intro/title card,
 not on film, merged into adjacent chapter}. Surface the list in the review doc and a
-count in every runlog row. Documented example: a Firebird (1945) suite whose 17 s
-"1a. Introduction" was never ripped and whose final chapter merges two sections —
+count in every runlog row. Documented example shape: a suite whose short opening
+chapter was never ripped and whose final chapter merges two sections —
 one `never ripped` entry, one `merged into adjacent chapter` entry, nothing else.

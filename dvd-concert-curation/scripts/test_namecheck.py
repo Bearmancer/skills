@@ -1,4 +1,5 @@
-"""Prove namecheck.py on the rip names left behind on 2026-11-30.
+"""Check namecheck.py flags default MakeMKV names, titles differing from filenames,
+unreadable files, leftover disc structure and correct exit codes.
 
 Runs with: uv run --quiet scripts/test_namecheck.py
 """

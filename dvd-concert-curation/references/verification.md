@@ -26,7 +26,7 @@ Measure the global TITLE with `mkvextract tags <file>` — the TITLE simple tag 
 `Tag` with empty `Targets` is the true global tag. **`ffprobe format_tags=title` is NOT a
 reliable global-tag measurement**: FFmpeg's Matroska demuxer falls back to the segment
 title when no global TITLE exists, and prefers part/track-level TITLE tags over the global
-one (verified wrong on 233/414 files in the 2026-11-17 survey). Set the global tag via
+one (it measured wrong across most of a large library survey). Set the global tag via
 mkvpropedit (TargetTypeValue 50 tags XML), then verify with mkvextract, never ffprobe.
 
 ## Tool gotchas (this host)
@@ -100,8 +100,8 @@ window) is a stop to investigate, not a pass.
   jobs and exits 1 when one already targets the folder's volume. Queue instead
   of contending; contention is measured, never assumed away.
 - ffprobe calls retry 3× with linear backoff; existence checks re-check once after 5 s
-  before declaring a file missing. Both were added after four 2026-11-17 batch
-  failures caused by single-shot probe misses on files that existed minutes later.
+  before declaring a file missing. Single-shot probe misses do happen on files that exist
+  moments later (scanner or filter-driver blips), and must never decide a folder's fate.
 - Run-Batch pre-flights the manifest (parse + folder present) and the driver hash
   before every folder, retries failed folders exactly once, and closes with a census:
   outputs exist, sources deleted, title-rip counts unchanged.
@@ -110,9 +110,9 @@ window) is a stop to investigate, not a pass.
 
 ## Title toolchain (efficient)
 
-Measured on this host (2026-11-17): mkvinfo ~290 ms (segment title only, fragile text),
-mkvextract tags ~480 ms (global tags ground truth), ffprobe ~660 ms (unreliable global
-title), mkvmerge -J ~800 ms (segment title + duration + codecs, structured JSON, but NO
+Measured on this host, in ascending spawn cost: mkvinfo is cheapest (segment title only, fragile text),
+mkvextract tags next (global tags ground truth), ffprobe slower (unreliable global
+title), mkvmerge -J slowest (segment title + duration + codecs, structured JSON, but NO
 global tags). Pick by job:
 
 - **Read segment title + duration + codecs**: `mkvmerge -J <file>` — one spawn,
@@ -127,7 +127,7 @@ global tags). Pick by job:
   both equal the new filename stem. ffprobe is reserved for merge duration/codec checks,
   never for title verification.
 
-**Encoding trap (cost two halts on 2026-11-17):** `mkvextract tags` emits a UTF-8 BOM, and
+**Encoding trap:** `mkvextract tags` emits a UTF-8 BOM, and
 the host console code page is ibm437 — capturing native stdout naively corrupts multibyte
 chars and the BOM breaks the `[xml]` cast ("specified node cannot be inserted... wrong
 type"). Capture MKVToolNix output via a Process with explicit UTF-8 decoding and exact
