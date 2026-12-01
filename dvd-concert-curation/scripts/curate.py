@@ -4,13 +4,18 @@ uv run curate.py plan   <folder> [--out manifest.json] [--dest DIR] [--research 
 uv run curate.py plan   <folder> --strategy b --manifest approved-A.json [--research overrides.json] --out B.json
 uv run curate.py merge  <folder> --manifest approved.json --out-dir DIR --approved-by "<owner ruling>"
 uv run curate.py verify <folder> --manifest approved.json --out-dir DIR
+uv run curate.py vacuum plan  <root> ... [--manifest m.json ...] [--out vacuum.json]
+uv run curate.py vacuum apply <root> ... --plan vacuum.json --approved-by "<owner ruling>"
 
 Strategy A appends per-movement rips; strategy B cuts ranges out of kept whole-title
 rips. Shape is auto-detected; --strategy a|b overrides. The workflow, strategy-B proof
 contract and command list are documented in SKILL.md and
 ../references/verification.md; naming rules live in
-../references/naming-and-chapters.md. The seam never deletes, moves or renames a source
-and never edits tags.json.
+../references/naming-and-chapters.md. The seam never moves or renames a source and
+never edits tags.json; only the vacuum path deletes leftover _t0N clips: inside a
+firstcurate run right before the originals go (manifest "vacuum" key, the strict verify
+already passed), or standalone after each residue folder's manifest, passing curation
+runlog rows and output bytes verify on disk, plus the approved dry-run list unchanged.
 """
 import argparse
 import hashlib
@@ -29,6 +34,8 @@ MAX_PATH = 240
 CACHE_DIR = None
 MOVEMENT_RX = re.compile(r"^(?:T(\d{2})-(\d{2})|(\d{2})) - ")
 TITLE_RX = re.compile(r"^title (\d+)\.mkv$", re.I)
+VACUUM_RX = re.compile(r".*_t0\d\.mkv", re.I)
+VACUUM_RIP = "_rips"
 LEADING_KINDS = {"intro", "title card", "bumper", "credits"}
 TRAILING_KINDS = {"applause", "encore"}
 STANDALONE_KINDS = {"talk", "interview"}
@@ -947,6 +954,161 @@ def cmd_merge(args, verify_only):
     return 0 if ok_all else 1
 
 
+def vacuum_keep(manifest):
+    keep, vals = set(), [json.loads(Path(manifest).read_text(encoding="utf-8-sig"))]
+    while vals:
+        v = vals.pop()
+        if isinstance(v, str):
+            if VACUUM_RX.fullmatch(Path(v).name):
+                keep.add(Path(v).name.lower())
+        elif isinstance(v, dict):
+            vals += list(v.values())
+        elif isinstance(v, list):
+            vals += v
+    return keep
+
+
+def vacuum_scan(roots, manifests):
+    groups, cache = {}, {}
+    for root in roots:
+        for p in sorted(root.rglob("*")):
+            if p.is_file() and p.suffix.lower() == ".mkv":
+                groups.setdefault(p.parent, []).append(p)
+    rows = []
+    for folder in sorted(groups):
+        files = groups[folder]
+        hits = [p for p in files if VACUUM_RX.fullmatch(p.name)]
+        if not hits:
+            continue
+        mf = manifests.get(str(folder))
+        if mf not in cache:
+            cache[mf] = vacuum_keep(mf) if mf else set()
+        rip = any(c.lower() == VACUUM_RIP for c in folder.parts)
+        whole = len(hits) == len(files)
+        for p in hits:
+            why = ("pre-curation rip folder" if rip else "approved manifest" if p.name.lower() in cache[mf]
+                   else "whole-title rip" if whole else None)
+            rows.append({"folder": str(folder), "file": p.name, "bytes": p.stat().st_size, "manifest": mf, "exempt": why})
+    return rows
+
+
+def vacuum_manifests(paths):
+    out = {}
+    for path in dict.fromkeys(p for p in paths if p and Path(p).is_file()):
+        f = json.loads(Path(path).read_text(encoding="utf-8-sig")).get("folder")
+        if f:
+            out[str(Path(f))] = str(path)
+    return out
+
+
+def vacuum_drift(rows, approved):
+    want = {(r["folder"], r["file"]): r["exempt"] for r in approved}
+    return sorted(str(Path(r["folder"], r["file"])) for r in rows
+                  if (k := (r["folder"], r["file"])) not in want or want[k] != r["exempt"])
+
+
+def vacuum_emit(log, row):
+    row["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    with log.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def vacuum_evidence(path):
+    if not path or not Path(path).is_file():
+        return "manifest missing"
+    m = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    outs = {n: str(Path(m.get("dest", m["folder"]), n)) for o in m.get("outputs", [])
+            if (n := (o.get("outputName") or o.get("name")))}
+    if not outs:
+        return None if m.get("preVerifiedNote") else "no verified works"
+    log = Path(m["dest"], "runlog.json") if m.get("dest") else Path(path).parent / "firstcurate-runlog.jsonl"
+    if not log.is_file():
+        return "curation runlog missing"
+    try:
+        lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except ValueError:
+        return "curation runlog unreadable"
+    last = {r["output"]: r for r in lines if r.get("rowType") == "output" and r.get("output") in outs}
+    for name in outs:
+        r = last.get(name)
+        if not r or not r.get("pass"):
+            return f"output not verified: {name}"
+        if not Path(outs[name]).is_file() or Path(outs[name]).stat().st_size != r["checks"]["size"]["outputBytes"]:
+            return f"output missing or bytes changed: {name}"
+    return None
+
+
+def vacuum_delete(rows, log, approved_by):
+    deleted = exempted = 0
+    for r in rows:
+        rec = {"rowType": "vacuum-match", "folder": r["folder"], "file": r["file"]}
+        if approved_by:
+            rec["approvedBy"] = approved_by
+        if r["exempt"]:
+            rec |= {"action": "exempt", "reason": r["exempt"], "bytes": r["bytes"]}
+            exempted += 1
+        else:
+            p = Path(r["folder"], r["file"])
+            rec |= {"action": "deleted", "bytes": p.stat().st_size}
+            p.unlink()
+            deleted += 1
+        vacuum_emit(log, rec)
+        print(f"  {rec['action']}: {r['file']} ({rec['bytes']:,} B)")
+    return deleted, exempted
+
+
+def vacuum_in_run(folder, plan_path, manifest_path):
+    rows = vacuum_scan([Path(folder)], vacuum_manifests([manifest_path]))
+    approved = json.loads(Path(plan_path).read_text(encoding="utf-8-sig"))["rows"]
+    log = Path(plan_path).parent / "vacuum-runlog.jsonl"
+    if drift := vacuum_drift(rows, approved):
+        vacuum_emit(log, {"rowType": "vacuum-fail", "folder": str(folder), "drift": drift})
+        raise SystemExit(f"vacuum drift in {folder}; every source kept")
+    deleted, _ = vacuum_delete(rows, log, None)
+    print(f"  vacuum: {deleted} leftover(s) removed before the originals")
+
+
+def cmd_vacuum(args):
+    roots = [Path(r) for r in args.roots]
+    missing = [str(r) for r in roots if not r.is_dir()]
+    if missing:
+        raise SystemExit("missing folder: " + ", ".join(missing))
+    if args.mode == "plan":
+        rows = vacuum_scan(roots, vacuum_manifests(args.manifest or []))
+        folder = None
+        for r in rows:
+            if r["folder"] != folder:
+                folder = r["folder"]
+                print(folder)
+            print(f"  {'EXEMPT ' + r['exempt'] if r['exempt'] else 'match'}: {r['file']} ({r['bytes']:,} B)")
+        residue = sum(1 for r in rows if not r["exempt"])
+        print(f"matches: {len(rows)}  to delete: {residue}  exempt: {len(rows) - residue}")
+        if args.out:
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text(json.dumps({"roots": [str(r) for r in roots], "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+            print(f"plan written: {args.out}")
+        return 0
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
+    manifests = vacuum_manifests([r.get("manifest") for r in plan["rows"]])
+    rows = vacuum_scan(roots, manifests)
+    log = Path(args.plan).parent / "vacuum-runlog.jsonl"
+    if drift := vacuum_drift(rows, plan["rows"]):
+        vacuum_emit(log, {"rowType": "vacuum-fail", "drift": drift})
+        print(f"stopped: {len(drift)} file(s) changed since the dry-run list; nothing deleted, every source kept")
+        return 1
+    for f in sorted({r["folder"] for r in rows if not r["exempt"]}):
+        why = vacuum_evidence(next(r["manifest"] for r in rows if r["folder"] == f))
+        if why:
+            vacuum_emit(log, {"rowType": "vacuum-fail", "folder": f, "reason": why})
+            print(f"stopped: {f}: {why}; nothing deleted, every source kept")
+            return 1
+    deleted, exempted = vacuum_delete(rows, log, args.approved_by)
+    residue = sum(1 for r in vacuum_scan(roots, manifests) if not r["exempt"])
+    vacuum_emit(log, {"rowType": "folder-summary", "deleted": deleted, "exempt": exempted, "residue": residue, "pass": residue == 0})
+    print(f"deleted: {deleted}  exempt: {exempted}  residue: {residue}")
+    return 0 if residue == 0 else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -967,11 +1129,22 @@ def main():
         m.add_argument("--cache")
         if name == "merge":
             m.add_argument("--approved-by", required=True)
+    v = sub.add_parser("vacuum")
+    v.add_argument("mode", choices=["plan", "apply"])
+    v.add_argument("roots", nargs="+")
+    v.add_argument("--manifest", nargs="+", help="curation manifests, one per folder; files they name are exempt and their runlogs feed the evidence gate")
+    v.add_argument("--out", help="plan: write the dry-run list here")
+    v.add_argument("--plan", help="apply: the approved dry-run list")
+    v.add_argument("--approved-by", help="the owner ruling that approved the dry-run list")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     global CACHE_DIR
     if getattr(args, "cache", None):
         CACHE_DIR = Path(args.cache)
+    if args.cmd == "vacuum":
+        if args.mode == "apply" and not (args.plan and args.approved_by):
+            raise SystemExit('vacuum apply needs --plan <dry-run list> and --approved-by "<owner ruling>"')
+        return cmd_vacuum(args)
     if args.cmd == "plan":
         folder = Path(args.folder)
         strategy = args.strategy
