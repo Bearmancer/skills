@@ -21,6 +21,7 @@ Manifest shape:
      "title": "TITLE without .mkv"}               // name == segment title == global TITLE
   ],
   "deleteAfterVerify": ["B1_t02.mkv"],            // clips, deleted only when folder passes
+  "vacuum": "vacuum.json",                        // optional: vacuum _t0N leftovers right before the sources go
   "preVerifiedNote": "string",                    // required when outputs is empty: who verified the kept works
   "folderRename": "New Folder Name",              // optional, applied after pass
   "moves": [["old.mkv", "new.mkv"]]               // optional clean relocations
@@ -176,6 +177,16 @@ def checks(folder, o, c):
     return cs, all(x["pass"] for x in cs.values())
 
 
+def purge(folder, sources, vacuum_plan, manifest_path):
+    if vacuum_plan:
+        C.vacuum_in_run(folder, vacuum_plan, manifest_path)
+    for src in sources:
+        sz = src.stat().st_size
+        src.unlink()
+        log({"rowType": "source-deleted", "folder": str(folder), "source": src.name, "bytes": sz})
+        print(f"    whole-title source deleted: {src.name} ({sz} B)")
+
+
 def main():
     global BASE, WORK, LOG
     mp = Path(sys.argv[1])
@@ -249,11 +260,7 @@ def main():
         if unproven:
             log({"rowType": "source-kept", "folder": str(folder), "unproven": unproven})
             sys.exit(1)
-        for src in spans:
-            sz = src.stat().st_size
-            src.unlink()
-            log({"rowType": "source-deleted", "folder": str(folder), "source": src.name, "bytes": sz})
-            print(f"    whole-title source deleted: {src.name} ({sz} B)")
+        purge(folder, spans, m.get("vacuum"), str(mp))
         if m.get("folderRename"):
             new = folder.parent / m["folderRename"]
             shutil.move(str(folder), str(new))

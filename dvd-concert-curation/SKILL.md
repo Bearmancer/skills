@@ -116,17 +116,20 @@ outputs are those works: it re-verifies each against the source, then applies th
 coverage rule. Content found only in the whole file (reported by strategy B as kept in
 the title rip) becomes its own named output first.
 
-**Vacuum leftovers.** MakeMKV leaves short authored-title clips (`A1_t00.mkv`,
-`title_t01.mkv`) beside the main programs. `uv run scripts/curate.py vacuum plan
-<root> ... [--manifest approved.json] --out vacuum.json` lists every file whose name
-matches `.*_t0\d.mkv` case-insensitively, one list per folder, and changes nothing;
-`vacuum apply <root> ... --plan vacuum.json --approved-by "<owner ruling>"` deletes only
-after a re-scan verifies the approved list unchanged — the first drift stops the run
-with every source kept — and appends every match and deletion to `vacuum-runlog.jsonl`
-beside the plan. Safety nets are never deleted: matches under a `_rips` folder, names
-listed in the approved manifest, and matches in a folder whose MKVs are all matches
-(unsplit whole-title rips). A re-run is idempotent and the runlog census ends at
-`residue: 0`; nothing is archived or moved.
+**Vacuum leftovers.** MakeMKV leaves short authored-title clips (`A1_t00.mkv`) beside
+the main programs. A `firstcurate.py` manifest's optional `"vacuum": "vacuum.json"`
+drops a folder's leftover `_t0N` clips in the run whose strict verify passed, right
+before its verified originals delete. For already-curated folders,
+`uv run scripts/curate.py vacuum plan <root> ... [--manifest m.json ...] --out vacuum.json`
+lists every `.*_t0\d.mkv` filename match case-insensitively per folder and changes
+nothing; `vacuum apply <root> ... --plan vacuum.json --approved-by "<owner ruling>"`
+deletes only after a drift-free re-scan and each residue folder's evidence — its
+manifest recorded in the plan, a `pass: true` runlog row for every output, each output
+on disk with its recorded bytes — and any stop keeps every source. Never deleted:
+matches under `_rips`, names listed in an approved manifest, and folders whose MKVs are
+all matches (unsplit whole-title rips). Matches and deletions land in
+`vacuum-runlog.jsonl`; re-runs are idempotent and the census ends at `residue: 0`;
+nothing is archived or moved.
 
 ## Handoff pointer
 
