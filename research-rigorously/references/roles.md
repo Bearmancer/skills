@@ -215,12 +215,14 @@ Role discovery. One wave task: search for common misconceptions, myths and frequ
 
 ## step: fetch
 
-Role discovery. Read one URL with the named surface and save the page text to the given file. Do not summarise. Report the route you used (`mcp`, `cli`, `post`, `http` or `local`) and, if it failed, the vendor status and code. The driver logs the attempt.
+Role discovery. Read one URL with the named surface and save the page text to the given file. Do not summarise. Work the listed routes in order and stop at the first one that returns the page; that route goes in `route`. Report every route you tried in `attempts` — failed ones with the vendor status and code, a tool missing from your catalog with code `not available in session` — not one route and one error. Never write a key value into the reply or the file. The driver logs the attempts.
 
 ```yaml
-ok: true
+ok: false
 route: cli
-error: { status: 403, code: "..." }
+attempts:
+  - {route: mcp, status: 403, code: "failed to fetch url"}
+  - {route: cli, status: null, code: "not available in session"}
 ```
 
 ## step: media

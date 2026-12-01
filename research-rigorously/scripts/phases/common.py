@@ -274,6 +274,14 @@ def take_sources(ctx, reply):
                 path.unlink(missing_ok=True)
         text = text or str(src.get("text") or "")
         res = ctx.fetcher.read(url, ctx)
+        if not res.ok:
+            ctx.step_data.setdefault("fetch_failures", []).append(
+                {
+                    "url": url,
+                    "routes": res.failures
+                    or [{"tool": "ladder", "code": (res.error or "failed")[:160]}],
+                }
+            )
         if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS:
             res, kind = FetchResult(True, text, "agent"), "unknown"
         row = store_source(

@@ -1279,6 +1279,311 @@ def _():
         assert first and second and second[0][1]
 
 
+# ---------------------------------------------------------------- fetch try-all (ADR 0048)
+
+
+def _ladder_ctx(tmp, km=None):
+    ctx = _agent_ctx(tmp)
+    ctx.topic = "t"
+    ctx.layout = workspace.Layout(tmp / "state", "t")
+    ctx.stamp = lambda: "2026-12-02T00:00:00Z"
+    ctx.sleep = lambda _s: None
+    ctx.keys = km
+    return ctx
+
+
+def _blocked_http(url, timeout=30.0):
+    return fetch.HttpResponse(403)
+
+
+@check("fetch.all-tools-tried-listed", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append((step, prompt))
+            return (
+                "ok: false\nattempts:\n"
+                "  - {route: mcp, status: 403, code: \"failed to fetch url\"}\n"
+                "  - {route: cli, status: null, code: \"not available in session\"}\n"
+            )
+
+        ctx.runner = ScriptedRunner(answer)
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        res = fetcher.read_url("https://x.test/all", ctx)
+        assert not res.ok and len(res.tried) == 10, res.tried
+        assert len(prompts) == 8, len(prompts)
+        tools = {f["tool"].split(":")[0] for f in res.failures}
+        assert tools >= {"tavily.extract", "scrapegraph.scrape", "firecrawl.fetch"}
+        assert any(f["code"] == "not available in session" for f in res.failures)
+        rows = [
+            json.loads(x)
+            for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()
+        ]
+        url_rows = [r for r in rows if r["url"] == "https://x.test/all"]
+        tav = next(r for r in url_rows if len(r["routes"]) == 2)
+        assert tav["routes"][0]["code"] == "403 failed to fetch url", tav
+        assert tav["routes"][1]["code"] == "not available in session", tav
+
+
+@check("fetch.account-switch-retries-cli", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append((step, prompt))
+            if "surface: exa.fetch" in prompt:
+                return (
+                    "ok: false\nattempts:\n"
+                    "  - {route: mcp, status: 402, code: \"402\"}\n"
+                )
+            return "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
+            "https://x.test/sw", ctx
+        )
+        assert not res.ok
+        sw = [p for p in prompts if "surface: exa.fetch" in p[1]]
+        assert len(sw) == 2 and sw[1][0].endswith(".retry"), sw
+        assert "tools.exa.web_fetch_exa" in sw[0][1]
+        assert "tools.exa.web_fetch_exa" not in sw[1][1]
+        assert "vendor exa POST /contents" in sw[1][1]
+        assert ("--service", "exa", "--next") in [tuple(s) for s in km.switches]
+        assert all(
+            set(s) <= {"--service", "--next", "--set", "exa", "A1", "A2", "A3"}
+            for s in km.switches
+        ), km.switches
+        assert "API_KEY" not in json.dumps([res.failures, res.error])
+
+
+@check("fetch.switched-no-cli-listed", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append((step, prompt))
+            if "surface: scrapegraph.scrape" in prompt:
+                return (
+                    "ok: false\nattempts:\n"
+                    "  - {route: mcp, status: 402, code: \"insufficient_credits\"}\n"
+                )
+            return "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
+            "https://x.test/nocli", ctx
+        )
+        assert len([p for p in prompts if "surface: scrapegraph.scrape" in p[1]]) == 1
+        entry = next(f for f in res.failures if f["tool"].startswith("scrapegraph"))
+        assert "no cli or script route" in entry["code"], entry
+        assert ("--service", "scrapegraph", "--next") in [tuple(s) for s in km.switches]
+
+
+@check("fetch.rate-limit-retried-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append((step, prompt))
+            if "surface: exa.fetch" in prompt:
+                return (
+                    "ok: false\nattempts:\n"
+                    "  - {route: mcp, status: 429, code: \"429\"}\n"
+                )
+            return "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
+            "https://x.test/429", ctx
+        )
+        assert not res.ok and not km.switches, km.switches
+        exa = [p for p in prompts if "surface: exa.fetch" in p[1]]
+        assert len(exa) == 2 and exa[1][0].endswith(".retry"), exa
+        assert all("tools.exa.web_fetch_exa" in p[1] for p in exa)
+        assert any(
+            f["tool"].startswith("exa.fetch") and "429" in f["code"]
+            for f in res.failures
+        )
+
+
+@check("fetch.blocked-no-switch", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append((step, prompt))
+            if "surface: exa.fetch" in prompt:
+                return (
+                    "ok: false\nattempts:\n"
+                    "  - {route: mcp, status: 403, code: \"source_not_available\"}\n"
+                )
+            return "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
+            "https://x.test/block", ctx
+        )
+        assert not res.ok
+        assert len([p for p in prompts if "surface: exa.fetch" in p[1]]) == 1
+        assert not km.switches, km.switches
+
+
+@check("fetch.exhausted-pool-skipped-listed", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        state = keys.KeyState(km.state_path)
+        for fp in km.fingerprints("tavily"):
+            state.mark_exhausted("tavily", fp, km.now(), "monthly")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+        ctx.runner = ScriptedRunner(
+            lambda role, step, prompt: prompts.append(prompt) or "ok: false\n"
+        )
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
+            "https://x.test/exh", ctx
+        )
+        assert not res.ok
+        assert not any("surface: tavily.extract" in p for p in prompts), prompts
+        assert any("surface: zenrows.fetch" in p for p in prompts)
+        entry = next(f for f in res.failures if f["tool"] == "tavily.extract")
+        assert entry["code"] == "pool exhausted, skipped", entry
+        rows = [
+            json.loads(x)
+            for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()
+        ]
+        assert any(
+            r["routes"][0]["code"] == "pool exhausted, skipped" for r in rows
+        ), rows
+
+
+@check("fetch.resume-no-reswitch", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+
+        def answer(role, step, prompt):
+            if "surface: exa.fetch" in prompt:
+                return "ok: false\nerror: { status: 402, code: \"402\" }\n"
+            return "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        res = fetcher.read_url("https://x.test/re", ctx)
+        assert not res.ok and len(km.switches) == 2, (res.error, km.switches)
+        fetcher.read_url("https://x.test/re", ctx)
+        assert len(km.switches) == 2, km.switches
+
+
+@check("fetch.try-limit-counts-walks", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = ScriptedRunner(
+            lambda role, step, prompt: (
+                "ok: false\nattempts:\n"
+                "  - {route: mcp, status: 403, code: \"failed to fetch url\"}\n"
+                "  - {route: cli, status: null, code: \"not available in session\"}\n"
+            )
+        )
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        url = "https://x.test/limit"
+        for _ in range(log_attempt.MAX_FAILED_TRIES):
+            res = fetcher.read_url(url, ctx)
+            assert not res.error.startswith("not tried"), res.error
+        assert log_attempt.failed_tries(ctx.ledger.attempts(), url, "firecrawl.fetch") == 3
+        res = fetcher.read_url(url, ctx)
+        assert res.error.startswith("not tried"), res.error
+
+
+@check("fetch.helper-only-after-all-tools", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.cfg = workspace.Config(state_root=tmp / "state")
+        ctx.step_data = {}
+        ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
+        ctx.runner = ScriptedRunner(
+            lambda role, step, prompt: (
+                "ok: false\nattempts:\n"
+                "  - {route: mcp, status: 403, code: \"failed to fetch url\"}\n"
+            )
+        )
+        ctx.fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        reply = {
+            "sources": [
+                {
+                    "url": "https://x.test/h",
+                    "kind": "blog",
+                    "publisher": "B",
+                    "text": "helper copy of the page " * 12,
+                }
+            ],
+            "failed": [],
+        }
+        rows = common.take_sources(ctx, reply)
+        assert rows and rows[0][0]["kind"] == "unknown", rows[0][0]
+        got = ctx.step_data["fetch_failures"][0]
+        assert got["url"] == "https://x.test/h" and len(got["routes"]) >= 10, got
+        assert {r["tool"].split(":")[0] for r in got["routes"]} >= {
+            "tavily.extract",
+            "exa.fetch",
+            "firecrawl.fetch",
+        }, got
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.cfg = workspace.Config(state_root=tmp / "state")
+        ctx.step_data = {}
+        ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
+
+        def answer(role, step, prompt):
+            if "surface: tavily.extract" not in prompt:
+                return "ok: false\n"
+            dest = Path(re.search(r"save the page text to: (.+)", prompt)[1].strip())
+            dest.write_text("fetched page text", encoding="utf-8")
+            return "ok: true\nroute: mcp\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        ctx.fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        rows = common.take_sources(
+            ctx,
+            {
+                "sources": [
+                    {"url": "https://x.test/ok", "kind": "blog", "publisher": "B"}
+                ],
+                "failed": [],
+            },
+        )
+        assert rows and rows[0][0]["kind"] == "blog", rows[0][0]
+        assert not ctx.step_data.get("fetch_failures")
+
+
 # ---------------------------------------------------------------- ceiling (3 new)
 
 

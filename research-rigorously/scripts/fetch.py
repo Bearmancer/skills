@@ -36,6 +36,7 @@ class FetchResult:
         duration=None,
         chapters=None,
         description=None,
+        failures=None,
     ):
         self.ok = ok
         self.text = text
@@ -44,6 +45,7 @@ class FetchResult:
         self.ocr_text = ocr_text
         self.visual = visual
         self.tried = tried if tried is not None else []
+        self.failures = failures if failures is not None else []
         self.duration = duration
         self.chapters = chapters
         self.description = description
@@ -225,6 +227,10 @@ def is_local(source):
     return not re.match(r"https?://", source) and Path(source).expanduser().exists()
 
 
+def route_kind(surf):
+    return next(iter(surf.routes), "")
+
+
 class LadderFetcher:
     def __init__(
         self,
@@ -263,6 +269,7 @@ class LadderFetcher:
         error_class=None,
         content=None,
         reason=None,
+        routes=None,
     ):
         try:
             rec = log_attempt.build_record(
@@ -290,7 +297,8 @@ class LadderFetcher:
                     "topic": ctx.topic,
                     "date": ctx.stamp(),
                     "source": "fetch",
-                    "routes": [
+                    "routes": routes
+                    or [
                         {
                             "route": route,
                             "status": status,
@@ -467,10 +475,13 @@ class LadderFetcher:
             return res
 
     def read_url(self, url, ctx, allow_mcp=True):
+        from .driver import PoolExhausted
+
         reg = ctx.reg
         surfaces = registry.surfaces(reg)
         tried = []
         problems = []
+        failures = []
         rungs = [
             sid
             for sid in reg["fetch_ladder"]
@@ -488,15 +499,41 @@ class LadderFetcher:
         for sid in rungs:
             surf = surfaces[sid]
             if surf.pool and ctx.keys is not None:
-                ctx.keys.guard(surf.server)
+                try:
+                    ctx.keys.guard(surf.server)
+                except PoolExhausted:
+                    tried.append(sid)
+                    self._log(
+                        ctx,
+                        sid,
+                        next(iter(surf.routes)),
+                        url,
+                        "error",
+                        reason="pool exhausted, skipped",
+                    )
+                    problems.append(f"{sid}: pool exhausted, skipped")
+                    failures.append(
+                        {"tool": sid, "status": "error", "code": "pool exhausted, skipped"}
+                    )
+                    continue
             res = self._try(sid, surf, url, ctx, allow_mcp=allow_mcp)
             tried.append(sid)
             if res.ok:
                 res.tried = tried
                 return res
             problems.append(f"{sid}: {res.error}")
+            failures += res.failures or [
+                {
+                    "tool": f"{sid}:{route_kind(surf)}",
+                    "status": "error",
+                    "code": (res.error or "failed")[:160],
+                }
+            ]
         return FetchResult(
-            False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried
+            False,
+            error="; ".join(problems)[:300] or "no fetch surface",
+            tried=tried,
+            failures=failures,
         )
 
     def _try(
@@ -599,13 +636,19 @@ class LadderFetcher:
         self._log(ctx, "wayback.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "wayback.fetch")
 
-    def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True):
+    def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True, switched=False):
         routes = {
             kind: names
             for kind, names in surf.routes.items()
             if allow_mcp or kind != "mcp"
         }
-        if not routes:
+        if switched:
+            routes = {k: v for k, v in routes.items() if k in ("cli", "post")}
+            if not routes:
+                return FetchResult(
+                    False, error="key switched, no cli or script route to retry"
+                )
+        elif not routes:
             return FetchResult(False, error="no non-MCP route on this surface")
         step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
@@ -622,10 +665,14 @@ class LadderFetcher:
             )
             for kind, names in routes.items()
         )
-        payload = (
-            f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails):\n"
-            f"{route_lines}\nsave the page text to: {dest}\n"
+        head = (
+            f"url: {url}\nsurface: {sid}\n"
+            "the key switched: retry only through these routes, a running MCP server keeps the old key:\n"
+            if switched
+            else f"url: {url}\nsurface: {sid}\n"
+            "routes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n"
         )
+        payload = f"{head}{route_lines}\nsave the page text to: {dest}\n"
         try:
             data = agents.call(
                 ctx.runner,
@@ -668,30 +715,87 @@ class LadderFetcher:
             return FetchResult(False, error="surface returned no readable text")
         dest.unlink(missing_ok=True)
         err = data.get("error") or {}
-        status, code = err.get("status"), err.get("code")
-        cls = registry.classify_error(ctx.reg, surf.server, status, code)
-        why = f"{status or '-'} {code or 'failed'}" if status or code else "no status from agent"
+        ats = [a for a in (data.get("attempts") or []) if isinstance(a, dict)] or [
+            {"route": route, "status": err.get("status"), "code": err.get("code")}
+        ]
+
+        def code_of(a):
+            parts = [
+                str(x)
+                for x in (a.get("status"), a.get("code"))
+                if x not in (None, "", "-")
+            ]
+            return " ".join(parts) or "no status from agent"
+
+        def cls_of(a):
+            return registry.classify_error(
+                ctx.reg, surf.server, a.get("status"), a.get("code")
+            )
+
+        rows = [
+            {
+                "route": str(a.get("route") or route),
+                "status": "blocked" if cls_of(a) == "blocked" else "error",
+                "code": code_of(a),
+            }
+            for a in ats
+        ]
+        pick = next(
+            (a for a in ats if cls_of(a) in keys.ROTATE_CLASSES),
+            None,
+        ) or next((a for a in ats if cls_of(a) == "rate_limit"), None) or ats[-1]
+        status, code = pick.get("status"), pick.get("code")
+        cls = cls_of(pick)
+        why = "; ".join(f"{r['route']} {r['code']}" for r in rows)[:300]
         self._log(
             ctx,
             sid,
-            route,
+            str(pick.get("route") or route),
             url,
             "blocked" if cls == "blocked" else "error",
             cls,
             reason=why,
+            routes=rows,
         )
         decision = (
             keys.once(
                 ctx.ledger.dir,
                 step,
                 data,
-                lambda: [ctx.keys.on_failure(surf.server, status=status, code=code, url=url, seen_generation=gen)],
+                lambda: [
+                    ctx.keys.on_failure(
+                        surf.server,
+                        status=status,
+                        code=code,
+                        url=url,
+                        seen_generation=gen,
+                    )
+                ],
+                exhausted=keys.GIVE_UP,
             )[0]
             if ctx.keys is not None
             else keys.NEXT_SURFACE
         )
-        if decision == keys.RETRY and not retried:
-            return self._agent(sid, surf, url, ctx, True, allow_mcp=allow_mcp)
-        if decision == keys.RATE_LIMITED:
-            ctx.sleep(self.rate_limit_wait)
-        return FetchResult(False, error=why)
+        rotated = bool(
+            ctx.keys is not None
+            and surf.pool
+            and ctx.keys.generation(surf.pool) != gen
+        )
+        if not retried and decision in (keys.RETRY, keys.RATE_LIMITED):
+            if decision == keys.RATE_LIMITED:
+                ctx.sleep(self.rate_limit_wait)
+            return self._agent(
+                sid, surf, url, ctx, True, allow_mcp=allow_mcp, switched=rotated
+            )
+        return FetchResult(
+            False,
+            error=why,
+            failures=[
+                {
+                    "tool": f"{sid}:{r['route']}",
+                    "status": r["status"],
+                    "code": r["code"],
+                }
+                for r in rows
+            ],
+        )
