@@ -21,7 +21,7 @@ A brief to a subagent names: the one question, the clone path and SHA, the outpu
 ## Read in full, primary sources only
 
 - Read the whole file, function or thread (every comment, the timeline, linked PRs and commits) before asserting what it does. READMEs, docs, changelogs, search snippets, list views and reports are orientation, never evidence. A list view returns bodies without comments: open each thread.
-- Trace every claim to the source that owns it: upstream code at the indexed SHA, a spec, official docs, the thread itself. Only a secondary write-up reachable → find the primary or drop the claim.
+- Trace every claim to the source that owns it: upstream code at the base SHA, a spec, official docs, the thread itself. Only a secondary write-up reachable → find the primary or drop the claim.
 - Spot-check three random citations in the draft; each must land on the thing itself.
 
 ## Upstream records and the feature bar
@@ -30,9 +30,9 @@ Read the decision records that touch the area. The upstream's own words (GLOSSAR
 
 A feature request clears the bar only with an observed failure: what was run, what happened, what was expected. Verification and the verdict are in `triage.md` "Verify before judging" and the closure table below.
 
-## Codegraph
+## Locating code
 
-The clone's index is the map, not the evidence. `codegraph explore "<symptom> <symbol>"` returns the relevant symbols with source and call paths; `query` finds names, `node` reads one symbol with callers and callees, `callers`/`callees` walk the edge, `impact` gives the blast radius, `affected` names tests. Start from the symptom, not a guessed filename. Record each candidate as `path:line@SHA`; open the file and quote the line before it enters the draft. An empty result is a finding: fall back to `codegraph files` and grep, and say the index did not resolve it. Never cite the index output itself.
+Search is the map, not the evidence. Start from the symptom string, not a guessed filename: `git grep -n -e "<symbol>" -e "<error text>" -e "<flag>"` on the checked-out base, `git log -S"<symbol>" --oneline -- <path>` for when a mechanism arrived, `git ls-files` to see the layout. Follow the edge by reading: open every hit's file whole, then grep for the caller of what you just read. Record each candidate as `path:line@SHA`; open the file and quote the line before it enters the draft. No hit is a finding: say the search did not resolve it and name the terms tried. Never cite a grep hit as proof of behavior.
 
 ## Existing thread
 
