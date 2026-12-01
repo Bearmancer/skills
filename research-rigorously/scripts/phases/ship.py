@@ -505,6 +505,7 @@ def build_record(ctx, d):
             for s in sources
             if s["status"] == "failed"
         ],
+        "fetch_failures": ctx.step_data.get("fetch_failures", []),
         "gates": st.get("gates", {}),
         "skipped": st.get("skipped"),
         "layouts": st.get("layouts"),
