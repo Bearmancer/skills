@@ -84,6 +84,11 @@ metadata record beside every folder.
 - **tags.json first.** The folder's `tags.json` supersedes filename parsing and web
   lookups, and is never hand-edited. Corrections go in a `--research` JSON keyed
   `"<title_file>|<chapter>"`.
+- **Disk is truth, tickets are claims.** A ticket status, handoff or comment never
+  stands in for a stat of the file. Before dispatching on a ticket, read its status
+  and run `namecheck.py` on its folder; before marking a ticket Done, run
+  `uv run scripts/closecheck.py "<path>=<bytes>" ...` over every file its comment
+  names. A Done ticket whose closecheck exits 1 is reopened, never trusted.
 - **One writer per folder**, held by the folder lock.
 - **Watch every run to its end.** Starting a background or scheduled run does not finish
   a step. Read its final result and check the files on disk before reporting.
@@ -113,7 +118,9 @@ becomes its own named output first.
 
 A Desktop handoff for this skill is the newest `DVD-curation-handoff-*.md` on the
 Desktop; its first line names the ticket. Read it and BEA-725 in Linear before
-any disc work. One subagent per disc, each bound to one disc folder end to end.
+any disc work, then re-read every sub-issue status and run
+`namecheck.py "<library>" "G:/My Drive/Spoken Word"`: the handoff's state section
+ages, the disk does not. One subagent per disc, each bound to one disc folder end to end.
 
 ## Model tiering
 
@@ -155,7 +162,9 @@ pipeline steps or diagnoses a failed gate.
    times by hand.
    *Done when* it exits 0.
 
-5. **Close out.** Record decisions in the owning LEDGER and report per folder. Purge the
+5. **Close out.** Run `closecheck.py` over every kept output and the library-wide
+   `namecheck.py` (Concerts and Spoken Word); *done when* both exit 0. Record
+   decisions in the owning LEDGER and report per folder. Purge the
    work directory only after a search shows it holds no media that exists nowhere else.
 
 ## Title restyle (existing library)
