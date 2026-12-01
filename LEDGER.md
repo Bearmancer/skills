@@ -5,7 +5,7 @@ Goal: implement the four Linear specs, one branch and one squash-merged PR each,
 Concern: skills
 Purpose: build
 Started: 2026-12-02
-Status: active
+Status: done
 
 ### Established facts
 - [F1] STARTING POINT: origin/main = local main = 51576a798fb1171a81e4b249e52ceb5d9bcd9cfd "fix(dvd-concert-curation): write disc paths with forward slashes (#42)" - source: git log -1 after fetch and reset to origin/main - established 2026-12-02
@@ -33,9 +33,13 @@ Status: active
 - [D3] 2026-12-02 decided: BEA-777 changes lock logic "to not be constant per action but at start and end of chat" - rationale/evidence: owner answer "Rewrite lock logic to not be constant per action but at start and end of chat" - SETTLED - re-open if: foreign-lock rules conflict
 - [D4] 2026-12-02 decided: order BEA-693, BEA-777, BEA-661 (dry-run only until owner yes), BEA-645 last; LEDGER.md committed with the first PR - evidence: owner answers "Yes, last, after the other three (Recommended)" and "Commit with the first PR (Recommended)" - SETTLED
 
+- [D5] 2026-12-02 decided: BEA-661 verify gate = vacuum runs inside the curate flow before the original rip is deleted (strict `verify`), and standalone vacuum on already-curated folders uses the evidence gate (manifest + runlog pass:true + output bytes) - evidence: owner answers "Vacuum as a pipeline step before original delete (Recommended)" after asking "What's wrong with deleting original after vacuum" - SETTLED - re-open if: a curated folder needs the strict re-probe
+- [D6] 2026-12-02 decided: BEA-645 merged without out-of-ladder MCP readers; gap tracked in a Linear follow-up - evidence: owner answer "Merge now, track the gap (Recommended)" - SETTLED
+- [D7] 2026-12-02 decided: skill changes land by PR alone, never `npx skills update` - evidence: owner "Don't use npx skills update and use PR alone" (memory 1234) - SETTLED
+
 ### Spec change log
 
 ### Resume point
-- next: clarify BEA-693, BEA-777, BEA-645, BEA-661 via interview-me, then dispatch fixers
+- next: none for this unit. PRs: #43 BEA-777 (5917576), #44 ledger (b1d4f40), #45 BEA-661 (4bca007), #46 BEA-645 (29cee0f); BEA-693 already on main (91af495). Open: BEA-778 real-library audit of sync-disc (D:\DVDs absent), BEA-661 first real `vacuum plan` needs owner approval of the list, follow-up for out-of-ladder MCP readers.
 
 ### Artifacts to revert
