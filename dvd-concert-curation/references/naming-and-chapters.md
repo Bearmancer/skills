@@ -1,5 +1,12 @@
 # Naming and chapters
 
+## Library filing
+
+Finished works file under `G:/My Drive/Music/Concerts/Classical/` (classical
+repertoire, concert works) or `G:/My Drive/Music/Concerts/Pop/` (pop/rock song
+programmes), as the music fits. The library root holds no loose works. Talks
+and extras file beside the works of their disc, under the same genre folder.
+
 ## Output naming
 
 One file per musical work, possessive-surname style (owner ruling 2026-11-17):
