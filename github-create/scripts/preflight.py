@@ -627,7 +627,7 @@ def vtuple(text):
 
 
 def stale(run=sh):
-    """gh and codegraph behind their latest release; an unanswerable probe counts as stale (fail closed)."""
+    """gh behind its latest release; an unanswerable probe counts as stale (fail closed)."""
     out = []
     for name, have, want, fix in (
         (
@@ -635,12 +635,6 @@ def stale(run=sh):
             ["gh", "--version"],
             ["gh", "api", "repos/cli/cli/releases/latest", "--jq", ".tag_name"],
             "winget upgrade GitHub.cli",
-        ),
-        (
-            "codegraph",
-            ["codegraph", "--version"],
-            ["npm", "view", "@colbymchenry/codegraph", "version"],
-            "npm i -g @colbymchenry/codegraph@latest",
         ),
     ):
         h, w = vtuple(run(have)), vtuple(run(want))
