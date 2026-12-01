@@ -109,12 +109,24 @@ uv run scripts/curate.py merge  <folder> --manifest manifest.json --out-dir <dir
 uv run scripts/curate.py verify <folder> --manifest manifest.json --out-dir <dir>
 ```
 
-`firstcurate.py` is the only tool that deletes whole-disc files. `curate.py` never
-deletes, and `Invoke-Merge.ps1` deletes movement sources only. To remove a whole-disc
-file left beside existing works, write a `firstcurate.py` manifest whose outputs are
-those works: it re-verifies each against the source, then applies the coverage rule.
-Content found only in the whole file (reported by strategy B as kept in the title rip)
-becomes its own named output first.
+`firstcurate.py` is the only tool that deletes whole-disc files. `curate.py` deletes
+only vacuum leftovers, and `Invoke-Merge.ps1` deletes movement sources only. To remove a
+whole-disc file left beside existing works, write a `firstcurate.py` manifest whose
+outputs are those works: it re-verifies each against the source, then applies the
+coverage rule. Content found only in the whole file (reported by strategy B as kept in
+the title rip) becomes its own named output first.
+
+**Vacuum leftovers.** MakeMKV leaves short authored-title clips (`A1_t00.mkv`,
+`title_t01.mkv`) beside the main programs. `uv run scripts/curate.py vacuum plan
+<root> ... [--manifest approved.json] --out vacuum.json` lists every file whose name
+matches `.*_t0\d.mkv` case-insensitively, one list per folder, and changes nothing;
+`vacuum apply <root> ... --plan vacuum.json --approved-by "<owner ruling>"` deletes only
+after a re-scan verifies the approved list unchanged — the first drift stops the run
+with every source kept — and appends every match and deletion to `vacuum-runlog.jsonl`
+beside the plan. Safety nets are never deleted: matches under a `_rips` folder, names
+listed in the approved manifest, and matches in a folder whose MKVs are all matches
+(unsplit whole-title rips). A re-run is idempotent and the runlog census ends at
+`residue: 0`; nothing is archived or moved.
 
 ## Handoff pointer
 

@@ -13,7 +13,7 @@ def run(argv):
 
 def main(argv):
     rc = 0
-    for test in ("test_namecheck.py", "test_wholedisc.py"):
+    for test in ("test_namecheck.py", "test_vacuum.py", "test_wholedisc.py"):
         rc |= run([sys.executable, str(HERE / test)])
     for folder in argv:
         rc |= run([sys.executable, str(HERE / "preflight.py"), folder])
