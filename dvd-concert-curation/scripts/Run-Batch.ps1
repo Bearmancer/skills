@@ -3,18 +3,17 @@
 # One child pwsh process per folder so driver exit codes cannot unwind this loop.
 # Console + per-folder driver output teed to batch-console.log beside this script.
 #
-# Retro fixes folded in (2026-11-17):
-#   - manifest pre-flight before every folder: a manifest being regenerated
-#     concurrently once failed all 16 folders instantly (18-second sweep);
+# Hardening folded in:
+#   - manifest pre-flight before every folder: a concurrently regenerated
+#     manifest can fail an entire sweep instantly;
 #   - driver hash stability check: detects the driver being edited mid-run;
-#   - failed folders get exactly one retry after the sweep (the four 2026-11-17
-#     failures were transient probe misses that a retry resolves);
+#   - failed folders get exactly one retry after the sweep: transient probe
+#     misses resolve on retry;
 #   - closing census proves the end state on the actual disk surface:
 #     outputs exist, movement sources deleted, title-rip counts unchanged.
-#   - exit-capture fix (2026-11-18, E8 owner addendum): Invoke-Folder's Tee-Object
-#     pass-through polluted the function return value ($exits stored the log
-#     strings plus the exit code, so -ne 0 marked passing folders failed);
-#     tee output now goes to Out-Host and only the exit code is returned.
+#   - Invoke-Folder's tee output goes to Out-Host and only the exit code is
+#     returned: Tee-Object pass-through would pollute the function return value
+#     (log strings plus the exit code) and mark passing folders failed.
 #
 # Default folder list is derived from manifest.json; pass -Folders to run a subset.
 
@@ -23,9 +22,18 @@ param(
     [string]$DriverPath = (Join-Path $PSScriptRoot 'Invoke-Merge.ps1'),
     [string]$ManifestPath = (Join-Path $PSScriptRoot 'manifest.json'),
     [string]$LogPath = (Join-Path $PSScriptRoot 'batch-console.log'),
-    [string]$DvdsRoot = 'D:\DVDs',
+    [string]$DvdsRoot,
     [string[]]$Folders = @()
 )
+
+. (Join-Path $PSScriptRoot 'Dvd-Paths.ps1')
+if (-not $DvdsRoot) { $DvdsRoot = Get-DvdRoot 'DVD_SOURCES' }
+
+function Get-SourcesFreeGb {
+    param([string]$Root)
+    if ($Root -match '^(\w):') { return [math]::Round((Get-PSDrive -Name $Matches[1]).Free / 1GB, 2) }
+    return 'n/a'
+}
 
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -60,7 +68,7 @@ foreach ($name in $folders) {
     $titlesBefore[$name] = @(Get-ChildItem -LiteralPath (Join-Path $DvdsRoot $name) -Filter 'title *.mkv' -File -ErrorAction SilentlyContinue).Count
 }
 
-"batch start $((Get-Date).ToUniversalTime().ToString('o')) | folders: $($folders.Count) | D free GB: $([math]::Round((Get-PSDrive D).Free/1GB,2))" | Tee-Object -FilePath $LogPath -Append
+"batch start $((Get-Date).ToUniversalTime().ToString('o')) | folders: $($folders.Count) | sources free GB: $(Get-SourcesFreeGb $DvdsRoot)" | Tee-Object -FilePath $LogPath -Append
 $exits = [ordered]@{}
 foreach ($f in $folders) {
     # Pre-flight: manifest must parse and contain this folder.
@@ -127,7 +135,7 @@ foreach ($x in $srcLeft) { "  SRC STILL PRESENT: $x" | Tee-Object -FilePath $Log
 foreach ($x in $titleChanged) { "  TITLE RIPS CHANGED: $x" | Tee-Object -FilePath $LogPath -Append }
 
 $passCount = @($exits.Keys | Where-Object { $exits[$_] -eq 0 }).Count
-"batch done $((Get-Date).ToUniversalTime().ToString('o')) | folder pass: $passCount/$($folders.Count) | D free GB: $([math]::Round((Get-PSDrive D).Free/1GB,2))" | Tee-Object -FilePath $LogPath -Append
+"batch done $((Get-Date).ToUniversalTime().ToString('o')) | folder pass: $passCount/$($folders.Count) | sources free GB: $(Get-SourcesFreeGb $DvdsRoot)" | Tee-Object -FilePath $LogPath -Append
 $exits.Keys | ForEach-Object { "exit $($exits[$_]): $_" } | Tee-Object -FilePath $LogPath -Append
 
 if (($outMissing.Count -gt 0) -or ($srcLeft.Count -gt 0) -or ($titleChanged.Count -gt 0) -or ($passCount -lt $folders.Count)) { exit 1 }

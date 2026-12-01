@@ -6,6 +6,8 @@ Writes preflight.json in the folder. Exit 0 ok, 1 contended, 2 bad folder.
 import json, os, shutil, subprocess, sys
 from pathlib import Path
 
+from curate import mkv_tool
+
 LIBRARY = Path(os.environ.get("DVD_LIBRARY", "G:/My Drive/Music/Concerts"))
 STAGING = Path(os.environ.get("DVD_STAGING", str(Path(os.environ.get("TEMP", ".")) / "dvd-staging")))
 
@@ -45,7 +47,7 @@ def main(argv):
         "stagingFreeBytes": staging_free, "stagingRequiredBytes": required,
         "stagingOccupants": staged,
         "folder": str(folder), "volume": volume,
-        "tools": {t: bool(shutil.which(t)) for t in TOOLS},
+        "tools": {t: bool(shutil.which(t) or Path(mkv_tool(t)).is_file()) for t in TOOLS},
         "freeBytes": shutil.disk_usage(folder).free,
         "videoTs": sum(1 for _ in folder.rglob("VIDEO_TS")),
         "mkv": sum(1 for _ in folder.rglob("*.mkv")),

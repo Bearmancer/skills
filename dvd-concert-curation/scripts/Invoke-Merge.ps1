@@ -1,7 +1,7 @@
 ﻿#!/usr/bin/env pwsh
 # Invoke-Merge.ps1 — merge driver for the DVD split-works project (manifest-driven).
 # Processes exactly one -Folder per invocation.
-# Owner rulings 2026-11-17 (Gate 2):
+# Owner rulings (Gate 2):
 #   D1: output names are sanitized at MANIFEST level per owner Option A (ASCII " -> paired curly
 #       U+201C/U+201D, ASCII : -> U+A789) in outputName AND mkvTitle; name == title invariant holds.
 #       Get-SafeFileName below is a fallback safety net (no-op on Option-A-sanitized manifests).
@@ -24,7 +24,7 @@
 # Verify: chapter count/names (standalone renames: chapters informational only); duration = video STREAM
 #         duration, else format.duration with a subtitle assertion: no subtitle streams, or every
 #         subtitle track duration within max(2 s, 1%) of format.duration (metric recorded);
-#         Owner ruling 2026-11-19: when ffprobe exposes no video-stream duration (these DVD MKVs),
+#         Owner ruling: when ffprobe exposes no video-stream duration (these DVD MKVs),
 #         measure the VIDEO stream's own packet timestamps (max pts_time+duration_time, metric
 #         'video-stream-packets') BEFORE any subtitle/format fallback — never subtitle duration;
 #         standalone renames compare format.duration pre/post rename directly (subtitle streams kept,
@@ -42,16 +42,19 @@ param(
     [switch]$VerifyOnly,
     [switch]$TagsOnly,
     [switch]$NoDelete,
-    [string]$DvdsRoot = 'D:\DVDs'
+    [string]$DvdsRoot
 )
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$mkvmerge = 'C:\Program Files\MKVToolNix\mkvmerge.exe'
-$mkvpropedit = 'C:\Program Files\MKVToolNix\mkvpropedit.exe'
-$mkvextract = 'C:\Program Files\MKVToolNix\mkvextract.exe'
-$mkvinfo = 'C:\Program Files\MKVToolNix\mkvinfo.exe'
+. (Join-Path $PSScriptRoot 'Dvd-Paths.ps1')
+if (-not $DvdsRoot) { $DvdsRoot = Get-DvdRoot 'DVD_SOURCES' }
+
+$mkvmerge = Resolve-DvdTool 'mkvmerge'
+$mkvpropedit = Resolve-DvdTool 'mkvpropedit'
+$mkvextract = Resolve-DvdTool 'mkvextract'
+$mkvinfo = Resolve-DvdTool 'mkvinfo'
 $ffprobe = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\ffprobe.exe'
 $ffmpeg = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\ffmpeg.exe'
 foreach ($t in @($mkvmerge, $mkvpropedit, $mkvextract, $mkvinfo, $ffprobe, $ffmpeg)) {
@@ -65,8 +68,8 @@ $utf8 = [System.Text.UTF8Encoding]::new($false)
 $modeLabel = $(if ($VerifyOnly) { 'verify-only' } elseif ($TagsOnly) { 'tags-only' } else { 'merge' })
 $maxPathLength = 240
 
-# Per-folder lock: a parallel lane was observed merging the same folder concurrently
-# (Solti in Concert, 2026-11-17). One driver instance per folder; second instance exits clean.
+# Per-folder lock: parallel lanes were observed merging the same folder concurrently.
+# One driver instance per folder; second instance exits clean.
 # Exclusive-file lock (named kernel mutexes are denied in this shell context). The OS closes
 # the handle on process exit, so a crashed holder releases the lock automatically.
 $lockPath = Join-Path $PSScriptRoot ('lock-' + ($Folder -replace '[^A-Za-z0-9]', '_') + '.tmp')
@@ -85,11 +88,10 @@ catch [System.IO.IOException] {
 }
 
 function Get-ProbeJson {
-    # Retry (retro 2026-11-17): a single ffprobe blip - a background scanner or
-    # AV filter briefly holding the file - must not fail a whole folder. Three
-    # attempts with linear backoff before the throw reaches the
-    # stop-don't-repair handler. All four 2026-11-17 batch failures were
-    # single-shot probe misses on files that verifiably existed minutes later.
+    # Retry: a single ffprobe blip - a background scanner or AV filter briefly
+    # holding the file - must not fail a whole folder. Three attempts with linear
+    # backoff before the throw reaches the stop-don't-repair handler: single-shot
+    # probe misses hit files that verifiably exist minutes later.
     param([string]$Path, [string[]]$ProbeArgs)
     $text = $null
     for ($attempt = 1; $attempt -le 3; $attempt++) {
@@ -113,7 +115,7 @@ function Get-InvariantDouble {
 }
 
 function Get-VideoPacketDuration {
-    # Owner ruling 2026-11-19: the video stream's OWN duration from its packet timestamps
+    # Owner ruling: the video stream's OWN duration from its packet timestamps
     # (max pts_time + duration_time). ffprobe 9.x exposes no stream duration for these DVD
     # MKVs; this measures the video stream, never subtitle or format duration. Returns $null
     # on probe failure so the caller's existing fallback chain stays in charge.
@@ -260,7 +262,7 @@ function Get-InputMetric {
     $info = @{ ok = $false; source = 'live'; sumDurSec = 0.0; metrics = @(); inVideo = $null; inAudio = $null; sumBytes = [long]0 }
     foreach ($p in $Paths) {
         if (-not (Test-Path -LiteralPath $p)) {
-            # Transient-absence guard (retro 2026-11-17): a scanner, filter driver
+            # Transient-absence guard: a scanner, filter driver
             # or concurrent lane can make a present file read as missing for a
             # moment. Re-check once before reporting the probe as failed.
             Start-Sleep -Seconds 5
@@ -619,7 +621,7 @@ foreach ($o in $workList) {
                 if ($meta.exit -ge 2) { throw "mkvpropedit (title/tags) failed with exit $($meta.exit)" }
             }
             else {
-                # Live per-output space re-check (concurrent lanes write to D:).
+                # Live per-output space re-check (concurrent lanes write to the same volume).
                 $driveName = $DvdsRoot.Substring(0, 1)
                 $freeNow = (Get-PSDrive -Name $driveName).Free
                 $outNeed = 1.2 * ($o.sources | ForEach-Object { (Get-Item -LiteralPath (Join-Path $dir $_.file)).Length } | Measure-Object -Sum).Sum + 1GB
@@ -734,7 +736,7 @@ foreach ($s in $srcNames) {
     }
     $p = Join-Path $dir $s
     if (-not (Test-Path -LiteralPath $p)) {
-        # Transient-absence guard (retro 2026-11-17): re-check once before
+        # Transient-absence guard: re-check once before
         # declaring a source unexpectedly missing; a momentary filter-driver
         # or scanner blip is not evidence of loss.
         Start-Sleep -Seconds 5
