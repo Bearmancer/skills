@@ -13,7 +13,7 @@ from pathlib import Path
 def rows(root):
     for path in sorted(root.rglob("tags.json")):
         data = json.loads(path.read_text(encoding="utf-8-sig"))
-        want = str(path.parent.relative_to(root))
+        want = path.parent.relative_to(root).as_posix()
         if "disc" in data and data["disc"] != want:
             yield path, data, want
 
