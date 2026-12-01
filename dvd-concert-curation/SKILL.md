@@ -28,7 +28,10 @@ metadata record beside every folder.
   and MKVs; a top-level listing is never evidence.
 - **Library only.** The library is `G:/My Drive/Music/Concerts`, filed
   `Classical/` or `Pop/` as the music fits. Finished files live there; no finished
-  or awaiting-split work lives on any other disk. A download volume holds only the
+  work lives on any other disk. Raw discs — whole-disc or whole-title rips
+  pending a split into per-work MKVs — live in `G:/My Drive/Music/Concerts/Raw/`
+  and nowhere else; a split moves them into their genre folder and deletes the
+  raw in the run that proves coverage. A download volume holds only the
   untouched source `VIDEO_TS`; it is never a staging or finished location.
 - **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in a
   fast local work folder, then copy the verified outputs to the library in one
