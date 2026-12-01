@@ -50,6 +50,16 @@ metadata record beside every folder.
   ffmpeg invocation over one read of the file. Successive discs pipeline across
   volumes (rip disc N+1 while disc N gates while disc N−1 publishes); two heavy
   jobs never share a volume.
+- **Staging discipline (C: is speed, never storage).** `<staging>` is the sole
+  fast-disk location: one subfolder per disc, one disc at a time, nothing else
+  ever writes there. `preflight.py` refuses the disc unless the staging volume
+  holds 3× the source size free (rip + outputs + work files), so a run can
+  never fill the disk mid-gate. The run that publishes also purges its staging
+  subfolder — only after the library hash matches — so staging returns to
+  empty after every disc. A staging subfolder left behind is a failed run to
+  resume or purge by name, never a place finished work accumulates, and a full
+  staging volume queues the disc instead of spilling onto another drive:
+  sprawl of locations is the failure this rule exists to prevent.
 - **One heavy job per volume.** Before any rip, decode or silence pass, run
   `uv run scripts/preflight.py`; it refuses a second heavy job on a volume that
   already has one. Rips and gates on different volumes may overlap; two gates on

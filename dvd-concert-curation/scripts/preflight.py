@@ -36,8 +36,14 @@ def main(argv):
     folder = Path(args[0]).resolve()
     volume = folder.drive or folder.anchor
     jobs = heavy_jobs(volume)
+    source_bytes = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+    required = 3 * source_bytes
+    staging_free = shutil.disk_usage(STAGING.anchor).free if STAGING.anchor else 0
+    staged = [p.name for p in STAGING.iterdir()] if STAGING.is_dir() else []
     snap = {
         "library": str(LIBRARY), "raw": str(LIBRARY / "Raw"), "staging": str(STAGING),
+        "stagingFreeBytes": staging_free, "stagingRequiredBytes": required,
+        "stagingOccupants": staged,
         "folder": str(folder), "volume": volume,
         "tools": {t: bool(shutil.which(t)) for t in TOOLS},
         "freeBytes": shutil.disk_usage(folder).free,
@@ -49,6 +55,10 @@ def main(argv):
     print(json.dumps(snap))
     if jobs and "--allow-contended" not in argv:
         print("FAIL: heavy job already on " + volume); return 1
+    if staging_free < required:
+        print(f"FAIL: staging needs {required} free, has {staging_free}; queue, never spill"); return 1
+    if staged:
+        print("FAIL: staging not empty: " + ", ".join(staged)); return 1
     if not all(snap["tools"].values()):
         print("FAIL: missing tool"); return 1
     return 0
