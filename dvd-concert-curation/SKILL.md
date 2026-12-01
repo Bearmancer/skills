@@ -26,18 +26,20 @@ metadata record beside every folder.
   TITLE. Describe what is visible rather than guessing a work, performer or date.
 - **Census recursively.** Every count of discs or files recurses to `VIDEO_TS` folders
   and MKVs; a top-level listing is never evidence.
-- **Library only.** `<library>` is this machine's `G:/My Drive/Music/Concerts`
-  (per-machine paths below), filed `Classical/` or `Pop/` as the music fits.
+- **Library only.** `<library>` is this machine's concert library (per-machine paths
+  below), filed `Classical/` or `Pop/` as the music fits.
   Finished files live there; no finished work lives on any other disk. Raw
   discs — whole-disc or whole-title rips pending a split — live in
   `<library>/Raw/` and nowhere else; a split moves them into their genre folder
   and deletes the raw in the run that proves coverage. A download volume holds
   only the untouched source `VIDEO_TS`, never staging or finished work.
 - **Per-machine paths.** `<library>`, `<raw>` (`<library>/Raw`) and `<staging>`
-  (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment
-  variables when set, else this machine's defaults (`G:/My Drive/Music/Concerts`,
-  `%TEMP%/dvd-staging`). Another machine sets the variables; no path in this
-  skill is edited to move machines.
+  (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment variables
+  when set, else this machine's defaults (library `G:/My Drive/Music/Concerts`,
+  staging `%TEMP%/dvd-staging`), and the scripts' raw-disc root from `DVD_SOURCES`
+  (default `D:\DVDs`) and the MKVToolNix location from `MKVTOOLNIX_DIR`, else a
+  PATH lookup; another machine sets the variables — no path in this skill is
+  edited to move machines.
 - **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in
   `<staging>`, then copy verified outputs to `<library>` in one sequential pass.
   The library copy proves itself by SHA-256 equality with the staged file plus
@@ -117,10 +119,10 @@ becomes its own named output first.
 ## Handoff pointer
 
 A Desktop handoff for this skill is the newest `DVD-curation-handoff-*.md` on the
-Desktop; its first line names the ticket. Read it and BEA-725 in Linear before
-any disc work, then re-read every sub-issue status and run
-`namecheck.py "<library>" "G:/My Drive/Spoken Word"`: the handoff's state section
-ages, the disk does not. One subagent per disc, each bound to one disc folder end to end.
+Desktop; its first line names the ticket. Read that ticket and the lane's Linear
+handoff issue before any disc work, then re-read every sub-issue status and run
+`namecheck.py` over `<library>` and the spoken-word library: the handoff's state
+section ages, the disk does not. One subagent per disc, each bound to one disc folder end to end.
 
 ## Model tiering
 
