@@ -28,6 +28,14 @@ metadata record beside every folder.
   and MKVs; a top-level listing is never evidence.
 - **Library only.** Finished files and rips awaiting a split live in the library, not
   only in a temporary or staging folder.
+- **Rip into the library.** A validated `VIDEO_TS`/disc rip lands under the library at
+  once (`<library>/_rips/<disc>/`), never only on a download volume; the split moves it
+  into its folder, and the source plus the download copy go in the run that proves
+  coverage. A rip is not valid until it opens as Matroska (EBML header, finalized), its
+  ffprobe duration matches the IFO within ±15 s and strict decode windows are clean —
+  size alone is never proof.
+- **No-clobber rips.** A re-rip writes a NEW file. An existing rip or output is never
+  replaced through an auto-answered overwrite prompt; a partial leftover is owner-gated.
 - **tags.json first.** The folder's `tags.json` supersedes filename parsing and web
   lookups, and is never hand-edited. Corrections go in a `--research` JSON keyed
   `"<title_file>|<chapter>"`.
