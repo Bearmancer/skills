@@ -15,8 +15,6 @@ from . import registry
 
 QUERY_VARIANTS = ("supporting", "opposing", "primary", "other-language", "fetch")
 ATTEMPT_STATUSES = ("ok", "error", "blocked", "empty")
-
-
 MAX_FAILED_TRIES = 3
 
 
@@ -57,9 +55,7 @@ def build_record(
     if not surf.wired:
         raise AttemptError(f"surface {surface} is not wired")
     if route not in surf.routes:
-        raise AttemptError(
-            f"{surface} has no {route} route (has {sorted(surf.routes)})"
-        )
+        raise AttemptError(f"{surface} has no {route} route (has {sorted(surf.routes)})")
     if status not in ATTEMPT_STATUSES:
         raise AttemptError(f"status must be one of {ATTEMPT_STATUSES}")
     if query_variant not in QUERY_VARIANTS:
@@ -86,9 +82,7 @@ def build_record(
         "status": status,
         "error_class": error_class,
         "reason": None if status == "ok" else reason or error_class or status,
-        "content_hash": hashlib.sha256(content).hexdigest()[:16]
-        if content is not None
-        else None,
+        "content_hash": hashlib.sha256(content).hexdigest()[:16] if content is not None else None,
         "at": stamp,
     }
 
@@ -103,7 +97,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--file", type=Path, required=True, help="attempts.jsonl")
     ap.add_argument("--claim", required=True)
-    ap.add_argument("--round", type=int, required=True)
+    ap.add_argument("--round", type=int, required=True, dest="round_no", metavar="ROUND")
     ap.add_argument("--surface", required=True, help="<server>.<capability>")
     ap.add_argument("--route", required=True, choices=registry.ROUTE_KINDS)
     ap.add_argument("--url", default="")
@@ -111,26 +105,16 @@ def main(argv=None):
     ap.add_argument("--query-variant", default="supporting", choices=QUERY_VARIANTS)
     ap.add_argument("--error-class", default=None)
     ap.add_argument("--reason", default=None, help="HTTP status or reason for a failed attempt")
-    ap.add_argument("--content-file", type=Path, default=None)
-    args = ap.parse_args(argv)
+    ap.add_argument("--content-file", type=Path, default=None, dest="content", metavar="CONTENT_FILE")
+    args = vars(ap.parse_args(argv))
+    file, content = args.pop("file"), args.pop("content")
+    args["content"] = content.read_bytes() if content else None
     try:
-        rec = build_record(
-            registry.load(),
-            claim=args.claim,
-            round_no=args.round,
-            surface=args.surface,
-            route=args.route,
-            url=args.url,
-            status=args.status,
-            query_variant=args.query_variant,
-            error_class=args.error_class,
-            reason=args.reason,
-            content=args.content_file.read_bytes() if args.content_file else None,
-        )
+        rec = build_record(registry.load(), **args)
     except AttemptError as err:
         print(json.dumps({"error": str(err)}), file=sys.stderr)
         return 1
-    append(args.file, rec)
+    append(file, rec)
     print(json.dumps(rec, sort_keys=True))
     return 0
 

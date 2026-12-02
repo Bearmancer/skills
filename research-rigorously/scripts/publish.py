@@ -15,17 +15,13 @@ class PublishError(RuntimeError):
     pass
 
 
-PublishResult = namedtuple(
-    "PublishResult", "sha base branch pushed", defaults=(None, None, None, False)
-)
+PublishResult = namedtuple("PublishResult", "sha base branch pushed", defaults=(None, None, None, False))
 
 
 def rendered_files(root):
     """Every file the render phase staged, as site-relative posix paths."""
     root = Path(root)
-    return sorted(
-        p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
-    )
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
 
 
 def run_git(cwd, *args, check=True):
@@ -60,20 +56,10 @@ class GitPublisher:
     never `-A`, so unrelated work stays untouched.
     """
 
-    def __init__(
-        self,
-        main_root,
-        remote="origin",
-        lock_timeout=600.0,
-        git=run_git,
-        pages_branch=PAGES_BRANCH,
-        state_root=None,
-    ):
+    def __init__(self, main_root, remote="origin", lock_timeout=600.0, git=run_git, pages_branch=PAGES_BRANCH, state_root=None):
         self.main_root = Path(main_root)
         if not (self.main_root / ".git").exists():
-            raise PublishError(
-                f"site root {self.main_root} is not a git clone; clone the site repo first"
-            )
+            raise PublishError(f"site root {self.main_root} is not a git clone; clone the site repo first")
         self.remote = remote
         self.lock_timeout = lock_timeout
         self.git = git
@@ -91,29 +77,16 @@ class GitPublisher:
     def _require_main(self):
         branch = self.git(self.main_root, "rev-parse", "--abbrev-ref", "HEAD")
         if branch != self.pages_branch:
-            raise PublishError(
-                f"the site clone is on {branch!r}, not {self.pages_branch!r}: check out "
-                f"{self.pages_branch} in {self.main_root} before publishing"
-            )
+            raise PublishError(f"the site clone is on {branch!r}, not {self.pages_branch!r}: check out {self.pages_branch} in {self.main_root} before publishing")
 
     def _require_clean(self, paths):
         dirty = self.git(self.main_root, "status", "--porcelain", "--", *paths)
         if dirty:
-            raise PublishError(
-                "the site clone has uncommitted changes in paths this run writes; "
-                "commit or discard them first:\n" + dirty
-            )
+            raise PublishError("the site clone has uncommitted changes in paths this run writes; commit or discard them first:\n" + dirty)
 
     def _pull(self):
         if self.has_remote:
-            self.git(
-                self.main_root,
-                "pull",
-                "--ff-only",
-                "-q",
-                self.remote,
-                self.pages_branch,
-            )
+            self._g("pull", "--ff-only", "-q", self.remote, self.pages_branch)
 
     @property
     def pending_path(self):
@@ -125,13 +98,8 @@ class GitPublisher:
     def _require_idle(self):
         git_dir = Path(self._g("rev-parse", "--absolute-git-dir"))
         busy = ("REVERT_HEAD", "CHERRY_PICK_HEAD", "MERGE_HEAD")
-        if any((git_dir / name).exists() for name in busy) or self._g(
-            "diff", "--name-only", "--diff-filter=U"
-        ):
-            raise PublishError(
-                "the site clone has a revert, cherry-pick or merge in progress; "
-                "finish or abort it first"
-            )
+        if any((git_dir / name).exists() for name in busy) or self._g("diff", "--name-only", "--diff-filter=U"):
+            raise PublishError("the site clone has a revert, cherry-pick or merge in progress; finish or abort it first")
         self._g("update-index", "-q", "--refresh")
 
     def _on_remote(self, sha):
@@ -147,9 +115,7 @@ class GitPublisher:
     def _restore(self, paths):
         self._g("revert", "--quit", check=False)
         self._g("reset", "-q", "--", *paths, check=False)
-        tracked = self._g(
-            "ls-tree", "-r", "--name-only", "HEAD", "--", *paths, check=False
-        ).splitlines()
+        tracked = self._g("ls-tree", "-r", "--name-only", "HEAD", "--", *paths, check=False).splitlines()
         if tracked:
             self._g("restore", "--source=HEAD", "--worktree", "--", *tracked, check=False)
         self._g("clean", "-fdq", "--", *paths, check=False)
@@ -158,14 +124,9 @@ class GitPublisher:
         if not (self.has_remote and self.pending_path.exists()):
             return
         sha, base = self.pending_path.read_text(encoding="utf-8").split()
-        if _ok(
-            self.main_root, "merge-base", "--is-ancestor", sha, "HEAD"
-        ) and not self._on_remote(sha):
+        if _ok(self.main_root, "merge-base", "--is-ancestor", sha, "HEAD") and not self._on_remote(sha):
             if self.head() != sha:
-                raise PublishError(
-                    f"commit {sha[:8]} from an earlier run is unpushed and has other "
-                    "commits on top; push or remove it by hand"
-                )
+                raise PublishError(f"commit {sha[:8]} from an earlier run is unpushed and has other commits on top; push or remove it by hand")
             self._drop(base)
         self.pending_path.unlink(missing_ok=True)
 
@@ -179,9 +140,7 @@ class GitPublisher:
             self._recover()
 
     def deleted_in(self, sha):
-        return self._g(
-            "diff-tree", "-r", "--no-commit-id", "--name-only", "--diff-filter=D", sha
-        ).splitlines()
+        return self._g("diff-tree", "-r", "--no-commit-id", "--name-only", "--diff-filter=D", sha).splitlines()
 
     def _commit_push(self, paths, message, base, add=True):
         if add:
@@ -243,14 +202,10 @@ class GitPublisher:
             self._require_idle()
             self._recover()
             self._pull()
-            changed = self._g(
-                "diff-tree", "-r", "--no-commit-id", "--name-only", result.sha
-            ).splitlines()
+            changed = self._g("diff-tree", "-r", "--no-commit-id", "--name-only", result.sha).splitlines()
             pages = [p for p in changed if p not in HOME_INDEX]
             base = self.head()
-            if pages and _ok(
-                self.main_root, "diff", "--quiet", f"{result.sha}^", "HEAD", "--", *pages
-            ):
+            if pages and _ok(self.main_root, "diff", "--quiet", f"{result.sha}^", "HEAD", "--", *pages):
                 return PublishResult(
                     sha=base, base=result.sha, branch=self.pages_branch, pushed=self.has_remote
                 )
@@ -272,6 +227,3 @@ class GitPublisher:
             except Exception:
                 self._restore(paths)
                 raise
-
-    def cleanup(self):
-        return None

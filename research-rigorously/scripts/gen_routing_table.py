@@ -1,4 +1,3 @@
-
 import argparse
 import sys
 from pathlib import Path
@@ -39,10 +38,7 @@ def render(reg):
         "|---|---|",
     ]
     for i, group in enumerate(reg["round_order"], 1):
-        parts = []
-        for p in group:
-            has_discovery = bool(registry.discovery_surfaces(reg, p))
-            parts.append(p if has_discovery else f"{p} (fetch ladder only)")
+        parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (fetch ladder only)" for p in group]
         lines.append(f"| R{i} | {', '.join(parts)} |")
 
     lines += [
@@ -82,10 +78,7 @@ def render(reg):
         s = surfs[sid]
         route = "; ".join(
             f"{kind}: "
-            + ", ".join(
-                f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`"
-                for x in names
-            )
+            + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names)
             for kind, names in s.routes.items()
         )
         lines.append(f"{i}. `{sid}` - {route}")
@@ -157,12 +150,9 @@ def render(reg):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Regenerate references/routing.md from registry/registry.yaml."
-    )
+    parser = argparse.ArgumentParser(description="Regenerate references/routing.md from registry/registry.yaml.")
     parser.add_argument(
-        "--check",
-        action="store_true",
+        "--check", action="store_true",
         help="exit 1 if routing.md is out of date instead of writing it",
     )
     args = parser.parse_args(argv)

@@ -52,9 +52,7 @@ def _steps():
 def checking_roles():
     """Role names marked for a fresh subagent, from the roles.md header line."""
     m = _CHECKING.search(ROLES_MD.read_text(encoding="utf-8"))
-    if not m:
-        return []
-    return [name.strip() for name in m["roles"].split(",") if name.strip()]
+    return [name.strip() for name in m["roles"].split(",") if name.strip()] if m else []
 
 
 @lru_cache(maxsize=1)

@@ -81,11 +81,8 @@ def real_services(main_root, reg, cfg=None):
     from .keys import KeyManager
 
     cfg = cfg if cfg is not None else workspace.Config()
-    fetcher = LadderFetcher()
     return Services(
-        runner=None,
-        fetcher=fetcher,
-        keys=KeyManager(reg, workspace.keystate_file(cfg.state_root)),
+        runner=None, fetcher=LadderFetcher(), keys=KeyManager(reg, workspace.keystate_file(cfg.state_root)),
         audit_urls=lambda urls: urlaudit.audit(urls),
     )
 
@@ -96,30 +93,14 @@ def make_publisher(main_root, cfg=None):
     return GitPublisher(main_root, state_root=cfg.state_root if cfg else None)
 
 
-def build_context(
-    main_root,
-    topic,
-    services,
-    cfg,
-):
+def build_context(main_root, topic, services, cfg):
     from . import registry
     from .workspace import Context, Layout
 
     layout = Layout(cfg.state_root, topic)
-    publisher = make_publisher(main_root, cfg)
-    return Context(
-        site_root=layout.site,
-        main_root=main_root,
-        topic=topic,
-        reg=registry.load(),
-        runner=services.runner,
-        fetcher=services.fetcher,
-        publisher=publisher,
-        cfg=cfg,
-        keys=services.keys,
-        audit_urls=services.audit_urls,
-        live_fetch=services.live_fetch,
-    )
+    return Context(site_root=layout.site, main_root=main_root, topic=topic, publisher=make_publisher(main_root, cfg),
+                   reg=registry.load(), runner=services.runner, fetcher=services.fetcher,
+                   cfg=cfg, keys=services.keys, audit_urls=services.audit_urls, live_fetch=services.live_fetch)
 
 
 def read_state(run_yaml):
@@ -151,82 +132,33 @@ def slug_type(value):
     return value
 
 
-def run_main(
-    argv=None,
-    services=real_services,
-):
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+def run_main(argv=None, services=real_services):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
     s.add_argument("--site-root", type=Path, required=True)
     s.add_argument("--topic", required=True, type=slug_type)
     s.add_argument("--site-url", default=DEFAULT_SITE_URL)
-    s.add_argument(
-        "--mode",
-        metavar="MODE",
-        choices=_Lazy(_phase_modes),
-        help="declare the mode (confirmed in the question batch; values: see the usage docstring or the invalid-choice error); default infers it from the prompt",
-    )
-    s.add_argument(
-        "--kind",
-        metavar="KIND",
-        choices=_Lazy(_course_kinds),
-        help="course kind written into the course index's course-kind meta (learn mode; values: see the invalid-choice error); default keeps the declared kind, else explainer",
-    )
-    s.add_argument(
-        "--allow-kind-downgrade",
-        action="store_true",
-        help="let a narrative course become an explainer",
-    )
-    s.add_argument(
-        "--subject",
-        help="home-index subject for the page; default is the author's choice, reusing an existing subject when one fits",
-    )
-    s.add_argument(
-        "--model", help="the model answering the AI steps, kept in the run state"
-    )
+    s.add_argument("--mode", metavar="MODE", choices=_Lazy(_phase_modes), help="declare the mode (confirmed in the question batch; values: see the usage docstring or the invalid-choice error); default infers it from the prompt")
+    s.add_argument("--kind", metavar="KIND", choices=_Lazy(_course_kinds), help="course kind written into the course index's course-kind meta (learn mode; values: see the invalid-choice error); default keeps the declared kind, else explainer")
+    s.add_argument("--allow-kind-downgrade", action="store_true", help="let a narrative course become an explainer")
+    s.add_argument("--subject", help="home-index subject for the page; default is the author's choice, reusing an existing subject when one fits")
+    s.add_argument("--model", help="the model answering the AI steps, kept in the run state")
     for flag in ("max-claims", "max-source-chunks", "max-asks"):
-        s.add_argument(
-            f"--{flag}",
-            type=int,
-            help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)",
-        )
-    s.add_argument(
-        "--state-root",
-        type=Path,
-        default=DEFAULT_STATE_ROOT,
-        help="where a topic's state lives (default: ~/.rigor)",
-    )
-    s.add_argument(
-        "--restart",
-        action="store_true",
-        help="wipe an existing waiting or suspended run/ and start over",
-    )
+        s.add_argument(f"--{flag}", type=int, help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)")
+    s.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
+    s.add_argument("--restart", action="store_true", help="wipe an existing waiting or suspended run/ and start over")
     s.add_argument("prompt", nargs="?")
     s.add_argument("--prompt-file", type=Path)
     r = sub.add_parser("resume")
     r.add_argument("--topic", required=True, type=slug_type)
-    r.add_argument(
-        "--model", help="the model answering the AI steps, kept in the run state"
-    )
-    r.add_argument(
-        "--state-root",
-        type=Path,
-        default=DEFAULT_STATE_ROOT,
-        help="where a topic's state lives (default: ~/.rigor)",
-    )
+    r.add_argument("--model", help="the model answering the AI steps, kept in the run state")
+    r.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
     d = sub.add_parser("remove")
     d.add_argument("--site-root", type=Path, required=True)
     d.add_argument("--topic", required=True, type=slug_type)
     d.add_argument("--site-url", default=DEFAULT_SITE_URL)
-    d.add_argument(
-        "--state-root",
-        type=Path,
-        default=DEFAULT_STATE_ROOT,
-        help="where a topic's state lives (default: ~/.rigor)",
-    )
+    d.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
     d.add_argument("--dry-run", action="store_true")
     d.add_argument("--force", action="store_true")
     args = ap.parse_args(argv)
@@ -240,14 +172,8 @@ def run_main(
     if args.cmd == "remove":
         from . import remove
 
-        return remove.main(
-            args.site_root.resolve(),
-            args.topic,
-            site_url=args.site_url,
-            dry_run=args.dry_run,
-            force=args.force,
-            state_root=args.state_root,
-        )
+        return remove.main(args.site_root.resolve(), args.topic, site_url=args.site_url,
+                           dry_run=args.dry_run, force=args.force, state_root=args.state_root)
     from . import driver, registry, workspace
     from .phases import make_handlers
 
@@ -257,19 +183,11 @@ def run_main(
     if args.cmd == "start":
         if previous is not None:
             if previous.context.get("undo_problems") and not previous.context.get("reverted"):
-                print(
-                    f"error: the publish for {args.topic} is live and its undo did not finish; "
-                    f"retry the undo with `rr.py resume --topic {args.topic}`"
-                )
+                print(f"error: the publish for {args.topic} is live and its undo did not finish; retry the undo with `rr.py resume --topic {args.topic}`")
                 return 1
-            if previous.status in (
-                driver.RUNNING,
-                driver.WAITING,
-                driver.SUSPENDED,
-            ) and not args.restart:
+            if previous.status in (driver.RUNNING, driver.WAITING, driver.SUSPENDED) and not args.restart:
                 print(
-                    f"error: a {previous.status} run for {args.topic} is already in {layout.run}; "
-                    f"continue it with `rr.py resume --topic {args.topic}`, "
+                    f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `rr.py resume --topic {args.topic}`, "
                     "or wipe it and start over with `start --restart` (the sources stay)"
                 )
                 return 1
@@ -284,34 +202,22 @@ def run_main(
             return 1
         main_root = Path(previous.context["site_root"])
         run_id = previous.run_id
-        cfg = workspace.Config(
-            state_root=args.state_root, site_url=previous.context.get("site_url")
-        )
+        cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"))
         prompt = None
 
     try:
-        ctx = build_context(
-            main_root, args.topic, services(main_root, registry.load(), cfg), cfg
-        )
+        ctx = build_context(main_root, args.topic, services(main_root, registry.load(), cfg), cfg)
     except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(f"error: {exc}")
         return 1
     run_dir = ctx.topic_dir
     if args.cmd == "start":
-        budget = {
-            k: getattr(args, k)
-            for k in workspace.BUDGET_KEYS
-            if getattr(args, k) is not None
-        }
+        budget = {k: getattr(args, k) for k in workspace.BUDGET_KEYS if getattr(args, k) is not None}
     else:
         budget = previous.context.get("budget") or {}
     workspace.apply_budget(ctx.cfg, budget)
     if ctx.runner is None:
-        ctx.runner = driver.HandRunner(
-            ctx.layout.run,
-            registry.checking_roles(),
-            max_asks=ctx.cfg.max_asks,
-        )
+        ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks)
     handlers = make_handlers(ctx)
     if args.cmd == "start":
         d = driver.Driver.start(run_dir, args.topic, prompt, handlers, run_id=run_id)
@@ -325,9 +231,7 @@ def run_main(
             d.state.context["subject"] = args.subject
         if args.allow_kind_downgrade:
             d.state.context["allow_kind_downgrade"] = True
-        d.state.context["budget"] = {
-            k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS
-        }
+        d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
         d.save()
     else:
         d = driver.Driver.resume(run_dir, handlers)

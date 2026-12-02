@@ -45,11 +45,7 @@ def _walk(node):
 
 
 def sentences(doc):
-    out = (
-        list(_walk(doc["answer"]))
-        + list(_walk(doc["body"]))
-        + list(_walk(doc.get("extra", [])))
-    )
+    out = list(_walk(doc["answer"])) + list(_walk(doc["body"])) + list(_walk(doc.get("extra", [])))
     out += [{"block": "errata", **s} for s in _walk(doc.get("errata", []))]
     return out
 

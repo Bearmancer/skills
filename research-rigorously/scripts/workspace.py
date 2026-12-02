@@ -76,15 +76,7 @@ class Layout:
 
 
 class Config:
-    def __init__(
-        self,
-        gate_batch=10,
-        site_url=None,
-        max_source_chunks=None,
-        max_claims=50,
-        max_asks=None,
-        state_root=None,
-    ):
+    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None):
         self.state_root = _root(state_root)
         self.max_source_chunks = max_source_chunks
         self.max_claims = max_claims
@@ -111,9 +103,7 @@ def apply_budget(cfg, overrides):
 
 
 def now_stamp(clock=None):
-    return (clock() if clock else datetime.now(UTC)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
+    return (clock() if clock else datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def normalize_url(url):
@@ -163,26 +153,15 @@ class Ledger:
     def load(self):
         with self.lock:
             if self.claims_path.exists():
-                self.claims_doc = ledger.load_claims(self.claims_path) or {
-                    "schema": 1,
-                    "claims": [],
-                }
+                self.claims_doc = ledger.load_claims(self.claims_path) or {"schema": 1, "claims": []}
             if self.sources_path.exists():
-                self.sources_doc = ledger.load_sources(self.sources_path) or {
-                    "schema": 1,
-                    "sources": [],
-                }
+                self.sources_doc = ledger.load_sources(self.sources_path) or {"schema": 1, "sources": []}
             self.claims_doc.setdefault("claims", [])
             self.sources_doc.setdefault("sources", [])
 
     def save(self):
         with self.lock:
-            _atomic_write(
-                self.sources_path,
-                yaml.safe_dump(
-                    self.sources_doc, sort_keys=False, allow_unicode=True, width=100
-                ),
-            )
+            _atomic_write(self.sources_path, yaml.safe_dump(self.sources_doc, sort_keys=False, allow_unicode=True, width=100))
             _atomic_write(self.claims_path, ledger.dump_claims(self.claims_doc))
 
     @property
@@ -215,13 +194,7 @@ class Ledger:
         top = max((int(r["id"][1:]) for r in rows), default=0)
         return f"{prefix}{top + 1}"
 
-    def add_claim(
-        self,
-        text,
-        origin,
-        cluster=None,
-        anchors=None,
-    ):
+    def add_claim(self, text, origin, cluster=None, anchors=None):
         text = " ".join(text.split())
         h = ledger.claim_hash(text)
         with self.lock:
@@ -248,42 +221,14 @@ class Ledger:
             self.claims.append(claim)
             return claim, True
 
-    def add_source(
-        self,
-        url,
-        *,
-        kind,
-        tier,
-        publisher,
-        status="read",
-        fail_reason=None,
-        language=None,
-        authority=None,
-        cites=None,
-        retrieved_at=None,
-        content_hash=None,
-        raw_path=None,
-    ):
+    def add_source(self, url, *, kind, tier, publisher, status="read", fail_reason=None,
+                   language=None, authority=None, cites=None, retrieved_at=None, content_hash=None, raw_path=None):
         key = normalize_url(url)
         with self.lock:
-            existing = next(
-                (s for s in self.sources if normalize_url(s["url"]) == key), None
-            )
-            row = {
-                "url": url.strip(),
-                "kind": kind,
-                "tier": tier,
-                "publisher": publisher or "unknown",
-                "status": status,
-            }
-            optional = {
-                "language": language,
-                "authority": authority,
-                "cites": cites,
-                "retrieved_at": retrieved_at,
-                "content_hash": content_hash,
-                "raw_path": raw_path,
-            }
+            existing = next((s for s in self.sources if normalize_url(s["url"]) == key), None)
+            row = {"url": url.strip(), "kind": kind, "tier": tier, "publisher": publisher or "unknown", "status": status}
+            optional = {"language": language, "authority": authority, "cites": cites,
+                        "retrieved_at": retrieved_at, "content_hash": content_hash, "raw_path": raw_path}
             row.update({k: v for k, v in optional.items() if v})
             if status == "failed":
                 row["fail_reason"] = fail_reason or "unspecified"
@@ -297,44 +242,15 @@ class Ledger:
             self.sources.append({"id": row.pop("id"), **row})
             return self.sources[-1]
 
-    def add_evidence(
-        self,
-        cid,
-        source_id,
-        stance,
-        locator,
-        quote,
-        **extra,
-    ):
+    def add_evidence(self, cid, source_id, stance, locator, quote, **extra):
         with self.lock:
             claim = self.claim(cid)
-            sig = (
-                source_id,
-                ledger.normalize_text(locator),
-                ledger.normalize_text(quote),
-                stance,
-            )
+            sig = (source_id, ledger.normalize_text(locator), ledger.normalize_text(quote), stance)
             for ev in claim["evidence"]:
-                if (
-                    ev["source"],
-                    ledger.normalize_text(ev["locator"]),
-                    ledger.normalize_text(ev["quote"]),
-                    ev["stance"],
-                ) == sig:
+                if (ev["source"], ledger.normalize_text(ev["locator"]), ledger.normalize_text(ev["quote"]), ev["stance"]) == sig:
                     return False
-            entry = {
-                "source": source_id,
-                "locator": locator,
-                "quote": quote,
-                "stance": stance,
-            }
-            entry.update(
-                {
-                    k: v
-                    for k, v in extra.items()
-                    if v not in (None, "", False) or k == "text_corroboration" and v
-                }
-            )
+            entry = {"source": source_id, "locator": locator, "quote": quote, "stance": stance}
+            entry.update({k: v for k, v in extra.items() if v not in (None, "", False) or k == "text_corroboration" and v})
             claim["evidence"].append(entry)
             return True
 
@@ -349,15 +265,8 @@ class Ledger:
     def add_chapter(self, parent, *, n, source_id, raw_path):
         """Register one chapter of a media source as its own source row (ADR 0038)."""
         with self.lock:
-            row = {
-                "id": source_id,
-                "url": f"{parent['url']}#ch{n}",
-                "kind": parent.get("kind") or "unknown",
-                "tier": parent["tier"],
-                "publisher": parent["publisher"],
-                "status": "read",
-                "raw_path": raw_path,
-            }
+            row = {"id": source_id, "url": f"{parent['url']}#ch{n}", "kind": parent.get("kind") or "unknown",
+                   "tier": parent["tier"], "publisher": parent["publisher"], "status": "read", "raw_path": raw_path}
             if parent.get("retrieved_at"):
                 row["retrieved_at"] = parent["retrieved_at"]
             self.sources.append(row)
@@ -392,28 +301,12 @@ class RawStore:
     @staticmethod
     def contains(text, quote):
         needle = ledger.normalize_text(quote)
-        return bool(needle) and needle in ledger.normalize_text(
-            RawStore.cue_stamp.sub(" ", text)
-        )
+        return bool(needle) and needle in ledger.normalize_text(RawStore.cue_stamp.sub(" ", text))
 
 
 class Context:
-    def __init__(
-        self,
-        site_root,
-        main_root,
-        topic,
-        reg,
-        runner,
-        fetcher,
-        publisher,
-        cfg=None,
-        keys=None,
-        audit_urls=None,
-        live_fetch=None,
-        clock=None,
-        sleep=time.sleep,
-    ):
+    def __init__(self, site_root, main_root, topic, reg, runner, fetcher, publisher, cfg=None, keys=None,
+                 audit_urls=None, live_fetch=None, clock=None, sleep=time.sleep):
         self.site_root = site_root
         self.main_root = main_root
         self.topic = topic

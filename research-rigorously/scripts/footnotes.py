@@ -87,11 +87,7 @@ class _Scan(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = {k: v or "" for k, v in attrs}
         classes = a.get("class", "").split()
-        protected = (
-            (tag == "ol" and "footnotes" in classes)
-            or (tag == "section" and "appendix" in classes)
-            or (tag == "p" and "surtitle" in classes)
-        )
+        protected = any((tag, c) in {("ol", "footnotes"), ("section", "appendix"), ("p", "surtitle")} for c in classes)
         sup = tag == "sup" and "fn" in classes
         if not sup:
             self._missing()
@@ -114,11 +110,7 @@ class _Scan(HTMLParser):
             elif self._in(1) and href.startswith("#fnref-") and self.note:
                 self.backs[self.note].append(href[1:])
         if tag not in VOID:
-            evidence = (
-                (a.get("id") or "(no id)")
-                if tag == "span" and "data-evidence" in a
-                else None
-            )
+            evidence = (a.get("id") or "(no id)") if tag == "span" and "data-evidence" in a else None
             self.stack.append((tag, protected, sup, evidence))
 
     def handle_endtag(self, tag):
@@ -138,12 +130,8 @@ class _Scan(HTMLParser):
 
 def problems(text, source_ids):
     scan = _Scan(text)
-    out = [
-        f"external link outside the footnotes and appendix: {u}" for u in scan.external
-    ]
-    out += [
-        f"evidence-bearing sentence {sid} has no superscript" for sid in scan.unmarked
-    ]
+    out = [f"external link outside the footnotes and appendix: {u}" for u in scan.external]
+    out += [f"evidence-bearing sentence {sid} has no superscript" for sid in scan.unmarked]
     note_nums = [n for n, _ in scan.notes]
     sup_ids = {i for _, i in scan.sups}
     if note_nums != list(range(1, len(note_nums) + 1)):
@@ -151,19 +139,10 @@ def problems(text, source_ids):
     for href, _ in scan.sups:
         m = NOTE_ID.match(href.lstrip("#"))
         if not href.startswith("#") or not m or int(m[1]) not in note_nums:
-            out.append(
-                f"superscript links to {href.lstrip('#')} but the page has no note with that id"
-            )
-    cited = {
-        int(m[1]) for href, _ in scan.sups if (m := NOTE_ID.match(href.lstrip("#")))
-    }
-    first = [
-        int(m[1]) for href, _ in scan.sups if (m := NOTE_ID.match(href.lstrip("#")))
-    ]
-    seen = []
-    for n in first:
-        if n not in seen:
-            seen.append(n)
+            out.append(f"superscript links to {href.lstrip('#')} but the page has no note with that id")
+    first = [int(m[1]) for href, _ in scan.sups if (m := NOTE_ID.match(href.lstrip("#")))]
+    cited = set(first)
+    seen = list(dict.fromkeys(first))
     if seen != sorted(seen):
         out.append(f"superscripts are not numbered in order of first use: {seen}")
     for n, sid in scan.notes:
@@ -173,11 +152,7 @@ def problems(text, source_ids):
             out.append(f"note fn-{n} has no back-link")
         for target in scan.backs.get(n, []):
             if target not in sup_ids:
-                out.append(
-                    f"note fn-{n} back-link {target} has no matching superscript"
-                )
+                out.append(f"note fn-{n} back-link {target} has no matching superscript")
         if sid not in source_ids:
-            out.append(
-                f"note fn-{n} names source {sid or '(none)'}, which is not a sources.yaml row"
-            )
+            out.append(f"note fn-{n} names source {sid or '(none)'}, which is not a sources.yaml row")
     return out

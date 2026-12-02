@@ -21,14 +21,8 @@ def resolve_footprint(site_root, topic):
             found.append(path)
     answers = site_root / "answers"
     if answers.is_dir():
-        pattern = re.compile(
-            rf"verify-{re.escape(topic)}-\d{{4}}-\d{{2}}-\d{{2}}.*\.html"
-        )
-        found.extend(
-            p
-            for p in sorted(answers.iterdir())
-            if p.is_file() and pattern.fullmatch(p.name)
-        )
+        pattern = re.compile(rf"verify-{re.escape(topic)}-\d{{4}}-\d{{2}}-\d{{2}}.*\.html")
+        found.extend(p for p in sorted(answers.iterdir()) if p.is_file() and pattern.fullmatch(p.name))
     course = site_root / topic
     if course.is_dir():
         found.extend(sorted(p for p in course.rglob("*") if p.is_file()))
@@ -95,11 +89,7 @@ def main(
     layout = workspace.Layout(state_root, topic)
     message = f"Remove {topic}"
     marker = layout.state_root / f"{topic}.removing"
-    publisher = (
-        GitPublisher(site_root, state_root=state_root)
-        if (site_root / ".git").exists()
-        else None
-    )
+    publisher = GitPublisher(site_root, state_root=state_root) if (site_root / ".git").exists() else None
     if publisher and not dry_run:
         try:
             publisher.recover()
@@ -131,10 +121,7 @@ def main(
         print("dry run: nothing published")
         return 0
     if hits and not force:
-        print(
-            f"error: {len(hits)} inbound reference(s) to {topic}; "
-            "re-run with --force to remove anyway:"
-        )
+        print(f"error: {len(hits)} inbound reference(s) to {topic}; re-run with --force to remove anyway:")
         for hit in hits:
             print(f"  {hit}")
         return 1
@@ -174,14 +161,9 @@ def main(
         for rel in INDEX_PATHS
         if (site_root / rel).is_file()
     ]
-    p_problems, attempts = live_check_until(
-        fetch or default_live_fetch,
-        base,
-        {rel: want for rel, want in generated},
-        rels,
-        sleep,
+    problems, attempts = live_check_until(
+        fetch or default_live_fetch, base, dict(generated), rels, sleep
     )
-    problems = p_problems
     print("removed:")
     for rel in rels:
         print(f"  {rel}")

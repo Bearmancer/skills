@@ -27,12 +27,7 @@ else:
 
 UNKNOWN_WINDOW = timedelta(hours=24)
 UNKNOWN_URLS_TO_ROTATE = 2
-RETRY, NEXT_SURFACE, RATE_LIMITED, GIVE_UP = (
-    "retry",
-    "next_surface",
-    "rate_limited",
-    "give_up",
-)
+RETRY, NEXT_SURFACE, RATE_LIMITED, GIVE_UP = "retry", "next_surface", "rate_limited", "give_up"
 ROTATE_CLASSES = ("out_of_credit", "bad_key")
 SECTION_ALIASES = {"scrapegraphai": "scrapegraph"}
 USAGE_URLS = {
@@ -68,9 +63,7 @@ def broadcast_change():
         return
     try:
         result = ctypes.c_ulong()
-        ctypes.windll.user32.SendMessageTimeoutW(
-            0xFFFF, 0x1A, 0, "Environment", 2, 1000, ctypes.byref(result)
-        )
+        ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 1000, ctypes.byref(result))
     except (AttributeError, OSError) as exc:
         print(f"warning: WM_SETTINGCHANGE broadcast failed: {exc}", file=sys.stderr)
 
@@ -93,14 +86,8 @@ def _stamp(dt):
 
 def reset_at(exhausted_at, reset):
     if reset == "monthly":
-        year, month = (
-            (exhausted_at.year + 1, 1)
-            if exhausted_at.month == 12
-            else (exhausted_at.year, exhausted_at.month + 1)
-        )
-        return exhausted_at.replace(
-            year=year, month=month, day=1, hour=0, minute=0, second=0, microsecond=0
-        )
+        year, month = (exhausted_at.year + 1, 1) if exhausted_at.month == 12 else (exhausted_at.year, exhausted_at.month + 1)
+        return exhausted_at.replace(year=year, month=month, day=1, hour=0, minute=0, second=0, microsecond=0)
     return exhausted_at + UNKNOWN_WINDOW
 
 
@@ -164,11 +151,7 @@ class KeyState:
         self.refresh()
 
     def _read(self):
-        data = (
-            json.loads(self.path.read_text(encoding="utf-8"))
-            if self.path.exists()
-            else {}
-        )
+        data = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
         for section in ("keys", "generation", "unknown"):
             data.setdefault(section, {})
         return data
@@ -179,9 +162,7 @@ class KeyState:
             result = fn(self.data)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(
-                json.dumps(self.data, indent=1, sort_keys=True), encoding="utf-8"
-            )
+            tmp.write_text(json.dumps(self.data, indent=1, sort_keys=True), encoding="utf-8")
             _replace(tmp, self.path)
             return result
 
@@ -202,9 +183,7 @@ class KeyState:
         if entry is None or "exhausted_at" not in entry:
             return True
         now = now or datetime.now(UTC)
-        return now >= reset_at(
-            _parse(entry["exhausted_at"]), entry.get("reset", "unknown")
-        )
+        return now >= reset_at(_parse(entry["exhausted_at"]), entry.get("reset", "unknown"))
 
     def available(self, pool, fps, now=None):
         return [fp for fp in fps if self.is_available(pool, fp, now)]
@@ -244,13 +223,7 @@ def rotation_lock(lock_dir, pool, timeout=60.0, poll=0.05):
         yield
 
 
-def rotate_once(
-    state_path,
-    pool,
-    seen_generation,
-    rotate,
-    timeout=60.0,
-):
+def rotate_once(state_path, pool, seen_generation, rotate, timeout=60.0):
     lock_dir = KeyState(state_path).lock_dir
     with rotation_lock(lock_dir, pool, timeout=timeout):
         state = KeyState(state_path)
@@ -283,10 +256,7 @@ def _utcnow():
 
 
 def _no_evidence(status, code):
-    return all(
-        value is None or str(value).strip() in ("", "-", "None")
-        for value in (status, code)
-    )
+    return all(value is None or str(value).strip() in ("", "-", "None") for value in (status, code))
 
 
 def _signature(status, code):
@@ -295,17 +265,8 @@ def _signature(status, code):
 
 
 class KeyManager:
-    def __init__(
-        self,
-        reg,
-        state_path,
-        *,
-        run=subprocess.run,
-        skill_dir=registry.ROOT,
-        now=_utcnow,
-        reconnect_wait=5.0,
-        sleep=time.sleep,
-    ):
+    def __init__(self, reg, state_path, *, run=subprocess.run, skill_dir=registry.ROOT, now=_utcnow,
+                 reconnect_wait=5.0, sleep=time.sleep):
         self.reg = reg
         self.state_path = state_path
         self.run = run
@@ -316,17 +277,10 @@ class KeyManager:
         self._unkeyed_unknown = set()
 
     def _switch(self, *args):
-        proc = self.run(
-            [sys.executable, "-m", "scripts.keys", *args],
-            cwd=self.skill_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        proc = self.run([sys.executable, "-m", "scripts.keys", *args], cwd=self.skill_dir,
+                        capture_output=True, text=True, check=False)
         if proc.returncode != 0:
-            raise RuntimeError(
-                f"keys {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or '')[:200]}"
-            )
+            raise RuntimeError(f"keys {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or '')[:200]}")
         return proc.stdout
 
     def _pool(self, server):
@@ -352,9 +306,7 @@ class KeyManager:
         pool = self._pool(server)
         if pool is None:
             return
-        if KeyState(self.state_path).pool_exhausted(
-            pool, list(self.fingerprints(pool)), self.now()
-        ):
+        if KeyState(self.state_path).pool_exhausted(pool, list(self.fingerprints(pool)), self.now()):
             raise PoolExhausted(pool, "every key is inside its reset window")
 
     def _rotate(self, pool, state, reset=None):
@@ -383,25 +335,12 @@ class KeyManager:
     def _rotation_decision(self, server, pool, seen_generation, reset=None):
         if not self.fingerprints(pool):
             return NEXT_SURFACE
-        rotate_once(
-            self.state_path,
-            pool,
-            seen_generation,
-            lambda state: self._rotate(pool, state, reset),
-        )
+        rotate_once(self.state_path, pool, seen_generation, lambda state: self._rotate(pool, state, reset))
         self.sleep(self.reconnect_wait)
         self.guard(server)
         return RETRY
 
-    def on_failure(
-        self,
-        server,
-        *,
-        status=None,
-        code=None,
-        url="",
-        seen_generation=0,
-    ):
+    def on_failure(self, server, *, status=None, code=None, url="", seen_generation=0):
         pool = self._pool(server)
         if _no_evidence(status, code):
             return NEXT_SURFACE
@@ -411,11 +350,7 @@ class KeyManager:
         if cls == "rate_limit":
             return RATE_LIMITED
         if cls in ROTATE_CLASSES:
-            return (
-                GIVE_UP
-                if pool is None
-                else self._rotation_decision(server, pool, seen_generation)
-            )
+            return GIVE_UP if pool is None else self._rotation_decision(server, pool, seen_generation)
         signature = _signature(status, code)
         if pool is None:
             key = (server, signature, url)
@@ -424,9 +359,7 @@ class KeyManager:
             self._unkeyed_unknown.add(key)
             return RETRY
         if KeyState(self.state_path).note_unknown_failure(pool, signature, url):
-            return self._rotation_decision(
-                server, pool, seen_generation, reset="unknown"
-            )
+            return self._rotation_decision(server, pool, seen_generation, reset="unknown")
         return RETRY
 
 
@@ -449,9 +382,7 @@ def _parse_assignment(line):
         return None
     name = line[:idx].strip()
     val = line[idx + 1 :].strip()
-    if len(val) >= 2 and (
-        (val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")
-    ):
+    if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
         val = val[1:-1].strip()
     return (name, val) if name else None
 
@@ -468,11 +399,7 @@ def env_files(path):
     for root in [path, path.parent]:
         if not root.is_dir():
             continue
-        found = sorted(
-            file
-            for file in root.glob("*.env")
-            if _section_service(file.stem) is not None
-        )
+        found = sorted(file for file in root.glob("*.env") if _section_service(file.stem) is not None)
         if found:
             return [(file, _section_service(file.stem)) for file in found]
     raise FileNotFoundError(f"env file not found: {path}")
@@ -505,10 +432,7 @@ def get_dotenv_map(path):
             if section:
                 env_map.sections.setdefault(section, {})[name] = val
         if skipped:
-            print(
-                f"warning: {source}: {skipped} line(s) are not NAME=value assignments and were skipped",
-                file=sys.stderr,
-            )
+            print(f"warning: {source}: {skipped} line(s) are not NAME=value assignments and were skipped", file=sys.stderr)
     return env_map
 
 
@@ -530,28 +454,15 @@ def get_pool(dotenv, svc):
 
 
 def get_active_account(pool, active):
-    if not active:
-        return None
-    for k, v in pool.items():
-        if v == active:
-            return k
-    return None
+    return next((k for k, v in pool.items() if v == active), None) if active else None
 
 
 def show_pool_state(dotenv, svc):
     pool = get_pool(dotenv, svc)
     active = get_active_value(_services()[svc]["env"])
     active_acct = get_active_account(pool, active)
-    parts = []
-    for n in sorted(pool.keys()):
-        fp = fingerprint(pool[n])
-        parts.append(f"{n}({fp})*" if n == active_acct else f"{n}({fp})")
-    if active_acct:
-        state = f"active={active_acct}"
-    elif active:
-        state = "active=NOT-IN-POOL"
-    else:
-        state = "active=UNSET"
+    parts = [f"{n}({fingerprint(pool[n])}{'*' if n == active_acct else ''})" for n in sorted(pool)]
+    state = "active=" + (active_acct or ("NOT-IN-POOL" if active else "UNSET"))
     return f"{svc:<11} {state:<22} pool: {' '.join(parts)}"
 
 
@@ -590,11 +501,7 @@ def parse_process_csv(text):
 
 
 def process_rows():
-    proc = run_on_path(
-        ["wmic", "process", "get", "Name,ProcessId,ParentProcessId,CreationDate", "/format:csv"],
-        capture_output=True,
-        text=True,
-    )
+    proc = run_on_path(["wmic", "process", "get", "Name,ProcessId,ParentProcessId,CreationDate", "/format:csv"], capture_output=True, text=True)
     return parse_process_csv(proc.stdout)
 
 
@@ -625,16 +532,10 @@ def report_stale_bearers(env_var):
         return
     if not hits:
         return
-    print(
-        f"  {len(hits)} process(es) started before this write, so they still carry the value"
-        f" {env_var} had before it:"
-    )
+    print(f"  {len(hits)} process(es) started before this write, so they still carry the value {env_var} had before it:")
     for app, shell in hits:
         via = f" under {shell['name']} {shell['pid']} ({_clock(shell['created'])})" if shell else ""
-        print(
-            f"    {app['name']} {app['pid']} ({_clock(app['created'])}){via}"
-            " - restart the shell first: a relaunch from an old shell re-reads the old value"
-        )
+        print(f"    {app['name']} {app['pid']} ({_clock(app['created'])}){via} - restart the shell first: a relaunch from an old shell re-reads the old value")
 
 
 def default_get(url, headers, timeout=15.0):
@@ -657,13 +558,7 @@ def usage_fields(service, key, get=default_get, run=run_on_path):
     note = ""
     if service == "tinyfish":
         try:
-            proc = run(
-                ["tinyfish", "wallet", "status"],
-                env={**os.environ, "TINYFISH_API_KEY": key},
-                capture_output=True,
-                timeout=30,
-                check=False,
-            )
+            proc = run(["tinyfish", "wallet", "status"], env={**os.environ, "TINYFISH_API_KEY": key}, capture_output=True, timeout=30, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             return used, limit, reset, type(exc).__name__
         if proc.returncode:
@@ -707,10 +602,7 @@ def usage_fields(service, key, get=default_get, run=run_on_path):
 
 
 def usage_cells(used=None, limit=None, reset=None, note=""):
-    cells = " ".join(
-        f"{name}={'n/a' if value is None else value}"
-        for name, value in (("used", used), ("limit", limit), ("reset", reset))
-    )
+    cells = " ".join(f"{name}={'n/a' if value is None else value}" for name, value in (("used", used), ("limit", limit), ("reset", reset)))
     return f"{cells} ({note})" if note else cells
 
 
@@ -747,12 +639,7 @@ def fingerprint_rows(dotenv, pools):
     for svc in pools:
         pool = get_pool(dotenv, svc)
         active = get_active_account(pool, get_active_value(_services()[svc]["env"]))
-        rows += [
-            "\t".join(
-                [svc, fingerprint(pool[n]), n, "active" if n == active else "-"]
-            )
-            for n in sorted(pool)
-        ]
+        rows += ["\t".join([svc, fingerprint(pool[n]), n, "active" if n == active else "-"]) for n in sorted(pool)]
     return rows
 
 
@@ -760,39 +647,17 @@ def main(argv=None, get=default_get, run=run_on_path):
     from . import workspace
 
     services = _services()
-    parser = argparse.ArgumentParser(
-        description=(
-            "Rotate a masked pool of API keys. The active key is the User-scope "
-            "environment variable each CLI and POST script reads."
-        )
-    )
+    parser = argparse.ArgumentParser(description="Rotate a masked pool of API keys. The active key is the User-scope environment variable each CLI and POST script reads.")
     parser.add_argument("--service", choices=[*sorted(services), "all"])
     parser.add_argument("--list", action="store_true")
-    parser.add_argument(
-        "--usage",
-        action="store_true",
-        help="show each key's vendor-reported used, limit and reset (n/a when not reported) and keystate mark; exa is left out",
-    )
-    parser.add_argument(
-        "--state-root",
-        type=Path,
-        default=workspace.keystate_file().parent,
-        help="where keystate.json lives (default: ~/.rigor)",
-    )
-    parser.add_argument(
-        "--fingerprints",
-        action="store_true",
-        help="print pool, fingerprint, account, active flag per key",
-    )
+    parser.add_argument("--usage", action="store_true", help="show each key's vendor-reported used, limit and reset (n/a when not reported) and keystate mark; exa is left out")
+    parser.add_argument("--state-root", type=Path, default=workspace.keystate_file().parent, help="where keystate.json lives (default: ~/.rigor)")
+    parser.add_argument("--fingerprints", action="store_true", help="print pool, fingerprint, account, active flag per key")
     parser.add_argument("--set", dest="set_account", default=None)
     parser.add_argument("--next", action="store_true")
     parser.add_argument("--env-path", default=str(Path.home() / ".secrets"))
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument(
-        "--run",
-        nargs=argparse.REMAINDER,
-        help="run the rest of the line with --service's key read afresh; reports set or unset",
-    )
+    parser.add_argument("--run", nargs=argparse.REMAINDER, help="run the rest of the line with --service's key read afresh; reports set or unset")
     argv = list(sys.argv[1:] if argv is None else argv)
     cut = argv.index("--run") if "--run" in argv else len(argv)
     args = parser.parse_args(argv[:cut])
@@ -800,18 +665,10 @@ def main(argv=None, get=default_get, run=run_on_path):
         args.run = argv[cut + 1 :]
     if args.run is not None and (args.service in (None, "all") or not args.run):
         parser.error("--run needs one --service and a command after it")
-    clashes = [
-        flag
-        for flag, on in (
-            ("--list", args.list),
-            ("--usage", args.usage),
-            ("--fingerprints", args.fingerprints),
-            ("--set", args.set_account is not None),
-            ("--next", args.next),
-            ("--dry-run", args.dry_run),
-        )
-        if on
-    ]
+    clashes = [flag for flag, on in (
+        ("--list", args.list), ("--usage", args.usage), ("--fingerprints", args.fingerprints),
+        ("--set", args.set_account is not None), ("--next", args.next), ("--dry-run", args.dry_run),
+    ) if on]
     if args.run is not None and clashes:
         parser.error(f"--run takes only --service before it; drop {' '.join(clashes)}")
     if args.usage and args.service == "exa":
@@ -833,13 +690,7 @@ def main(argv=None, get=default_get, run=run_on_path):
 
         if args.usage:
             targets = sorted(services) if args.service == "all" else [args.service]
-            for row in usage_rows(
-                dotenv,
-                targets,
-                get=get,
-                state_path=workspace.keystate_file(args.state_root),
-                run=run,
-            ):
+            for row in usage_rows(dotenv, targets, get=get, state_path=workspace.keystate_file(args.state_root), run=run):
                 print(row)
             sys.exit(0)
 
@@ -870,15 +721,9 @@ def main(argv=None, get=default_get, run=run_on_path):
 
         target_acct = args.set_account
         if not target_acct:
-            if active_acct:
-                i = names.index(active_acct)
-                target_acct = names[(i + 1) % len(names)]
-            else:
-                target_acct = names[0]
+            target_acct = names[(names.index(active_acct) + 1) % len(names)] if active_acct else names[0]
         if target_acct not in pool:
-            raise ValueError(
-                f"account '{target_acct}' not in {args.service} pool: {', '.join(names)}"
-            )
+            raise ValueError(f"account '{target_acct}' not in {args.service} pool: {', '.join(names)}")
 
         target_fp = fingerprint(pool[target_acct])
         if active_acct == target_acct:
@@ -891,14 +736,8 @@ def main(argv=None, get=default_get, run=run_on_path):
             set_user(env_var, pool[target_acct])
             os.environ[env_var] = pool[target_acct]
             broadcast_change()
-            if active_acct:
-                from_desc = f"{active_acct}({fingerprint(pool[active_acct])})"
-            else:
-                from_desc = "UNSET"
-            print(
-                f"{args.service}: {from_desc} -> {target_acct}({target_fp}). "
-                f"User env var {env_var} updated; CLIs and POST scripts read it on their next start."
-            )
+            from_desc = f"{active_acct}({fingerprint(pool[active_acct])})" if active_acct else "UNSET"
+            print(f"{args.service}: {from_desc} -> {target_acct}({target_fp}). User env var {env_var} updated; CLIs and POST scripts read it on their next start.")
             report_stale_bearers(env_var)
     except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(str(exc), file=sys.stderr)

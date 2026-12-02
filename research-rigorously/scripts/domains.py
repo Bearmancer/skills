@@ -8,16 +8,13 @@ from . import registry
 DOMAINS_DIR = registry.ROOT / "references" / "domains"
 CLASSICAL_WORDS = re.compile(
     r"\b(classical|symphon\w*|concert(?:o|os|i)|overtures?|tone poems?|string quartets?|(?-i:composers?)|orchestras?|orchestral|opera(?!\s+(?:browser|gx|mini)))\b",
-    re.IGNORECASE,
+    re.I,
 )
-POPULAR_WORDS = re.compile(
-    r"\b(rock|pop|jazz|electronic|hip[- ]hop|albums?|bands?|discography|singles?)\b",
-    re.IGNORECASE,
-)
+POPULAR_WORDS = re.compile(r"\b(rock|pop|jazz|electronic|hip[- ]hop|albums?|bands?|discography|singles?)\b", re.I)
 NO_ALIAS = {"vaughan williams"}
 FULL_GIVEN = {"bach": ("johann", "sebastian")}
 NAME_TOKEN = re.compile(r"[A-Z][a-z]+|(?:[A-Z]\.)+")
-ERA_WORDS = re.compile(r"(?<!neo-)(?<!neo )\b(baroque|medieval)\b", re.IGNORECASE)
+ERA_WORDS = re.compile(r"(?<!neo-)(?<!neo )\b(baroque|medieval)\b", re.I)
 
 
 def domain_for(mode, prompt):
@@ -66,13 +63,10 @@ def banned_host(url, domain):
     if not domain.startswith("music/"):
         return False
     host = re.sub(r"^www\.", "", (urlparse(url).hostname or "").lower())
-    for pat in banned_hosts():
-        if pat.endswith(".*"):
-            if host.startswith(pat[:-1]):
-                return True
-        elif host == pat or host.endswith("." + pat):
-            return True
-    return False
+    return any(
+        host.startswith(pat[:-1]) if pat.endswith(".*") else host == pat or host.endswith("." + pat)
+        for pat in banned_hosts()
+    )
 
 
 @lru_cache(maxsize=1)

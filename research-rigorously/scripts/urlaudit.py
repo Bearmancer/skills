@@ -20,24 +20,16 @@ from urllib.parse import urlparse
 from .fetch import UA, http_fetch
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`|]+")
-SOFT_404 = re.compile(
-    rb"page not found|404 not found|doesn.t exist|no longer available", re.IGNORECASE
-)
-PLACEHOLDER = re.compile(
-    r"…|\.\.\.|XXXX|<|\{|/example\b|example\.(com|org)|://mcp\.|/mcp(\?|$)|localhost|127\.0\.0\.1"
-)
-JS_SHELL = re.compile(
-    rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.IGNORECASE
-)
+SOFT_404 = re.compile(rb"page not found|404 not found|doesn.t exist|no longer available", re.I)
+PLACEHOLDER = re.compile(r"…|\.\.\.|XXXX|<|\{|/example\b|example\.(com|org)|://mcp\.|/mcp(\?|$)|localhost|127\.0\.0\.1")
+JS_SHELL = re.compile(rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.I)
 ROBOT_CHECK = re.compile(
     rb"just a moment\.\.\.|checking your browser|verify(?:ing)? (?:that )?you(?: are|.{1,8}re) (?:a )?human|are you a (?:robot|human)"
     rb"|you.{1,10} not a (?:robot|bot)\b|robot (?:check|or human)|unusual traffic from your|complete the security check"
     rb"|attention required! \| cloudflare|pardon our interruption|access to this page has been denied",
-    re.IGNORECASE,
+    re.I,
 )
-HIDDEN = re.compile(
-    rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL | re.IGNORECASE
-)
+HIDDEN = re.compile(rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL | re.I)
 BLOCKED_CODES = (401, 403, 429, 503)
 MAX_BODY = 300_000
 
@@ -56,14 +48,7 @@ RETRY_WAITS = (1.0, 3.0)
 
 
 def default_fetch(url, timeout=20.0, sleep=time.sleep):
-    r = http_fetch(
-        url,
-        {"User-Agent": UA, "Accept": "text/html,*/*"},
-        timeout,
-        MAX_BODY,
-        RETRY_WAITS,
-        sleep,
-    )
+    r = http_fetch(url, {"User-Agent": UA, "Accept": "text/html,*/*"}, timeout, MAX_BODY, RETRY_WAITS, sleep)
     return Fetched(r.status, r.final or url, r.body, r.error)
 
 
@@ -99,11 +84,7 @@ def extract_urls(text):
     return [u for u in urls if urlparse(u).netloc and not PLACEHOLDER.search(u)]
 
 
-def audit(
-    urls,
-    fetch=default_fetch,
-    recheck=None,
-):
+def audit(urls, fetch=default_fetch, recheck=None):
     results = []
     for url in dict.fromkeys(urls):
         res = classify(url, fetch(url))
@@ -114,16 +95,13 @@ def audit(
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("urls", nargs="*")
     ap.add_argument("-f", dest="file", help="extract every http(s) URL from this file")
     args = ap.parse_args(argv)
     urls = args.urls
     if args.file:
-        with Path(args.file).open(encoding="utf-8") as fh:
-            urls = extract_urls(fh.read())
+        urls = extract_urls(Path(args.file).read_text(encoding="utf-8"))
     bad = 0
     for res in audit(urls):
         bad += not res.ok

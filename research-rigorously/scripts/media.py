@@ -14,12 +14,6 @@ def _seconds(m):
     return int(m[1] or 0) * 3600 + int(m[2]) * 60 + int(m[3])
 
 
-def stamp(seconds):
-    h, rem = divmod(int(seconds), 3600)
-    m, s = divmod(rem, 60)
-    return f"{h}h{m:02d}m{s:02d}s" if h else f"{m}m{s:02d}s"
-
-
 def clock(seconds):
     h, rem = divmod(int(seconds), 3600)
     m, s = divmod(rem, 60)
