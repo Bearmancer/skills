@@ -66,10 +66,17 @@ Status: active
 - [F15] Firecrawl's own billing terms explain the observed cost: scrape 1 credit per page, `+1 credit per PDF page` parsed, search 2 credits per 10 results, map 1, LLM formats +4; a document is billed even when the target returned 403 or 404, and default `maxAge` is 172800000 ms - source: https://docs.firecrawl.dev/billing and https://docs.firecrawl.dev/advanced-scraping-guide - established 2026-12-02
 - [F16] The `firecrawl` CLI exposes no domain filter for search (`--limit`, `--sources`, `--tbs`, `--domain-tools` only), so `includeDomains` is an MCP and API option, not a CLI one - source: `firecrawl search --help` - established 2026-12-02
 - [F9] opencode.jsonc was last written 2026-12-01 00:40, so no config edit is involved; the 15:25:31 instance started before the rotation and its children still answer this session - source: stat mtime, wmic - established 2026-12-02
+- [F21] Hosted-MCP calls draw a daily per-team allowance *before* team credits, and that allowance is invisible in `/v2/team/credit-usage`: 3 successful MCP `firecrawl_map` calls moved CHAILLY's counter by 0, while 1 REST `/v2/scrape` moved it by 1 (1023 to 1022) - source: `fc_probe.py CHAILLY --pool-test` 2026-12-02 - established 2026-12-02
+- [F22] The MCP identity is the bearer's own team, not an unmapped app account: a fresh MCP `tools/call` made with MCN answers the exact error and the stamp `2026-12-03T05:13:41.682Z`, whose `05:13:41.682` is MCN's own `billingPeriodEnd 2026-12-29T05:13:41.682Z`; the identical call with CHAILLY returns results - source: `fc_probe.py CHAILLY MCN` 2026-12-02 - established 2026-12-02
+- [F23] No Firecrawl MCP surface on this host carries an inline key; both are env references resolved at app start: `.config/opencode/opencode.jsonc` `Bearer {env:FIRECRAWL_API_KEY}` and `.claude.json` `Bearer ${FIRECRAWL_API_KEY}`, both to `https://mcp.firecrawl.dev/v2/mcp` - source: `fc_surfaces.py` 2026-12-02 - established 2026-12-02
+- [F24] Start time alone decides the verdict: 8 `claude.exe` created 2026-12-02 01:00:58-01:13:39 local speak as MCN and answer RED, the 4 `opencode.exe` created 17:54:13-18:02:25 local speak as CHAILLY and answer GREEN; CHAILLY's `billingPeriodStart 2026-12-02T10:43:14.745Z` is 16:13 local, after the Claude start and before the OpenCode start - source: wmic CreationDate, credit-usage, fc_probe 2026-12-02 - established 2026-12-02
+- [F25] Pool as measured 2026-12-02: CHAILLY 1022 left, HERODOTUS 1025, JANSONS 985, BRUCKNER 951, GITHUB 790, KARAJAN 777, SCHNITTKE 773, GOOGLE 101, MCN 0, DM 0, BEATLES -1, FATHER HTTP 401; `~/.rigor/keystate.json` does not exist, so every key reports `state: none` and no exhaustion mark is carried - source: `uv run rr.py keys --usage --service firecrawl` - established 2026-12-02
 
 ### Hypotheses
 - [H1] 2026-12-02 belief: the credit error is stale config or a stale process environment - test: compare process, user and machine environment against the config header and the reset stamp - status: confirmed -> F2, F3, F6: the pre-rotation instance 15552 still answers this session's MCP calls
 - [H2] 2026-12-02 belief: MCN itself has no credits - test: credit-usage plus a direct REST scrape with MCN - status: refuted: used=0 of 1000 and REST 200
+- [H3] 2026-12-02 belief: the recurring failure is the key, so another rotation should clear it - test: same `firecrawl_search` over a fresh hosted-MCP connection with CHAILLY and with MCN, plus REST as control - status: refuted. Rotation cannot reach a live connection: the bearer is resolved once at app start (F3, F23), and the failing app has been up since 01:13 local while CHAILLY only existed from 16:13 (F24). The error is MCN-specific and reproducible on demand (F22)
+- [H4] 2026-12-02 belief: MCP spend is off-pool and the MCP bills an account unmapped to any pool key (the earlier open item) - test: 3 MCP maps then 1 REST scrape against `credit-usage` - status: refined, not confirmed. Spend is off-pool *while the daily allowance lasts* and hits the bearer's team credits after it (F21); the MCP account is the bearer's own team, and MCN's billing clock is the reset stamp (F22)
 
 ### Attempts
 - [A1] 2026-12-02 hypothesis: H2 - reasoning: cheapest check of the reported symptom
@@ -122,6 +129,16 @@ Status: active
   - outcome: fail - evidence: both answered "Request failed with status code: 403"
   - why: fetched output carries proxied source URLs, and I reused one verbatim instead of rebuilding the intended target
   - next: retype the target URL from the site itself; the corrected call returned the expected 422
+- [A11] 2026-12-02 hypothesis: H3 - reasoning: A3's hand-rolled JSON-RPC was rejected, so finish the probe properly instead of dropping it
+  - executed: `uv run fc_probe.py CHAILLY MCN` - one `firecrawl_search` per identity over a fresh `https://mcp.firecrawl.dev/v2/mcp` session (initialize, `Mcp-Session-Id`, `notifications/initialized`, tools/call, SSE-or-JSON unwrap), REST search and `credit-usage` as controls
+  - outcome: red on the target identity - evidence: CHAILLY MCP http=200 GREEN with results and REST 200; MCN MCP http=200 "Insufficient credits ... allowance resets at 2026-12-03T05:13:41.682Z" and REST http=402; MCN `remainingCredits` 0
+  - why: the failure follows the bearer, not the rotation; a live connection keeps the bearer it resolved at app start
+  - next: name the stale host (A12), then have the owner restart it
+- [A12] 2026-12-02 hypothesis: H3 - reasoning: which surface still speaks as MCN, and is any of them holding an inline key
+  - executed: `uv run fc_surfaces.py` over the 11 known MCP config files, plus `wmic process` CreationDate for opencode.exe and claude.exe
+  - outcome: success - evidence: only two surfaces, both env-referenced (F23); 8 claude.exe from 01:00-01:13 local versus 4 opencode.exe from 17:54-18:02 local against CHAILLY's 16:13 local start (F24)
+  - why: the first scan printed nothing for `.claude.json` because the walk captured the `mcpServers` parent, which has no `url` at that level, instead of the `firecrawl` child - fixed by descending on the key
+  - next: restart the Claude app to re-resolve the bearer; the fix is a restart, never another rotation
 
 ### Guard and tooling failures hit on the way
 - IndiaCode free JSON API (eCourtsIndia): answered "gone" - source: probe 2026-12-02 - replaced by MCP-only reading
@@ -130,6 +147,7 @@ Status: active
 - tests/run_tests.py: FAIL "bns lettered section" was the test's own bad assumption, not a parse error - source: test output
 - browse MCP on indiacode.gov.in: clicking an Act closed the tab, and a retry timed out on the dropdown selector - source: session 2026-12-02 - replaced by Firecrawl on owner instruction
 - rr.py keys --usage: reported used=n/a for Firecrawl although credits left was correct - source: keys.py:627-631 never set used - fixed in 6bba684
+- `uv run rr.py keys ...` died on `ModuleNotFoundError: No module named 'yaml'` (then `jsonschema`) - source: traceback through scripts/registry.py:5 - cause: no `.venv`, no pyproject, so uv falls back to the bare uv-managed 3.13 interpreter and the docstring's install line was never run on this box - fixed by `uv pip install pyyaml jsonschema`, which is the form rr.py's own docstring prescribes; a PEP 723 header was rejected because python-modernization bans it
 - shell guards: `tail` "Do not redirect output"; bare `python` "Run the script with uv run <file.py> (no flags)"; inline `powershell` "Inline powershell is blocked. The default shell is Git bash"; `>` redirect "Writing a file with > is blocked. The shell tool already captures output"; the ledger append with >> was blocked the same way, so the section was written with the edit tool - source: tool errors above
 - edit tool: two calls dropped the path argument (Invalid arguments for tool "edit": path: Missing key); one failed with "Found 2 matches for oldString, but expected exactly one" for `### Artifacts to revert` - source: tool errors above
 - Firecrawl billing: one Act scrape cost 49 credits of a 1000 pool, BRUCKNER used=49 - source: credit-usage before and after - consequence: case-law.md now says scrape one Act once and search the saved file
@@ -142,12 +160,17 @@ Status: active
 
 ### Resume point
 - done: PID 15552 closed by the owner, MCP verified on both sites (F10, F11, F12), all four commits pushed
+- blocked (owner step): the failing session lives in the Claude app, whose 8 processes from 01:00-01:13 local still carry the MCN bearer; the fix is a full quit and relaunch so `${FIRECRAWL_API_KEY}` re-resolves to CHAILLY (F24). Killing those PIDs from here was rejected as an option: it would destroy live Claude sessions and any unsaved state in them
+- open: `rr keys --set` moves the registry value and broadcasts WM_SETTINGCHANGE, but no live app re-reads it, so rotation is only half done; the tool should name the processes that started before the rotation and say they need a restart
+- open: the hosted-MCP daily allowance is not readable from any endpoint (F21), so "MCP is dead" cannot be predicted from `credit-usage`; the probe is the only signal
+- open: the MCP JSON-RPC handshake in `fc_probe.py` is hand-rolled plumbing; research into client libraries dispatched read-only to `ses_dc93a00e7ffeuyplE7ic5mfsYz`, findings to land in a references file
 - open: the citation audit "Audit all sections and acts mentioned" is unfinished for Telecommunications Act 2023, TRAI Act, Credit Information Companies Act, Legal Services Authorities Act, Limitation Act, Carriage by Air Act and RTI Act; the curl attempts for those are the failures listed above and none was re-read through the MCP
 - open: `~/.agents/skills/research-rigorously` still prints `used=n/a` (`diff` reports it differs from the repo copy), and `~/.agents/skills/complaints-and-escalations` does not exist, so the skill is repo-only and no harness loads it
-- open: MCP spend is off-pool, 6 calls moved no key's counter; the account named in the MCP error (`aeam9k...`) is unmapped to any pool key
+- resolved (was open): "MCP spend is off-pool, 6 calls moved no key's counter; the account named in the MCP error is unmapped to any pool key" - the allowance-first billing explains the unmoved counter and the named account is the bearer's own team (F21, F22, H4)
 - open: India Code offers no per-section query (A9), so each Act read costs about 1 credit plus 1 per PDF page
 - open: audit of the remaining cited Acts dispatched read-only to `ses_dc9a006b8ffekc06QsCUgwyhLu` (Limitation Act, Carriage by Air, TRAI Act, Telecommunications Act 2023, CICRA 2005, LSA Act ch. VIA, RTI Act, TCCRR Fourth Amendment 2026, CPA 38(10)); results not yet returned
 - [F17] The MCP's daily allowance is separate from a key's team credits and is shared by whoever the connection speaks for: after `--set CHAILLY(56b5229ef25b)` reported `used=-25 limit=1000 (1025 credits left)`, an MCP scrape still answered "Insufficient credits ... allowance resets at 2026-12-03T05:13:41.682Z", that stamp being MCN's billingPeriodEnd minus 28 days - source: MCP scrape and credit-usage 2026-12-02 - established 2026-12-02
+
 - [F18] `indiacode.gov.in/search?query=<exact title>` read with the links format returns `/act/<uuid>` hits: `Limitation Act 1963` gave four pages, `Telecommunications Act, 2023` one, `Right to Information Act, 2005` three, while `The Carriage by Air Act, 1972` and `Telecom Regulatory Authority of India Act, 1997` gave none, and `waitFor: 4000` changed nothing for Carriage by Air - source: MCP scrapes and a child session - established 2026-12-02
 - [F19] Three of the four Limitation Act hits were 1963 state Acts (Andhra Pradesh, Telangana co-operative bank formation, Maharashtra tax collection); the true one was identifiable only from the bitstream's first lines `(ACT NO. 36 OF 1963)` - source: child session scrapes - established 2026-12-02
 - [F20] A `pdf-viewer/<a>/<b>` link's first uuid is not always the `/act/<uuid>` you came from, so the bitstream uuid has to be taken from the link rather than assumed - source: child session (Limitation Act page fc5b5839 linked pdf-viewer/5e69d11a) - established 2026-12-02
@@ -157,4 +180,5 @@ Status: active
 
 ### Artifacts to revert
 - C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_diag.py, fc_diag2.py, fc_diag3.py, fc_team.py - all four deleted and verified gone (`ls fc_*`: No such file)
+- C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_probe.py, fc_surfaces.py - the Phase 1 loop and the surface scan, kept in the temp debug dir until the client-library finding lands, then replaced by the library form; they print key fingerprints only, never a key
 - Open: the token `fc-d6bd...da20` printed once into this transcript is live and not in the key pool (A8); owner ruling 2026-12-02 "idc" - accepted risk, no revocation action; it was never pushed to any repo
