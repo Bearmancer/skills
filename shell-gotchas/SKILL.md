@@ -71,6 +71,8 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - No foreground `sleep N && cat <output>` polling: run the command in the background and use its exit notification.
 - Long or unknown-duration shell work carries an explicit timeout or runs in the background; an un-timed hang blocks everything queued behind it.
 - Repeated state checks (PR/issue checks, file watches) are one background watcher that prints only on change, never per-turn re-polls.
+- Writing a file through the shell is blocked in every form: `>` and `>>` both answer "Writing a file with `>` is blocked. The shell tool already captures output." Use the write or edit tool — `edit` with a unique anchor line appends as reliably as a redirect would.
+- One guard-blocked word kills the whole pipeline before it starts, so `git rm ... ; uv run tests | tail -9` ran nothing, not just the `tail`: "Do not redirect output." Check the rejected word in the error, then re-run the earlier stages in their own call.
 
 ## Process and shell blocks
 
