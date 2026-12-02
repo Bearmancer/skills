@@ -58,6 +58,7 @@ Status: active
 - [F6] Two opencode.exe processes are live: 15552 started 15:25:31 (children 8088, 1348); 12276 started 15:59:05 from pwsh 9548, the new Windows Terminal - source: wmic process get ProcessId,ParentProcessId,CreationDate - established 2026-12-02
 - [F7] indiacode.gov.in serves a whole Act as markdown at /server/api/core/bitstreams/<id>/content with each section as a heading; CPA s.69 returned verbatim - source: firecrawl CLI scrape - established 2026-12-02
 - [F8] The CLI credit error named team f0ebea9e-6a22-421c-bff0-b65b3b09aa0d with plan reset 2026-12-24; the MCP credit error named billing account aeam9k11fkx5ysxpd2a4gzw1727cxdg2 with reset 16:57:25.644Z - two different identities - source: both error texts - established 2026-12-02
+- [F10] firecrawl_search and firecrawl_scrape over the MCP both succeed after the pre-rotation instance was force-closed: search returned indiacode.gov.in act pages 69362f89-cfb9-443f-a375-9e4eb7636290 and 1b6c1754-47b1-411e-9607-1712a9caf368; an Indian Kanoon consumer-doctype search returned "1 - 10 of 83" - source: MCP calls 2026-12-02 - established 2026-12-02
 - [F9] opencode.jsonc was last written 2026-12-01 00:40, so no config edit is involved; the 15:25:31 instance started before the rotation and its children still answer this session - source: stat mtime, wmic - established 2026-12-02
 
 ### Hypotheses
