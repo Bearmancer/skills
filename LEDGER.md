@@ -201,7 +201,14 @@ Status: active
   - next: owner decides revert vs relocate (see Resume point)
 - done: retro and to-spec child `ses_dc920c847ffeoThaQrmKdDIGJZ` filed BEA-780 to BEA-786 and commented BEA-645 and BEA-779; failure doc `589c5c81-f4f0-4243-ae60-c358fde5fe72` in project skills. The child read lines 1-2673 of the staged file and took 2674-3110 from a checkpoint, so that range is unverified
 - open (owner): BEA-780 close `powershell.exe` 3760 and relaunch `claude`; BEA-781 rotate CHAILLY (npx inspector echoed its bearer into a child transcript); BEA-782 D1 (MCP only) vs CLI default for scripts
-- open (blocking): F28 - decide whether to `git revert 95b702b` or move the stale-bearer helper out of `scripts/` (the helpers were simplified in `92e9c5a`, so a revert needs a hand merge). Do not edit the detector or the test to pass: that weakens the gate
+- [D8] 2026-12-03 decided: remove the stale-bearer helper and document the rule instead - rationale: owner chose "Revert helper, add one doc line (Recommended)" over moving it outside `scripts/` and over exempting the detector; supersedes D6 - SETTLED - re-open if: a rotation again leaves a live host on the old key and the doc line did not prevent it
+- [A16] 2026-12-03 hypothesis: F28 - reasoning: hand revert because `92e9c5a` had already rewritten `keys.py`, so `git revert 95b702b` would conflict
+  - executed: removed `BEARER_APPS`, `BEARER_SHELLS`, `parse_process_csv`, `process_rows`, `stale_bearers`, `_clock`, `report_stale_bearers` and its call from `keys.py`; removed checks `keys.parse-process-csv` and `keys.stale-bearers-names-outermost-shell` from `selfcheck.py`; added to `SKILL.md` "Key rotation" step 1 that an app relaunched from a terminal opened before the switch re-reads the old key (close it, open a new one)
+  - outcome: success - evidence: full `uv run rr.py selfcheck` `136/136 checks passed in 11.59s`, exit 0 (was 137/138); `in_app.no-skill-code-starts-agent` passes with no detector change
+  - why: the removed checks were the two tests I added; the rest of the suite is unchanged (138 - 2 = 136)
+  - next: BEA-785 is satisfied by the SKILL.md line; BEA-783 (curated app tuple) is moot
+- done: phases/post/driver lane `945abc2` (3532 -> 2914 lines, selfcheck pass list order-identical to its baseline); with `92e9c5a` all five lanes are finished and committed
+- done: retro candidates logged: scope check between an approval and its diff size, batch ledger edits per phase, always run the full selfcheck not `-k`, guard-blocked commands already ruled in `shell-gotchas`
 
 ### Artifacts to revert
 - C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_diag.py, fc_diag2.py, fc_diag3.py, fc_team.py - all four deleted and verified gone (`ls fc_*`: No such file)
