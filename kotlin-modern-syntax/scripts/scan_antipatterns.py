@@ -23,15 +23,12 @@ because writing them unasked would force compiler flags on the project.
 
 Exit status: 1 if any `error` finding, else 0 (use --strict to fail on `warn` too).
 """
-from __future__ import annotations
-
 import argparse
 import json
 import re
 import sys
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from types import SimpleNamespace
 
 SEVERITY_ORDER = {"info": 0, "modernize": 1, "warn": 2, "error": 3}
 KT = {".kt", ".kts"}
@@ -42,35 +39,24 @@ XML = {".xml"}
 SKIP_DIRS = {".git", ".gradle", "build", "node_modules", ".idea", "out", "target", ".kotlin"}
 
 
-def parse_version(text: str) -> tuple[int, int, int]:
+def parse_version(text):
     m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", text)
     if not m:
         raise ValueError(f"bad version: {text!r}")
     return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
 
 
-@dataclass
 class Rule:
-    id: str
-    severity: str            # error | warn | modernize | info
-    since: str               # version where the old form became deprecated/dead/superseded
-    exts: set[str]
-    pattern: str
-    message: str
-    fix: str
-    source: str = "notes"    # notes | changelog | baseline
-    experimental: bool = False
-    flags: int = re.MULTILINE
-    # optional post-filter: (match, full_text) -> bool (True keeps the finding)
-    keep: Optional[Callable[[re.Match, str], bool]] = None
-    rx: re.Pattern = field(init=False)
-
-    def __post_init__(self) -> None:
-        self.rx = re.compile(self.pattern, self.flags)
+    # severity: error | warn | modernize | info; source: notes | changelog | baseline
+    # keep: optional post-filter (match, full_text) -> bool (True keeps the finding)
+    def __init__(self, id, severity, since, exts, pattern, message, fix, source="notes", experimental=False, flags=re.MULTILINE, keep=None):
+        self.id, self.severity, self.since, self.exts = id, severity, since, exts
+        self.message, self.fix, self.source = message, fix, source
+        self.experimental, self.keep = experimental, keep
+        self.rx = re.compile(pattern, flags)
 
 
-def _prev_lines(text: str, pos: int, n: int = 3) -> str:
-    start = text.rfind("\n", 0, pos)
+def _prev_lines(text, pos, n):
     chunk_start = pos
     for _ in range(n):
         chunk_start = text.rfind("\n", 0, max(chunk_start - 1, 0))
@@ -80,19 +66,18 @@ def _prev_lines(text: str, pos: int, n: int = 3) -> str:
     return text[chunk_start:pos]
 
 
-def _not_annotated_jvminline(m: re.Match, text: str) -> bool:
+def _not_annotated_jvminline(m, text):
     line_start = text.rfind("\n", 0, m.start()) + 1
-    same_line = text[line_start:m.end()]
-    return "@JvmInline" not in same_line and "@JvmInline" not in _prev_lines(text, m.start(), 2)
+    return "@JvmInline" not in text[line_start:m.end()] and "@JvmInline" not in _prev_lines(text, m.start(), 2)
 
 
-def _not_kdoc_or_comment(m: re.Match, text: str) -> bool:
+def _not_kdoc_or_comment(m, text):
     line_start = text.rfind("\n", 0, m.start()) + 1
     prefix = text[line_start:m.start()].lstrip()
     return not prefix.startswith(("//", "*", "/*"))
 
 
-RULES: list[Rule] = [
+RULES = [
     # ---------------- Language ----------------
     Rule("context-receivers", "error", "2.3.20", KT,
          r"\bcontext\(\s*[A-Z][\w.<>?]*(?:\s*,\s*[A-Z][\w.<>?]*)*\s*\)\s*(?:(?:public|private|internal|protected|inline|suspend|operator|override|open|abstract|final|data|sealed|const|tailrec|infix)\s+)*(?:fun|val|var|class|interface|object)\b",
@@ -302,24 +287,7 @@ RULES: list[Rule] = [
 ]
 
 
-@dataclass
-class Finding:
-    file: str
-    line: int
-    rule: str
-    severity: str
-    since: str
-    source: str
-    message: str
-    fix: str
-    snippet: str
-
-
-def line_of(text: str, pos: int) -> int:
-    return text.count("\n", 0, pos) + 1
-
-
-def iter_files(paths: Iterable[str]) -> Iterable[Path]:
+def iter_files(paths):
     exts = KT | BUILD | PROPS | TOML | XML | {".js", ".mjs", ".ts"}
     for raw in paths:
         p = Path(raw)
@@ -333,7 +301,7 @@ def iter_files(paths: Iterable[str]) -> Iterable[Path]:
             print(f"warning: {raw} not found", file=sys.stderr)
 
 
-def effective_exts(path: Path) -> set[str]:
+def effective_exts(path):
     name = path.name
     if name.endswith(".gradle.kts"):
         return {".kts", ".gradle"}
@@ -344,8 +312,7 @@ def effective_exts(path: Path) -> set[str]:
     return {path.suffix}
 
 
-def scan_file(path: Path, rules: list[Rule], target: Optional[tuple[int, int, int]],
-              include_experimental: bool) -> list[Finding]:
+def scan_file(path, rules, target, include_experimental):
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as e:
@@ -353,7 +320,7 @@ def scan_file(path: Path, rules: list[Rule], target: Optional[tuple[int, int, in
         return []
     exts = effective_exts(path)
     lines = text.splitlines()
-    out: list[Finding] = []
+    out = []
     for rule in rules:
         if not (rule.exts & exts):
             continue
@@ -363,7 +330,8 @@ def scan_file(path: Path, rules: list[Rule], target: Optional[tuple[int, int, in
         for m in rule.rx.finditer(text):
             if rule.keep and not rule.keep(m, text):
                 continue
-            ln = line_of(text, m.start() + (len(m.group(0)) - len(m.group(0).lstrip("\n\t "))))
+            found = m.group(0)
+            ln = text.count("\n", 0, m.start() + len(found) - len(found.lstrip("\n\t "))) + 1
             snippet = lines[ln - 1].strip() if 0 < ln <= len(lines) else ""
             # skip commented-out lines
             if snippet.startswith(("//", "*", "/*", "#", "<!--")):
@@ -373,12 +341,12 @@ def scan_file(path: Path, rules: list[Rule], target: Optional[tuple[int, int, in
                 # Not a problem on the target yet, but writing it now guarantees a later migration.
                 sev = "info"
                 msg = f"UPCOMING (becomes {rule.severity} in {rule.since}): {msg}"
-            out.append(Finding(str(path), ln, rule.id, sev, rule.since,
-                               rule.source, msg, rule.fix, snippet[:160]))
+            out.append(SimpleNamespace(file=str(path), line=ln, rule=rule.id, severity=sev, since=rule.since,
+                                       source=rule.source, message=msg, fix=rule.fix, snippet=snippet[:160]))
     return out
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", nargs="*", help="files or directories")
     ap.add_argument("--target", default=None,
@@ -403,7 +371,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     target = parse_version(args.target) if args.target else None
     floor = SEVERITY_ORDER[args.min_severity]
-    findings: list[Finding] = []
+    findings = []
     for f in iter_files(args.paths):
         findings += scan_file(f, RULES, target, args.include_experimental)
     findings = [f for f in findings if SEVERITY_ORDER[f.severity] >= floor]
@@ -417,7 +385,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{f.file}:{f.line}: {f.severity.upper()} {f.rule} (since {f.since}){tag}")
             print(f"    {f.snippet}")
             print(f"    {f.message}")
-            print(f"    -> {f.fix.replace(chr(10), chr(10) + '       ')}")
+            print(f"    -> {f.fix.replace("\n", "\n       ")}")
         counts = {s: sum(1 for f in findings if f.severity == s) for s in SEVERITY_ORDER}
         summary = ", ".join(f"{counts[s]} {s}" for s in ("error", "warn", "modernize", "info"))
         tgt = f" (target {args.target})" if args.target else ""
