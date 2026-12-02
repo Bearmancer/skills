@@ -32,7 +32,7 @@ stable is 2.4.21, the latest preview 2.5.0-Beta2, and 2.5.0 is planned for Dec 2
 3. **Write with the catalog in mind** (table below, details in `references/`). Do not narrate
    every substitution. Modern code is the default, not a talking point.
 4. **Self-audit.** If code touches the filesystem, run the scanner on what you wrote:
-   `python scripts/scan_antipatterns.py <path...> --target <version>`
+   `uv run scripts/scan_antipatterns.py <path...> --target <version>`
    Fix every `error` and `warn` finding. In a chat with no files, walk the table mentally.
 5. **Review/migrate mode** (user hands you existing code): report findings, then give the
    corrected code. Use the format at the bottom.
