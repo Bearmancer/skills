@@ -681,7 +681,6 @@ foreach ($spec in $folderSpecs) {
             if (($actual -join ',') -ne ($expected -join ',')) { $incomplete = $true }
         }
         if ($incomplete) { $outFlags += 'incomplete' }
-        $incompleteNote = $null
 
         # Folder/work-specific judgement flags from the data file.
         foreach ($wf in @($data.workFlags)) {
@@ -778,7 +777,6 @@ foreach ($spec in $folderSpecs) {
             missingChaptersCount = $missingChapters.Count
             sources = $sources
         }
-        if ($incompleteNote) { $out.incompleteNote = $incompleteNote }
         if ($nameShorteningSteps.Count -gt 0) { $out.nameShorteningSteps = $nameShorteningSteps }
         $outputs += $out
         $tag = if ($standalone) { 'standalone' } elseif ($incomplete) { 'INCOMPLETE' } else { 'merge' }
@@ -971,10 +969,7 @@ foreach ($mf in $manifestFolders) {
         $kind = $(if ($o.standalone) { 'RENAME ONLY (single movement)' } else { 'MERGE' })
         $lines += "### $kind — $($o.outputName)"
         $meta = @()
-        if ($o.incomplete) {
-            $note = $(if ($o.PSObject.Properties['incompleteNote'] -and $o.incompleteNote) { $o.incompleteNote } else { 'movement set incomplete' })
-            $meta += "INCOMPLETE: $note"
-        }
+        if ($o.incomplete) { $meta += 'INCOMPLETE: movement set incomplete' }
         if ($o.flags.Count -gt 0) { $meta += "flags: $($o.flags -join ', ')" }
         if ($meta.Count -gt 0) { $lines += ($meta -join ' | ') }
         $detail = @()

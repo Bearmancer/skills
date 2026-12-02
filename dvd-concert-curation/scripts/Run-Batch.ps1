@@ -110,18 +110,10 @@ $srcCount = 0
 foreach ($f in @($manifest.folders)) {
     if ($folders -notcontains $f.folder) { continue }
     $fp = Join-Path $DvdsRoot $f.folder
-    foreach ($o in @($f.outputs)) {
+    foreach ($o in @($f.outputs) + @($f.standalones)) {
         $outCount++
         if (-not (Test-Path -LiteralPath (Join-Path $fp $o.outputName))) { $outMissing += "$($f.folder) :: $($o.outputName)" }
         foreach ($s in @($o.sources)) {
-            $srcCount++
-            if (Test-Path -LiteralPath (Join-Path $fp $s.file)) { $srcLeft += "$($f.folder) :: $($s.file)" }
-        }
-    }
-    foreach ($sd in @($f.standalones)) {
-        $outCount++
-        if (-not (Test-Path -LiteralPath (Join-Path $fp $sd.outputName))) { $outMissing += "$($f.folder) :: $($sd.outputName)" }
-        foreach ($s in @($sd.sources)) {
             $srcCount++
             if (Test-Path -LiteralPath (Join-Path $fp $s.file)) { $srcLeft += "$($f.folder) :: $($s.file)" }
         }

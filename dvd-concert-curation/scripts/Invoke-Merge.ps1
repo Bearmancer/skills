@@ -87,20 +87,24 @@ catch [System.IO.IOException] {
     exit 1
 }
 
+function Invoke-FfprobeRetry { param([string[]]$ProbeArgs, [string]$Path)
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $text = & $ffprobe -v error @ProbeArgs $Path 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 0) { return @{ text = $text; exit = 0 } }
+        if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
+    }
+    return @{ text = $text; exit = $LASTEXITCODE; attempts = $attempt }
+}
+
 function Get-ProbeJson {
     # Retry: a single ffprobe blip - a background scanner or AV filter briefly
     # holding the file - must not fail a whole folder. Three attempts with linear
     # backoff before the throw reaches the stop-don't-repair handler: single-shot
     # probe misses hit files that verifiably exist minutes later.
     param([string]$Path, [string[]]$ProbeArgs)
-    $text = $null
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        $text = & $ffprobe -v error @ProbeArgs -of json $Path 2>&1 | Out-String
-        if ($LASTEXITCODE -eq 0) { break }
-        if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
-    }
-    if ($LASTEXITCODE -ne 0) { throw "ffprobe failed after $attempt attempts (exit $LASTEXITCODE) on $Path : $text" }
-    return ($text | ConvertFrom-Json)
+    $r = Invoke-FfprobeRetry -Path $Path -ProbeArgs ($ProbeArgs + @('-of', 'json'))
+    if ($r.exit -ne 0) { throw "ffprobe failed after $($r.attempts) attempts (exit $($r.exit)) on $Path : $($r.text)" }
+    return ($r.text | ConvertFrom-Json)
 }
 
 function Get-FirstStream {
@@ -120,13 +124,9 @@ function Get-VideoPacketDuration {
     # MKVs; this measures the video stream, never subtitle or format duration. Returns $null
     # on probe failure so the caller's existing fallback chain stays in charge.
     param([string]$Path)
-    $text = $null
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        $text = & $ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,duration_time -of csv=p=0 $Path 2>&1 | Out-String
-        if ($LASTEXITCODE -eq 0) { break }
-        if ($attempt -lt 3) { Start-Sleep -Seconds (5 * $attempt) }
-    }
-    if ($LASTEXITCODE -ne 0) { return $null }
+    $r = Invoke-FfprobeRetry -Path $Path -ProbeArgs @('-select_streams', 'v:0', '-show_entries', 'packet=pts_time,duration_time', '-of', 'csv=p=0')
+    if ($r.exit -ne 0) { return $null }
+    $text = $r.text
     $max = $null
     foreach ($line in ($text -split "`n")) {
         $t = $line.Trim()
@@ -488,8 +488,7 @@ foreach ($o in $workList) {
 }
 $spaceGuard = [ordered]@{ required = $null; free = $null; pass = $true }
 if ($modeLabel -ceq 'merge') {
-    $driveName = $DvdsRoot.Substring(0, 1)
-    $free = (Get-PSDrive -Name $driveName).Free
+    $free = (Get-PSDrive -Name $DvdsRoot.Substring(0, 1)).Free
     $need = 1.2 * $estimateBytes + 2GB
     $spaceGuard = [ordered]@{ requiredBytes = [long]$need; freeBytes = [long]$free; pass = ($free -gt $need) }
     Write-Host ("space guard: free {0:N2} GB > required {1:N2} GB = {2}" -f ($free / 1GB), ($need / 1GB), $spaceGuard.pass) -ForegroundColor $(if ($spaceGuard.pass) { 'Green' } else { 'Red' })
@@ -561,49 +560,29 @@ foreach ($o in $workList) {
 
         $inputInfo = $null
         $skipBuild = $false
-        if ($o.existsAlready -and -not $VerifyOnly) {
+        if ($o.existsAlready) {
             # D2 resume: verify the existing output; never overwrite.
-            Write-Host '  existing output found: resume-verify (merge skipped if it passes)' -ForegroundColor Gray
-            $row.resumed = $true
+            if (-not $VerifyOnly) {
+                Write-Host '  existing output found: resume-verify (merge skipped if it passes)' -ForegroundColor Gray
+                $row.resumed = $true
+            }
             $inputInfo = Get-InputMetric -Paths $srcPaths -RenameOnly:([bool]$o.standalone)
             if (-not $inputInfo.ok) {
                 if ($o.standalone) {
                     $inputInfo = Get-InputMetric -Paths @($outPath) -RenameOnly
-                    $inputInfo.source = 'self-reference (rename-only, sources already renamed)'
+                    $inputInfo.source = $(if ($VerifyOnly) { 'self-reference (rename-only)' } else { 'self-reference (rename-only, sources already renamed)' })
                 }
-                else {
-                    $prior = Get-PriorRunlogRow -FinalName $o.finalName -ManifestName $o.outputName
-                    if ($null -ne $prior) {
-                        $inputInfo = @{
-                            ok = $true; source = 'runlog-fallback'; sumDurSec = [double]$prior.checks.duration.sumInputSec
-                            metrics = @($prior.checks.duration.inputMetrics); inVideo = "$($prior.checks.codecs.inVideo)"
-                            inAudio = "$($prior.checks.codecs.inAudio)"; sumBytes = [long]$prior.checks.size.sumInputBytes
-                        }
+                elseif ($null -ne ($prior = Get-PriorRunlogRow -FinalName $o.finalName -ManifestName $o.outputName)) {
+                    $inputInfo = @{
+                        ok = $true; source = 'runlog-fallback'; sumDurSec = [double]$prior.checks.duration.sumInputSec
+                        metrics = @($prior.checks.duration.inputMetrics); inVideo = "$($prior.checks.codecs.inVideo)"
+                        inAudio = "$($prior.checks.codecs.inAudio)"; sumBytes = [long]$prior.checks.size.sumInputBytes
                     }
                 }
             }
-            if (-not $inputInfo.ok) { throw "Existing output cannot be verified: input metrics unavailable (sources missing, no usable runlog row)" }
-            $skipBuild = $true
-        }
-        elseif ($o.existsAlready -and $VerifyOnly) {
-            $inputInfo = Get-InputMetric -Paths $srcPaths -RenameOnly:([bool]$o.standalone)
             if (-not $inputInfo.ok) {
-                if ($o.standalone) {
-                    $inputInfo = Get-InputMetric -Paths @($outPath) -RenameOnly
-                    $inputInfo.source = 'self-reference (rename-only)'
-                }
-                else {
-                    $prior = Get-PriorRunlogRow -FinalName $o.finalName -ManifestName $o.outputName
-                    if ($null -ne $prior) {
-                        $inputInfo = @{
-                            ok = $true; source = 'runlog-fallback'; sumDurSec = [double]$prior.checks.duration.sumInputSec
-                            metrics = @($prior.checks.duration.inputMetrics); inVideo = "$($prior.checks.codecs.inVideo)"
-                            inAudio = "$($prior.checks.codecs.inAudio)"; sumBytes = [long]$prior.checks.size.sumInputBytes
-                        }
-                    }
-                }
+                throw $(if ($VerifyOnly) { 'Cannot verify: input metrics unavailable (sources missing, no usable runlog row)' } else { 'Existing output cannot be verified: input metrics unavailable (sources missing, no usable runlog row)' })
             }
-            if (-not $inputInfo.ok) { throw "Cannot verify: input metrics unavailable (sources missing, no usable runlog row)" }
             $skipBuild = $true
         }
 
@@ -622,8 +601,7 @@ foreach ($o in $workList) {
             }
             else {
                 # Live per-output space re-check (concurrent lanes write to the same volume).
-                $driveName = $DvdsRoot.Substring(0, 1)
-                $freeNow = (Get-PSDrive -Name $driveName).Free
+                $freeNow = (Get-PSDrive -Name $DvdsRoot.Substring(0, 1)).Free
                 $outNeed = 1.2 * ($o.sources | ForEach-Object { (Get-Item -LiteralPath (Join-Path $dir $_.file)).Length } | Measure-Object -Sum).Sum + 1GB
                 if ($freeNow -le $outNeed) { throw "per-output space guard failed: free $([math]::Round($freeNow/1GB,2)) GB <= needed $([math]::Round($outNeed/1GB,2)) GB" }
                 $inputInfo = Get-InputMetric -Paths $srcPaths -RenameOnly:([bool]$o.standalone)

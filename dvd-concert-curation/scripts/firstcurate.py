@@ -35,25 +35,20 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from collections import Counter
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 sys.path.insert(0, str(Path(__file__).parent))
 import curate as C
 
-BASE = None
-
 
 def log(row):
-    row.setdefault("timestamp", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
-    with LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    row.setdefault("timestamp", C.now())
+    C.emit(LOG, row)
     print(f"  runlog: {json.dumps(row, ensure_ascii=False)[:240]}")
 
 
-def stats(folder, o, atoms, pkts, header, allp):
+def stats(o, atoms, pkts, header, allp):
     """Cut geometry + expected size, independent of whether the output exists.
 
     expectedBytes sums the packet sizes of ALL streams in the cut range (the cut is a
@@ -99,19 +94,7 @@ def cut_one(folder, o, c):
                         "-avoid_negative_ts", "make_zero", out_path])
     if code >= 2:
         raise RuntimeError(f"ffmpeg cut exit {code}: {text[-400:]}")
-    atoms_xml = "".join(
-        f'    <ChapterAtom>\n      <ChapterTimeStart>{C.fmt_time(t)}</ChapterTimeStart>\n'
-        f'      <ChapterDisplay>\n        <ChapterString>{escape(n)}</ChapterString>\n'
-        "      </ChapterDisplay>\n    </ChapterAtom>\n"
-        for t, n in zip(c["chapterTimes"], o["chapterNames"]))
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Chapters>\n  <EditionEntry>\n'
-           + atoms_xml + "  </EditionEntry>\n</Chapters>\n")
-    tmp = WORK / "chapters-tmp.xml"
-    tmp.write_text(xml, encoding="utf-8")
-    try:
-        chap_code, _ = C.run(["mkvpropedit", out_path, "--chapters", tmp], check=True)
-    finally:
-        tmp.unlink(missing_ok=True)
+    chap_code = C.apply_chapters(out_path, C.chapters_xml(zip(c["chapterTimes"], o["chapterNames"])), WORK)
     title_code, _ = C.write_title(out_path, o["title"], WORK)
     return {"ffmpegExit": code, "ffmpegMessages": text.splitlines()[:5],
             "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
@@ -144,9 +127,7 @@ def gaps(spans, seconds, chapter_count, mapped, slack=2.0):
 def checks(folder, o, c):
     out_path = folder / o["name"]
     src = folder / o["source"]
-    p = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", out_path],
-                       capture_output=True)
-    got = [x.get("tags", {}).get("title", "") for x in json.loads(p.stdout.decode("utf-8", "replace")).get("chapters", [])]
+    got = C.chapter_titles(out_path)
     want = o["chapterNames"]
     out_sec = C.video_seconds(out_path)
     tol = max(2.0, 0.05 * c["rangeSec"])
@@ -155,16 +136,15 @@ def checks(folder, o, c):
     cut_exit, cut_errors = decode_errors(["-i", out_path])
     src_exit, src_errors = decode_errors(["-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-i", src])
     added = dict(cut_errors - src_errors)
-    _, jt = C.run_out(["mkvmerge", "-J", out_path])
-    segment = json.loads(jt)["container"]["properties"].get("title")
+    segment = C.segment_title(out_path)
     gtitle = C.global_title(out_path)
+    in_codecs, out_codecs = C.streams(src), C.streams(out_path)
     cs = {
         "chapters": {"expected": want, "actual": got, "pass": got == want},
         "duration": {"rangeSec": c["rangeSec"], "outputSec": round(out_sec, 3),
                      "deltaSec": round(out_sec - c["rangeSec"], 3), "toleranceSec": round(tol, 3),
                      "pass": abs(out_sec - c["rangeSec"]) <= tol},
-        "codecs": {"input": C.streams(src), "output": C.streams(out_path),
-                   "pass": C.streams(out_path) == C.streams(src)},
+        "codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
         "size": {"truth": f"range video packets + {c['audioTruth']}", "expectedBytes": c["expectedBytes"],
                  "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0,
                  "pass": abs(size_pct) <= 2.0},
@@ -188,11 +168,11 @@ def purge(folder, sources, vacuum_plan, manifest_path):
 
 
 def main():
-    global BASE, WORK, LOG
+    global WORK, LOG
     mp = Path(sys.argv[1])
-    BASE = mp.resolve().parent
-    WORK = BASE / "work"
-    LOG = BASE / "firstcurate-runlog.jsonl"
+    base = mp.resolve().parent
+    WORK = base / "work"
+    LOG = base / "firstcurate-runlog.jsonl"
     m = json.loads(mp.read_text(encoding="utf-8"))
     folder = Path(m["folder"])
     WORK.mkdir(exist_ok=True)
@@ -218,7 +198,7 @@ def main():
             row = {"rowType": "output", "folder": str(folder), "output": o["name"], "pass": False, "error": None}
             print(f"--- {o['name']}")
             try:
-                c = stats(folder, o, atoms_cache[src], pkts_cache[src], header_cache[src], allp_cache[src])
+                c = stats(o, atoms_cache[src], pkts_cache[src], header_cache[src], allp_cache[src])
                 row.update(c)
                 if (folder / o["name"]).exists():
                     print("    existing output: re-verify, never overwritten")

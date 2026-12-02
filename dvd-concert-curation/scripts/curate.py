@@ -36,7 +36,6 @@ MOVEMENT_RX = re.compile(r"^(?:T(\d{2})-(\d{2})|(\d{2})) - ")
 TITLE_RX = re.compile(r"^title (\d+)\.mkv$", re.I)
 VACUUM_RX = re.compile(r".*_t0\d\.mkv", re.I)
 VACUUM_RIP = "_rips"
-LEADING_KINDS = {"intro", "title card", "bumper", "credits"}
 TRAILING_KINDS = {"applause", "encore"}
 STANDALONE_KINDS = {"talk", "interview"}
 DROPPED_KINDS = {"trailer"}
@@ -55,6 +54,41 @@ def run(args, check=False):
 def run_out(args):
     p = subprocess.run([str(a) for a in args], capture_output=True)
     return p.returncode, p.stdout.decode("utf-8", "replace").lstrip("﻿")
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def emit(log, row):
+    with log.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def max_packet_end(text):
+    best = None
+    for line in text.splitlines():
+        parts = line.strip().split(",")
+        if not parts[0] or parts[0] == "N/A":
+            continue
+        end = float(parts[0]) + (float(parts[1]) if len(parts) > 1 and parts[1] not in ("", "N/A") else 0.0)
+        best = end if best is None or end > best else best
+    return best
+
+
+def segment_title(path):
+    _, jt = run_out(["mkvmerge", "-J", path])
+    return json.loads(jt)["container"]["properties"].get("title")
+
+
+def chapter_titles(path):
+    _, cj = run_out(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", path])
+    return [c.get("tags", {}).get("title", "") for c in json.loads(cj).get("chapters", [])]
+
+
+def decode(path):
+    code, text = run(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-map", "0:v", "-map", "0:a", "-f", "null", "-"])
+    return {"exit": code, "messages": text.splitlines()[:40], "pass": code == 0}
 
 
 def norm(text):
@@ -347,13 +381,8 @@ def make_plan(folder, dest, research):
     outputs, standalones, coverage = [], [], []
     for t in titles:
         chs = t["chapters"]
-        order = []
-        for c in chs:
-            if c["kind"] == "music":
-                key = (norm(c.get("composer_display") or c.get("composer")), norm(c.get("work")))
-                if key not in order:
-                    order.append(key)
         keyed = [(norm(c.get("composer_display") or c.get("composer")), norm(c.get("work"))) if c["kind"] == "music" else None for c in chs]
+        order = list(dict.fromkeys(k for k in keyed if k))
         members = {k: [] for k in order}
         for i, c in enumerate(chs):
             n = int(c["chapter"])
@@ -400,7 +429,8 @@ def make_plan(folder, dest, research):
         c = m["chapter"]
         subject = clean(c.get("movement")) or clean(c.get("work")) or c["kind"]
         people = [p for p in (c.get("soloists") or []) + [c.get("conductor"), c.get("orchestra")] if clean(p)]
-        name = subject + (f" - {join_performers(people)}" if people else "") + (f' ({clean(c.get("performance_year"))})' if clean(c.get("performance_year")) else "")
+        year = clean(c.get("performance_year"))
+        name = subject + (f" - {join_performers(people)}" if people else "") + (f" ({year})" if year else "")
         name, steps = fit_name(sanitize(name) + ".mkv", dirs, clean(c.get("orchestra")))
         out = {"outputName": name, "mkvTitle": name[:-4], "standalone": True, "flags": ["standaloneExtra"], "nameShorteningSteps": steps,
                "missingChapters": [], "sources": [{"file": m["file"], "titleFile": m["title"]["titleFile"], "chapter": int(c["chapter"]), "kind": c["kind"],
@@ -414,8 +444,7 @@ def make_plan(folder, dest, research):
     assigned = [s["file"] for o in outputs for s in o["sources"]] + [u["file"] for u in unclassified]
     census_ok = sorted(assigned) == sorted(movement)
     names = [o["outputName"] for o in outputs]
-    violations = {o["outputName"]: name_violations(o, dirs) for o in outputs}
-    violations = {k: v for k, v in violations.items() if v}
+    violations = {k: v for k, v in ((o["outputName"], name_violations(o, dirs)) for o in outputs) if v}
     if len(set(names)) != len(names):
         violations["(names)"] = ["duplicate output names"]
     return {
@@ -619,6 +648,22 @@ def plan_b(folder, approved_path, research, dest):
             "outputs": outputs, "unclassified": [], "coverage": coverage, "census": census, "violations": violations}
 
 
+def apply_chapters(path, xml, work):
+    tmp = work / "chapters-tmp.xml"
+    tmp.write_text(xml, encoding="utf-8")
+    try:
+        return run(["mkvpropedit", path, "--chapters", tmp], check=True)[0]
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def chapters_xml(pairs):
+    atoms = "".join(f'    <ChapterAtom>\n      <ChapterTimeStart>{fmt_time(t)}</ChapterTimeStart>\n'
+                    f'      <ChapterDisplay>\n        <ChapterString>{escape(n)}</ChapterString>\n'
+                    "      </ChapterDisplay>\n    </ChapterAtom>\n" for t, n in pairs)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<Chapters>\n  <EditionEntry>\n' + atoms + "  </EditionEntry>\n</Chapters>\n"
+
+
 def cut_output(o, folder, path, work):
     cut = o["cut"]
     rip = folder / cut["titleFile"]
@@ -627,18 +672,7 @@ def cut_output(o, folder, path, work):
     code, text = run(args)
     if code >= 2:
         raise RuntimeError(f"ffmpeg cut exit {code}: {text[-800:]}")
-    atoms = []
-    for t, s in zip(cut["chapterTimes"], o["sources"]):
-        atoms.append(f"    <ChapterAtom>\n      <ChapterTimeStart>{fmt_time(t)}</ChapterTimeStart>\n"
-                     f"      <ChapterDisplay>\n        <ChapterString>{escape(s['chapterName'])}</ChapterString>\n"
-                     "      </ChapterDisplay>\n    </ChapterAtom>")
-    xml = '<?xml version="1.0" encoding="UTF-8"?>\n<Chapters>\n  <EditionEntry>\n' + "\n".join(atoms) + "\n  </EditionEntry>\n</Chapters>\n"
-    tmp = work / "chapters-tmp.xml"
-    tmp.write_text(xml, encoding="utf-8")
-    try:
-        chap_code, _ = run(["mkvpropedit", path, "--chapters", tmp], check=True)
-    finally:
-        tmp.unlink(missing_ok=True)
+    chap_code = apply_chapters(path, chapters_xml(zip(cut["chapterTimes"], [s["chapterName"] for s in o["sources"]])), work)
     title_code, _ = write_title(path, o["mkvTitle"], work)
     return {"ffmpegExit": code, "cutOutput": text, "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
 
@@ -649,14 +683,7 @@ def video_seconds_tail(path):
     seek = max(0.0, dur - 5.0)
     code, text = run_out(["ffprobe", "-v", "error", "-read_intervals", f"{seek:.3f}", "-select_streams", "v:0",
                           "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", path])
-    best = None
-    if code == 0:
-        for line in text.splitlines():
-            parts = line.strip().split(",")
-            if not parts[0] or parts[0] == "N/A":
-                continue
-            end = float(parts[0]) + (float(parts[1]) if len(parts) > 1 and parts[1] not in ("", "N/A") else 0.0)
-            best = end if best is None or end > best else best
+    best = max_packet_end(text) if code == 0 else None
     if best is None or abs(best - dur) > 0.5:
         return video_seconds(path), "video-stream-packets-full-scan"
     return best, "video-stream-packets-tail-seek"
@@ -673,22 +700,16 @@ def verify_output_b(o, folder, path, cut_exit):
     range_sec = cut["expectedSeconds"]
     tol_cut = max(2.0, 0.05 * range_sec)
     tol_match = max(2.0, 0.01 * ref_sec)
-    _, cj = run_out(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", path])
-    got = [c.get("tags", {}).get("title", "") for c in json.loads(cj).get("chapters", [])]
+    got = chapter_titles(path)
     want = [s["chapterName"] for s in o["sources"]]
-    _, aj = run_out(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", approved])
-    approved_chapters = [c.get("tags", {}).get("title", "") for c in json.loads(aj).get("chapters", [])]
+    approved_chapters = chapter_titles(approved)
     expected_bytes = cut["expectedBytes"]
     out_bytes = path.stat().st_size
     size_pct = (out_bytes - expected_bytes) / expected_bytes * 100
     _, audio_truth = audio_bps_of(audio_stream(rip))
-    dec_code, dec_text = run(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-map", "0:v", "-map", "0:a", "-f", "null", "-"])
-    _, jt = run_out(["mkvmerge", "-J", path])
-    segment = json.loads(jt)["container"]["properties"].get("title")
-    gtitle = global_title(path)
-    _, jat = run_out(["mkvmerge", "-J", approved])
-    asegment = json.loads(jat)["container"]["properties"].get("title")
-    aglobal = global_title(approved)
+    segment, gtitle = segment_title(path), global_title(path)
+    asegment, aglobal = segment_title(approved), global_title(approved)
+    in_codecs, out_codecs = streams(rip), streams(path)
     checks = {
         "cut": {"exit": cut_exit, "pass": cut_exit is not None and cut_exit < 2},
         "chapters": {"expected": want, "actual": got, "pass": got == want},
@@ -697,10 +718,10 @@ def verify_output_b(o, folder, path, cut_exit):
                      "approvedSec": round(ref_sec, 3), "approvedMetric": ref_metric, "deltaVsApprovedSec": round(out_sec - ref_sec, 3),
                      "matchToleranceSec": round(tol_match, 3),
                      "pass": abs(out_sec - range_sec) <= tol_cut and abs(out_sec - ref_sec) <= tol_match},
-        "codecs": {"input": streams(rip), "output": streams(path), "pass": streams(path) == streams(rip)},
+        "codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
         "size": {"truth": f"source-range video packet bytes + {audio_truth}", "expectedBytes": expected_bytes,
                  "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
-        "decode": {"exit": dec_code, "messages": dec_text.splitlines()[:40], "pass": dec_code == 0},
+        "decode": decode(path),
         "title": {"expected": o["mkvTitle"], "segment": segment, "global": gtitle, "stem": path.stem,
                   "pass": segment == gtitle == path.stem == o["mkvTitle"]},
     }
@@ -767,8 +788,7 @@ def merge_output(o, folder, path, work):
     code, merge_text = run(args, check=True)
     names = [s["chapterName"] for s in o["sources"]]
     if len(srcs) == 1:
-        xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Chapters>\n  <EditionEntry>\n    <ChapterAtom>\n      <ChapterTimeStart>00:00:00.000000000</ChapterTimeStart>\n'
-               f'      <ChapterDisplay>\n        <ChapterString>{escape(names[0])}</ChapterString>\n      </ChapterDisplay>\n    </ChapterAtom>\n  </EditionEntry>\n</Chapters>\n')
+        xml = chapters_xml([(0.0, names[0])])
     else:
         _, xml = run_out(["mkvextract", "chapters", path])
         found = list(re.finditer(r"<ChapterString>.*?</ChapterString>", xml, re.S))
@@ -779,12 +799,7 @@ def merge_output(o, folder, path, work):
             parts += [xml[pos:m.start()], f"<ChapterString>{escape(n)}</ChapterString>"]
             pos = m.end()
         xml = "".join(parts) + xml[pos:]
-    tmp = work / "chapters-tmp.xml"
-    tmp.write_text(xml, encoding="utf-8")
-    try:
-        chap_code, _ = run(["mkvpropedit", path, "--chapters", tmp], check=True)
-    finally:
-        tmp.unlink(missing_ok=True)
+    chap_code = apply_chapters(path, xml, work)
     title_code, _ = write_title(path, o["mkvTitle"], work)
     return {"mkvmergeExit": code, "mergeOutput": merge_text, "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
 
@@ -807,13 +822,7 @@ def video_seconds(path):
         if code == 0:
             break
         time.sleep(5 * (attempt + 1))
-    best = None
-    for line in text.splitlines():
-        parts = line.strip().split(",")
-        if not parts[0] or parts[0] == "N/A":
-            continue
-        end = float(parts[0]) + (float(parts[1]) if len(parts) > 1 and parts[1] not in ("", "N/A") else 0.0)
-        best = end if best is None or end > best else best
+    best = max_packet_end(text)
     if best is None:
         raise RuntimeError(f"no video packets measured on {path}")
     cache_store("videosec", path, {"seconds": best})
@@ -825,24 +834,21 @@ def verify_output(o, folder, path, merge_exit):
     in_sec = sum(video_seconds(p) for p in srcs)
     in_bytes = sum(p.stat().st_size for p in srcs)
     in_codecs = streams(srcs[0])
-    _, cj = run_out(["ffprobe", "-v", "error", "-show_chapters", "-of", "json", path])
-    got = [c.get("tags", {}).get("title", "") for c in json.loads(cj).get("chapters", [])]
+    got = chapter_titles(path)
     want = [s["chapterName"] for s in o["sources"]]
     out_sec = video_seconds(path)
     tol = max(2.0, 0.01 * in_sec)
     out_bytes = path.stat().st_size
     size_pct = (out_bytes - in_bytes) / in_bytes * 100
-    dec_code, dec_text = run(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-map", "0:v", "-map", "0:a", "-f", "null", "-"])
-    _, jt = run_out(["mkvmerge", "-J", path])
-    segment = json.loads(jt)["container"]["properties"].get("title")
-    gtitle = global_title(path)
+    out_codecs = streams(path)
+    segment, gtitle = segment_title(path), global_title(path)
     checks = {
         "append": {"exit": merge_exit, "pass": merge_exit is not None and merge_exit < 2},
         "chapters": {"expected": want, "actual": got, "pass": got == want},
         "duration": {"metric": "video-stream-packets", "inputSec": round(in_sec, 3), "outputSec": round(out_sec, 3), "deltaSec": round(out_sec - in_sec, 3), "toleranceSec": round(tol, 3), "pass": abs(out_sec - in_sec) <= tol},
-        "codecs": {"input": in_codecs, "output": streams(path), "pass": streams(path) == in_codecs},
+        "codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
         "size": {"inputBytes": in_bytes, "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
-        "decode": {"exit": dec_code, "messages": dec_text.splitlines()[:40], "pass": dec_code == 0},
+        "decode": decode(path),
         "title": {"expected": o["mkvTitle"], "segment": segment, "global": gtitle, "stem": path.stem, "pass": segment == gtitle == path.stem == o["mkvTitle"]},
     }
     return checks, all(c["pass"] for c in checks.values())
@@ -898,7 +904,7 @@ def cmd_merge(args, verify_only):
     ok_all = True
     for o in plan["outputs"]:
         path = out_dir / o["outputName"]
-        row = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "rowType": "output", "folder": str(folder), "output": o["outputName"],
+        row = {"timestamp": now(), "rowType": "output", "folder": str(folder), "output": o["outputName"],
                "strategy": "b" if strategy_b else "a",
                "mode": "verify" if verify_only else "merge", "approvedBy": getattr(args, "approved_by", None), "resumed": path.exists(),
                "sourcesCount": len(o["sources"]), "missingChaptersCount": len(o.get("missingChapters", [])), "pass": False, "error": None}
@@ -932,8 +938,7 @@ def cmd_merge(args, verify_only):
         except Exception as e:
             row["error"] = str(e)
             print(f"    FAILED: {e}")
-        with runlog.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        emit(runlog, row)
         if not row["pass"]:
             ok_all = False
             print("folder stopped at first failure; nothing repaired, every source kept")
@@ -944,10 +949,9 @@ def cmd_merge(args, verify_only):
             st = (folder / tf).stat()
             if st.st_size != snap["bytes"] or st.st_mtime_ns != snap["mtime"]:
                 title_ok = False
-        summary = {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "rowType": "folder-summary", "folder": str(folder),
+        summary = {"timestamp": now(), "rowType": "folder-summary", "folder": str(folder),
                    "strategy": "b", "titleRipsUnchanged": title_ok, "coverage": plan["census"], "pass": ok_all and title_ok}
-        with runlog.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(summary, ensure_ascii=False) + "\n")
+        emit(runlog, summary)
         print(f"title rips unchanged: {title_ok}; coverage: {plan['census']}")
         ok_all = ok_all and title_ok
     print("FOLDER PASS" if ok_all else "FOLDER FAIL")
@@ -1008,9 +1012,8 @@ def vacuum_drift(rows, approved):
 
 
 def vacuum_emit(log, row):
-    row["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    with log.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    row["timestamp"] = now()
+    emit(log, row)
 
 
 def vacuum_evidence(path):
