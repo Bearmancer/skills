@@ -208,6 +208,7 @@ Status: active
   - why: the removed checks were the two tests I added; the rest of the suite is unchanged (138 - 2 = 136)
   - next: BEA-785 is satisfied by the SKILL.md line; BEA-783 (curated app tuple) is moot
 - done: phases/post/driver lane `945abc2` (3532 -> 2914 lines, selfcheck pass list order-identical to its baseline); with `92e9c5a` all five lanes are finished and committed
+- done: 2026-12-03 `@to-spec` "All remaining work / incorrectly done" published as BEA-809 (project skills, labels Task and Ready-For-Agent, Backlog); BEA-780, 781, 782, 784, 786 re-parented under it. New findings in it: no pre-commit hook is installed (`ls .git/hooks | rg -v sample` printed nothing), although the skill docs say one runs selfcheck, so `95b702b` was committed ungated; `kotlin-modern-syntax/SKILL.md:35` still says `python scripts/scan_antipatterns.py`; BEA-785 reads Canceled and rejects comments ("Could not find referenced Issue") although its rule is committed in `9ff8458`
 - done: retro candidates logged: scope check between an approval and its diff size, batch ledger edits per phase, always run the full selfcheck not `-k`, guard-blocked commands already ruled in `shell-gotchas`
 
 ### Artifacts to revert
