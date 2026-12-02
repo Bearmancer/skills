@@ -6,8 +6,8 @@ Usage: uv run scripts/bench.py [suite] [--slow N] [--workers auto] [--no-serial]
 
 import argparse
 import collections
-import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,15 +23,7 @@ COLLECTED_RE = re.compile(r"(\d+)\s+tests?\s+collected")
 
 def sh(cmd, cwd=None, timeout=CALL_TIMEOUT):
     t = time.perf_counter()
-    r = subprocess.run(
-        cmd,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     return time.perf_counter() - t, r
 
 
@@ -39,16 +31,7 @@ def uv_base(withs):
     # pytest-xdist is always in the env: the xdist wall run needs -n, and a
     # missing plugin turns into pytest exit 4 (usage error) instead of a timing.
     subprocess.run(["uv", "pip", "install", "pytest", "pytest-xdist", *withs], check=True)
-    return ["uv", "run",
-        "python",
-        "-W",
-        "error",
-        "-m",
-        "pytest",
-        "-q",
-        "-p",
-        "no:cacheprovider",
-    ]
+    return ["uv", "run", "python", "-W", "error", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 
 def process_costs():
@@ -64,13 +47,7 @@ def process_costs():
             out[name] = min(sh(cmd)[0] for _ in range(3))
         except Exception as e:
             out[name] = f"probe failed: {e}"
-    try:
-        for p in sorted(tmp.rglob("*")):
-            if p.is_file():
-                p.unlink()
-        tmp.rmdir()
-    except OSError:
-        pass
+    shutil.rmtree(tmp, ignore_errors=True)
     return out
 
 
@@ -80,9 +57,8 @@ def parse_collect_output(out):
     The count comes from the summary line, so it stays right when -qq hides
     the node ids (a second -q collapses the listing into per-file counts).
     """
-    ids = [l.strip() for l in out.splitlines() if "::" in l]
     table = {}
-    for nid in ids:
+    for nid in (l.strip() for l in out.splitlines() if "::" in l):
         head, _, name = nid.rpartition("::")
         table[(Path(head).stem, name)] = nid
     found = COLLECTED_RE.findall(out)
@@ -104,20 +80,16 @@ def file_key_for(tc):
 def parse_junit(xml):
     per_file = collections.defaultdict(lambda: [0, 0.0])
     tests = []
-    root = ET.parse(xml).getroot()
-    for tc in root.iter("testcase"):
-        name = tc.get("name", "?")
-        key = file_key_for(tc)
-        fileattr = (tc.get("file") or "").replace("\\", "/")
+    for tc in ET.parse(xml).getroot().iter("testcase"):
         try:
             d = float(tc.get("time", 0))
         except ValueError:
             d = 0.0
+        key = file_key_for(tc)
         per_file[key][0] += 1
         per_file[key][1] += d
-        tests.append((d, key, name, fileattr))
-    total = sum(v[1] for v in per_file.values())
-    return per_file, tests, total
+        tests.append((d, key, tc.get("name", "?"), (tc.get("file") or "").replace("\\", "/")))
+    return per_file, tests, sum(v[1] for v in per_file.values())
 
 
 def resolve_nodeid(table, fileattr, key, name, suite):
@@ -133,12 +105,7 @@ def resolve_nodeid(table, fileattr, key, name, suite):
         if (suite / cand).is_file():
             return f"{cand}::{name}"
     stem = Path(key).stem
-    hit = table.get((stem, name))
-    if hit is None:
-        for (s, n), nid in table.items():
-            if s == stem and n.split("[")[0] == name.split("[")[0]:
-                hit = nid
-                break
+    hit = table.get((stem, name)) or next((nid for (s, n), nid in table.items() if s == stem and n.split("[")[0] == name.split("[")[0]), None)
     if hit is not None:
         return hit
     for cand in (f"tests/{stem}.py", f"{stem}.py"):
@@ -148,23 +115,19 @@ def resolve_nodeid(table, fileattr, key, name, suite):
 
 
 def _short(cmd):
-    if isinstance(cmd, (list, tuple)):
-        return " ".join(map(str, cmd[:3]))
-    return str(cmd)[:60]
+    return " ".join(map(str, cmd[:3])) if isinstance(cmd, (list, tuple)) else str(cmd)[:60]
 
 
 def _is_git(cmd):
     if not isinstance(cmd, (list, tuple)) or not cmd:
         return False
-    b = os.path.basename(str(cmd[0])).lower()
-    return b in ("git", "git.exe", "git.bat", "git.cmd") or b.startswith("git.")
+    b = Path(str(cmd[0])).name.lower()
+    return b == "git" or b.startswith("git.")
 
 
 def spy_one(testid):
-    import subprocess as sp
-
     calls = []
-    real_popen = sp.Popen
+    real_popen = subprocess.Popen
 
     # Patch Popen only: subprocess.run is implemented on top of Popen, so it
     # is timed exactly once via communicate. (Patching run too would count
@@ -175,11 +138,9 @@ def spy_one(testid):
             try:
                 return super().communicate(*a, **k)
             finally:
-                calls.append(
-                    (time.perf_counter() - t, _short(self.args), _is_git(self.args))
-                )
+                calls.append((time.perf_counter() - t, _short(self.args), _is_git(self.args)))
 
-    sp.Popen = PopenSpy
+    subprocess.Popen = PopenSpy
     import pytest
 
     wall = time.perf_counter()
@@ -199,12 +160,8 @@ def spy_one(testid):
                 sys.modules[m] = mod
         sys.path[:] = before_path
     sub = sum(d for d, _, _ in calls)
-    git_calls = sum(1 for _, _, g in calls if g)
-    git_time = sum(d for d, _, g in calls if g)
-    print(
-        f"SPY {testid} rc={rc} wall={wall:.2f} calls={len(calls)} "
-        f"sub={sub:.2f} git_calls={git_calls} git_time={git_time:.2f}"
-    )
+    git = [d for d, _, g in calls if g]
+    print(f"SPY {testid} rc={rc} wall={wall:.2f} calls={len(calls)} sub={sub:.2f} git_calls={len(git)} git_time={sum(git):.2f}")
     agg = collections.defaultdict(lambda: [0, 0.0])
     for d, s, _ in calls:
         agg[s][0] += 1
@@ -217,23 +174,12 @@ def spy_one(testid):
 def classify(wall, sub, git_calls, uv_spawns):
     share = sub / wall if wall > 0 else 0.0
     if share >= 0.5 and git_calls >= 10:
-        return (
-            f"git-heavy: {git_calls} git calls, {sub:.1f}s of {wall:.1f}s in subprocess "
-            "- cut calls / share repos"
-        )
+        return f"git-heavy: {git_calls} git calls, {sub:.1f}s of {wall:.1f}s in subprocess - cut calls / share repos"
     if share >= 0.5 and uv_spawns >= 1:
-        return (
-            f"uv-launch overhead: {uv_spawns} uv spawns, {sub:.1f}s of {wall:.1f}s in subprocess "
-            "- use the resolved interpreter"
-        )
+        return f"uv-launch overhead: {uv_spawns} uv spawns, {sub:.1f}s of {wall:.1f}s in subprocess - use the resolved interpreter"
     if share >= 0.5:
-        return (
-            f"subprocess-heavy: {sub:.1f}s of {wall:.1f}s in subprocess - fewer spawns"
-        )
-    return (
-        f"in-process work: {wall - sub:.1f}s of {wall:.1f}s outside subprocess "
-        "- share seeded setup / fewer audits"
-    )
+        return f"subprocess-heavy: {sub:.1f}s of {wall:.1f}s in subprocess - fewer spawns"
+    return f"in-process work: {wall - sub:.1f}s of {wall:.1f}s outside subprocess - share seeded setup / fewer audits"
 
 
 def format_run_result(label, elapsed, rc, summary_tail, err_text):
@@ -260,51 +206,28 @@ def full(suite, withs, slow_n, workers, want_serial, want_xdist):
     # into per-file counts (-qq) with no node ids to map.
     t, r = sh(base + ["--collect-only"], cwd=suite)
     count, table = parse_collect_output(r.stdout)
-    print(
-        f"\n== collection: {t:.2f}s (incl. uv env resolve), "
-        f"{count if count is not None else '?'} tests collected, exit {r.returncode} =="
-    )
-    xml = {
-        "serial": Path(tempfile.mkdtemp(prefix="bench-")) / "serial.xml",
-        "xdist": Path(tempfile.mkdtemp(prefix="bench-")) / "xdist.xml",
-    }
+    print(f"\n== collection: {t:.2f}s (incl. uv env resolve), {count if count is not None else '?'} tests collected, exit {r.returncode} ==")
+    xdist = f"xdist -n {workers}"
+    xml = {"serial": Path(tempfile.mkdtemp(prefix="bench-")) / "serial.xml", xdist: Path(tempfile.mkdtemp(prefix="bench-")) / "xdist.xml"}
     have = {}
-    if want_serial:
-        t, r = sh(base + [f"--junitxml={xml['serial']}"], cwd=suite, timeout=1800)
+    for key, label, extra in ([("serial", "serial run", [])] if want_serial else []) + ([(xdist, xdist, ["-n", workers])] if want_xdist else []):
+        t, r = sh(base + extra + [f"--junitxml={xml[key]}"], cwd=suite, timeout=1800)
         tail = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
-        if format_run_result("serial run", t, r.returncode, tail, r.stderr):
-            have["serial"] = (t, xml["serial"])
-    if want_xdist:
-        t, r = sh(
-            base + ["-n", workers, f"--junitxml={xml['xdist']}"],
-            cwd=suite,
-            timeout=1800,
-        )
-        tail = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
-        if format_run_result(f"xdist -n {workers}", t, r.returncode, tail, r.stderr):
-            have[f"xdist -n {workers}"] = (t, xml["xdist"])
+        if format_run_result(label, t, r.returncode, tail, r.stderr):
+            have[key] = (t, xml[key])
     if not have:
         print("no suite run produced output; nothing to rank")
         return 1
     if "serial" in have:
-        print(
-            f"serial {have['serial'][0]:.1f}s"
-            + "".join(f", {k} {v[0]:.1f}s" for k, v in have.items() if k != "serial")
-        )
+        print(f"serial {have['serial'][0]:.1f}s" + "".join(f", {k} {v[0]:.1f}s" for k, v in have.items() if k != "serial"))
     src = have["serial"][1] if "serial" in have else next(iter(have.values()))[1]
     per_file, tests, total = parse_junit(str(src))
     ranked_files = sorted(per_file.items(), key=lambda kv: -kv[1][1])
     ranked_tests = sorted(tests, reverse=True)
-    print(
-        f"\nsum of test times {total:.1f}s (wall minus this = collection, env, teardown)"
-    )
+    print(f"\nsum of test times {total:.1f}s (wall minus this = collection, env, teardown)")
     print("\n== per file: seconds, tests, s/test, share ==")
     for f, (n, s) in ranked_files:
-        print(
-            f"{s:7.1f}  {n:4d}  {s / n:6.2f}  {100 * s / total:5.1f}%  {f}"
-            if total
-            else f"  {f}"
-        )
+        print(f"{s:7.1f}  {n:4d}  {s / n:6.2f}  {100 * s / total:5.1f}%  {f}" if total else f"  {f}")
     print("\n== slowest tests (JUnit time) ==")
     for d, f, n, _fa in ranked_tests[:12]:
         print(f"{d:7.2f}  {f}::{n}")
@@ -317,40 +240,26 @@ def full(suite, withs, slow_n, workers, want_serial, want_xdist):
                 print(f"  no nodeid for {f}::{n}, skipped")
                 continue
             try:
-                _, r = sh([sys.executable, str(BENCH), "--spy", nid],
-                    cwd=suite,
-                    timeout=SPY_TIMEOUT,
-                )
+                _, r = sh([sys.executable, str(BENCH), "--spy", nid], cwd=suite, timeout=SPY_TIMEOUT)
             except Exception as e:
                 print(f"  spy failed for {nid}: {e}")
                 continue
-            line = next((l for l in r.stdout.splitlines() if l.startswith("SPY ")), "")
-            tops = [l for l in r.stdout.splitlines() if l.startswith("SPYTOP ")]
+            lines = r.stdout.splitlines()
+            line = next((l for l in lines if l.startswith("SPY ")), "")
+            tops = [l for l in lines if l.startswith("SPYTOP ")]
             print(f"  {line or 'no SPY output for ' + nid}")
             for tl in tops[:4]:
                 print(f"    {tl}")
-            parts = (
-                dict(kv.split("=", 1) for kv in line.split()[2:] if "=" in kv)
-                if line
-                else {}
-            )
+            parts = dict(kv.split("=", 1) for kv in line.split()[2:] if "=" in kv) if line else {}
             try:
-                wall = float(parts.get("wall", d))
-                sub = float(parts.get("sub", 0.0))
-                gcalls = int(parts.get("git_calls", 0))
+                wall, sub, gcalls = float(parts.get("wall", d)), float(parts.get("sub", 0.0)), int(parts.get("git_calls", 0))
             except ValueError:
                 wall, sub, gcalls = d, 0.0, 0
-            uv_spawns = sum(
-                int(tl.split()[2].rstrip("x"))
-                for tl in tops
-                if " uv " in tl or " uv run" in tl
-            )
+            uv_spawns = sum(int(tl.split()[2].rstrip("x")) for tl in tops if " uv " in tl)
             spy_data.append((d, f, n, wall, sub, gcalls, uv_spawns))
     if spy_data:
         print("\n== bottlenecks, ranked (dominant cause) ==")
-        for i, (d, f, n, wall, sub, gcalls, uv_spawns) in enumerate(
-            sorted(spy_data, key=lambda r: -r[0]), 1
-        ):
+        for i, (d, f, n, wall, sub, gcalls, uv_spawns) in enumerate(sorted(spy_data, key=lambda r: -r[0]), 1):
             print(f"{i}. {d:6.2f}s {f}::{n}: {classify(wall, sub, gcalls, uv_spawns)}")
     for p in xml.values():
         try:
@@ -361,62 +270,20 @@ def full(suite, withs, slow_n, workers, want_serial, want_xdist):
     return 0
 
 
-def add_options(ap):
-    ap.add_argument(
-        "suite",
-        nargs="?",
-        default=".",
-        help="suite directory to benchmark (default: the current directory)",
-    )
-    ap.add_argument(
-        "--slow",
-        type=int,
-        default=5,
-        help="how many of the slowest tests get subprocess/git call counts (default: 5)",
-    )
-    ap.add_argument(
-        "--workers",
-        default="auto",
-        help="xdist worker count for the parallel wall run, e.g. 8 (default: auto)",
-    )
-    ap.add_argument(
-        "--with",
-        dest="withs",
-        action="append",
-        default=[],
-        help="extra package to install for the benchmarked env (repeatable)",
-    )
-    ap.add_argument(
-        "--no-serial",
-        action="store_true",
-        help="skip the serial wall run (rankings then come from the xdist run)",
-    )
+def main():
+    ap = argparse.ArgumentParser(description="Benchmark a pytest suite.")
+    ap.add_argument("suite", nargs="?", default=".", help="suite directory to benchmark (default: the current directory)")
+    ap.add_argument("--slow", type=int, default=5, help="how many of the slowest tests get subprocess/git call counts (default: 5)")
+    ap.add_argument("--workers", default="auto", help="xdist worker count for the parallel wall run, e.g. 8 (default: auto)")
+    ap.add_argument("--with", dest="withs", action="append", default=[], help="extra package to install for the benchmarked env (repeatable)")
+    ap.add_argument("--no-serial", action="store_true", help="skip the serial wall run (rankings then come from the xdist run)")
     ap.add_argument("--no-xdist", action="store_true", help="skip the xdist wall run")
-    ap.add_argument(
-        "--spy",
-        default=None,
-        help="INTERNAL: run one test in-process with subprocess spies; "
-        "used by bench itself for the --slow counts, not for direct use",
-    )
-    return ap
-
-
-def main(argv=None):
-    a = add_options(
-        argparse.ArgumentParser(description="Benchmark a pytest suite.")
-    ).parse_args(argv)
+    ap.add_argument("--spy", default=None, help="INTERNAL: run one test in-process with subprocess spies; used by bench itself for the --slow counts, not for direct use")
+    a = ap.parse_args()
     if a.spy:
         return spy_one(a.spy)
-    return full(
-        Path(a.suite).resolve(),
-        a.withs,
-        a.slow,
-        a.workers,
-        not a.no_serial,
-        not a.no_xdist,
-    )
+    return full(Path(a.suite).resolve(), a.withs, a.slow, a.workers, not a.no_serial, not a.no_xdist)
 
 
 if __name__ == "__main__":
     sys.exit(main())
-
