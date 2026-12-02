@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 rebase.py: Isolated CodeGraph-backed rebase runner for GitHub pull requests.
 Clones target repo, initializes CodeGraph, rebases the PR branch onto upstream base,
@@ -53,18 +52,8 @@ def main():
     args = parser.parse_args()
 
     # 1. Fetch PR details
-    res = run_cmd(
-        [
-            "gh",
-            "pr",
-            "view",
-            str(args.pr),
-            "--repo",
-            args.repo,
-            "--json",
-            "headRefName,baseRefName,headRepositoryOwner,headRepository",
-        ]
-    )
+    res = run_cmd(["gh", "pr", "view", str(args.pr), "--repo", args.repo, "--json",
+                   "headRefName,baseRefName,headRepositoryOwner,headRepository"])
     if not res or res.returncode != 0:
         print(f"Could not fetch PR #{args.pr} from {args.repo}")
         sys.exit(1)
@@ -82,36 +71,21 @@ def main():
     # 2. Setup isolated scratch directory
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"gh-rebase-{args.pr}-"))
     repo_dir = tmp_dir / "repo"
-    rebase_res = None
     conflict_retained = False
     print(f"Workspace: {tmp_dir}")
 
     try:
         # 3. Clone upstream repo (blobless)
         print("Cloning upstream default branch...")
-        run_cmd(
-            [
-                "gh",
-                "repo",
-                "clone",
-                args.repo,
-                str(repo_dir),
-                "--",
-                "--filter=blob:none",
-                "--branch",
-                base_branch,
-            ]
-        )
+        run_cmd(["gh", "repo", "clone", args.repo, str(repo_dir), "--",
+                 "--filter=blob:none", "--branch", base_branch])
 
         # 4. Initialize CodeGraph
         print("Initializing CodeGraph index on base...")
         codegraph_bin = shutil.which("codegraph") or "codegraph"
-        run_cmd(
-            [codegraph_bin, "init", "-y"],
-            cwd=repo_dir,
-            env={**os.environ, "CODEGRAPH_PARSE_WORKERS": "2"},
-            timeout=900,
-        )  # CODEGRAPH-TEARDOWN v1
+        run_cmd([codegraph_bin, "init", "-y"], cwd=repo_dir,
+                env={**os.environ, "CODEGRAPH_PARSE_WORKERS": "2"},
+                timeout=900)  # CODEGRAPH-TEARDOWN v1
 
         # 5. Add user fork remote & fetch branch
         print(f"Fetching fork branch {head_branch}...")
@@ -132,23 +106,16 @@ def main():
 
             if args.push:
                 print("Pushing with --force-with-lease...")
-                push_res = run_cmd(
-                    ["git", "push", "--force-with-lease", "fork", head_branch],
-                    cwd=repo_dir,
-                )
+                push_res = run_cmd(["git", "push", "--force-with-lease", "fork", head_branch], cwd=repo_dir)
                 if push_res.returncode == 0:
-                    print(
-                        f"[PUSHED] Successfully updated fork {fork_repo}:{head_branch}"
-                    )
+                    print(f"[PUSHED] Successfully updated fork {fork_repo}:{head_branch}")
                 else:
                     print(f"[PUSH FAILED] {push_res.stderr}")
         else:
             status_res = run_cmd(["git", "status"], cwd=repo_dir)
             print("\n[CONFLICT] Rebase encountered merge conflicts:")
             print(status_res.stdout)
-            print(
-                "\nRun CodeGraph symbol exploration in workspace to resolve conflicts."
-            )
+            print("\nRun CodeGraph symbol exploration in workspace to resolve conflicts.")
             if not args.keep_workspace:
                 conflict_retained = True
                 print(f"Workspace retained at: {tmp_dir}")

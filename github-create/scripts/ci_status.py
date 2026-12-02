@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 ci_status.py: Inspect and monitor GitHub Actions CI checks for a pull request.
 Parses check runs, extracts failure details, and identifies pending/flaky jobs.
@@ -6,7 +5,6 @@ Parses check runs, extracts failure details, and identifies pending/flaky jobs.
 
 import argparse
 import json
-from pathlib import Path
 import subprocess
 import sys
 
@@ -30,18 +28,8 @@ def main():
     parser.add_argument("--json", action="store_true", help="Emit raw JSON")
     args = parser.parse_args()
 
-    raw = run_cmd(
-        [
-            "gh",
-            "pr",
-            "view",
-            str(args.pr),
-            "--repo",
-            args.repo,
-            "--json",
-            "statusCheckRollup,mergeable,commits,title",
-        ]
-    )
+    raw = run_cmd(["gh", "pr", "view", str(args.pr), "--repo", args.repo,
+                   "--json", "statusCheckRollup,mergeable,commits,title"])
     if not raw:
         print(f"Failed to fetch CI checks for {args.repo}#{args.pr}")
         sys.exit(1)
@@ -73,7 +61,7 @@ def main():
             failed.append(entry)
         elif conclusion in ["SUCCESS", "NEUTRAL", "SKIPPED"]:
             passed.append(entry)
-        elif status in ["IN_PROGRESS"]:
+        elif status == "IN_PROGRESS":
             in_progress.append(entry)
         elif status in ["QUEUED", "PENDING", "WAITING"]:
             queued.append(entry)

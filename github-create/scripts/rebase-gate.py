@@ -16,20 +16,18 @@ def git(repo, *argv):
 def check_rebase(args):
     repo = Path(args.repo)
     base = args.base_ref
-    allow = set(args.allow or [])
+    allow = set(args.allow)
     try:
-        out = git(repo, "diff", f"{base}", "--name-only")
+        out = git(repo, "diff", base, "--name-only")
     except subprocess.CalledProcessError as e:
         print(f"FAIL check-rebase: git diff failed: {e.stderr.strip()[:200]}")
         sys.exit(2)
     changed = [line.strip() for line in out.splitlines() if line.strip()]
-    if allow:
-        for name in changed:
-            if name not in allow:
-                print(f"FAIL check-rebase: {name} not in allowlist")
-                sys.exit(2)
+    if allow and (extra := [name for name in changed if name not in allow]):
+        print(f"FAIL check-rebase: {extra[0]} not in allowlist")
+        sys.exit(2)
     try:
-        clog = git(repo, "diff", f"{base}", "--", "CHANGELOG.md")
+        clog = git(repo, "diff", base, "--", "CHANGELOG.md")
     except subprocess.CalledProcessError as e:
         print(
             f"FAIL check-rebase: git diff CHANGELOG.md failed: {e.stderr.strip()[:200]}"
@@ -59,12 +57,8 @@ def check_splice(args):
             f"FAIL check-splice: need 0 <= start < end <= length, got start={start} end={end} length={length}"
         )
         sys.exit(3)
-    size = end - start
-    if size <= 0:
-        print(f"FAIL check-splice: empty slice start={start} end={end}")
-        sys.exit(3)
     print(
-        f"PASS check-splice: slice length {size} (start={start} end={end} length={length})"
+        f"PASS check-splice: slice length {end - start} (start={start} end={end} length={length})"
     )
 
 

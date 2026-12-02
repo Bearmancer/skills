@@ -16,19 +16,7 @@ from urllib.parse import quote
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_checks import FAILED_JOBS, failed_checks, gh_json, log_tail  # noqa: E402
 
-DEFAULT_TYPES = [
-    "feat",
-    "fix",
-    "docs",
-    "style",
-    "refactor",
-    "perf",
-    "test",
-    "build",
-    "ci",
-    "chore",
-    "revert",
-]
+DEFAULT_TYPES = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
 DOCS = (
     "CONTRIBUTING*",
     "SCOPE*",
@@ -230,11 +218,11 @@ def files_matching(clone, patterns):
 
 
 def matching_lines(path, rx):
-    hits = []
-    for number, line in enumerate(read(path).splitlines(), 1):
-        if rx.search(line):
-            hits.append((number, line.strip()[:110]))
-    return hits
+    return [
+        (n, line.strip()[:110])
+        for n, line in enumerate(read(path).splitlines(), 1)
+        if rx.search(line)
+    ]
 
 
 def policy_hits_for(clone, rx):
@@ -390,8 +378,7 @@ def check_checkboxes(options, body, problems):
 
 def check_dropdown(label, options, value, problems):
     allowed = [str(o) for o in options]
-    chosen = [v.strip() for v in value.split(",")]
-    if not all(v in allowed for v in chosen):
+    if any(v.strip() not in allowed for v in value.split(",")):
         problems.append(
             f"dropdown '{label}' must be one of {allowed}, got '{value[:40]}'"
         )
@@ -465,9 +452,7 @@ def check_layout(clone, args, body, problems, warns):
             problems.append(f"title must start with '{prefix}'")
     else:
         print(f"template: markdown {template.name}")
-        check_markdown(
-            template, body, args.title, problems, getattr(args, "amend", False)
-        )
+        check_markdown(template, body, args.title, problems, args.amend)
         if not PERMALINK.search(body):
             warns.append(
                 "no SHA-pinned permalink in the body (github.com/<o>/<r>/blob/<full-40-hex-sha>/...; commit/ links and short SHAs do not count)"
@@ -546,7 +531,7 @@ def check_signoff(clone, base, problems):
 def check_pr(clone, args, problems):
     workflows = pr_workflows(clone)
     check_title(workflows, args.title, problems)
-    if not getattr(args, "amend", False):
+    if not args.amend:
         check_diff(added_lines(clone, args.base), problems)
         if needs_signoff(workflows):
             check_signoff(clone, args.base, problems)
@@ -585,7 +570,7 @@ def check(args):
     clone = Path(args.clone)
     if args.ai_policy == "forbidden":
         refuse("the repo's AI policy forbids this post; report the rule")
-    if args.shape == "pr" and not args.base and not getattr(args, "amend", False):
+    if args.shape == "pr" and not args.base and not args.amend:
         refuse("pr check needs --base <ref> to scan the diff and commits")
     body = read(Path(args.body))
     problems, warns = [], []
@@ -629,20 +614,11 @@ def vtuple(text):
 def stale(run=sh):
     """gh and codegraph behind their latest release; an unanswerable probe counts as stale (fail closed)."""
     out = []
-    for name, have, want, fix in (
-        (
-            "gh",
-            ["gh", "--version"],
-            ["gh", "api", "repos/cli/cli/releases/latest", "--jq", ".tag_name"],
-            "winget upgrade GitHub.cli",
-        ),
-        (
-            "codegraph",
-            ["codegraph", "--version"],
-            ["npm", "view", "@colbymchenry/codegraph", "version"],
-            "npm i -g @colbymchenry/codegraph@latest",
-        ),
-    ):
+    probes = (
+        ("gh", ["gh", "--version"], ["gh", "api", "repos/cli/cli/releases/latest", "--jq", ".tag_name"], "winget upgrade GitHub.cli"),
+        ("codegraph", ["codegraph", "--version"], ["npm", "view", "@colbymchenry/codegraph", "version"], "npm i -g @colbymchenry/codegraph@latest"),
+    )
+    for name, have, want, fix in probes:
         h, w = vtuple(run(have)), vtuple(run(want))
         if h is None or w is None or h < w:
             out.append(f"{name}: installed {h} vs latest {w}; repair: {fix}")
@@ -798,16 +774,8 @@ def run_notes(slug, run_id, run=sh):
     check_slug(slug)
     if not (str(run_id).isascii() and str(run_id).isdigit()):
         refuse(f"bad run id {run_id!r}")
-    data = gh_json(
-        run,
-        "run",
-        "view",
-        str(run_id),
-        "--repo",
-        slug,
-        "--json",
-        "jobs,headBranch,url,workflowName",
-    )
+    data = gh_json(run, "run", "view", str(run_id), "--repo", slug,
+                   "--json", "jobs,headBranch,url,workflowName")
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
         refuse(f"cannot read run {run_id} of {slug}; rerun once `gh run view` answers")
     wf = data.get("workflowName") or "workflow"
@@ -861,11 +829,7 @@ def ci_section(clone, slug, run=sh):
         f"- default branch: {branch or 'unknown'}; merge methods: {', '.join(methods) or 'unknown'}"
     )
     required = (
-        gh_json(
-            run,
-            "api",
-            f"repos/{slug}/branches/{quote(branch, safe='/')}/protection/required_status_checks",
-        )
+        gh_json(run, "api", f"repos/{slug}/branches/{quote(branch, safe='/')}/protection/required_status_checks")
         if branch
         else None
     )
@@ -876,21 +840,9 @@ def ci_section(clone, slug, run=sh):
         )
     else:
         out.append("- required status checks: unknown (no access or no protection)")
-    failed = gh_json(
-        run,
-        "run",
-        "list",
-        "--repo",
-        slug,
-        "--event",
-        "pull_request",
-        "--status",
-        "failure",
-        "--limit",
-        "10",
-        "--json",
-        "workflowName,displayTitle,url",
-    )
+    failed = gh_json(run, "run", "list", "--repo", slug, "--event", "pull_request",
+                     "--status", "failure", "--limit", "10",
+                     "--json", "workflowName,displayTitle,url")
     listed = (
         "unknown"
         if failed is None
@@ -914,9 +866,7 @@ def repodoc(clone, slug, run=sh):
     path = doc_path(slug)
     with locked(path):
         keep = learnings_of(ensure_doc(slug)) or LEARNINGS
-        text = (
-            f"# {slug}: reference for issues and PRs\n\n{section}\n\n{keep.rstrip()}\n"
-        )
+        text = f"# {slug}: reference for issues and PRs\n\n{section}\n\n{keep.rstrip()}\n"
         tmp = path.with_suffix(".tmp")
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(path)
@@ -1020,13 +970,7 @@ def main():
     elif args.cmd == "check-comment":
         check_comment(args)
     elif args.cmd == "learn":
-        if (
-            sum(
-                bool(x)
-                for x in (one_line(args.note or ""), args.from_pr, args.from_run)
-            )
-            != 1
-        ):
+        if sum(map(bool, (one_line(args.note or ""), args.from_pr, args.from_run))) != 1:
             refuse("learn takes exactly one of a note, --from-pr N or --from-run N")
         learn(args.slug, args.note, args.from_pr, run_id=args.from_run)
     elif args.cmd == "contract":

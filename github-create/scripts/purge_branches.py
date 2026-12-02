@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 purge_branches.py: Autonomous maximal branch purge for user forks.
 Deletes remote fork branches whose PRs are merged or closed and which carry 0 unique
@@ -54,12 +53,11 @@ def get_current_user():
     user = run_cmd(["git", "config", "--get", "github.user"])
     if user:
         return user
-    for remote in ("origin",):
-        url = run_cmd(["git", "remote", "get-url", remote])
-        if url and "github.com" in url:
-            owner = url.split("github.com", 1)[1].lstrip(":/").split("/")[0]
-            if owner:
-                return owner
+    url = run_cmd(["git", "remote", "get-url", "origin"])
+    if url and "github.com" in url:
+        owner = url.split("github.com", 1)[1].lstrip(":/").split("/")[0]
+        if owner:
+            return owner
     print(
         "ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); "
         "refusing to guess.",
@@ -70,18 +68,8 @@ def get_current_user():
 
 def get_forks():
     """Forks of the authenticated user; None when the listing call failed (fail closed)."""
-    raw = run_cmd(
-        [
-            "gh",
-            "repo",
-            "list",
-            "--fork",
-            "--json",
-            "nameWithOwner,name,parent,defaultBranchRef",
-            "--limit",
-            "1000",
-        ]
-    )
+    raw = run_cmd(["gh", "repo", "list", "--fork",
+                   "--json", "nameWithOwner,name,parent,defaultBranchRef", "--limit", "1000"])
     if not raw:
         return None
     try:
@@ -213,13 +201,8 @@ def graphql_compare_batch(upstream_full, upstream_default, head_owner, branches)
 def rest_compare(upstream_full, upstream_default, head_owner, branch):
     """(status, ahead_by) or None when inconclusive (fail closed)."""
     cmp_raw = run_cmd(
-        [
-            "gh",
-            "api",
-            f"repos/{upstream_full}/compare/{ref_path(upstream_default)}...{head_owner}:{ref_path(branch)}",
-            "--jq",
-            "{status: .status, ahead_by: .ahead_by}",
-        ]
+        ["gh", "api", f"repos/{upstream_full}/compare/{ref_path(upstream_default)}...{head_owner}:{ref_path(branch)}",
+         "--jq", "{status: .status, ahead_by: .ahead_by}"]
     )
     if not cmp_raw:
         return None
@@ -329,53 +312,30 @@ def main():
         head_owner = fork_full.split("/")[0]
 
         # First pass: invariable safety checks; collect branches needing compare.
+        def preserve(b, reason):
+            preserved.append({"fork": fork_full, "branch": b, "reason": reason})
+
         pending = []
         for b in branch_names:
             if b in [fork_default, upstream_default, "main", "master", "dev"]:
-                preserved.append(
-                    {"fork": fork_full, "branch": b, "reason": "Default base branch"}
-                )
+                preserve(b, "Default base branch")
                 continue
 
             states = pr_states.get((fork_full, b), set())
             if "OPEN" in states:
-                preserved.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": "Active OPEN pull request",
-                    }
-                )
+                preserve(b, "Active OPEN pull request")
                 continue
 
             if (fork_full.lower(), b) in worktree_pairs:
-                preserved.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": "Checked out in a local worktree",
-                    }
-                )
+                preserve(b, "Checked out in a local worktree")
                 continue
 
             if not states and b in unknown_head_refs:
-                preserved.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": "PR head repository unknown; fail closed",
-                    }
-                )
+                preserve(b, "PR head repository unknown; fail closed")
                 continue
 
             if not upstream_full or not upstream_default:
-                preserved.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": "Upstream unknown; cannot compare",
-                    }
-                )
+                preserve(b, "Upstream unknown; cannot compare")
                 continue
 
             pending.append((b, states))
@@ -393,13 +353,7 @@ def main():
             if result is None:
                 result = rest_compare(upstream_full, upstream_default, head_owner, b)
             if result is None:
-                preserved.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": "Comparison check inconclusive",
-                    }
-                )
+                preserve(b, "Comparison check inconclusive")
                 continue
             status, ahead = result
 
@@ -407,13 +361,7 @@ def main():
             # closed PR does not prove that the branch has no extra commits
             # (squash merges leave the branch ahead of the default branch).
             if ahead > 0:
-                preserved.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": f"Unmerged work (ahead by {ahead})",
-                    }
-                )
+                preserve(b, f"Unmerged work (ahead by {ahead})")
                 continue
 
             if "MERGED" in states:
@@ -425,21 +373,11 @@ def main():
 
             if not args.dry_run:
                 del_res = subprocess.run(
-                    [
-                        "gh",
-                        "api",
-                        "-X",
-                        "DELETE",
-                        f"repos/{fork_full}/git/refs/heads/{ref_path(b)}",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
+                    ["gh", "api", "-X", "DELETE", f"repos/{fork_full}/git/refs/heads/{ref_path(b)}"],
+                    capture_output=True, text=True, encoding="utf-8",
                 )
                 if del_res.returncode == 0:
-                    purged.append(
-                        {"fork": fork_full, "branch": b, "reason": delete_reason}
-                    )
+                    purged.append({"fork": fork_full, "branch": b, "reason": delete_reason})
                     print(f"  [PURGED] {fork_full}:{b} ({delete_reason})")
                 else:
                     print(
@@ -447,11 +385,7 @@ def main():
                     )
             else:
                 purged.append(
-                    {
-                        "fork": fork_full,
-                        "branch": b,
-                        "reason": f"[DRY-RUN] {delete_reason}",
-                    }
+                    {"fork": fork_full, "branch": b, "reason": f"[DRY-RUN] {delete_reason}"}
                 )
                 print(f"  [CANDIDATE] {fork_full}:{b} ({delete_reason})")
 

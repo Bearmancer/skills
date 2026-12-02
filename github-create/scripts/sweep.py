@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 sweep.py: Bundled census engine for the github-create skill (housekeeping mode).
 Autonomous account-wide discovery, third-party triage, and branch status checks.
@@ -42,12 +41,11 @@ def get_current_user():
     user = run_cmd(["git", "config", "--get", "github.user"])
     if user:
         return user
-    for remote in ("origin",):
-        url = run_cmd(["git", "remote", "get-url", remote])
-        if url and "github.com" in url:
-            owner = url.split("github.com", 1)[1].lstrip(":/").split("/")[0]
-            if owner:
-                return owner
+    url = run_cmd(["git", "remote", "get-url", "origin"])
+    if url and "github.com" in url:
+        owner = url.split("github.com", 1)[1].lstrip(":/").split("/")[0]
+        if owner:
+            return owner
     print(
         "ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); "
         "refusing to guess.",
@@ -58,25 +56,12 @@ def get_current_user():
 
 def is_personal_repo(name_with_owner, current_user, forks_set):
     owner = name_with_owner.split("/")[0]
-    if owner.lower() == current_user.lower():
-        return name_with_owner.lower() not in forks_set
-    return False
+    return owner.lower() == current_user.lower() and name_with_owner.lower() not in forks_set
 
 
 def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
-    raw = run_cmd(
-        [
-            "gh",
-            "search",
-            "prs",
-            "--author",
-            "@me",
-            "--limit",
-            str(CENSUS_LIMIT),
-            "--json",
-            "repository,number,title,state,url,createdAt,updatedAt,closedAt",
-        ]
-    )
+    raw = run_cmd(["gh", "search", "prs", "--author", "@me", "--limit", str(CENSUS_LIMIT),
+                   "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
     if not raw:
         warnings.append("PR census failed (gh search prs returned nothing).")
         failures.append("PR census")
@@ -92,12 +77,9 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
             f"PR census hit the {CENSUS_LIMIT}-result search ceiling; older PRs are missing."
         )
 
-    third_party = []
-    for item in items:
-        repo = item["repository"]["nameWithOwner"]
-        if is_personal_repo(repo, current_user, forks_set):
-            continue
-        third_party.append(item)
+    third_party = [
+        i for i in items if not is_personal_repo(i["repository"]["nameWithOwner"], current_user, forks_set)
+    ]
 
     if not fetch_details:
         return third_party
@@ -107,18 +89,8 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
             continue
         repo = item["repository"]["nameWithOwner"]
         num = item["number"]
-        detail_raw = run_cmd(
-            [
-                "gh",
-                "pr",
-                "view",
-                str(num),
-                "--repo",
-                repo,
-                "--json",
-                "mergeable,reviewDecision,statusCheckRollup,headRefName",
-            ]
-        )
+        detail_raw = run_cmd(["gh", "pr", "view", str(num), "--repo", repo, "--json",
+                              "mergeable,reviewDecision,statusCheckRollup,headRefName"])
         if detail_raw:
             try:
                 d = json.loads(detail_raw)
@@ -130,15 +102,13 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
                 ci_failed = [
                     c.get("name") or c.get("context")
                     for c in rollup
-                    if c.get("conclusion")
-                    in ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED"]
-                ]
-                in_prog = [
-                    c for c in rollup if c.get("status") in ["IN_PROGRESS", "QUEUED"]
+                    if c.get("conclusion") in ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED"]
                 ]
                 item["ci_total"] = len(rollup)
                 item["ci_failures"] = len(ci_failed)
-                item["ci_in_progress"] = len(in_prog)
+                item["ci_in_progress"] = sum(
+                    1 for c in rollup if c.get("status") in ["IN_PROGRESS", "QUEUED"]
+                )
                 item["failure_names"] = ci_failed
             except Exception:
                 pass
@@ -146,19 +116,8 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
 
 
 def sweep_issues(current_user, forks_set, warnings, failures):
-    raw = run_cmd(
-        [
-            "gh",
-            "search",
-            "issues",
-            "--author",
-            "@me",
-            "--limit",
-            str(CENSUS_LIMIT),
-            "--json",
-            "repository,number,title,state,url,createdAt,updatedAt,closedAt",
-        ]
-    )
+    raw = run_cmd(["gh", "search", "issues", "--author", "@me", "--limit", str(CENSUS_LIMIT),
+                   "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
     if not raw:
         warnings.append("Issue census failed (gh search issues returned nothing).")
         failures.append("issue census")
@@ -174,28 +133,14 @@ def sweep_issues(current_user, forks_set, warnings, failures):
             f"Issue census hit the {CENSUS_LIMIT}-result search ceiling; older issues are missing."
         )
 
-    third_party = []
-    for item in items:
-        repo = item["repository"]["nameWithOwner"]
-        if is_personal_repo(repo, current_user, forks_set):
-            continue
-        third_party.append(item)
-    return third_party
+    return [
+        i for i in items if not is_personal_repo(i["repository"]["nameWithOwner"], current_user, forks_set)
+    ]
 
 
 def sweep_forks(current_user, warnings, failures):
-    raw = run_cmd(
-        [
-            "gh",
-            "repo",
-            "list",
-            "--fork",
-            "--json",
-            "nameWithOwner,name,parent,defaultBranchRef",
-            "--limit",
-            str(CENSUS_LIMIT),
-        ]
-    )
+    raw = run_cmd(["gh", "repo", "list", "--fork", "--json", "nameWithOwner,name,parent,defaultBranchRef",
+                   "--limit", str(CENSUS_LIMIT)])
     if not raw:
         warnings.append("Fork census failed (gh repo list returned nothing).")
         failures.append("fork census")
@@ -240,26 +185,19 @@ def main():
 
     summary = {}
     if "prs" in report:
-        all_prs = report["prs"]
-        open_prs = [p for p in all_prs if p.get("state", "").lower() == "open"]
-        merged_prs = [p for p in all_prs if p.get("state", "").lower() == "merged"]
-        closed_prs = [p for p in all_prs if p.get("state", "").lower() == "closed"]
+        states = [p.get("state", "").lower() for p in report["prs"]]
         summary["prs"] = {
-            "total": len(all_prs),
-            "open": len(open_prs),
-            "merged": len(merged_prs),
-            "closed": len(closed_prs),
+            "total": len(states),
+            "open": states.count("open"),
+            "merged": states.count("merged"),
+            "closed": states.count("closed"),
         }
     if "issues" in report:
-        all_issues = report["issues"]
-        open_issues = [i for i in all_issues if i.get("state", "").lower() == "open"]
-        closed_issues = [
-            i for i in all_issues if i.get("state", "").lower() == "closed"
-        ]
+        states = [i.get("state", "").lower() for i in report["issues"]]
         summary["issues"] = {
-            "total": len(all_issues),
-            "open": len(open_issues),
-            "closed": len(closed_issues),
+            "total": len(states),
+            "open": states.count("open"),
+            "closed": states.count("closed"),
         }
     summary["forks"] = len(forks)
     report["summary"] = summary
