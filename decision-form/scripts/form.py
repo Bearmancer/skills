@@ -152,6 +152,10 @@ def serve(folder, port):
     host = json.loads(run("tailscale", "status", "--json"))["Self"]["DNSName"].rstrip(".")
     origins = {f"127.0.0.1:{port}": f"http://127.0.0.1:{port}", f"{host}:{port}": f"https://{host}:{port}"}
 
+    def page():
+        answers, version = saved(gist)
+        return {"key": gist, "form": form, "linear": linear, "saved": current(form, answers), "version": version, "sigs": sigs(form)}
+
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, body, kind):
             self.send_response(code)
@@ -168,15 +172,9 @@ def serve(folder, port):
                 self.reply(502, error.stderr.strip().encode(), "text/plain")
 
         def do_GET(self):
-            if self.headers.get("Host") not in origins:
-                self.send_error(404)
-            elif self.path == "/":
+            if self.path == "/" and self.headers.get("Host") in origins:
                 self.reply(200, PAGE.read_bytes(), "text/html")
-            elif self.path == "/form.json":
-                def page():
-                    answers, version = saved(gist)
-                    return {"key": gist, "form": form, "linear": linear, "saved": current(form, answers), "version": version, "sigs": sigs(form)}
-
+            elif self.path == "/form.json" and self.headers.get("Host") in origins:
                 self.answer(page)
             else:
                 self.send_error(404)
