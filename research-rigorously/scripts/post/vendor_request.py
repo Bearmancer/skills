@@ -30,14 +30,9 @@ def main(argv=None):
     ap.add_argument("--header", action="append")
     args = ap.parse_args(argv)
     body = pc.load_json_arg(args.body) if args.body else None
-    pc.run(
-        args.pool,
-        args.method,
-        args.path,
-        body,
+    pc.run(args.pool, args.method, args.path, body,
         params=parse_pairs(args.param, "param") or None,
-        headers=parse_pairs(args.header, "header") or None,
-    )
+        headers=parse_pairs(args.header, "header") or None)
 
 
 if __name__ == "__main__":

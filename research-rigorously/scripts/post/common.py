@@ -39,13 +39,8 @@ OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def fail(status, code, message):
-    print(
-        json.dumps(
-            {"status": status, "code": code, "message": message[:500]},
-            ensure_ascii=True,
-        ),
-        file=sys.stderr,
-    )
+    print(json.dumps({"status": status, "code": code, "message": message[:500]},
+        ensure_ascii=True), file=sys.stderr)
     sys.exit(1)
 
 
@@ -74,8 +69,7 @@ def vendor_code(status, headers, payload):
     elif isinstance(payload, str):
         message = payload
     message = message or next(
-        (headers.get(h) for h in MESSAGE_HEADERS if headers.get(h)), ""
-    )
+        (headers.get(h) for h in MESSAGE_HEADERS if headers.get(h)), "")
     return str(code or status), message
 
 
@@ -89,38 +83,20 @@ def parse_body(raw):
         return text
 
 
-def call(
-    pool,
-    method,
-    path,
-    body=None,
-    params=None,
-    headers=None,
-):
+def call(pool, method, path, body=None, params=None, headers=None):
     base, auth_header, prefix, _ = VENDORS[pool]
-    if (
-        not PATH_OK.match(path)
-        or "//" in path
-        or ENCODED_DOT.search(path)
-        or {".", ".."} & set(path.split("/"))
-    ):
+    if (not PATH_OK.match(path) or "//" in path
+            or ENCODED_DOT.search(path) or {".", ".."} & set(path.split("/"))):
         fail("-", "bad_path", "path must be /segment/... with URL-safe characters only")
     for k, v in (headers or {}).items():
-        if k.lower() in ("host", auth_header.lower()) or re.search(
-            r"[\x00-\x1f\x7f]", f"{k}{v}"
-        ):
+        if k.lower() in ("host", auth_header.lower()) or re.search(r"[\x00-\x1f\x7f]", f"{k}{v}"):
             fail("-", "bad_header", f"header {k!r} not allowed")
     url = base + path
     if params:
-        url += "?" + urllib.parse.urlencode(
-            {k: v for k, v in params.items() if v is not None}
-        )
+        url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req_headers = {
-        "User-Agent": UA,
-        "Accept": "application/json",
-        auth_header: prefix + load_key(pool),
-    }
+    req_headers = {"User-Agent": UA, "Accept": "application/json",
+        auth_header: prefix + load_key(pool)}
     if data is not None:
         req_headers["Content-Type"] = "application/json"
     req_headers.update(headers or {})
@@ -171,9 +147,5 @@ def add_id_commands(sub, table):
 
 
 def dispatch(pool, args, **kw):
-    run(
-        pool,
-        args.method,
-        args.path.format(id=urllib.parse.quote(args.id, safe="")),
-        **kw,
-    )
+    run(pool, args.method,
+        args.path.format(id=urllib.parse.quote(args.id, safe="")), **kw)

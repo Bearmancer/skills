@@ -19,18 +19,13 @@ def _kind(d, source):
     if d.state.mode == "verify":
         return "input"
     if is_local(source):
-        return (
-            "rulebook"
-            if d.state.mode == "rules" and source.lower().endswith(".pdf")
-            else "original-document"
-        )
+        return "rulebook" if d.state.mode == "rules" and source.lower().endswith(".pdf") else "original-document"
     return "unknown"
 
 
 def _split_media(ctx, d, row):
-    if d.state.mode == "answer" or any(
-        m["source"] == row["id"] for m in d.state.context.get("media_split", [])
-    ):
+    if d.state.mode == "answer" or any(m["source"] == row["id"]
+            for m in d.state.context.get("media_split", [])):
         return
     text = common.source_text(ctx, row)
     info = row.get("media") or {}
@@ -41,38 +36,23 @@ def _split_media(ctx, d, row):
     chapters = media.plan(duration, info.get("chapters"))
     if not chapters and info.get("description"):
         basis, reason = "description", "chapter timestamps in the description"
-        chapters = media.plan(
-            duration, media.chapters_from_description(info["description"])
-        )
+        chapters = media.plan(duration,
+            media.chapters_from_description(info["description"]))
     if not chapters:
         basis = "agent"
         payload = f"duration: {media.clock(duration)}\n{agents.source_block(media.outline(text))}\n"
-        data = agents.call(
-            ctx.runner,
-            "extractor",
-            "split",
-            payload,
-            f"ingest.split.{row['id']}",
-            required=("split",),
-        )
+        data = agents.call(ctx.runner, "extractor", "split", payload,
+            f"ingest.split.{row['id']}", required=("split",))
         reason = " ".join(str(data.get("reason") or "no reason given").split())
         if data.get("split") is True:
             chapters = media.from_decision(duration, data.get("chapters"))
             if not chapters:
                 reason += " (the proposed chapters were unusable: no split)"
     d.state.context.setdefault("media_split", []).append(
-        {
-            "source": row["id"],
-            "basis": basis,
-            "reason": reason,
-            "chapters": len(chapters),
-        }
-    )
+        {"source": row["id"], "basis": basis, "reason": reason, "chapters": len(chapters)})
     for ch in chapters:
         sid = ctx.ledger.next_source_id()
-        raw_path, _ = ctx.raw.put(
-            sid, media.slice_text(text, ch["start"], ch["end"])
-        )
+        raw_path, _ = ctx.raw.put(sid, media.slice_text(text, ch["start"], ch["end"]))
         ctx.ledger.add_chapter(row, n=ch["n"], source_id=sid, raw_path=raw_path)
         d.state.context.setdefault("media_chapters", []).append(
             {"source": row["id"], **ch, "raw_path": raw_path, "claim_ids": []}
@@ -94,43 +74,20 @@ def ingest(ctx, d):
     ids = []
     for source in wanted:
         key = normalize_url(source)
-        row = next(
-            (
-                s
-                for s in ctx.ledger.sources
-                if normalize_url(s["url"]) == key
-                and s["status"] == "read"
-                and ctx.raw.get(s.get("raw_path")) is not None
-            ),
-            None,
-        )
+        row = next((s for s in ctx.ledger.sources
+            if normalize_url(s["url"]) == key and s["status"] == "read"
+            and ctx.raw.get(s.get("raw_path")) is not None), None)
         if row is None:
-            res = (
-                FetchResult(True, d.state.prompt, "prompt")
-                if pasted
-                else ctx.fetcher.read(source, ctx)
-            )
+            res = (FetchResult(True, d.state.prompt, "prompt") if pasted
+                   else ctx.fetcher.read(source, ctx))
             local = pasted or is_local(source)
-            row = common.store_source(
-                ctx,
-                source,
-                res,
-                kind=_kind(d, source),
-                publisher="user-supplied" if local else common.host_of(source),
-            )
+            row = common.store_source(ctx, source, res, kind=_kind(d, source),
+                publisher="user-supplied" if local else common.host_of(source))
             if row["status"] == "failed":
                 failed.append({"source": source, "reason": res.error})
-            elif not pasted and (
-                info := {
-                    k: v
-                    for k, v in (
-                        ("duration", res.duration),
-                        ("chapters", res.chapters),
-                        ("description", res.description),
-                    )
-                    if v
-                }
-            ):
+            elif not pasted and (info := {k: v for k, v in (
+                    ("duration", res.duration), ("chapters", res.chapters),
+                    ("description", res.description)) if v}):
                 row["media"] = info
         if row["status"] == "read":
             ids.append(row["id"])
@@ -149,17 +106,10 @@ def extract(ctx, d):
     common.guard_pools(ctx)
     totals = {k: 0 for k in SKIP_KEYS}
     for sid in d.state.context.get("inputs", []):
-        got = common.extract_input(
-            ctx,
-            d,
-            sid,
-            origin="extracted-from-input",
-            step=f"extract.{sid}",
-            evidence=False,
-        )
-        totals["opinions"] += got.opinions
-        totals["predictions"] += got.predictions
-        totals["dropped"] += got.dropped
+        got = common.extract_input(ctx, d, sid, origin="extracted-from-input",
+            step=f"extract.{sid}", evidence=False)
+        for k in SKIP_KEYS:
+            totals[k] += getattr(got, k)
     ctx.ledger.save()
     d.state.context["skipped"] = totals
     if not ctx.ledger.claims:

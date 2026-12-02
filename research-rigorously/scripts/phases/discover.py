@@ -52,16 +52,7 @@ def _wave_payload(ctx, d, wave, kind, text):
     )
 
 
-def _task(
-    ctx,
-    d,
-    wave,
-    name,
-    kind,
-    text,
-    max_new,
-    exhausted,
-):
+def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
     step = f"discover.w{wave}.{name}"
     key = "discover-wave" if kind == "wave" else "discover-misconception"
     try:
@@ -70,15 +61,10 @@ def _task(
         reply = {}
         rejected = []
         for attempt in range(2):
-            reply = agents.call(
-                ctx.runner,
-                "discovery",
-                key,
+            reply = agents.call(ctx.runner, "discovery", key,
                 _wave_payload(ctx, d, wave, kind, text),
                 step if attempt == 0 else f"{step}.rotated",
-                {"sources": str(ctx.drop_dir)},
-                required=("sources",),
-            )
+                {"sources": str(ctx.drop_dir)}, required=("sources",))
             rejected += common.log_reply_attempts(ctx, reply, f"wave{wave}", 1)
             decisions = common.handle_errors(ctx, reply, gens, step)
             if "rate_limited" in decisions:
@@ -89,14 +75,9 @@ def _task(
         for row, _text in common.take_sources(ctx, reply):
             if claims >= max_new:
                 break
-            got = common.extract_claims(
-                ctx,
-                row,
+            got = common.extract_claims(ctx, row, step=f"{step}.{row['id']}",
                 origin="misconception" if kind == "mis" else "discovered",
-                step=f"{step}.{row['id']}",
-                evidence=kind != "mis",
-                max_new=max_new - claims,
-            )
+                evidence=kind != "mis", max_new=max_new - claims)
             claims += got.new
         return {"claims": claims, "rejected_attempts": rejected}
     except driver.PoolExhausted as exc:
@@ -106,28 +87,14 @@ def _task(
 
 def _aspects(ctx, d, wave):
     n = ASPECTS_PER_PASS
-    extra = (
-        f"{RULES_AUTHORITY}\nCover: {RULES_BASICS}; and {RULES_STRATEGY}.\n"
-        if d.state.mode == "rules" and wave == 1
-        else ""
-    )
+    extra = (f"{RULES_AUTHORITY}\nCover: {RULES_BASICS}; and {RULES_STRATEGY}.\n"
+        if d.state.mode == "rules" and wave == 1 else "")
     payload = f"topic: {d.state.prompt}\nmode: {d.state.mode}\nwave: {wave}\nconcept clusters so far: {'; '.join(ctx.ledger.clusters()) or 'none'}\nmax aspects: {n}\n{extra}"
-    data = agents.call(
-        ctx.runner,
-        "author",
-        "aspects",
-        payload,
-        f"aspects.w{wave}",
-        required=("aspects",),
-    )
-    out = [" ".join(str(a).split()) for a in (data["aspects"] or []) if str(a).strip()][
-        :n
-    ]
-    if (
-        d.state.mode == "rules"
-        and wave == 1
-        and not any(re.search(r"strateg", a, re.IGNORECASE) for a in out)
-    ):
+    data = agents.call(ctx.runner, "author", "aspects", payload,
+        f"aspects.w{wave}", required=("aspects",))
+    out = [" ".join(str(a).split()) for a in (data["aspects"] or []) if str(a).strip()][:n]
+    if d.state.mode == "rules" and wave == 1 and not any(
+            re.search(r"strateg", a, re.IGNORECASE) for a in out):
         out = out[: max(n - 1, 0)] + [RULES_STRATEGY]
     return out
 
@@ -139,19 +106,12 @@ def _cluster_keys(ctx):
 def discover(ctx, d):
     common.guard_pools(ctx)
     common.bind_domain(ctx, d)
-    st = common.state_ctx(
-        d, "discover", {"pass": 0, "mis_done": [], "inputs_done": False}
-    )
+    st = common.state_ctx(d, "discover",
+        {"pass": 0, "mis_done": [], "inputs_done": False})
     if not st["inputs_done"]:
         for sid in d.state.context.get("inputs", []):
-            common.extract_input(
-                ctx,
-                d,
-                sid,
-                origin="discovered",
-                step=f"discover.in.{sid}",
-                evidence=True,
-            )
+            common.extract_input(ctx, d, sid, origin="discovered",
+                step=f"discover.in.{sid}", evidence=True)
         st["inputs_done"] = True
         ctx.ledger.save()
     while len(ctx.ledger.claims) < ctx.cfg.max_claims:
@@ -160,12 +120,9 @@ def discover(ctx, d):
         if plan is None:
             aspects = _aspects(ctx, d, wave)
             last_new = set(st.get("last_new", []))
-            fresh = [
-                c
-                for c in ctx.ledger.clusters()
+            fresh = [c for c in ctx.ledger.clusters()
                 if ledger.normalize_text(c) in last_new
-                and ledger.normalize_text(c) not in st["mis_done"]
-            ][: MAX_MIS_TASKS]
+                and ledger.normalize_text(c) not in st["mis_done"]][:MAX_MIS_TASKS]
             mis = [d.state.prompt] if wave == 1 else fresh
             plan = {f"a{i}": ["wave", a] for i, a in enumerate(aspects, 1)}
             plan.update({f"m{i}": ["mis", m] for i, m in enumerate(mis, 1)})
@@ -178,10 +135,8 @@ def discover(ctx, d):
         if share is None:
             share = max(1, -(-ctx.cfg.max_claims // max(len(aspect_names), 1)))
             st["shares"][str(wave)] = share
-        tasks = {
-            name: (*task, share) if len(task) == 2 else task
-            for name, task in tasks.items()
-        }
+        tasks = {name: (*task, share) if len(task) == 2 else task
+            for name, task in tasks.items()}
         if not tasks and wave > 1:
             break
         before_clusters = _cluster_keys(ctx)
@@ -205,21 +160,16 @@ def discover(ctx, d):
         st["last_new"] = sorted(new)
         st["pass"] = wave
         d.save()
-        if aspect_names and all(
-            results[name].ok
+        if aspect_names and all(results[name].ok
             and (results[name].value or {}).get("claims", 0) >= share
-            for name in aspect_names
-        ):
+            for name in aspect_names):
             break  # every aspect reached its share
         if len(ctx.ledger.claims) <= before_claims:
             break  # a pass that adds no new claim ends discovery
     if not ctx.ledger.claims:
         raise RuntimeError("discovery produced no claims")
-    return PhaseResult(
-        data={
-            "passes": st["pass"],
-            "clusters": len(ctx.ledger.clusters()),
-            "claims": len(ctx.ledger.claims),
-            "claim_budget_hit": len(ctx.ledger.claims) >= ctx.cfg.max_claims,
-        }
-    )
+    return PhaseResult(data={
+        "passes": st["pass"],
+        "clusters": len(ctx.ledger.clusters()),
+        "claims": len(ctx.ledger.claims),
+        "claim_budget_hit": len(ctx.ledger.claims) >= ctx.cfg.max_claims})

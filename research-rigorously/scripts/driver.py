@@ -43,13 +43,7 @@ BOOT_PHASES = ["infer_mode"]
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
 WAVE_TIMEOUT = 1800.0
 
-DONE, FAILED, SUSPENDED, RUNNING, WAITING = (
-    "done",
-    "failed",
-    "suspended",
-    "running",
-    "waiting",
-)
+DONE, FAILED, SUSPENDED, RUNNING, WAITING = "done", "failed", "suspended", "running", "waiting"
 EXIT = {DONE: 0, FAILED: 1, SUSPENDED: 2, WAITING: 3}
 
 
@@ -143,28 +137,14 @@ def new_run_id(clock=now):
 
 
 class Driver:
-    def __init__(
-        self,
-        run_dir,
-        state,
-        handlers,
-        clock=now,
-    ):
+    def __init__(self, run_dir, state, handlers, clock=now):
         self.run_dir = run_dir
         self.state = state
         self.handlers = handlers
         self.clock = clock
 
     @classmethod
-    def start(
-        cls,
-        run_dir,
-        topic,
-        prompt,
-        handlers,
-        run_id=None,
-        clock=now,
-    ):
+    def start(cls, run_dir, topic, prompt, handlers, run_id=None, clock=now):
         run_dir.mkdir(parents=True, exist_ok=True)
         state = RunState(
             run_id=run_id or new_run_id(clock),
@@ -408,14 +388,7 @@ class TaskResult:
         self.waiting = waiting
 
 
-def run_wave(
-    tasks,
-    fn,
-    size=8,
-    timeout=None,
-    retries=1,
-    max_rate_limit_retries=5,
-):
+def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=5):
     results = {}
     queue = list(tasks)
     tries = {k: 0 for k in tasks}
@@ -430,11 +403,8 @@ def run_wave(
             if orig is None:
                 live.append(key)
             elif not orig.done():
-                results[key] = TaskResult(
-                    False,
-                    error=f"timeout after {timeout}s (original still running, not re-run)",
-                    attempts=tries[key],
-                )
+                results[key] = TaskResult(False, attempts=tries[key],
+                    error=f"timeout after {timeout}s (original still running, not re-run)")
             elif orig.exception() is None:
                 results[key] = TaskResult(True, orig.result(), attempts=tries[key])
             else:
@@ -453,40 +423,31 @@ def run_wave(
                 try:
                     results[key] = TaskResult(True, fut.result(), attempts=tries[key])
                 except NeedsAgent as exc:
-                    results[key] = TaskResult(
-                        False, error=str(exc), attempts=tries[key], waiting=exc.asks
-                    )
+                    results[key] = TaskResult(False, error=str(exc),
+                        attempts=tries[key], waiting=exc.asks)
                 except AskBudgetExhausted:
                     raise
                 except RateLimited:
                     halve = True
                     rl_tries[key] += 1
                     if rl_tries[key] > max_rate_limit_retries:
-                        results[key] = TaskResult(
-                            False, error="rate limited", attempts=tries[key]
-                        )
+                        results[key] = TaskResult(False, error="rate limited", attempts=tries[key])
                     else:
                         queue.append(key)
                 except Exception as exc:  # noqa: BLE001 - any task error is retried or recorded
                     if tries[key] <= retries:
                         queue.append(key)
                     else:
-                        results[key] = TaskResult(
-                            False,
-                            error=f"{type(exc).__name__}: {exc}",
-                            attempts=tries[key],
-                        )
+                        results[key] = TaskResult(False, attempts=tries[key],
+                            error=f"{type(exc).__name__}: {exc}")
             for fut in pending:
                 key = futures[fut]
                 if tries[key] <= retries:
                     timed_out[key] = fut
                     queue.append(key)
                 else:
-                    results[key] = TaskResult(
-                        False,
-                        error=f"timeout after {timeout}s (still running)",
-                        attempts=tries[key],
-                    )
+                    results[key] = TaskResult(False, attempts=tries[key],
+                        error=f"timeout after {timeout}s (still running)")
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         if halve:
@@ -514,8 +475,6 @@ def _safe_role(value):
 
 
 def _write_batch(batches_dir, role, batch, batch_lines):
-    import hashlib
-
     role = _safe_role(role)
     names = "".join(f"{s}|{a}" for s, a, _ in batch)
     h = hashlib.sha256(names.encode()).hexdigest()[:8]
@@ -537,10 +496,7 @@ def _write_batch(batches_dir, role, batch, batch_lines):
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
 
 def _gathering_asks(directory):
-    return [
-        p for p in directory.glob("*.ask.md")
-        if p.name.startswith(GATHERING_STEPS)
-    ]
+    return [p for p in directory.glob("*.ask.md") if p.name.startswith(GATHERING_STEPS)]
 
 
 class HandRunner:
@@ -582,8 +538,7 @@ class HandRunner:
     def run(self, role, prompt, step="", context=None):
         files = [str(f) for f in (context or {}).get("files", ())]
         digest = hashlib.sha256(
-            "\0".join([role, prompt, *files]).encode("utf-8")
-        ).hexdigest()[:10]
+            "\0".join([role, prompt, *files]).encode("utf-8")).hexdigest()[:10]
         name = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', step) or 'step'}-{digest}"
         reply = self.dir / f"{name}.reply.md"
         if reply.exists():
@@ -601,11 +556,8 @@ class HandRunner:
                 raise NeedsAgent([twins[0]])
             existing = self._ask_count()
             if self.max_asks is not None and existing >= self.max_asks:
-                pending = [
-                    str(p)
-                    for p in sorted(_gathering_asks(self.dir))
-                    if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()
-                ]
+                pending = [str(p) for p in sorted(_gathering_asks(self.dir))
+                    if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
                 if pending:
                     # Use the answers already asked for before declaring the budget spent.
                     raise NeedsAgent(pending)

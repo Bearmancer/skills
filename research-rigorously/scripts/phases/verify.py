@@ -9,34 +9,18 @@ CREDIBLE = ledger.CREDIBLE_TIERS
 ROUND_FAILURE_LIMIT = 3
 MIN_ROUNDS_TRUE = 2
 INDEPENDENCE_KINDS = (
-    "cites",
-    "relays",
-    "reprints",
-    "same-wire",
-    "same-author",
-    "same-publisher",
-)
+    "cites", "relays", "reprints", "same-wire", "same-author", "same-publisher")
 # A recorded pair like this is one reporting chain, whatever the reply says (ADR 0019).
 BLOCKING_RELATIONS = ("cites", "relays", "reprints", "same-wire", "same-author")
 _NUM_RE = re.compile(r"\d[\d,]*\.?\d*")
 
 
 def round_attempts(ctx, cid, n):
-    return [
-        a
-        for a in ctx.ledger.attempts()
-        if a["claim"] == cid and int(a["round"]) == n and a.get("ladder") == "discovery"
-    ]
+    return [a for a in ctx.ledger.attempts()
+        if a["claim"] == cid and int(a["round"]) == n and a.get("ladder") == "discovery"]
 
 
-def _payload(
-    ctx,
-    claim,
-    n,
-    paradigms,
-    variant,
-    surfaces,
-):
+def _payload(ctx, claim, n, paradigms, variant, surfaces):
     lines = "\n".join(
         f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) "
         + "; ".join(
@@ -75,42 +59,28 @@ def _add_evidence(ctx, claim, row, text, step):
     for i, piece in enumerate(common.pieces(ctx, row, text), 1):
         payload = f"claim: {claim['text']}\nsource: {row['url']}\n{agents.source_block(piece)}"
         try:
-            data = agents.call(
-                ctx.runner,
-                "extractor",
-                "evidence",
-                payload,
-                f"{step}.k{i}",
-                required=("evidence",),
-                strict=True,
-                check=_check_quotes,
-            )
+            data = agents.call(ctx.runner, "extractor", "evidence", payload,
+                f"{step}.k{i}", required=("evidence",), strict=True,
+                check=_check_quotes)
         except agents.Unanswerable:
             break  # no evidence from this source
         if data.get("_flags"):
             with ctx.ledger.lock:
-                claim.setdefault("reply_flags", []).append(
-                    {"source": row["id"], "piece": i, "reason": data["_flags"][0]}
-                )
+                claim.setdefault("reply_flags", []).append({"source": row["id"],
+                    "piece": i, "reason": data["_flags"][0]})
         if data.get("ignored_instructions"):
             ctx.step_data.setdefault("ignored", []).extend(
                 {"source": row["id"], "text": str(t)[:200]}
-                for t in data["ignored_instructions"]
-            )
+                for t in data["ignored_instructions"])
         for ev in data["evidence"] or []:
             quote = " ".join(str(ev.get("quote", "")).split())
             locator = str(ev.get("locator") or "").strip()
-            if (
-                ev.get("stance") not in ("supports", "contradicts")
-                or not locator
-                or not quote
+            if (ev.get("stance") not in ("supports", "contradicts")
+                or not locator or not quote
                 or len(quote.split()) > common.MAX_QUOTE_WORDS
-                or not ctx.raw.contains(piece, quote)
-            ):
+                or not ctx.raw.contains(piece, quote)):
                 continue
-            if ctx.ledger.add_evidence(
-                claim["id"], row["id"], ev["stance"], locator, quote
-            ):
+            if ctx.ledger.add_evidence(claim["id"], row["id"], ev["stance"], locator, quote):
                 added += 1
     if added == 0:
         tokens = _numeric_tokens(claim["text"])
@@ -123,19 +93,14 @@ def _add_evidence(ctx, claim, row, text, step):
 
 
 def _evidence_rows(claim, sources, pairs):
-    return "\n".join(
-        f"- source {ev['source']} ({sources[ev['source']]['publisher']}, {src['tier']}, {src['url']}): {ev['stance']}, {ev['locator']}: {ev['quote']}"
-        for ev, src in pairs
-    )
+    return "\n".join(f"- source {ev['source']} ({sources[ev['source']]['publisher']}, {src['tier']}, {src['url']}): {ev['stance']}, {ev['locator']}: {ev['quote']}"
+        for ev, src in pairs)
 
 
 def _relations(ctx, allowed):
     """Every recorded relation whose two ends are both in this ask."""
-    return [
-        rel
-        for rel in ctx.ledger.sources_doc.get("relations") or []
-        if rel.get("from") in allowed and rel.get("to") in allowed
-    ]
+    return [rel for rel in ctx.ledger.sources_doc.get("relations") or []
+        if rel.get("from") in allowed and rel.get("to") in allowed]
 
 
 def _conflicts(relations):
@@ -183,9 +148,8 @@ def _record_relations(ctx, claim, allowed, data, n):
             continue
         if to in allowed and (frm, to, kind) not in seen:
             seen.add((frm, to, kind))
-            rows.append(
-                {"from": frm, "to": to, "kind": kind, "claim": claim["id"], "round": n}
-            )
+            rows.append({"from": frm, "to": to, "kind": kind,
+                "claim": claim["id"], "round": n})
         if kind in BLOCKING_RELATIONS:
             _cite(ctx, sources[frm], to)
     _cite_recorded(ctx)
@@ -212,14 +176,8 @@ def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
         "name it in `relations` (`from`: each of those sources, `to`: the origin's name, the same text each time). "
         "`independent` is true when two or more separate origins remain.\n"
     )
-    data = agents.call(
-        ctx.runner,
-        "verifier",
-        "independence",
-        payload,
-        f"verify.{claim['id']}.r{n}.independence",
-        required=("independent",),
-    )
+    data = agents.call(ctx.runner, "verifier", "independence", payload,
+        f"verify.{claim['id']}.r{n}.independence", required=("independent",))
     _record_relations(ctx, claim, allowed, data, n)
     return data
 
@@ -238,14 +196,8 @@ def _independent(ctx, claim, pairs, n):
         t2 = [(ev, src) for ev, src in pairs if src["tier"] == "T2"]
         if len({src["publisher"].strip().lower() for _, src in t2}) >= 2:
             t2_allowed = {ev["source"] for ev, _ in t2}
-            _ask_independence(
-                ctx,
-                claim,
-                t2,
-                t2_allowed,
-                n,
-                sorted(ev["source"] for ev, _ in t2),
-            )
+            _ask_independence(ctx, claim, t2, t2_allowed, n,
+                sorted(ev["source"] for ev, _ in t2))
             if _conflicts(_relations(ctx, t2_allowed)):
                 _log_independence(ctx, claim, "T2 pair chained; T1 row still decides")
         if conflicts:
@@ -285,52 +237,32 @@ def _independent(ctx, claim, pairs, n):
 
 def _positions(ctx, claim, n):
     sources = ctx.ledger.sources_by_id()
-    pairs = [
-        (ev, sources[ev["source"]])
-        for ev in claim["evidence"]
-        if ev["source"] in sources
-        and sources[ev["source"]]["tier"] in CREDIBLE
+    pairs = [(ev, sources[ev["source"]]) for ev in claim["evidence"]
+        if ev["source"] in sources and sources[ev["source"]]["tier"] in CREDIBLE
         and sources[ev["source"]]["status"] == "read"
-        and not ledger.lead_only(sources[ev["source"]]["url"])
-    ]
+        and not ledger.lead_only(sources[ev["source"]]["url"])]
     allowed = {ev["source"] for ev, _ in pairs}
     payload = f"claim: {claim['text']}\ncredible supporting and contradicting evidence:\n{_evidence_rows(claim, sources, pairs)}\n"
-    data = agents.call(
-        ctx.runner,
-        "verifier",
-        "positions",
-        payload,
-        f"verify.{claim['id']}.r{n}.positions",
-        required=("positions",),
-    )
+    data = agents.call(ctx.runner, "verifier", "positions", payload,
+        f"verify.{claim['id']}.r{n}.positions", required=("positions",))
     out = []
     for p in data["positions"] or []:
         text = " ".join(str(p.get("text") or "").split())
         srcs = [s for s in (p.get("sources") or []) if s in allowed]
         if text and srcs:
-            out.append(
-                {
-                    "text": text,
-                    "holders": [str(h) for h in (p.get("holders") or [])],
-                    "sources": srcs,
-                }
-            )
+            out.append({"text": text, "holders": [str(h) for h in (p.get("holders") or [])],
+                "sources": srcs})
     if len(out) >= 2:
         return out
     fallback = []
-    for stance, label in (
-        ("supports", "Sources that support the claim"),
-        ("contradicts", "Sources that contradict the claim"),
-    ):
+    for stance, label in (("supports", "Sources that support the claim"),
+            ("contradicts", "Sources that contradict the claim")):
         group = [(ev, src) for ev, src in pairs if ev["stance"] == stance]
         if group:
-            fallback.append(
-                {
-                    "text": f"{label}: {claim['text']}",
-                    "holders": sorted({src["publisher"] for _, src in group}),
-                    "sources": sorted({ev["source"] for ev, _ in group}),
-                }
-            )
+            fallback.append({
+                "text": f"{label}: {claim['text']}",
+                "holders": sorted({src["publisher"] for _, src in group}),
+                "sources": sorted({ev["source"] for ev, _ in group})})
     return fallback
 
 
@@ -338,15 +270,12 @@ def settle(ctx, cid, n):
     claim = ctx.ledger.claim(cid)
     sources = ctx.ledger.sources_by_id()
     sup, con = ledger.supporting(claim, sources), ledger.contradicting(claim, sources)
-    sup_c, con_c = (
-        ledger.supporting(claim, sources, CREDIBLE),
-        ledger.contradicting(claim, sources, CREDIBLE),
-    )
+    sup_c = ledger.supporting(claim, sources, CREDIBLE)
+    con_c = ledger.contradicting(claim, sources, CREDIBLE)
     last = n >= ctx.reg["max_rounds"]
     if sup_c and con_c:
-        if last or (
-            _independent(ctx, claim, sup, n) and _independent(ctx, claim, con, n)
-        ):
+        if last or (_independent(ctx, claim, sup, n)
+                and _independent(ctx, claim, con, n)):
             positions = _positions(ctx, claim, n)
             with ctx.ledger.lock:
                 claim["positions"] = positions
@@ -364,33 +293,23 @@ TEMPLATE_TWINS = 3
 
 
 def _print(reply):
-    attempts = sorted(
-        (str(a.get("surface")), str(a.get("url")), str(a.get("status")))
-        for a in reply.get("attempts") or []
-        if isinstance(a, dict)
-    )
+    attempts = sorted((str(a.get("surface")), str(a.get("url")), str(a.get("status")))
+        for a in reply.get("attempts") or [] if isinstance(a, dict))
     return f"{attempts}|{len(reply.get('sources') or [])}"
 
 
 def _genuine(ctx, entry):
-    twins = sum(
-        1
-        for c in ctx.ledger.claims
-        for r in c.get("round_log", [])
-        if r["round"] == entry["round"] and r["print"] == entry["print"]
-    )
+    twins = sum(1 for c in ctx.ledger.claims for r in c.get("round_log", [])
+        if r["round"] == entry["round"] and r["print"] == entry["print"])
     return twins < TEMPLATE_TWINS
 
 
 def _barren(ctx, claim):
     log = claim.get("round_log", [])
-    return (
-        len(log) >= 3
+    return (len(log) >= 3
         and all(r["new_read_sources"] == 0 and _genuine(ctx, r) for r in log[-2:])
         and not any(r["sources"] for r in log)
-        and not claim["evidence"]
-        and not claim.get("suspect_empty")
-    )
+        and not claim["evidence"] and not claim.get("suspect_empty"))
 
 
 def _do_round(ctx, cid, fatal):
@@ -411,94 +330,61 @@ def _do_round(ctx, cid, fatal):
         rows = {}
         rejected = []
         payload = _payload(ctx, claim, n, paradigms, variant, surfaces)
-        earlier = {
-            a["paradigm"]
-            for a in ctx.ledger.attempts()
-            if a["claim"] == cid
-            and a.get("ladder") == "discovery"
-            and int(a["round"]) < n
-        }
+        earlier = {a["paradigm"] for a in ctx.ledger.attempts()
+            if a["claim"] == cid and a.get("ladder") == "discovery"
+            and int(a["round"]) < n}
         for attempt in range(2):
-            note = (
-                ""
-                if attempt == 0
+            note = ("" if attempt == 0
                 else "\n\nThe previous pass reported no valid attempt for this round or hit a key rotation"
                 + (f" (rejected: {'; '.join(rejected)[:600]})" if rejected else "")
-                + ". Run the round again with only this round's surfaces and report every attempt.\n"
-            )
+                + ". Run the round again with only this round's surfaces and report every attempt.\n")
             step = f"verify.{cid}.r{n}.discover" + ("" if attempt == 0 else ".again")
-            reply = agents.call(
-                ctx.runner,
-                "discovery",
-                "discover-round",
-                payload + note,
-                step,
+            reply = agents.call(ctx.runner, "discovery", "discover-round",
+                payload + note, step,
                 {"sources": str(ctx.drop_dir), "claim": cid, "round": n},
-                required=("sources",),
-            )
-            rejected += common.log_reply_attempts(
-                ctx, reply, cid, n, allowed=set(paradigms), earlier=earlier
-            )
+                required=("sources",))
+            rejected += common.log_reply_attempts(ctx, reply, cid, n,
+                allowed=set(paradigms), earlier=earlier)
             decisions = common.handle_errors(ctx, reply, gens, step)
             for row, text in common.take_sources(ctx, reply):
                 rows[row["id"]] = (row, text)
             if "rate_limited" in decisions and not rows:
                 (ctx.ledger.dir / f"{step}.limited").touch()
                 raise driver.RateLimited()
-            if round_attempts(ctx, cid, n) and not (
-                attempt == 0 and "retry" in decisions
-            ):
+            if round_attempts(ctx, cid, n) and not (attempt == 0
+                    and "retry" in decisions):
                 break
         logged = round_attempts(ctx, cid, n)
         if not logged:
-            raise RuntimeError(
-                f"{cid} round {n}: the discovery agent reported no valid attempt"
-                + (f" ({'; '.join(rejected)})" if rejected else "")
-            )
+            raise RuntimeError(f"{cid} round {n}: the discovery agent reported no valid attempt"
+                + (f" ({'; '.join(rejected)})" if rejected else ""))
         used = {a["paradigm"] for a in logged}
-        bad = [
-            f"{cid} round {n}: paradigm {p} is outside {paradigms}"
-            for p in sorted(used - set(paradigms))
-        ] + [
+        bad = [f"{cid} round {n}: paradigm {p} is outside {paradigms}"
+            for p in sorted(used - set(paradigms))] + [
             f"{cid} round {n}: paradigm {p} repeats an earlier round"
-            for p in sorted(used & earlier)
-        ]
+            for p in sorted(used & earlier)]
         if bad:
             raise GateFailed("rotation", bad)
         asks = []
         for sid, (row, text) in rows.items():
             try:
-                _add_evidence(
-                    ctx, claim, row, text, f"verify.{cid}.r{n}.evidence.{sid}"
-                )
+                _add_evidence(ctx, claim, row, text, f"verify.{cid}.r{n}.evidence.{sid}")
             except driver.NeedsAgent as exc:
                 asks += exc.asks
         if asks:
             raise driver.NeedsAgent(asks)
         with ctx.ledger.lock:
             claim["rounds"] = n
-            claim["paradigms_tried"] = list(
-                dict.fromkeys(
-                    a["paradigm"]
-                    for a in sorted(
-                        ctx.ledger.attempts(), key=lambda a: int(a["round"])
-                    )
-                    if a["claim"] == cid and a.get("ladder") == "discovery"
-                )
-            )
-        read_ids = sorted(
-            sid for sid, (row, _) in rows.items() if row.get("status") == "read"
-        )
+            tried = sorted(ctx.ledger.attempts(), key=lambda a: int(a["round"]))
+            claim["paradigms_tried"] = list(dict.fromkeys(a["paradigm"] for a in tried
+                if a["claim"] == cid and a.get("ladder") == "discovery"))
+        read_ids = sorted(sid for sid, (row, _) in rows.items()
+            if row.get("status") == "read")
         with ctx.ledger.lock:
             seen = {s for r in claim.get("round_log", []) for s in r["sources"]}
-            claim.setdefault("round_log", []).append(
-                {
-                    "round": n,
-                    "sources": read_ids,
-                    "new_read_sources": len(set(read_ids) - seen),
-                    "print": _print(reply),
-                }
-            )
+            claim.setdefault("round_log", []).append({
+                "round": n, "sources": read_ids,
+                "new_read_sources": len(set(read_ids) - seen), "print": _print(reply)})
         status = settle(ctx, cid, n)
         if status is None and _barren(ctx, claim):
             status = "not-found"
@@ -562,15 +448,12 @@ def verify(ctx, d):
                 continue
             if res.error == "rate limited":
                 if not any(r.ok for r in results.values()):
-                    raise driver.PoolExhausted(
-                        "rate_limit", f"{cid}: rate limited across all wave retries"
-                    )
+                    raise driver.PoolExhausted("rate_limit",
+                        f"{cid}: rate limited across all wave retries")
                 continue
             failures[cid] = failures.get(cid, 0) + 1
             if failures[cid] >= ROUND_FAILURE_LIMIT:
-                raise RuntimeError(
-                    f"{cid}: round failed {ROUND_FAILURE_LIMIT} times: {res.error}"
-                )
+                raise RuntimeError(f"{cid}: round failed {ROUND_FAILURE_LIMIT} times: {res.error}")
         ctx.ledger.save()
         d.save()
         if asks := driver.waiting(results):
