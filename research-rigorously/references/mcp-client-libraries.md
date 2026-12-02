@@ -71,7 +71,7 @@ Still yours to write:
 ## 3. Alternatives, with evidence
 
 - TypeScript SDK `@modelcontextprotocol/sdk`: npm latest 1.32.2; v1 `StreamableHTTPClientTransport` with `StreamableHTTPReconnectionOptions` and `resumptionToken`; v2 line splits packages (`@modelcontextprotocol/client`, `client.connect(transport)`). Irrelevant while the probe is Python. source: <https://registry.npmjs.org/@modelcontextprotocol/sdk/latest>, <https://github.com/modelcontextprotocol/typescript-sdk>
-- MCP Inspector CLI mode, no script: `npx -y @modelcontextprotocol/inspector --cli https://mcp.firecrawl.dev/v2/mcp --transport http --header "Authorization: Bearer <key>" --method tools/call --tool-name firecrawl_search --tool-arg query="opencode mcp client python" --tool-arg limit=1`. Ran clean (exit 0; `tools/list` also 38 tools / 21 hosted-only). verified 2026-12-02 (wrapper `uv run fc-abstraction-probe/c4_inspector.py` so the key stayed out of the shell history). **Measured hazard:** npx echoes the full argv (`npm notice run "inspector" … --header Authorization: Bearer …`), so the bearer lands in the captured output — and it is a command line, visible to process listings. Prefer the wrapper, or a different option. Node-side (`node v26.14.0`, npx on PATH), so this host's Python bans don't apply. source: <https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md>
+- MCP Inspector CLI mode, no script: `npx -y @modelcontextprotocol/inspector --cli https://mcp.firecrawl.dev/v2/mcp --transport http --header "Authorization: Bearer <key>" --method tools/call --tool-name firecrawl_search --tool-arg query="opencode mcp client python" --tool-arg limit=1`. Ran clean (exit 0; `tools/list` also 38 tools / 21 hosted-only). verified 2026-12-02 (wrapper `uv run fc-abstraction-probe/c4_inspector.py` so the key stayed out of the shell history). **Measured hazard:** npx echoes the full argv (`npm notice run "inspector" … --header Authorization: Bearer …`), so the bearer lands in the captured output — and it is a command line, visible to process listings. Rule: a bearer must never go on an `npx` command line, because npm echoes argv (that same measurement is the leak behind BEA-781, the owner's rotate-after-argv-echo decision); pass keys via the environment or use the §1 recipe instead. Prefer the wrapper, or a different option. Node-side (`node v26.14.0`, npx on PATH), so this host's Python bans don't apply. source: <https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md>
 - The `mcp` package's own client entry (`python -m mcp.client`) only initializes a session and cannot call a tool. Not a CLI client. source: <https://github.com/modelcontextprotocol/python-sdk/blob/main/src/mcp/client/__main__.py>
 - Firecrawl first-party Python SDK `firecrawl-py` 4.59.0 (this host: `uv pip install firecrawl-py` → "Installed 17 packages", adds aiohttp, httpx, requests, websockets, nest-asyncio, python-dotenv, certifi, pydantic + transitive). Sync class `Firecrawl`, `fc.search(q, limit=1)`, `fc.scrape(url, formats=["markdown"])`; the result is a pydantic `SearchData` whose results hang off `.web` directly — there is **no `.data`** (attempt: `AttributeError: SearchData has no '.data'. Results are grouped by source: .web`). verified 2026-12-02 (`uv run fc-abstraction-probe/c2b_firecrawl_py.py` → `INCLUDE_DOMAINS_TOP_URL: https://github.com/openai/whisper/blob/main/LICENSE`, `SCRAPE_OK: True MD_LEN: 3450`).
   - `include_domains` works and is honored server-side: `fc.search("openai whisper license", limit=1, include_domains=["github.com"])` returned a github.com URL. verified 2026-12-02 (same run). The MCP tool has the same option (first-pass finding); the CLI does not (§4 of this section).
@@ -108,3 +108,45 @@ There is no sanctioned Python MCP helper in the repo, and by design there should
 **Flag for the owner, not decided here:** LEDGER.md D1 (2026-12-02) rules "law and case lookup goes through the Firecrawl MCP only, no API client, no token, no curl", and the drift fix (LEDGER.md line 178, commit `bc70bb6`) settled "MCP primary, firecrawl CLI allowed while the host holds an unrotated key". Candidates 1/3/5 (CLI, `rr vendor`, firecrawl-py — all raw REST with a token) are API clients and therefore collide with D1 for the **law/case-lookup domain**; inside that domain only the two true MCP transports (candidates 2 and 4) comply, and the drift fix is what keeps candidate 1 legal elsewhere. Whether a *scripted* MCP client (candidate 2) counts as "goes through the Firecrawl MCP" under D1 — D1's wording bans clients, not Python — is the owner's call; nothing here changes SKILL.md, registry.yaml or the ledger.
 
 Also measured this pass, worth remembering: MCP `firecrawl_scrape` returns its document only in `content[0].text` (empty `structured_content`), searches cost 2 credits at any `limit`, and a refused (402) call is not billed.
+
+## 6. Probe: one search per pool key
+
+The one MCP probe kept in the repo (BEA-786 closes the "keep one probe" ask). The original Temp file `fc_probe_mcp.py` was deleted with the rest of `fc-abstraction-probe/`; this is that loop rebuilt from §1's verified wiring and re-run 2026-12-03. It answers "which pool keys can still reach the hosted MCP right now" — one `firecrawl_search` per named account, fingerprints only, never a bearer.
+
+```python
+"""Probe: one hosted-MCP firecrawl_search per named pool key.
+
+Needs: mcp 2.3.0 (`uv pip install mcp`), this repo's scripts/keys.py, Python >=3.10.
+Usage: uv run fc_probe_mcp.py CHAILLY MCN
+Prints NAME <fingerprint> GREEN|RED per key. Never prints a key value.
+"""
+import asyncio, sys, httpx2
+from pathlib import Path
+sys.path.insert(0, str(Path.home() / "Dev" / "Skills" / "research-rigorously"))
+from scripts import keys
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+async def probe(value):
+    async with httpx2.AsyncClient(headers={"Authorization": "Bearer " + value},
+                                  timeout=httpx2.Timeout(30.0, read=300.0)) as http:
+        async with Client(streamable_http_client("https://mcp.firecrawl.dev/v2/mcp", http_client=http)) as client:
+            r = await client.call_tool("firecrawl_search", {"query": "ping", "limit": 1})
+            return not r.is_error
+
+pool = keys.get_pool(keys.get_dotenv_map(Path.home() / ".secrets"), "firecrawl")
+for name in sys.argv[1:]:
+    if name not in pool:
+        print(name, "NOT-IN-POOL")
+        continue
+    try:
+        ok = asyncio.run(probe(pool[name]))
+    except Exception:
+        ok = False
+    print(name, keys.fingerprint(pool[name]), "GREEN" if ok else "RED")
+```
+
+- verified 2026-12-03 (`uv run AppData/Local/Temp/opencode/fc_probe_mcp.py CHAILLY MCN` → `CHAILLY 56b5229ef25b GREEN`, `MCN 36f27fb98d89 RED`, exit 0; same verdict pair as the original 2026-12-02 run, LEDGER F27).
+- RED covers both failure shapes: `is_error` set on the result, or the call raising — a transport/param `MCPError` escapes the `async with` wrapped in an `ExceptionGroup`, and `except Exception` catches it because `ExceptionGroup` inherits `Exception` (`BaseExceptionGroup` alone would not). source: <https://docs.python.org/3/library/exceptions.html#ExceptionGroup>, fetched 2026-12-03.
+- Keys resolve through `scripts/keys.py` (`get_dotenv_map`, `get_pool`, `fingerprint` — names read off that file 2026-12-03), so the bearer never appears in argv, shell history, or output; run it as `uv run <file.py>`, never bare `python` (host guard). Each green probe is one hosted-MCP search and bills the daily allowance, not the key counter (§3, measured).
+- This loop is a debugging reference, not a pipeline surface: it stays here rather than under `scripts/`, per the house rule quoted at the top of this file (`registry.yaml` line 4 — Python never calls MCP) and because `scripts/` is selfcheck-scanned.
