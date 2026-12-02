@@ -128,4 +128,4 @@ Status: active
 
 ### Artifacts to revert
 - C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_diag.py, fc_diag2.py, fc_diag3.py, fc_team.py - all four deleted and verified gone (`ls fc_*`: No such file)
-- Open: the token `fc-d6bd...da20` printed once into this transcript is live and not in the key pool (A8); revoke it in the Firecrawl dashboard, then re-check `rr keys --service firecrawl --usage`
+- Open: the token `fc-d6bd...da20` printed once into this transcript is live and not in the key pool (A8); owner ruling 2026-12-02 "idc" - accepted risk, no revocation action; it was never pushed to any repo
