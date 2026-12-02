@@ -1,12 +1,10 @@
 """Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure."""
-import json
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-acts = json.loads((ROOT / "data" / "acts.json").read_text(encoding="utf-8"))
 fails = []
 
 
@@ -15,39 +13,6 @@ def check(name, ok):
     if not ok:
         fails.append(name)
 
-
-def sec(act, n):
-    return acts[act]["sections"].get(n, {}).get("text", "")
-
-
-PUBLISHED = {"bns": 358, "bnss": 531, "bsa": 170, "cpa": 107}
-for k, v in acts.items():
-    if k in PUBLISHED:
-        check(f"{k} has {PUBLISHED[k]} sections", len(v["sections"]) == PUBLISHED[k])
-    check(f"{k} records source, sha256 and build date", all(v.get(x) for x in ("source", "sha256", "built")))
-    nums = [int("".join(c for c in n if c.isdigit())) for n in v["sections"]]
-    check(f"{k} numbers ascend", nums == sorted(nums))
-    check(f"{k} no empty section", all(s["text"] for s in v["sections"].values()))
-
-known = [
-    ("bns", "103", "murder"), ("bns", "308", "extortion"), ("bns", "316", "criminal breach of trust"),
-    ("bns", "318", "deceiving"), ("bns", "351", "criminal intimidation"), ("bns", "356", "defamation"),
-    ("bnss", "173", "cognizable offence"), ("bnss", "175", "Magistrate"), ("bnss", "223", "complaint"),
-    ("bsa", "63", "electronic"), ("cpa", "2", "consumer"), ("cpa", "34", "District Commission"),
-    ("cpa", "69", "two years"), ("cpa", "35", "complaint"),
-]
-for act, n, word in known:
-    check(f"{act} {n} mentions {word!r}", word.lower() in sec(act, n).lower())
-
-check("bns 318 not bleeding into 319", "personation" not in sec("bns", "318")[:200].lower())
-check("cpa 2 reaches definition (47)", "(47)" in sec("cpa", "2"))
-
-cli = lambda *a: subprocess.run(["uv", "run", str(ROOT / "scripts" / "sections.py"), *a], capture_output=True, text=True)
-r = cli("get", "bns", "318")
-check("cli get bns 318", r.returncode == 0 and "Cheating" in r.stdout)
-check("cli unknown section exits 1", cli("get", "bns", "9999").returncode != 0)
-check("cli find cpa 'two years'", "69" in cli("find", "cpa", "two years").stdout)
-check("cli acts lists every stored Act", len(cli("acts").stdout.strip().splitlines()) == len(acts))
 
 build = ROOT / "scripts" / "build_letter.py"
 good = "Meera Iyer\n14 Green Park Lane, Bengaluru 560038\nmeera.iyer@example.in, 9812345670\n\n2 December 2026\n\nI request a refund of Rs 4,299 within 15 days.\n\nYours faithfully,\nMeera Iyer\n"
@@ -65,7 +30,5 @@ with tempfile.TemporaryDirectory() as d:
         r = subprocess.run(["uv", "run", str(build), str(f), *extra], capture_output=True, text=True)
         check(f"build_letter {name}", (r.returncode == 0) == want_ok and (f.with_suffix(".pdf").exists() == want_ok))
 
-kan = subprocess.run(["uv", "run", str(ROOT / "scripts" / "kanoon.py"), "search", "x"], capture_output=True, text=True, env={**__import__("os").environ, "INDIANKANOON_TOKEN": ""})
-check("kanoon refuses without token", kan.returncode != 0 and "INDIANKANOON_TOKEN" in kan.stderr + kan.stdout)
 print(f"\n{len(fails)} failed")
 sys.exit(1 if fails else 0)

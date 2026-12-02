@@ -1,69 +1,60 @@
 # Case law and law lookup
 
-Use this when the grounds of a letter or complaint rest on a past judgment, or when a section number must be checked. A judgment is cited only after its text has been read from a source below and its facts, holding and date checked against the user's case.
+Use this when the grounds of a letter or complaint rest on a past judgment, or when a section number must be checked. A judgment is cited only after its text has been read and its facts, holding and date checked against the user's case. All lookups go through the Firecrawl MCP (`firecrawl_search`, `firecrawl_scrape`, `firecrawl_map`) or the `firecrawl` CLI. No API client, no token and no hand-built HTTP call.
 
-Contents: 1 What is available, 2 Procedure for a case, 3 Indian Kanoon API, 4 Section lookup, 5 Free bulk sources, 6 Citation format, 7 What to record.
+Contents: 1 Sources, 2 Reading an Act, 3 Finding and reading a case, 4 Cost and key, 5 Citation format, 6 What to record.
 
-## 1. What is available (checked 2 December 2026)
+## 1. Sources (checked 2 December 2026)
 
-| Need | Source | Cost | Notes |
-| --- | --- | --- | --- |
-| Search and read judgments, citations, cited-by graph | Indian Kanoon API, api.indiankanoon.org | Prepaid: search Rs 0.50, document Rs 0.20, fragment Rs 0.05, metadata Rs 0.02; Rs 500 free on signup; non-commercial use Rs 10,000 a month after site approval | Needs a token. Script: `scripts/kanoon.py` |
-| Read a judgment without a token | indiankanoon.org website, sci.gov.in, the High Court's own site, NCDRC's site | free | Browse with the scraping tools; screenshot or save the page with its URL and date |
-| Bulk Supreme Court and High Court judgments | AWS Open Data, buckets `indian-supreme-court-judgments` (1950 to 2025) and `indian-high-court-judgments` (25 courts), region ap-south-1, `aws s3 ls --no-sign-request`; metadata in parquet | free, CC-BY-4.0 | For analysis, not for quick lookup; prefer tar and parquet prefixes |
-| Statute text | indiacode.nic.in, egazette.gov.in | free | No official API. The free IndiaCode JSON API run by eCourtsIndia answered "gone" on 2 December 2026 |
-| Statute sections with old to new mapping and case links | eCourtsIndia Acts and Sections API | paid credits; Rs 200 free on signup | Court-case endpoints at webapi.ecourtsindia.com need a Bearer token. Treat the Gazette as the authority |
-| Case status of a live case | services.ecourts.gov.in (CNR number) | free, captcha | Human step |
-| DPDP Act, IT Act, Aadhaar Act as open data | NyayKosh (NeGD), Law as Code | free | Covers a few digital laws only |
+| Need | Source | How |
+| --- | --- | --- |
+| Statute text, official | indiacode.gov.in (replaced indiacode.nic.in in 2026) | `firecrawl_search` with `site:indiacode.gov.in <Act name>` returns the Act page and a full-text bitstream URL; scrape it |
+| Text of record, as published | egazette.gov.in PDFs | `firecrawl_scrape` the PDF URL when a section must be checked against the Gazette |
+| Judgments, citations, cited-by | indiankanoon.org | `firecrawl_search` for the legal question; `firecrawl_scrape` of `indiankanoon.org/search/?formInput=<query>+doctypes:<type>` and of `indiankanoon.org/doc/<id>/` |
+| Rules, regulations, directions | the regulator's own site (trai.gov.in, rbi.org.in, dgca.gov.in, consumeraffairs.gov.in) | `firecrawl_search`, then scrape the PDF |
+| Live case status | services.ecourts.gov.in | captcha: a human step |
 
-No free full-corpus statute API is known to exist. Official text is read from indiacode.nic.in or the Gazette PDF, and the section number is copied from that page.
+The India Code terms allow personal, non-commercial use and forbid automated bulk harvesting. Read one Act, one section or one page for the case at hand; never crawl a collection or map the site for bulk download.
 
-## 2. Procedure for a case
+Not used: the Indian Kanoon paid API, the eCourtsIndia API and its former free IndiaCode API (answers "gone"), local copies of Act PDFs. They add a key or a parser to maintain and were dropped on the owner's ruling to use MCP only.
+
+## 2. Reading an Act
+
+1. Search: `firecrawl_search` query `site:indiacode.gov.in <full Act name and year> <section topic>`. The hits include the Act page `indiacode.gov.in/act/<uuid>/sections` and a `.../server/api/core/bitstreams/<id>/content` URL that holds the whole Act as markdown with each section as a bold heading (`**69\. Limitation period.**—(1) ...`).
+2. Scrape the bitstream URL with `onlyMainContent`. For a long Act, scrape once and keep the result in the case folder under `sources/` with the URL and the date; search that file for the section number instead of scraping again.
+3. Copy the section number, heading and the exact words. Read the whole section including its provisos and sub-sections, not the snippet.
+4. If the question is whether text is current, check the Act page's amendment history and the Gazette. India Code states its own text is not a substitute for the Gazette.
+5. Record the URL, section and capture date in `sources/`.
+
+For an old reference, `law-map.md` section 7 lists mappings already read against both texts. For one not listed, find the new section by reading the new Act's text for the same words, then confirm the pairing in a published comparison table; a section-finder website is a pointer, not a source.
+
+## 3. Finding and reading a case
 
 1. State the proposition the case is meant to support, in one sentence, using the user's facts.
-2. Search with the legal question and the facts together, not the case name from memory. Prefer Supreme Court and the user's own High Court; for consumer matters add NCDRC and the State Commission.
-3. Read the full judgment. Confirm: court and bench, date, the facts, the question decided, the holding, and whether it is a majority, per curiam or a bench of two.
-4. Check it is still good law: open the cited-by list, search for later judgments that "overrule", "distinguish" or "not followed" and read the ones from a larger bench.
-5. Check that the facts are close to the user's. If they differ on a point the company will raise, say so in `case.md`.
-6. Cite it with court, date and a reporter citation (section 6), and quote at most one operative sentence. Put the paragraph number in the letter.
-7. A case found only through a search snippet, a blog or a summary is not cited. Drop it or read the judgment.
-8. Before a criminal reference, confirm which Act applied on the date of the act: offences before 1 July 2024 are judged under IPC, CrPC and the Evidence Act; cases decided under them are still read, with the BNS, BNSS or BSA number added in brackets from the bare Act.
+2. Search with the legal question and the facts, not a case name from memory. `firecrawl_search` for the question; then `firecrawl_scrape` an Indian Kanoon search URL, adding `doctypes:<consumer|supremecourt|delhi|...>` to restrict the forum. Prefer the Supreme Court and the user's own High Court; for consumer matters add NCDRC and the State Commission.
+3. Scrape the judgment page `indiankanoon.org/doc/<id>/` and read it in full. Confirm: court and bench, date, facts, the question decided, the holding, and whether the bench was one judge, two or larger.
+4. Check it is still good law: the judgment page lists "Cited by" documents; search for later judgments that overrule, distinguish or do not follow it, and read any from a larger bench.
+5. Check the facts are close to the user's. If they differ on a point the company will raise, write that in `case.md`.
+6. Cite with court, date and reporter citation (section 5), give the paragraph number, and quote at most one operative sentence.
+7. A case known only from a news article, blog, summary or search snippet is not cited: drop it or read the judgment.
+8. Before a criminal reference, confirm which Act applied on the date of the act: conduct before 1 July 2024 is judged under the IPC, CrPC and Evidence Act. Read such cases as they are and add the BNS, BNSS or BSA number in brackets after reading it in the new Act.
 
-A company letter rarely needs more than one or two authorities. Statute, regulation and the company's own clause carry the letter; a judgment is added for a point the company will contest, such as the consumer definition, an arbitration clause or a deficiency standard.
+A company letter rarely needs more than one or two authorities. Statute, regulation and the company's own clause carry it; a judgment is added for a point the company will contest, such as the consumer definition, an arbitration clause or the deficiency standard.
 
-## 3. Indian Kanoon API
+## 4. Cost and key
 
-Endpoints, read 2 December 2026 at api.indiankanoon.org/documentation: `/search/?formInput=<query>&pagenum=<n>` (pages start at 0, `maxpages` returns several pages in one call and bills only the pages returned), `/doc/<docid>/`, `/origdoc/<docid>/` (court copy), `/docfragment/<docid>/?formInput=<query>`, `/docmeta/<docid>/`. Header `Authorization: Token <token>`; JSON or XML by the `Accept` header; a bad token answers 403. Search filters used by public clients: `doctypes`, `fromdate` and `todate` (DD-MM-YYYY), `title`, `cite`, `author`, `bench`, `sortby`, `maxcites`.
+- Every Firecrawl call spends credits. Search is cheap; a scrape of a full Act as a PDF-derived page is not (one Act read plus five small calls cost 49 credits on 2 December 2026). Scrape one Act once, save it, and search the saved file.
+- Check the pool before a research session: `uv run ~/.agents/skills/research-rigorously/rr.py keys --service firecrawl --usage`.
+- The MCP holds the key it started with. After a rotation (`rr keys --service firecrawl --set <account>`), restart OpenCode. In the meantime run the CLI through the rotated key: `uv run ~/.agents/skills/research-rigorously/rr.py keys --service firecrawl --run firecrawl scrape <url> --only-main-content`.
+- When a call answers "Insufficient credits", stop, rotate or report it; do not retry with other parameters.
 
-Token: create one on the API site and set the user-scope environment variable `INDIANKANOON_TOKEN`. Never write the token into a case file or a repository.
-
-```
-uv run ~/.agents/skills/complaints-and-escalations/scripts/kanoon.py search "deficiency in service broadband refund consumer commission" 1
-uv run ~/.agents/skills/complaints-and-escalations/scripts/kanoon.py meta <docid>
-uv run ~/.agents/skills/complaints-and-escalations/scripts/kanoon.py frag <docid> "deficiency"
-uv run ~/.agents/skills/complaints-and-escalations/scripts/kanoon.py doc <docid>
-```
-
-Run `meta` first to confirm court and date for 2 paise, then `frag`, then `doc` only for the cases that will be cited. The script was written from the published documentation and public client behaviour; if a call fails with an unexpected status, read the documentation page again before changing the script.
-
-## 4. Section lookup
-
-1. Open the Act on indiacode.nic.in and read the section text. Copy the number and heading.
-2. For an old reference, read `law-map.md` section 7. For one not listed, search the old section on the Ministry of Home Affairs comparison tables or a section-finder and then confirm the new number in the bare Act. Section finders are a pointer, not a source.
-3. If the Act was amended, read the amended text and its date. If a rule or regulation applies, read the regulator's current PDF.
-4. Record the URL, the section and the capture date in `sources/`.
-
-## 5. Free bulk sources
-
-For pattern questions ("how often do Commissions award compensation for broadband outage?") download the parquet metadata from the open-data buckets and query with DuckDB. The metadata names court, date and title; the text is in the PDFs. Treat any outcome statistic as a lead, and confirm by reading the judgments.
-
-## 6. Citation format
+## 5. Citation format
 
 - Supreme Court Cases: (2020) 5 SCC 123. AIR: AIR 2020 SC 1234. SCALE: 2020 (4) SCALE 56.
 - Without a reporter: Party v Party, Civil Appeal No. 123 of 2020, decided on 4 March 2021 (Supreme Court of India).
 - Consumer Commissions: add the forum, for example NCDRC, Revision Petition No. 1234 of 2019, decided on 12 May 2021, and the Indian Kanoon document id in `case.md`.
 - Statute: the Consumer Protection Act, 2019, section 2(7). Rule: the Consumer Protection (E-Commerce) Rules, 2020, rule 4(5).
 
-## 7. What to record
+## 6. What to record
 
-For each authority in `case.md`: the proposition it supports, court, date, citation, paragraph, how it was read (source and capture date), whether later cases changed it, and how its facts differ. If any field is blank, the authority is not used.
+For each authority in `case.md`: the proposition it supports, court, date, citation, paragraph, the URL and capture date it was read from, whether later cases changed it, and how its facts differ. If any field is blank, the authority is not used.

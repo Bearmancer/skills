@@ -1,8 +1,8 @@
 # Law map
 
-Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.nic.in, egazette.gov.in, the regulator), register it with `scripts/sections.py add` when it is a PDF Act, read the section, and cite it on the same standard. Add what proves useful here.
+Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.gov.in, egazette.gov.in, the regulator) through the Firecrawl MCP as in `case-law.md` section 2, read the section, and cite it on the same standard. Add what proves useful here.
 
-Section numbers and thresholds used by the skill. Items marked "read 2 December 2026" were read that day from the official text named or from `scripts/sections.py`, which holds the Gazette and ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act parsed by section (`uv run scripts/sections.py get <act> <section>`). Items marked "confirm" are not in that index (rules, the Limitation Act, circulars): read the official text before they go into any letter. Never cite a section that has not been confirmed.
+Section numbers and thresholds used by the skill. Items marked "read 2 December 2026" were read that day from the official text named (Gazette or ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act). Items marked "confirm" were not read: read the official text before they go into any letter. Never cite a section that has not been confirmed.
 
 Contents: 1 Consumer Protection Act 2019, 2 Forum values and place, 3 Limitation, 4 Criminal ingredients (BNS, BNSS), 5 Electronic evidence, 6 The complainant's own risks, 7 Old to new code map, 8 Where to read the text.
 
@@ -15,7 +15,7 @@ Read 2 December 2026 at consumeraffairs.gov.in (Act PDF):
 - s.2(42) "service": includes banking, financing, insurance, transport, energy, telecom, boarding, housing, entertainment; excludes service free of charge and contracts of personal service.
 - s.2(47) "unfair trade practice": false statement of standard, quality, grade; false claim of approval or benefits; and the other listed practices.
 
-Also read in the parsed Act on 2 December 2026: s.2(6) complaint, s.2(9) consumer rights, s.2(10) defect, s.2(46) unfair contract, s.34 District Commission, s.35 who may file a complaint, s.37 mediation, s.69 limitation, s.89 false or misleading advertisement. Not yet read: s.38 procedure in full, s.39 relief, the product liability chapter. Rules under the Act, not in the index: the Consumer Protection (E-Commerce) Rules 2020 and the Consumer Protection (Consumer Commission Procedure) Regulations 2020.
+Also read in the Act text on 2 December 2026: s.2(6) complaint, s.2(9) consumer rights, s.2(10) defect, s.2(46) unfair contract, s.34 District Commission, s.35 who may file a complaint, s.37 mediation, s.69 limitation, s.89 false or misleading advertisement. Not yet read: s.38 procedure in full, s.39 relief, the product liability chapter. Rules under the Act, not in the index: the Consumer Protection (E-Commerce) Rules 2020 and the Consumer Protection (Consumer Commission Procedure) Regulations 2020.
 
 ## 2. Forum values and place
 
@@ -38,7 +38,7 @@ Place, s.34(2) read 2 December 2026: the District Commission where the opposite 
 
 ## 4. Criminal ingredients (BNS, BNSS)
 
-Section numbers read 2 December 2026 in the Gazette text of Act 45 of 2023 (parsed in `scripts/sections.py`): 229 false evidence in a judicial proceeding (old IPC 193), 303 theft, 308 extortion, 316 criminal breach of trust, 318 cheating, 336 forgery, 351 criminal intimidation, 356 defamation.
+Section numbers read 2 December 2026 in the Gazette text of Act 45 of 2023: 229 false evidence in a judicial proceeding (old IPC 193), 303 theft, 308 extortion, 316 criminal breach of trust, 318 cheating, 336 forgery, 351 criminal intimidation, 356 defamation.
 
 A police or Magistrate complaint is a separate document. Before drafting it, the user must be able to show each ingredient with an exhibit:
 
@@ -50,7 +50,7 @@ BNSS, read 2 December 2026 in Act 46 of 2023: s.173(1) information of a cognizab
 
 ## 5. Electronic evidence
 
-Bharatiya Sakshya Adhiniyam 2023, s.63 (old Evidence Act s.65B): read 2 December 2026 in `scripts/sections.py`: an electronic record is admissible with a certificate in the form in the Schedule. Read the Schedule form on egazette.gov.in (Act 47 of 2023) before filling it; the parsed index stops before the Schedule. Plan it with the first exhibit, not after the company objects.
+Bharatiya Sakshya Adhiniyam 2023, s.63 (old Evidence Act s.65B): read 2 December 2026 in the Gazette text: an electronic record is admissible with a certificate in the form in the Schedule. Read the Schedule form on egazette.gov.in (Act 47 of 2023) before filling it. Plan it with the first exhibit, not after the company objects.
 
 ## 6. The complainant's own risks
 
@@ -58,7 +58,7 @@ Bharatiya Sakshya Adhiniyam 2023, s.63 (old Evidence Act s.65B): read 2 December
 - Criminal intimidation (BNS 351) and extortion (BNS 308): "pay or I will file an FIR" is the shape of both.
 - False evidence in a judicial proceeding (BNS 229, old IPC 193) and forgery (BNS 336): an invented fact or a forged exhibit in a complaint. Each fact in the letter must have an exhibit.
 - Section 38(10) of the Consumer Protection Act, read 2 December 2026, still says every proceeding before the District Commission is a judicial proceeding "within the meaning of sections 193 and 228 of the Indian Penal Code": quote it as enacted and add the Sanhita equivalents in brackets (BNS 229 and 267).
-- No provision on costs for a frivolous complaint was found in the parsed Act; do not state one.
+- No provision on costs for a frivolous complaint was found in the Act text read; do not state one.
 
 ## 7. Old to new code map
 
@@ -78,13 +78,12 @@ Only mappings verified in project memory on 1 December 2026 or read from the Act
 | IEA 65B | BSA 63 |
 | IEA 91, 92, 106, 114, 115, 165 | BSA 94, 95, 109, 119, 121, 168 |
 
-The three Sanhitas came into force on 1 July 2024. Conduct before that date is judged under the old Acts: ask the user the date of the act before choosing which set to cite. For anything not listed, use the section finder in `case-law.md` section 4 and confirm in the bare Act.
+The three Sanhitas came into force on 1 July 2024. Conduct before that date is judged under the old Acts: ask the user the date of the act before choosing which set to cite. For anything not listed, follow `case-law.md` section 2 and confirm in the bare Act.
 
 ## 8. Where to read the text
 
-- BNS, BNSS, BSA, Consumer Protection Act: `scripts/sections.py` (offline, parsed from the Gazette and ministry PDFs; source URL, sha256 and build date per Act). Rebuild with `uv run scripts/sections.py build` when an Act is amended.
-- Every other Central Act: indiacode.nic.in (official, no API).
+- Any Central Act, including BNS, BNSS, BSA and the Consumer Protection Act: indiacode.gov.in through the Firecrawl MCP (`case-law.md` section 2).
 - Gazette notifications and rules: egazette.gov.in.
 - Consumer rules and regulations: consumeraffairs.gov.in.
 - Regulator directions: trai.gov.in, rbi.org.in, dgca.gov.in, irdai.gov.in, sebi.gov.in.
-- The free IndiaCode JSON API of eCourtsIndia answered "gone" on 2 December 2026; do not rely on it.
+- No API is used: the eCourtsIndia IndiaCode API answered "gone" on 2 December 2026.

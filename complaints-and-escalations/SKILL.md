@@ -43,7 +43,7 @@ For the company's own documents, fetch them rather than recalling them: terms of
 
 Write down the clause that helps the user and the clause that hurts. The hurting ones go into the case audit.
 
-When the grounds depend on a past judgment or on a section number, follow `references/case-law.md`: read section text on indiacode.nic.in, find and read cases through the Indian Kanoon API (`scripts/kanoon.py`, needs the `INDIANKANOON_TOKEN` environment variable) or its website, check the case is still good law, and record each authority in `case.md`. No free statute API exists as of 2 December 2026; do not promise one. Use at most one or two authorities in a company letter.
+When the grounds depend on a past judgment or on a section number, follow `references/case-law.md`: read section text on indiacode.gov.in and find and read cases on indiankanoon.org, both through the Firecrawl MCP only (no API client, no token, no curl), check the case is still good law, and record each authority in `case.md`. Use at most one or two authorities in a company letter.
 
 ### Phase 2. Find the escalation ladder
 
@@ -116,10 +116,8 @@ The skill is not legal advice and the letter must not say so. Say it once in cha
 
 - `references/law-map.md`: verified reference sections for laws that recur (not a limit on what may be used), with limitation, forum values, BNS/BNSS ingredients and the complainant's own risks, each marked with the date checked.
 - `references/escalation-maps.md`: worked ladders for sectors met so far (telecom and ISP, banking and fintech, e-commerce, airlines and travel, government and utilities), the generic fallback and the PG Portal / PMO route. Any other complaint is mapped with phase 2; add the result to this file.
-- `references/case-law.md`: how to find, read and cite past judgments and statute text; Indian Kanoon API, open-data buckets, what no longer works.
-- `scripts/sections.py` and `data/acts.json`: instant offline lookup of any section of any stored Act (`get`, `find`, `acts`). BNS, BNSS, BSA and the Consumer Protection Act 2019 are stored; register any other Act PDF with `add <act> <url> [title]`, and refresh with `build` after an amendment. Use it before citing a section.
-- `tests/run_tests.py`: checks the section index, the letter builder and the kanoon script; run after `build`.
-- `scripts/kanoon.py`: Indian Kanoon search, document, fragment and metadata calls.
+- `references/case-law.md`: how to find, read and cite statute text and past judgments through the Firecrawl MCP (indiacode.gov.in, indiankanoon.org, the Gazette), with credit and key handling.
+- `tests/run_tests.py`: checks the letter builder (placeholders, threats, missing contact details, AI notices).
 - `references/stress-test.md`: the cross-examination question bank and the company-defence checklist.
 - `references/letter-template.md`: letter spine, worked layout, delivery and follow-up notes.
 - `scripts/build_letter.py`: leftover scan and PDF render.
