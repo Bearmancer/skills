@@ -16,24 +16,22 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 src = Path(sys.argv[1])
 text = src.read_text(encoding="utf-8")
-police = "police" in sys.argv[2:]
-
-LEFTOVERS = {
+checks = {
     "bracket or brace field": r"\[[^\]]*\]|\{[^}]*\}|<[^>]+>",
     "blank line or fill-in": r"_{3,}|\.{4,}|\bXX+\b|\bTBD\b|\bTODO\b|lorem ipsum|\bN/A\b",
     "AI notice": r"as an ai\b|language model|\bgenerated (by|with)\b|\bclaude\b|\bchatgpt\b|\bopenai\b|not legal advice|\bdisclaimer\b|\bAI\b",
     "table or link": r"\||\]\(|https?://\S+\)\]",
 }
-THREATS = r"or else|will (file|lodge|register) (an? )?(fir|criminal|police)|criminal (case|action|proceedings?) (against|will)|\bjail\b|\barrest|put you (in|behind)|ruin|expose you|go public"
-problems = [f"{label}: {m.group(0)!r} at line {text[:m.start()].count(chr(10)) + 1}" for label, pat in LEFTOVERS.items() for m in re.finditer(pat, text, re.I)]
-if not police:
-    problems += [f"threat wording: {m.group(0)!r} at line {text[:m.start()].count(chr(10)) + 1}" for m in re.finditer(THREATS, text, re.I)]
-if not re.search(r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d\b", text):
-    problems.append("no full date like 2 December 2026")
-if not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text):
-    problems.append("no email address")
-if not re.search(r"(?<!\d)(\+91[ -]?)?[6-9]\d{9}(?!\d)", text):
-    problems.append("no 10-digit mobile number")
+if "police" not in sys.argv[2:]:
+    checks["threat wording"] = r"or else|will (file|lodge|register) (an? )?(fir|criminal|police)|criminal (case|action|proceedings?) (against|will)|\bjail\b|\barrest|put you (in|behind)|ruin|expose you|go public"
+problems = [f"{label}: {m.group(0)!r} at line {text[:m.start()].count("\n") + 1}" for label, pat in checks.items() for m in re.finditer(pat, text, re.I)]
+for pat, msg in (
+    (r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d\b", "no full date like 2 December 2026"),
+    (r"[\w.+-]+@[\w-]+\.[\w.]+", "no email address"),
+    (r"(?<!\d)(\+91[ -]?)?[6-9]\d{9}(?!\d)", "no 10-digit mobile number"),
+):
+    if not re.search(pat, text):
+        problems.append(msg)
 if problems:
     print("\n".join(problems))
     sys.exit(1)
