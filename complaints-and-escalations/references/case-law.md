@@ -21,6 +21,8 @@ Not used: the Indian Kanoon paid API, the eCourtsIndia API and its former free I
 ## 2. Reading an Act
 
 1. Search: `firecrawl_search` query `site:indiacode.gov.in <full Act name and year> <section topic>`. The hits include the Act page `indiacode.gov.in/act/<uuid>/sections` and a `.../server/api/core/bitstreams/<id>/content` URL that holds the whole Act as markdown with each section as a bold heading (`**69\. Limitation period.**—(1) ...`).
+   - Confirm the bitstream is the Act before trusting it: check the title in the first lines. A search for the Bharatiya Nyaya Sanhita returned a bitstream that was a Government of Goa Home Department notification, not the Act (2026-12-02).
+   - `/act/<uuid>/sections` is only a heading index. Scraping the Consumer Protection Act page returned 3,744 characters ending at "Section 2 Definitions." and no s.69; the full text came only from the bitstream URL (139,307 characters, s.69 verbatim). Use the index to find a section title, the bitstream to read it.
 2. Scrape the bitstream URL with `onlyMainContent`. For a long Act, scrape once and keep the result in the case folder under `sources/` with the URL and the date; search that file for the section number instead of scraping again.
 3. Copy the section number, heading and the exact words. Read the whole section including its provisos and sub-sections, not the snippet.
 4. If the question is whether text is current, check the Act page's amendment history and the Gazette. India Code states its own text is not a substitute for the Gazette.
