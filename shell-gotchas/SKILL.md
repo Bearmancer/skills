@@ -93,6 +93,9 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - A recursive `Select-String` over a large runtime directory can outrun the cell budget and restart the kernel. Use `rg -l --max-filesize 6M` through `Bun.spawn` with a `timeout`.
 - `String.replace(from, to)` reads `$` patterns in `to`: a replacement that mentions `Bun.$` followed by a backtick inserted the text before the match and duplicated half a file. Pass a function, `replace(from, () => to)`, and check `git diff --stat` before committing an edit made from a cell.
 
+- A script passed `/c/Users/...` as an argument gets it converted by git-bash, but the same string hardcoded or computed inside Bun code reaches `fs` as `\c\Users\...` and fails with ENOENT. Use literal `C:\Users\...` (or `C:/Users/...`) inside scripts, and never `bun -e` with backslash paths: the backslashes are eaten.
+- A resumable scraper that writes only the rows of the current run over its output file destroys the earlier rows (a retry pass replaced a 1,477-row file with 96). Merge into the existing file and keep only ok rows.
+
 ## JSON tools
 
 - JSON that may carry a BOM or UTF-16 (e.g. from `Out-File`): read with an explicit encoding, or strip the BOM before parsing; parsers reject a BOM-prefixed document.
