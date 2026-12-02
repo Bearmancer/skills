@@ -51,6 +51,7 @@ Library boxes (partial copies: fewer discs on disk than in MB, and unmatched MB 
 
 ## Traps
 
+- Concurrent journal appends on a network mount interleave and corrupt lines (2026-12-02, G: drive, 8 threads). Journal from one writer, or rely on the full tag backup JSON as the restore authority.
 - foobar2000 bulk Properties writes its UI placeholder literally and renames Toolbox's fields, so re-run Toolbox after any foobar tag pass.
 - G: (Google Drive) enumeration: a plain recursive listing of a deep path can return empty. Use `fd -e flac . "<path>"` or `[IO.Directory]::EnumerateFiles(path,'*.flac','AllDirectories')`.
 - Huge boxes take longer, because Toolbox backfills credits by browsing recordings.
