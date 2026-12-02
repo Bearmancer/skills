@@ -2719,36 +2719,6 @@ def _():
     assert "| arxiv | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) |" in table
 
 
-@check("keys.parse-process-csv", "new")
-def _():
-    text = (
-        "\nNode,CreationDate,Name,ParentProcessId,ProcessId\n"
-        "HOME,20261202010012.730450+330,System Idle Process,0,0\n"
-        "HOME,20261202010058.505557+330,claude.exe,14032,14136\n"
-        "junk line\n"
-    )
-    rows = keys.parse_process_csv(text)
-    assert len(rows) == 2, rows
-    assert rows[1] == {"pid": "14136", "ppid": "14032", "name": "claude.exe", "created": "20261202010058.505557+330"}, rows[1]
-
-
-@check("keys.stale-bearers-names-outermost-shell", "new")
-def _():
-    rows = [
-        {"pid": "3760", "ppid": "1792", "name": "powershell.exe", "created": "20261202010043.835400+330"},
-        {"pid": "14032", "ppid": "3760", "name": "cmd.exe", "created": "20261202010058.471225+330"},
-        {"pid": "14136", "ppid": "14032", "name": "claude.exe", "created": "20261202010058.505557+330"},
-        {"pid": "8496", "ppid": "18704", "name": "opencode.exe", "created": "20261202175413.958906+330"},
-        {"pid": "9", "ppid": "0", "name": "svchost.exe", "created": "20261202010016.755443+330"},
-    ]
-    hits = keys.stale_bearers(rows)
-    assert [app["name"] for app, _ in hits] == ["claude.exe", "opencode.exe"], hits
-    shells = {app["pid"]: shell for app, shell in hits}
-    assert shells["14136"]["name"] == "powershell.exe", shells
-    assert shells["8496"] is None, shells
-    assert keys._clock("20261202010043.835400+330") == "2026-12-02 01:00:43"
-
-
 @check("resume.rate-limit-asks-again", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

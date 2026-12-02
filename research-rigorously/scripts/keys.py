@@ -479,65 +479,6 @@ def run_on_path(command, check=False, **kwargs):
     return subprocess.run([str(found), *command[1:]], check=check, **kwargs)
 
 
-BEARER_APPS = ("claude.exe", "opencode.exe", "codex.exe", "chatgpt.exe", "kilo.exe", "cline.exe")
-BEARER_SHELLS = (
-    "powershell.exe",
-    "pwsh.exe",
-    "cmd.exe",
-    "bash.exe",
-    "wt.exe",
-    "conhost.exe",
-    "windowsterminal.exe",
-)
-
-
-def parse_process_csv(text):
-    rows = []
-    for line in text.splitlines():
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) == 5 and parts[4].isdigit():
-            rows.append({"pid": parts[4], "ppid": parts[3], "name": parts[2].lower(), "created": parts[1]})
-    return rows
-
-
-def process_rows():
-    proc = run_on_path(["wmic", "process", "get", "Name,ProcessId,ParentProcessId,CreationDate", "/format:csv"], capture_output=True, text=True)
-    return parse_process_csv(proc.stdout)
-
-
-def stale_bearers(rows):
-    by_pid = {r["pid"]: r for r in rows}
-    hits = []
-    for app in rows:
-        if app["name"] not in BEARER_APPS:
-            continue
-        shell, seen, node = None, {app["pid"]}, app
-        while (node := by_pid.get(node["ppid"])) is not None and node["pid"] not in seen:
-            seen.add(node["pid"])
-            if node["name"] in BEARER_SHELLS:
-                shell = node
-        hits.append((app, shell))
-    return hits
-
-
-def _clock(created):
-    return f"{created[:4]}-{created[4:6]}-{created[6:8]} {created[8:10]}:{created[10:12]}:{created[12:14]}"
-
-
-def report_stale_bearers(env_var):
-    try:
-        hits = stale_bearers(process_rows())
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"  could not list live processes ({exc}); restart anything that was already running")
-        return
-    if not hits:
-        return
-    print(f"  {len(hits)} process(es) started before this write, so they still carry the value {env_var} had before it:")
-    for app, shell in hits:
-        via = f" under {shell['name']} {shell['pid']} ({_clock(shell['created'])})" if shell else ""
-        print(f"    {app['name']} {app['pid']} ({_clock(app['created'])}){via} - restart the shell first: a relaunch from an old shell re-reads the old value")
-
-
 def default_get(url, headers, timeout=15.0):
     from .fetch import http_fetch
 
@@ -738,7 +679,6 @@ def main(argv=None, get=default_get, run=run_on_path):
             broadcast_change()
             from_desc = f"{active_acct}({fingerprint(pool[active_acct])})" if active_acct else "UNSET"
             print(f"{args.service}: {from_desc} -> {target_acct}({target_fp}). User env var {env_var} updated; CLIs and POST scripts read it on their next start.")
-            report_stale_bearers(env_var)
     except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(str(exc), file=sys.stderr)
         sys.exit(1)
