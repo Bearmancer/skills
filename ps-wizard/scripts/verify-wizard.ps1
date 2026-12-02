@@ -17,14 +17,14 @@
 param([Parameter(Mandatory)][string]$Path)
 
 $ErrorActionPreference = 'Stop'
-$failures = [System.Collections.Generic.List[string]]::new()
+$failures = @()
 
 function Add-Result {
     param([string]$Name, [bool]$Ok, [string]$Detail)
     if ($Ok) { Write-Output "PASS $Name" }
     else {
         Write-Output "FAIL $Name :: $Detail"
-        $script:failures.Add("$Name :: $Detail")
+        $script:failures += "$Name :: $Detail"
     }
 }
 
@@ -66,8 +66,7 @@ if ($steps.Success) {
 }
 else { Add-Result 'step-count' $false 'Start-WizardRun has no literal -Steps count' }
 
-$goalCount = @([regex]::Matches($text, 'Test-WizardGoal\s')).Count
-Add-Result 'goal-checks' ($goalCount -gt 0) 'no Test-WizardGoal call'
+Add-Result 'goal-checks' ($text -match 'Test-WizardGoal\s') 'no Test-WizardGoal call'
 
 $patterns = [ordered]@{
     'Write-Error'           = 'Write-Error'
@@ -93,8 +92,7 @@ if ($installCalls -gt 0) {
 }
 else { Write-Output 'SKIP installs-registered :: no install commands found' }
 
-$writes = @([regex]::Matches($text, 'Write-PersistedValue\s|Remove-Item\s')).Count
-if ($writes -gt 0) {
+if ($text -match 'Write-PersistedValue\s|Remove-Item\s') {
     Add-Result 'backup-present' ($text -match 'Invoke-QuickBackup\s') 'the wizard writes or deletes but never backs up'
 }
 else { Write-Output 'SKIP backup-present :: no writes or deletes found' }
@@ -108,7 +106,9 @@ else { Write-Output 'SKIP blocker-consent :: no Close-BlockingProcess call' }
 
 $relativeLaunches = @()
 $bunxLaunches = @()
+$secretEcho = @()
 for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match 'Write-(WizardStatus|WizardLog|Host|Verbose|Warning|Output)\s[^\r\n]*\$(?:\w*(?:Token|Secret|Password|ApiKey)\w*)') { $secretEcho += ($i + 1) }
     if ($lines[$i] -notmatch 'Invoke-NativeProcess') { continue }
     $m = [regex]::Match($lines[$i], 'Invoke-NativeProcess\s+(?:-FilePath\s+)?(\S+)')
     if ($m.Success -and $m.Groups[1].Value -match "^'(?![A-Za-z]:)") { $relativeLaunches += ($i + 1) }
@@ -116,10 +116,6 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 }
 Add-Result 'launch:absolute-literal' ($relativeLaunches.Count -eq 0) ("non-drive literal launch path at line(s) " + ($relativeLaunches -join ',') + '; pass a resolved variable instead')
 Add-Result 'launch:no-bunx' ($bunxLaunches.Count -eq 0) ("a .bunx launcher at line(s) " + ($bunxLaunches -join ',') + '; start the .exe')
-
-$secretEcho = @(for ($i = 0; $i -lt $lines.Count; $i++) {
-    if ($lines[$i] -match 'Write-(WizardStatus|WizardLog|Host|Verbose|Warning|Output)\s[^\r\n]*\$(?:\w*(?:Token|Secret|Password|ApiKey)\w*)') { $i + 1 }
-})
 Add-Result 'secret:not-echoed' ($secretEcho.Count -eq 0) ("a secret-named variable reaches output at line(s) " + ($secretEcho -join ','))
 
 $pathMap = @{}
@@ -127,12 +123,12 @@ foreach ($line in $lines) {
     $m = [regex]::Match($line, "\`$(\w+)\s*=\s*'([A-Za-z]:\\[^']*)'")
     if ($m.Success) { $pathMap[$m.Groups[1].Value] = $m.Groups[2].Value }
 }
-$required = [System.Collections.Generic.List[string]]::new()
+$required = @()
 foreach ($m in [regex]::Matches($text, 'Assert-WizardPrerequisite[^\r\n]*-Path\s+@\(([^)]*)\)')) {
     foreach ($token in ($m.Groups[1].Value -split ',')) {
         $t = $token.Trim()
-        if ($t -match "^'([A-Za-z]:\\[^']*)'$") { $required.Add($Matches[1]) }
-        elseif ($t -match '^\$(?:script:)?(\w+)$' -and $pathMap.ContainsKey($Matches[1])) { $required.Add($pathMap[$Matches[1]]) }
+        if ($t -match "^'([A-Za-z]:\\[^']*)'$") { $required += $Matches[1] }
+        elseif ($t -match '^\$(?:script:)?(\w+)$' -and $pathMap.ContainsKey($Matches[1])) { $required += $pathMap[$Matches[1]] }
     }
 }
 $missingPaths = @($required | Sort-Object -Unique | Where-Object { -not (Test-Path -LiteralPath $_) })
