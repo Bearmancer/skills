@@ -42,4 +42,90 @@ Status: done
 ### Resume point
 - next: none for this unit. PRs: #43 BEA-777 (5917576), #44 ledger (b1d4f40), #45 BEA-661 (4bca007), #46 BEA-645 (29cee0f); BEA-693 already on main (91af495). Open: BEA-778 real-library audit of sync-disc (D:\DVDs absent), BEA-661 first real `vacuum plan` needs owner approval of the list, follow-up for out-of-ladder MCP readers.
 
+## Complaints skill: Firecrawl-only law lookup and MCP credit failure (2026-12-02)
+Goal: read Indian Acts and judgments through the Firecrawl MCP only; find why MCP calls still fail after the key rotation.
+Concern: skills
+Purpose: debugging
+Started: 2026-12-02T09:25Z
+Status: active
+
+### Established facts
+- [F1] Firecrawl /v2/team/credit-usage returns only remainingCredits, planCredits, billingPeriodStart and billingPeriodEnd; there is no used field - source: live API output for all 10 pool keys - established 2026-12-02
+- [F2] The MCP credit error's stamp 2026-12-02T16:57:25.644Z equals billingPeriodEnd of pool entry FIRECRAWL_API_KEY(c55eaa3c3a07), remainingCredits 0 - source: error text against credit-usage output - established 2026-12-02
+- [F3] opencode.jsonc firecrawl Authorization is the reference {env:FIRECRAWL_API_KEY}, resolved when the MCP server starts; exa and tavily use the same form - source: config read via fc_diag2.py - established 2026-12-02
+- [F4] User-scope FIRECRAWL_API_KEY now holds MCN(36f27fb98d89) at remainingCredits 1000; Machine-scope unset; ~/.secrets/Firecrawl.env unmodified since 2026-11-28 21:44 - source: winreg read, credit-usage, stat - established 2026-12-02
+- [F5] POST api.firecrawl.dev/v2/scrape with the user-env key returns 200 - source: fc_diag2.py - established 2026-12-02
+- [F6] Two opencode.exe processes are live: 15552 started 15:25:31 (children 8088, 1348); 12276 started 15:59:05 from pwsh 9548, the new Windows Terminal - source: wmic process get ProcessId,ParentProcessId,CreationDate - established 2026-12-02
+- [F7] indiacode.gov.in serves a whole Act as markdown at /server/api/core/bitstreams/<id>/content with each section as a heading; CPA s.69 returned verbatim - source: firecrawl CLI scrape - established 2026-12-02
+- [F8] The CLI credit error named team f0ebea9e-6a22-421c-bff0-b65b3b09aa0d with plan reset 2026-12-24; the MCP credit error named billing account aeam9k11fkx5ysxpd2a4gzw1727cxdg2 with reset 16:57:25.644Z - two different identities - source: both error texts - established 2026-12-02
+- [F9] opencode.jsonc was last written 2026-12-01 00:40, so no config edit is involved; the 15:25:31 instance started before the rotation and its children still answer this session - source: stat mtime, wmic - established 2026-12-02
+
+### Hypotheses
+- [H1] 2026-12-02 belief: the credit error is stale config or a stale process environment - test: compare process, user and machine environment against the config header and the reset stamp - status: confirmed -> F2, F3, F6: the pre-rotation instance 15552 still answers this session's MCP calls
+- [H2] 2026-12-02 belief: MCN itself has no credits - test: credit-usage plus a direct REST scrape with MCN - status: refuted: used=0 of 1000 and REST 200
+
+### Attempts
+- [A1] 2026-12-02 hypothesis: H2 - reasoning: cheapest check of the reported symptom
+  - executed: tools.firecrawl.firecrawl_search and firecrawl_scrape over the MCP
+  - outcome: fail - evidence: "Insufficient credits for this connected-app request ... the allowance resets at 2026-12-02T16:57:25.644Z", three tries
+  - why: the live MCP connection is authenticated with the pre-rotation key
+  - next: identify which key that connection uses
+- [A2] 2026-12-02 hypothesis: H1 - reasoning: separate the key problem from the host problem
+  - executed: firecrawl scrape of indiacode.gov.in and indiankanoon.org through rr keys --run
+  - outcome: fail then success - evidence: first "your team has 0 left, with plan credits resetting at 2026-12-24"; after the first --set, CPA s.69 text and NCDRC results returned
+  - why: the shell inherited the pre-rotation environment so the CLI billed the exhausted team; rr --run re-reads the active key
+  - next: CLI work goes through --run, MCP work needs a restarted host
+- [A3] 2026-12-02 hypothesis: H1 - reasoning: prove which account the MCP speaks for
+  - executed: fc_diag.py, fc_diag2.py, fc_diag3.py under uv run
+  - outcome: mixed - evidence: fc_diag.py ModuleNotFoundError: No module named 'scripts'; fc_diag2 printed a full fc- key while probing a wrong MCP URL; fc_diag3 "HTTP Error 400: Bad Request" and "Bad Request: the request body is not a valid JSON-RPC message"
+  - why: sys.path was missing, the raw header value was not redacted, and the hand-rolled JSON-RPC body was rejected, so the probe never reached a tool call
+  - next: drop the direct MCP probe since F5 already proves the key works; read config and process start times instead
+- [A4] 2026-12-02 hypothesis: H1 - reasoning: was OpenCode actually restarted?
+  - executed: wmic process enumeration
+  - outcome: success - evidence: F6
+  - why: the new terminal started a second instance while the 15:25 instance survived, and that old instance owns this session's MCP connection
+  - next: close PID 15552
+- [A5] 2026-12-02 hypothesis: H2 - reasoning: rule out that MCN sits in the exhausted team
+  - executed: fc_team.py, GET /v2/team and /v2/auth/profile with MCN and with the old key
+  - outcome: fail - evidence: both "HTTPError HTTP Error 404: Not Found"
+  - why: those routes do not exist on api.firecrawl.dev v2, so the team identity was never returned; the different billingPeriodEnd values per key still show the keys are not one shared pool
+  - next: leave the account id question open; the reset-stamp match (F2) is enough to name the failing key
+- [A6] 2026-12-02 hypothesis: none - reasoning: ledger the failures as the owner asked
+  - executed: printf append to LEDGER.md with `>>`
+  - outcome: fail - evidence: "Writing a file with `>` is blocked. The shell tool already captures output.", verified by LEDGER.md still at 45 lines
+  - why: the banned-commands guard blocks redirect writes; the whole call was rejected, not partially run
+  - next: wrote the section with the edit tool anchored on `### Artifacts to revert`, which is unique only in aggregate, so one earlier attempt failed with "Found 2 matches"
+- [A7] 2026-12-02 hypothesis: none - reasoning: leak check while probing
+  - executed: fc_diag3.py printing the request path, fc_team.py printed only fingerprints
+  - outcome: fail - evidence: the printed keypath line carried a full `fc-` token in output
+  - why: I redacted the body but not the path, so a live key entered the transcript; the probe files were deleted afterwards
+  - next: revoke that MCN key and re-add it before relying on it as the pool's funded entry
+- [A8] 2026-12-02 hypothesis: the leaked token was MCN - reasoning: A7 assumed the printed value was the active key
+  - executed: read the key out of the transcript, `rr keys --fingerprints` comparison
+  - outcome: fail - evidence: transcript value `fc-d6bd...da20` is not in the pool; only `36f27fb98d89` (MCN) matched, and the same string was printed by the earlier run
+  - why: the leaked token belongs to a Firecrawl account that is not in the key pool, so it cannot be rotated by rr and its owner is unknown
+  - next: treat it as an unmanaged live credential; revoke it in the firecrawl.dev dashboard before any further pool work
+
+### Guard and tooling failures hit on the way
+- IndiaCode free JSON API (eCourtsIndia): answered "gone" - source: probe 2026-12-02 - replaced by MCP-only reading
+- Indian Kanoon API: needs a prepaid token, search Rs 0.50 - source: pricing - kanoon.py removed
+- curl-based Act fetches: Credit Information Companies Act parsed to 2 sections, which is wrong; Telecom Act 2023 gave 62 sections; TRAI Act, Legal Services Authorities Act, Limitation Act, Carriage by Air Act and RTI Act failed with timeouts, 504 Gateway Time-out or exit 1 - source: background fetch log - whole path abandoned with sections.py and acts.json
+- tests/run_tests.py: FAIL "bns lettered section" was the test's own bad assumption, not a parse error - source: test output
+- browse MCP on indiacode.gov.in: clicking an Act closed the tab, and a retry timed out on the dropdown selector - source: session 2026-12-02 - replaced by Firecrawl on owner instruction
+- rr.py keys --usage: reported used=n/a for Firecrawl although credits left was correct - source: keys.py:627-631 never set used - fixed in 6bba684
+- shell guards: `tail` "Do not redirect output"; bare `python` "Run the script with uv run <file.py> (no flags)"; inline `powershell` "Inline powershell is blocked. The default shell is Git bash"; `>` redirect "Writing a file with > is blocked. The shell tool already captures output"; the ledger append with >> was blocked the same way, so the section was written with the edit tool - source: tool errors above
+- edit tool: two calls dropped the path argument (Invalid arguments for tool "edit": path: Missing key); one failed with "Found 2 matches for oldString, but expected exactly one" for `### Artifacts to revert` - source: tool errors above
+- Firecrawl billing: one Act scrape cost 49 credits of a 1000 pool, BRUCKNER used=49 - source: credit-usage before and after - consequence: case-law.md now says scrape one Act once and search the saved file
+
+### Decisions
+- [D1] 2026-12-02 decided: law and case lookup goes through the Firecrawl MCP only, no API client, no token, no curl - rationale: owner "Pivot to using MCP exclusively instead of trying to find API or imitate using curl" and "firecrawl MCP usage / not browse MCP" - SETTLED - re-open if: Firecrawl becomes unavailable
+- [D2] 2026-12-02 decided: scripts/sections.py, scripts/kanoon.py and data/acts.json deleted, tests cover build_letter only - rationale: D1 plus owner "remove any tests you made" - SETTLED
+- [D3] 2026-12-02 decided: rotate to the fully funded key MCN - rationale: owner "rotate FC key accurately i.e. the one with all credits"; BRUCKNER 951 and FIRECRAWL_API_KEY 0 dropped - SETTLED
+- [D4] 2026-12-02 decided: used reported as planCredits minus remainingCredits in walrus form - rationale: owner "Utilize walrus operator instead of if-not nested" - SETTLED
+
+### Resume point
+- next: close the pre-rotation opencode.exe (PID 15552, started 15:25:31) and work in the instance started from the new terminal (PID 12276); retest firecrawl_search and firecrawl_scrape on indiacode.gov.in and indiankanoon.org; push e275adc and 6bba684
+
 ### Artifacts to revert
+- C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_diag.py, fc_diag2.py, fc_diag3.py, fc_team.py - all four deleted and verified gone (`ls fc_*`: No such file)
+- Open: the token `fc-d6bd...da20` printed once into this transcript is live and not in the key pool (A8); revoke it in the Firecrawl dashboard, then re-check `rr keys --service firecrawl --usage`
