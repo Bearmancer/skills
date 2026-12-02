@@ -306,6 +306,18 @@ def _():
         assert blob.index("a.ask.md") < blob.index("z.ask.md")
 
 
+@check("batches.role-cannot-escape", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "keep.txt").write_text("keep", encoding="utf-8")
+        asks = [_ask(tmp, "e.ask.md", "../../keep", "verify.c1.r1.evidence.s01")]
+        _text, batches = _wait(tmp, asks)
+        assert (tmp / "keep.txt").read_text(encoding="utf-8") == "keep"
+        assert [p.parent for p in batches.glob("*")] == [batches], list(batches.iterdir())
+        assert not list(tmp.glob("keep-*.batch.md"))
+
+
 # ---------------------------------------------------------------- in_app (9 old)
 
 AGENT_CLIS = {
@@ -576,6 +588,14 @@ def _():
         assert layout.site.name == "site" and layout.asks.name == "ASKS.md"
 
 
+@check("workspace.topic-slug", "new")
+def _():
+    assert workspace.topic_slug("topic-a") == "topic-a"
+    for bad in ("../x", "a/b", "a\\b", "A", "a b", "..", ""):
+        assert raises(ValueError, lambda bad=bad: workspace.topic_slug(bad)), bad
+        assert raises(ValueError, lambda bad=bad: workspace.Layout("state", bad).root), bad
+
+
 @check("publish.remove-404s", "old-ADAPT")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -592,6 +612,19 @@ def _():
         assert code == 0, code
         assert not (clone / "topic-a").exists()
         assert git(clone, "rev-parse", "main") != before
+
+
+@check("remove.rejects-traversal-topic", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        clone, _remote = setup_clone(tmp)
+        keeper = tmp / "keeper.txt"
+        keeper.write_text("keep", encoding="utf-8")
+        code = remove.main(clone, "../keeper", site_url="http://h.test", state_root=tmp / "state")
+        assert code == 1, code
+        assert keeper.read_text(encoding="utf-8") == "keep"
+        assert not (tmp / "state" / "keeper.removing").exists()
 
 
 # ---------------------------------------------------------------- robustness (12 old)

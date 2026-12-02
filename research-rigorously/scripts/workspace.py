@@ -12,6 +12,14 @@ import yaml
 from . import ledger, log_attempt
 
 DEFAULT_STATE_ROOT = Path.home() / ".rigor"
+SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def topic_slug(topic):
+    """One safe path component: a topic names state dirs, page files and URLs."""
+    if not SLUG.fullmatch(topic):
+        raise ValueError(f"topic {topic!r} is not a lowercase hyphenated slug")
+    return topic
 
 
 def _root(state_root=None):
@@ -37,8 +45,8 @@ class Layout:
 
     def __init__(self, state_root, topic):
         self.state_root = _root(state_root)
-        self.topic = topic
-        self.root = self.state_root / topic
+        self.topic = topic_slug(topic)
+        self.root = self.state_root / self.topic
         self.sources = self.root / "sources"
         self.run = self.root / "run"
         self.keystate = keystate_file(self.state_root)

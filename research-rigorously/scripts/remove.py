@@ -67,6 +67,14 @@ def find_references(site_root, topic, removal, skip_root=None):
     return hits
 
 
+def _topic_dir(site_root, topic):
+    """The topic's own directory under the site root; a path resolving elsewhere is refused."""
+    path = (site_root / topic).resolve()
+    if path.parent != site_root.resolve():
+        raise ValueError(f"topic {topic!r} resolves outside {site_root}")
+    return path
+
+
 def main(
     site_root,
     topic,
@@ -79,6 +87,11 @@ def main(
     sleep=time.sleep,
 ):
     site_root = Path(site_root)
+    try:
+        target = _topic_dir(site_root, topic)
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 1
     layout = workspace.Layout(state_root, topic)
     message = f"Remove {topic}"
     marker = layout.state_root / f"{topic}.removing"
@@ -133,7 +146,7 @@ def main(
     def change():
         for rel in rels:
             (site_root / rel).unlink(missing_ok=True)
-        shutil.rmtree(site_root / topic, ignore_errors=True)
+        shutil.rmtree(target, ignore_errors=True)
         site.regenerate_index(site_root)
 
     targets = sorted(set(rels) | set(INDEX_PATHS))

@@ -270,7 +270,7 @@ class Driver:
                 head = p.read_text(encoding="utf-8").split("---", 1)[0]
                 for line in head.splitlines():
                     if line.startswith("role:"):
-                        role = line.split(":", 1)[1].strip()
+                        role = _safe_role(line.split(":", 1)[1].strip())
                     elif line.startswith("step:"):
                         step = line.split(":", 1)[1].strip()
                     elif line.startswith("fresh subagent:"):
@@ -507,12 +507,21 @@ def waiting(results):
     return NeedsAgent(dict.fromkeys(asks)) if asks else None
 
 
+def _safe_role(value):
+    """One path component for a role read from an ask head: no separator, no dot-only name."""
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", value).strip("._")
+    return name or "default"
+
+
 def _write_batch(batches_dir, role, batch, batch_lines):
     import hashlib
 
+    role = _safe_role(role)
     names = "".join(f"{s}|{a}" for s, a, _ in batch)
     h = hashlib.sha256(names.encode()).hexdigest()[:8]
     path = batches_dir / f"{role}-{h}.batch.md"
+    if path.resolve().parent != batches_dir.resolve():
+        raise ValueError(f"batch path escapes {batches_dir}: {path}")
     lines = [f"# Batch {role} ({len(batch)} asks)\n"]
     for step, ask, pp in batch:
         reply = str(ask).replace(".ask.md", ".reply.md")

@@ -41,4 +41,5 @@ references/design.md   skill-local decision record
 ## Anti-patterns
 
 - Never hand-edit `references/routing.md`: `uv run <this dir>/rr.py gen-routing` writes it from the registry.
+- Never build a path from raw text: a topic goes through `workspace.topic_slug`, a role read from an ask head through `driver._safe_role`, so a value can only ever name one component.
 - Never hand-edit a generated page: fix the ledger, then regenerate.

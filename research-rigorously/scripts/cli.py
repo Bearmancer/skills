@@ -29,7 +29,6 @@ Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS
 
 import argparse
 import importlib
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -142,14 +141,13 @@ def finish_run(ctx, d):
         shutil.rmtree(ctx.layout.root, ignore_errors=True)
 
 
-SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-
-
 def slug_type(value):
-    if not SLUG.fullmatch(value):
-        raise argparse.ArgumentTypeError(
-            f"topic {value!r} is not a lowercase hyphenated slug"
-        )
+    from .workspace import topic_slug
+
+    try:
+        topic_slug(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
     return value
 
 
