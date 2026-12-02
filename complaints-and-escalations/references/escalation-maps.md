@@ -34,7 +34,7 @@ Instruments: Telecom Consumers Complaint Redressal Regulations 2012 as amended (
 - Fraud: 1930 and cybercrime.gov.in the same day.
 - A defective router or customer-premises equipment is a Consumer Protection Act question (defect, deficiency, product liability); no TRAI rule pays for it, and DoT or BIS reporting does not compensate. Deposit refund runs on QoS clause 7.1.7.
 - Operator pages carry superseded numbers. Cite the regulation, never the operator's page.
-- Officer pages, fetched fresh, never from memory: TRAI appellate list `trai.gov.in/consumer-info/list-of-appellate-officer`; Airtel `airtel.in/mobile-appellate`; Vi `myvi.in/help-support/appellate-authority-detail`; Hathway `hathway.com/Broadband/AppellateAuthority`; Tata Play Fiber `tataplayfiber.com/customer-grievance`; ACT `actcorp.in/contact-us/customer-care`; Jio `jio.com/help/contact-us`; BSNL and MTNL from the TRAI list or DoT's grievance page.
+- Officer pages, read fresh, never from memory: TRAI appellate list `trai.gov.in/consumer-info/list-of-appellate-officer`; Airtel `airtel.in/mobile-appellate`; Vi `myvi.in/help-support/appellate-authority-detail`; Hathway `hathway.com/Broadband/AppellateAuthority`; Tata Play Fiber `tataplayfiber.com/customer-grievance`; ACT `actcorp.in/contact-us/customer-care`; Jio `jio.com/help/contact-us`; BSNL and MTNL from the TRAI list or DoT's grievance page.
 
 ## 3. Banking, NBFC, fintech, payments, credit information
 

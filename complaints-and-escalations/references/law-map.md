@@ -1,6 +1,6 @@
 # Law map
 
-Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.gov.in, egazette.gov.in, the regulator) through the Firecrawl MCP as in `case-law.md` section 2, read the section, and cite it on the same standard. Add what proves useful here.
+Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.gov.in, egazette.gov.in, the regulator) as in `case-law.md` section 2, read the section, and cite it on the same standard. Add what proves useful here.
 
 Section numbers and thresholds used by the skill. Items marked "read 2 December 2026" were read that day from the official text named (Gazette or ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act). Items marked "confirm" were not read: read the official text before they go into any letter. Never cite a section that has not been confirmed.
 
@@ -82,7 +82,7 @@ The three Sanhitas came into force on 1 July 2024. Conduct before that date is j
 
 ## 8. Where to read the text
 
-- Any Central Act, including BNS, BNSS, BSA and the Consumer Protection Act: indiacode.gov.in through the Firecrawl MCP (`case-law.md` section 2).
+- Any Central Act, including BNS, BNSS, BSA and the Consumer Protection Act: indiacode.gov.in (`case-law.md` section 2).
 - Gazette notifications and rules: egazette.gov.in.
 - Consumer rules and regulations: consumeraffairs.gov.in.
 - Regulator directions: trai.gov.in, rbi.org.in, dgca.gov.in, irdai.gov.in, sebi.gov.in.

@@ -1,6 +1,6 @@
 # Case law and law lookup
 
-Use this when the grounds of a letter or complaint rest on a past judgment, or when a section number must be checked. A judgment is cited only after its text has been read and its facts, holding and date checked against the user's case. Every lookup goes through the Firecrawl MCP. No API client, no token, no hand-built HTTP call.
+Use this when the grounds of a letter or complaint rest on a past judgment, or when a section number must be checked. A judgment is cited only after its text has been read and its facts, holding and date checked against the user's case.
 
 Contents: 1 Sources, 2 Reading an Act, 3 Finding and reading a case, 4 Citation format, 5 What to record.
 
@@ -18,17 +18,11 @@ Read one Act or one section for the case at hand. India Code's terms allow perso
 
 ## 2. Reading an Act
 
-Finding the Act is the hard part; reading it is one URL. Two entry points, in this order:
-
-- India Code's own search page: `https://indiacode.gov.in/search?query=<exact title>` read with the links format returns `/act/<uuid>` hits. The exact title matters: `Telecommunications Act, 2023` and `Limitation Act 1963` returned their Act pages, while `The Carriage by Air Act, 1972` and `Telecom Regulatory Authority of India Act, 1997` returned none. It is a rendered page, so an empty link list may mean the page has not finished loading: retry once, then treat the Act as unfound by this route.
-- A general search restricted to indiacode.gov.in with the Act's exact title plus the word `sections`. This sometimes returns the Act page, sometimes unrelated state-government notification bitstreams, and sometimes nothing at all.
-
-1. From an `/act/<uuid>` hit, open `/act/<uuid>/sections` with the links format. The page links the Act file as `pdf-viewer/<act-uuid>/<bitstream-uuid>`, and that second uuid is the text: its `/act/<uuid>` prefix can differ from the page you came from, so take the uuid from the link itself. The sections page carries headings only; the same page returned 3,744 characters and no s.69 for the Consumer Protection Act.
-2. Read `https://indiacode.gov.in/server/api/core/bitstreams/<bitstream-uuid>/content`. One document, all sections, each heading bolded, e.g. `**69\. Limitation period.**—(1) ...`.
-3. Check the first lines before citing: a bitstream may be a state notification (a Government of Goa Home Department order surfaced for a Sanhita query), a stub of repeated site headings at a few hundred characters, or an error page returned as HTTP 401. The expected shape is `# The <Title>, <year>` then `(ACT NO. <n> OF <year>)` then an "As on" date. Titles collide across states: a Limitation Act search returned four `/act/` pages, three of them 1963 state co-operative bank and tax acts.
-4. Section bodies sit in numbered paragraphs and in the Schedule; the Schedule's table entries are not rendered as headings. Search the saved text for a phrase from the rule, e.g. "three years", rather than for an article number, and read the entry you land in.
-5. Save the Act text in the case folder under `sources/` with its URL and date, then answer every later section question from that file rather than fetching again.
-6. If currency is the question, not merely wording, check the Act page's amendment history and the Gazette. India Code states its own text is not a substitute for the Gazette.
+1. Use the Act's exact title. Titles collide across states, so confirm it is the central Act.
+2. Check the text's first lines before citing: `# The <Title>, <year>`, the Act number, an "As on" date. A state notification, a stub or an error page is not the Act.
+3. Section bodies sit in numbered paragraphs and in the Schedule. Look for a phrase from the rule, e.g. "three years", rather than an article number, and read the entry you land in.
+4. Save the Act text in the case folder under `sources/` with its URL and date, then answer every later section question from that file.
+5. If currency is the question, not merely wording, check the Act's amendment history and the Gazette. India Code states its own text is not a substitute for the Gazette.
 
 `law-map.md` section 7 lists old-to-new code mappings already read against both texts. For a mapping not listed, find the new section by reading the new Act for the same words, then confirm the pairing in a published comparison table; a section-finder website is a pointer, not a source.
 
