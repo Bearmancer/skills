@@ -627,8 +627,9 @@ def usage_fields(service, key, get=default_get, run=run_on_path):
     elif service == "firecrawl":
         data = data.get("data") or {}
         limit, reset = data.get("planCredits"), data.get("billingPeriodEnd")
-        if data.get("remainingCredits") is not None:
-            note = f"{data['remainingCredits']} credits left"
+        if (left := data.get("remainingCredits")) is not None:
+            note = f"{left} credits left"
+            used = None if limit is None else limit - left
     elif data.get("balance") is not None:
         note = f"balance ${data['balance']}"
         if data.get("credit") is not None:

@@ -2558,7 +2558,7 @@ def _():
         return 200, json.dumps({"data": reply}).encode()
 
     fields = keys.usage_fields("firecrawl", "fcsecretvalue123", get)
-    assert fields == (None, 1000, "2026-12-01T00:00:00Z", "940 credits left"), fields
+    assert fields == (60, 1000, "2026-12-01T00:00:00Z", "940 credits left"), fields
     assert "fcsecretvalue123" not in keys.usage_cells(*fields)
 
     with tempfile.TemporaryDirectory() as tmp:
