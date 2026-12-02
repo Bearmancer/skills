@@ -1,0 +1,22 @@
+[
+{"query":"i have a peachdp series list on avbase and want more series where the esthetic salon girl starts out refusing and slowly caves, tags dont cover it, how do i search that","should_trigger":true},
+{"query":"find me 15 FANZA works from the maker Faleno with the same slow-burn massage-parlor arc as FTK-012, not just anything tagged massage","should_trigger":true},
+{"query":"which studio does this series belong to on avbase, the code is GS-1877 but the maker page lists a lot of other labels","should_trigger":true},
+{"query":"I have the IAFD roster for a studio, 1500 performers. get cup size and whether they're natural or fake for all of them, cross-check two sites","should_trigger":true},
+{"query":"scrape babepedia and freeones for bust type for this csv of actress names, it keeps 429ing after a few hundred","should_trigger":true},
+{"query":"eliminate every work from my list where every scene has at least one performer with implants, but don't drop anything unless you're sure","should_trigger":true},
+{"query":"stashdb has breast_type but half my performers come back unknown, what's the fallback and how do i match aliases safely","should_trigger":true},
+{"query":"how do i search a store catalog for a type of release no tag names, like a plot twist in the second half, using seed titles","should_trigger":true},
+{"query":"make a repeatable style card for 'reluctant at first' titles so i can rerun the search next month","should_trigger":true},
+{"query":"IAFD title pages list scene breakdowns, build me a per-scene performer map for a studio and flag compilations","should_trigger":true},
+{"query":"scrape the product catalog of a camera store and filter by sensor size","should_trigger":false},
+{"query":"find similar songs to this playlist using musicbrainz tags and write a repeatable query","should_trigger":false},
+{"query":"look up cast and credits for this classical DVD in musicbrainz and discogs and fill the tags","should_trigger":false},
+{"query":"my python scraper for a job board gets 429s, add retry with backoff","should_trigger":false},
+{"query":"build a roster of all players on a football club from wikipedia with their heights and positions","should_trigger":false},
+{"query":"write a sql schema for works, scenes and performers for my movie database app","should_trigger":false},
+{"query":"search sonarr indexers for a missing episode and pick the best release","should_trigger":false},
+{"query":"find tv series like Severance on netflix by plot arc and mood, recommend 10","should_trigger":false},
+{"query":"how do i filter my photo library by whether the person in the photo wears glasses","should_trigger":false},
+{"query":"get me the filmography of this actor from IAFD-like site IMDb and sort by year","should_trigger":false}
+]
