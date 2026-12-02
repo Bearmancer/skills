@@ -1,6 +1,6 @@
 # Case law and law lookup
 
-Use this when the grounds of a letter or complaint rest on a past judgment, or when a section number must be checked. A judgment is cited only after its text has been read and its facts, holding and date checked against the user's case. All lookups go through the Firecrawl MCP (`firecrawl_search`, `firecrawl_scrape`, `firecrawl_map`) or the `firecrawl` CLI. No API client, no token and no hand-built HTTP call.
+Use this when the grounds of a letter or complaint rest on a past judgment, or when a section number must be checked. A judgment is cited only after its text has been read and its facts, holding and date checked against the user's case. All lookups go through the Firecrawl MCP (`firecrawl_search`, `firecrawl_scrape`, `firecrawl_map`); the `firecrawl` CLI is the same tool and is the fallback while the host still holds an unrotated key. No API client, no token and no hand-built HTTP call.
 
 Contents: 1 Sources, 2 Reading an Act, 3 Finding and reading a case, 4 Cost and key, 5 Citation format, 6 What to record.
 
