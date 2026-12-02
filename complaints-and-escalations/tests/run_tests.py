@@ -1,4 +1,5 @@
 """Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure."""
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,12 @@ with tempfile.TemporaryDirectory() as d:
         f.write_text(text, encoding="utf-8")
         r = subprocess.run(["uv", "run", str(build), str(f), *extra], capture_output=True, text=True)
         check(f"build_letter {name}", (r.returncode == 0) == want_ok and (f.with_suffix(".pdf").exists() == want_ok))
+
+refs = ROOT / "references"
+docs = {p.name: p.read_text(encoding="utf-8") for p in sorted(refs.glob("*.md"))}
+for name, text in docs.items():
+    check(f"{name} no unread markers", not re.search(r",\s*confirm\s*\)|unconfirmed|not read|unread\b", text, re.I))
+    check(f"{name} no superseded sources", "indiacode.nic.in" not in text)
 
 print(f"\n{len(fails)} failed")
 sys.exit(1 if fails else 0)
