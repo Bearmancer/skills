@@ -59,6 +59,12 @@ Status: active
 - [F7] indiacode.gov.in serves a whole Act as markdown at /server/api/core/bitstreams/<id>/content with each section as a heading; CPA s.69 returned verbatim - source: firecrawl CLI scrape - established 2026-12-02
 - [F8] The CLI credit error named team f0ebea9e-6a22-421c-bff0-b65b3b09aa0d with plan reset 2026-12-24; the MCP credit error named billing account aeam9k11fkx5ysxpd2a4gzw1727cxdg2 with reset 16:57:25.644Z - two different identities - source: both error texts - established 2026-12-02
 - [F10] firecrawl_search and firecrawl_scrape over the MCP both succeed after the pre-rotation instance was force-closed: search returned indiacode.gov.in act pages 69362f89-cfb9-443f-a375-9e4eb7636290 and 1b6c1754-47b1-411e-9607-1712a9caf368; an Indian Kanoon consumer-doctype search returned "1 - 10 of 83" - source: MCP calls 2026-12-02 - established 2026-12-02
+- [F11] `firecrawl_search` with `includeDomains: ["indiacode.gov.in"]` returned the BNS Act page `/act/4bb3e636-ed67-4731-8fb1-7ebfd83e1584/sections`; the same query written with the `site:` operator returned a Goa notification bitstream and a `/details` page instead - source: both MCP searches 2026-12-02 - established 2026-12-02
+- [F12] Scraping `/act/<uuid>/sections` with `formats: ["links"]` returns about 7 links including `pdf-viewer/<act-uuid>/<bitstream-uuid>`; that second uuid is the Act file, so the bitstream uuid is obtained rather than guessed - source: MCP scrape of 4bb3e636 - established 2026-12-02
+- [F13] India Code is DSpace 7: `/server/api/discover/search/objects?query=<terms>&limit=N` answers and its per-section items carry `dc.identifier.section_number`, `dc.identifier.act_number`, `dc.title` and the section body in `dc.identifier.section_page_note`; every variant with a facet filter (`f.dc.identifier.section_number=equals,318`, encoded and unencoded, with and without a query) answered 422 Unprocessable Entity; `/server/api/core/items/<uuid>` is exposed per hit - source: four webfetch calls 2026-12-02 - established 2026-12-02
+- [F14] `indiacode.gov.in/robots.txt` answered HTTP 500 and `/sitemap.xml` 404; `indiankanoon.org/robots.txt` allows `/doc/` generally but disallows several hundred individual `/doc/<id>` and `/docfragment/<id>` paths plus `/cached/` - source: webfetch of both files - established 2026-12-02
+- [F15] Firecrawl's own billing terms explain the observed cost: scrape 1 credit per page, `+1 credit per PDF page` parsed, search 2 credits per 10 results, map 1, LLM formats +4; a document is billed even when the target returned 403 or 404, and default `maxAge` is 172800000 ms - source: https://docs.firecrawl.dev/billing and https://docs.firecrawl.dev/advanced-scraping-guide - established 2026-12-02
+- [F16] The `firecrawl` CLI exposes no domain filter for search (`--limit`, `--sources`, `--tbs`, `--domain-tools` only), so `includeDomains` is an MCP and API option, not a CLI one - source: `firecrawl search --help` - established 2026-12-02
 - [F9] opencode.jsonc was last written 2026-12-01 00:40, so no config edit is involved; the 15:25:31 instance started before the rotation and its children still answer this session - source: stat mtime, wmic - established 2026-12-02
 
 ### Hypotheses
@@ -106,6 +112,16 @@ Status: active
   - outcome: fail - evidence: transcript value `fc-d6bd...da20` is not in the pool; only `36f27fb98d89` (MCN) matched, and the same string was printed by the earlier run
   - why: the leaked token belongs to a Firecrawl account that is not in the key pool, so it cannot be rotated by rr and its owner is unknown
   - next: treat it as an unmanaged live credential; revoke it in the firecrawl.dev dashboard before any further pool work
+- [A9] 2026-12-02 hypothesis: a per-section query exists on India Code, which would avoid a 49-credit full-Act scrape
+  - executed: webfetch `https://indiacode.gov.in/server/api/discover/search/objects?query=<terms>&limit=N`, then the same URL with `f.dc.identifier.section_number=equals,318` in four forms
+  - outcome: partial fail - evidence: the unfiltered query returned real section items with the section text inline; every filtered request answered "Request failed with status code: 422", and the same URL through the MCP scrape returned "Whitelabel Error Page ... There was an unexpected error (type=Unprocessable Entity)"
+  - why: that metadata field is not an exposed facet on this DSpace instance, so no documented filter path exists and the fallback stays the Act bitstream
+  - next: record it in case-law.md section 1 as not usable as a section API, and keep the Act-page-to-bitstream chain in section 2
+- [A10] 2026-12-02 hypothesis: none - reasoning: bad URL construction during the probe
+  - executed: two webfetch calls issued against a proxy host URL instead of indiacode.gov.in
+  - outcome: fail - evidence: both answered "Request failed with status code: 403"
+  - why: fetched output carries proxied source URLs, and I reused one verbatim instead of rebuilding the intended target
+  - next: retype the target URL from the site itself; the corrected call returned the expected 422
 
 ### Guard and tooling failures hit on the way
 - IndiaCode free JSON API (eCourtsIndia): answered "gone" - source: probe 2026-12-02 - replaced by MCP-only reading
@@ -125,7 +141,11 @@ Status: active
 - [D4] 2026-12-02 decided: used reported as planCredits minus remainingCredits in walrus form - rationale: owner "Utilize walrus operator instead of if-not nested" - SETTLED
 
 ### Resume point
-- next: close the pre-rotation opencode.exe (PID 15552, started 15:25:31) and work in the instance started from the new terminal (PID 12276); retest firecrawl_search and firecrawl_scrape on indiacode.gov.in and indiankanoon.org; push e275adc and 6bba684
+- done: PID 15552 closed by the owner, MCP verified on both sites (F10, F11, F12), all four commits pushed
+- open: the citation audit "Audit all sections and acts mentioned" is unfinished for Telecommunications Act 2023, TRAI Act, Credit Information Companies Act, Legal Services Authorities Act, Limitation Act, Carriage by Air Act and RTI Act; the curl attempts for those are the failures listed above and none was re-read through the MCP
+- open: `~/.agents/skills/research-rigorously` still prints `used=n/a` (`diff` reports it differs from the repo copy), and `~/.agents/skills/complaints-and-escalations` does not exist, so the skill is repo-only and no harness loads it
+- open: MCP spend is off-pool, 6 calls moved no key's counter; the account named in the MCP error (`aeam9k...`) is unmapped to any pool key
+- open: India Code offers no per-section query (A9), so each Act read costs about 1 credit plus 1 per PDF page
 
 ### Artifacts to revert
 - C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_diag.py, fc_diag2.py, fc_diag3.py, fc_team.py - all four deleted and verified gone (`ls fc_*`: No such file)
