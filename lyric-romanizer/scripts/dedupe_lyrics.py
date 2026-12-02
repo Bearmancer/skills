@@ -1,19 +1,10 @@
-
 import re
 import sys
 import unicodedata
 from pathlib import Path
 
 _ARABIC_MARKS = re.compile(r"[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]")
-_VARIANTS = str.maketrans(
-    {
-        "\u064a": "\u06cc",
-        "\u0649": "\u06cc",
-        "\u0643": "\u06a9",
-        "\u0647": "\u06c1",
-        "\u0629": "\u06c1",
-    }
-)
+_VARIANTS = str.maketrans("\u064a\u0649\u0643\u0647\u0629", "\u06cc\u06cc\u06a9\u06c1\u06c1")
 _NUKTA = "\u093c"
 
 _REPEAT_MARK = re.compile(
@@ -38,9 +29,7 @@ def key(line):
         cat = unicodedata.category(c)
         if cat[0] in "PSZ" or c.isspace():
             out.append(" ")
-        elif cat in ("Cf", "Cc"):
-            continue
-        else:
+        elif cat not in ("Cf", "Cc"):
             out.append(c)
     return " ".join("".join(out).split())
 
@@ -51,15 +40,13 @@ def dedupe(text):
         line = raw.strip()
         if not line or _HEADER.match(line):
             continue
-        line = _REPEAT_MARK.sub("", line).strip()
-        k = key(line)
-        if not k:
+        if not (k := key(_REPEAT_MARK.sub("", line).strip())):
             continue
         if k in seen:
             removed += 1
-            continue
-        seen.add(k)
-        kept.append(line)
+        else:
+            seen.add(k)
+            kept.append(line)
     return kept, removed
 
 
