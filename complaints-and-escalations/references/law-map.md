@@ -1,5 +1,7 @@
 # Law map
 
+Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.nic.in, egazette.gov.in, the regulator), register it with `scripts/sections.py add` when it is a PDF Act, read the section, and cite it on the same standard. Add what proves useful here.
+
 Section numbers and thresholds used by the skill. Items marked "read 2 December 2026" were read that day from the official text named or from `scripts/sections.py`, which holds the Gazette and ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act parsed by section (`uv run scripts/sections.py get <act> <section>`). Items marked "confirm" are not in that index (rules, the Limitation Act, circulars): read the official text before they go into any letter. Never cite a section that has not been confirmed.
 
 Contents: 1 Consumer Protection Act 2019, 2 Forum values and place, 3 Limitation, 4 Criminal ingredients (BNS, BNSS), 5 Electronic evidence, 6 The complainant's own risks, 7 Old to new code map, 8 Where to read the text.

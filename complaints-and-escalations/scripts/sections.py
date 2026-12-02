@@ -1,7 +1,12 @@
-"""Local lookup of Indian Act sections from the official PDFs, offline and instant.
-Needs for build only: uv pip install pypdf
-Usage: uv run sections.py get <act> <section> | find <act> <text> | acts | build
-Acts: bns bnss bsa cpa. Section numbers are strings: 175, 6A. `build` downloads the PDFs, parses them and rewrites data/acts.json."""
+"""Local lookup of Indian Act sections from official PDFs, offline and instant. Works for any Act you register; nothing is limited to the Acts already stored.
+Needs for add and build only: uv pip install pypdf
+Usage:
+  uv run sections.py acts
+  uv run sections.py get <act> <section>      section numbers are strings: 175, 6A
+  uv run sections.py find <act> <text>
+  uv run sections.py add <act> <pdf-url-or-path> [title]    parse any Act PDF (indiacode.nic.in, egazette.gov.in, a ministry site) and store it
+  uv run sections.py build [act]              re-download and re-parse registered Acts after an amendment
+Store: data/acts.json (source, sha256, build date and section count per Act). After add, compare the printed last section with the Act's real last section: a short parse means the PDF layout broke the numbering."""
 import hashlib
 import json
 import re
@@ -12,12 +17,6 @@ from datetime import date
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data" / "acts.json"
-SOURCES = {
-    "bns": ("The Bharatiya Nyaya Sanhita, 2023 (45 of 2023)", "https://egazette.gov.in/WriteReadData/2023/250883.pdf", 358),
-    "bnss": ("The Bharatiya Nagarik Suraksha Sanhita, 2023 (46 of 2023)", "https://egazette.gov.in/WriteReadData/2023/250884.pdf", 531),
-    "bsa": ("The Bharatiya Sakshya Adhiniyam, 2023 (47 of 2023)", "https://egazette.gov.in/WriteReadData/2023/250882.pdf", 170),
-    "cpa": ("The Consumer Protection Act, 2019 (35 of 2019)", "https://consumeraffairs.gov.in/public/upload/files/CP%20Act%202019_1732700731.pdf", 107),
-}
 START = re.compile(r"^(\d+)([A-Z]{0,2})\.\s*(.*)$")
 STOP = re.compile(r"^THE (FIRST |SECOND |THIRD |FOURTH |FIFTH |SIXTH |SEVENTH )?SCHEDULE|^SCHEDULE")
 
@@ -35,11 +34,9 @@ def parse(text):
                 for k, v in secs.items():
                     h = re.match(r"(.*?\.)(\s|$)", " ".join(v))
                     heads[k] = h[1] if h else " ".join(v)
-                secs, last = {}, (1, "")
-                secs["1"] = [m[3]]
+                secs, last = {"1": [m[3]]}, (1, "")
                 continue
-            nxt = last and ((n == last[0] + 1 and not suf) or (n == last[0] and suf and suf > last[1]))
-            if nxt:
+            if last and ((n == last[0] + 1 and not suf) or (n == last[0] and suf and suf > last[1])):
                 last = (n, suf)
                 secs[f"{n}{suf}"] = [m[3]]
                 continue
@@ -48,35 +45,50 @@ def parse(text):
     return {k: {"heading": heads.get(k, ""), "text": "\n".join(v).strip()} for k, v in secs.items()}
 
 
-def build():
+def fetch(source):
     from pypdf import PdfReader
-    out = {}
-    for act, (title, url, expected) in SOURCES.items():
-        with tempfile.TemporaryDirectory() as d:
-            f = Path(d) / f"{act}.pdf"
-            f.write_bytes(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=180).read())
-            text = "\n".join((p.extract_text() or "") for p in PdfReader(f).pages)
-            sha = hashlib.sha256(f.read_bytes()).hexdigest()
-        secs = parse(text)
-        print(f"{act}: {len(secs)} sections, expected {expected}")
-        out[act] = {"title": title, "source": url, "sha256": sha, "built": date.today().isoformat(), "expected": expected, "sections": secs}
-    DATA.parent.mkdir(exist_ok=True)
-    DATA.write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
+    if re.match(r"https?://", source):
+        raw = urllib.request.urlopen(urllib.request.Request(source, headers={"User-Agent": "Mozilla/5.0"}), timeout=180).read()
+    else:
+        raw = Path(source).read_bytes()
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "a.pdf"
+        f.write_bytes(raw)
+        text = "\n".join((p.extract_text() or "") for p in PdfReader(f).pages)
+    return text, hashlib.sha256(raw).hexdigest()
+
+
+def register(store, act, source, title=None):
+    text, sha = fetch(source)
+    secs = parse(text)
+    if not secs:
+        sys.exit("no sections found: the PDF may be a scan or use an unusual numbering")
+    guess = next((l.strip() for l in text.splitlines()[:6] if l.strip().upper().startswith("THE ")), act)
+    last = list(secs)[-1]
+    store[act] = {"title": title or store.get(act, {}).get("title") or guess, "source": source, "sha256": sha, "built": date.today().isoformat(), "sections": secs}
+    print(f"{act}: {len(secs)} sections, last is {last}: {secs[last]['text'][:70]!r}")
 
 
 cmd, *a = sys.argv[1:] or ["help"]
-if cmd == "build":
-    build()
-    sys.exit()
-acts = json.loads(DATA.read_text(encoding="utf-8"))
-if cmd == "acts":
-    for k, v in acts.items():
+store = json.loads(DATA.read_text(encoding="utf-8")) if DATA.exists() else {}
+if cmd in ("add", "build"):
+    if cmd == "add" and len(a) >= 2:
+        register(store, a[0].lower(), a[1], a[2] if len(a) > 2 else None)
+    elif cmd == "build":
+        for k in [x.lower() for x in a] or list(store):
+            register(store, k, store[k]["source"])
+    else:
+        sys.exit(__doc__)
+    DATA.parent.mkdir(exist_ok=True)
+    DATA.write_text(json.dumps(store, ensure_ascii=False, indent=0), encoding="utf-8")
+elif cmd == "acts":
+    for k, v in store.items():
         print(k, v["title"], f"{len(v['sections'])} sections", "built", v["built"], v["source"])
-elif cmd == "get" and len(a) == 2 and a[0] in acts:
-    s = acts[a[0]]["sections"].get(a[1].upper())
-    sys.exit(f"{a[0]} has no section {a[1]}") if not s else print(f"{acts[a[0]]['title']}, section {a[1].upper()}. {s['heading']}\n{s['text']}\n(built {acts[a[0]]['built']} from {acts[a[0]]['source']})")
-elif cmd == "find" and len(a) == 2 and a[0] in acts:
-    for k, v in acts[a[0]]["sections"].items():
+elif cmd == "get" and len(a) == 2 and a[0] in store:
+    s = store[a[0]]["sections"].get(a[1].upper())
+    sys.exit(f"{a[0]} has no section {a[1]}") if not s else print(f"{store[a[0]]['title']}, section {a[1].upper()}. {s['heading']}\n{s['text']}\n(built {store[a[0]]['built']} from {store[a[0]]['source']})")
+elif cmd == "find" and len(a) == 2 and a[0] in store:
+    for k, v in store[a[0]]["sections"].items():
         if a[1].lower() in v["text"].lower() or a[1].lower() in v["heading"].lower():
             print(k, v["heading"] or v["text"][:80].replace("\n", " "))
 else:

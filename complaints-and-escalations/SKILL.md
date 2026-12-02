@@ -114,10 +114,10 @@ The skill is not legal advice and the letter must not say so. Say it once in cha
 
 ## Reference files
 
-- `references/law-map.md`: statutes and rules with section numbers, limitation, forum values, BNS/BNSS ingredients and the complainant's own risks, each marked with the date checked.
-- `references/escalation-maps.md`: ladders for telecom and ISP, banking and fintech, e-commerce and products, airlines and travel, government services and utilities, plus the generic fallback and the PG Portal / PMO route.
+- `references/law-map.md`: verified reference sections for laws that recur (not a limit on what may be used), with limitation, forum values, BNS/BNSS ingredients and the complainant's own risks, each marked with the date checked.
+- `references/escalation-maps.md`: worked ladders for sectors met so far (telecom and ISP, banking and fintech, e-commerce, airlines and travel, government and utilities), the generic fallback and the PG Portal / PMO route. Any other complaint is mapped with phase 2; add the result to this file.
 - `references/case-law.md`: how to find, read and cite past judgments and statute text; Indian Kanoon API, open-data buckets, what no longer works.
-- `scripts/sections.py` and `data/acts.json`: instant offline lookup of any section of BNS, BNSS, BSA and the Consumer Protection Act 2019 (`get`, `find`, `acts`, `build`). Use it before citing a section; for any other Act read indiacode.nic.in.
+- `scripts/sections.py` and `data/acts.json`: instant offline lookup of any section of any stored Act (`get`, `find`, `acts`). BNS, BNSS, BSA and the Consumer Protection Act 2019 are stored; register any other Act PDF with `add <act> <url> [title]`, and refresh with `build` after an amendment. Use it before citing a section.
 - `tests/run_tests.py`: checks the section index, the letter builder and the kanoon script; run after `build`.
 - `scripts/kanoon.py`: Indian Kanoon search, document, fragment and metadata calls.
 - `references/stress-test.md`: the cross-examination question bank and the company-defence checklist.

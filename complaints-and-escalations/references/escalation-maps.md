@@ -1,6 +1,6 @@
 # Escalation maps
 
-Starting ladders per sector. Every number here was read from an official source on 2 December 2026 and changes fast: TRAI, RBI and DGCA each revised their rules in 2026. Before quoting a timeline to the user, re-open the source named in the section and confirm it. If the source and this file disagree, the source wins and this file is stale: say so and note the new figure in `case.md`.
+Starting ladders for sectors seen so far. They are shortcuts, not the skill's coverage: a complaint about anything else (insurance, education, real estate, health, a landlord, an employer, a neighbour's builder) is handled with the phase 2 procedure and section 8, and the new ladder is added here once it has been read from its sources. Every number here was read from an official source on 2 December 2026 and changes fast: TRAI, RBI and DGCA each revised their rules in 2026. Before quoting a timeline to the user, re-open the source named in the section and confirm it. If the source and this file disagree, the source wins and this file is stale: say so and note the new figure in `case.md`.
 
 Contents: 1 How the ladder works, 2 Telecom and ISP, 3 Banking, NBFC, fintech, 4 Airlines and travel, 5 E-commerce and products, 6 Government services and utilities, 7 PG Portal and PMO, 8 Generic fallback.
 

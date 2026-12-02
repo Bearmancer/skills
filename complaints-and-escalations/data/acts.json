@@ -4,7 +4,6 @@
 "source": "https://egazette.gov.in/WriteReadData/2023/250883.pdf",
 "sha256": "67c92f7869420685e6cdc29b1bdde19fff91312b10241b3ed3e1163c5399600b",
 "built": "2026-12-02",
-"expected": 358,
 "sections": {
 "1": {
 "heading": "",
@@ -1445,7 +1444,6 @@
 "source": "https://egazette.gov.in/WriteReadData/2023/250884.pdf",
 "sha256": "5e60e2afe30d0fe7eca4f8126301146b76c86a444e690581f81eb564843517fe",
 "built": "2026-12-02",
-"expected": 531,
 "sections": {
 "1": {
 "heading": "",
@@ -3578,7 +3576,6 @@
 "source": "https://egazette.gov.in/WriteReadData/2023/250882.pdf",
 "sha256": "31ee68ea57b5303bf6697b5d8cb2004b9eb9180d7e9cbcbbdbf5bccab7cda5c1",
 "built": "2026-12-02",
-"expected": 170,
 "sections": {
 "1": {
 "heading": "",
@@ -4267,7 +4264,6 @@
 "source": "https://consumeraffairs.gov.in/public/upload/files/CP%20Act%202019_1732700731.pdf",
 "sha256": "0ae7f82ab5b77d50087cd4cd2dd2dbc12755c0bdb31371fdefd042b020d50756",
 "built": "2026-12-02",
-"expected": 107,
 "sections": {
 "1": {
 "heading": "",
