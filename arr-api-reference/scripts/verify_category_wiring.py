@@ -12,7 +12,7 @@ def get_sab_categories():
     return {c["name"] for c in cats if c["name"] != "*"}
 
 
-def get_arr_download_client_categories(app, category_field):
+def download_clients(app):
     import requests
 
     from arr_scripts import arr_base_and_headers
@@ -20,28 +20,24 @@ def get_arr_download_client_categories(app, category_field):
     base, headers = arr_base_and_headers(app)
     resp = requests.get(f"{base}/downloadclient", headers=headers, timeout=10)
     resp.raise_for_status()
-    out = {}
-    for client in resp.json():
-        for field in client["fields"]:
-            if field["name"] == category_field and field.get("value"):
-                out[client["name"]] = field["value"]
-    return out
+    return resp.json()
+
+
+def get_arr_download_client_categories(app, category_field):
+    return {
+        client["name"]: field["value"]
+        for client in download_clients(app)
+        for field in client["fields"]
+        if field["name"] == category_field and field.get("value")
+    }
 
 
 def get_prowlarr_client_categories():
-    import requests
-
-    from arr_scripts import arr_base_and_headers
-
-    base, headers = arr_base_and_headers("Prowlarr")
-    resp = requests.get(f"{base}/downloadclient", headers=headers, timeout=10)
-    resp.raise_for_status()
-    out = {}
-    for client in resp.json():
-        mapped = [c["clientCategory"] for c in client.get("categories", [])]
-        if mapped:
-            out[client["name"]] = mapped
-    return out
+    return {
+        client["name"]: [c["clientCategory"] for c in client.get("categories", [])]
+        for client in download_clients("Prowlarr")
+        if client.get("categories")
+    }
 
 
 def main():
@@ -55,7 +51,7 @@ def main():
     radarr_cats = get_arr_download_client_categories("Radarr", "movieCategory")
     prowlarr_cats = get_prowlarr_client_categories()
 
-    arr_cats = {**sonarr_cats, **radarr_cats}
+    arr_cats = sonarr_cats | radarr_cats
 
     for client_name, category in arr_cats.items():
         if category not in sab_cats:

@@ -1,4 +1,3 @@
-
 import shutil
 import subprocess
 import sys
@@ -116,12 +115,9 @@ def backup_arr_stack():
         for item in qbt_dir.iterdir():
             if item.name == "lockfile":
                 continue
-            if item.is_file():
-                zf.write(item, item.relative_to(qbt_dir))
-            else:
-                for sub in item.rglob("*"):
-                    if sub.is_file():
-                        zf.write(sub, sub.relative_to(qbt_dir))
+            for f in [item] if item.is_file() else item.rglob("*"):
+                if f.is_file():
+                    zf.write(f, f.relative_to(qbt_dir))
 
     return sorted(configs.glob(f"* - {date}.zip"))
 

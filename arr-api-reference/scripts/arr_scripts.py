@@ -1,4 +1,3 @@
-
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -32,8 +31,7 @@ def get_arr_api_key(app):
     secret = secrets_env().get(f"{app.upper()}_API_KEY")
     if secret:
         return secret
-    tree = ET.parse(Path(rf"C:\ProgramData\{app}\config.xml"))
-    api_key = tree.getroot().find("ApiKey")
+    api_key = ET.parse(Path(rf"C:\ProgramData\{app}\config.xml")).getroot().find("ApiKey")
     return api_key.text if api_key is not None and api_key.text is not None else ""
 
 
@@ -101,10 +99,7 @@ def sab_api(**params):
 
 
 def merge_arr_fields(fields):
-    deduped = {}
-    for f in fields:
-        deduped[f["name"]] = f
-    return list(deduped.values())
+    return list({f["name"]: f for f in fields}.values())
 
 
 def set_arr_field_value(fields, name, value):

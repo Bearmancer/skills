@@ -64,16 +64,16 @@ exit "$failed"
 """
 
 
-def fail(message: str) -> None:
+def fail(message):
     print(f"qbt_remote_add: {message}", file=sys.stderr)
     raise SystemExit(1)
 
 
-def expand(path: str) -> Path:
+def expand(path):
     return Path(os.path.expandvars(os.path.expanduser(path)))
 
 
-def resolve_host(alias: str) -> dict:
+def resolve_host(alias):
     """Resolve an alias from ~/.ssh/config the way the ssh CLI would (Includes followed)."""
     cfg = paramiko.SSHConfig()
     cfg_path = Path.home() / ".ssh" / "config"
@@ -95,7 +95,7 @@ def resolve_host(alias: str) -> dict:
     }
 
 
-def key_candidates(spec: dict) -> "list[Path]":
+def key_candidates(spec):
     """identityfile from the config first, then ~/.ssh/id_* (never the .pub halves)."""
     candidates = [path for path in spec["identity"] if path.is_file()]
     for path in sorted((Path.home() / ".ssh").glob("id_*")):
@@ -104,7 +104,7 @@ def key_candidates(spec: dict) -> "list[Path]":
     return candidates
 
 
-def load_key(path: Path):
+def load_key(path):
     """Return a paramiko PKey, or None if this file is not a key we can read."""
     for name in ("Ed25519Key", "RSAKey", "ECDSAKey", "DSSKey"):
         key_class = getattr(paramiko, name, None)
@@ -122,12 +122,12 @@ def load_key(path: Path):
     return None
 
 
-def is_host_key_error(message: str) -> bool:
+def is_host_key_error(message):
     lowered = message.lower()
     return "host key" in lowered or "unknown host key list" in lowered or "mismatch" in lowered
 
 
-def connect(alias: str) -> paramiko.SSHClient:
+def connect(alias):
     spec = resolve_host(alias)
     client = paramiko.SSHClient()
     # RejectPolicy + load_host_keys: strict checking, fail closed, never auto-add.
@@ -186,7 +186,7 @@ def connect(alias: str) -> paramiko.SSHClient:
     )
 
 
-def exec_plain(client: paramiko.SSHClient, command: str) -> None:
+def exec_plain(client, command):
     """Run a quiet setup command; fail with its stderr if it errors."""
     _, stdout, stderr = client.exec_command(command)
     if stdout.channel.recv_exit_status() != 0:
@@ -194,7 +194,7 @@ def exec_plain(client: paramiko.SSHClient, command: str) -> None:
         fail(f"remote {command!r} failed" + (f": {detail}" if detail else ""))
 
 
-def upload(client: paramiko.SSHClient, files: "list[Path]") -> None:
+def upload(client, files):
     """One SFTP session for the whole set — the shell version used one tar stream."""
     exec_plain(
         client,
@@ -210,7 +210,7 @@ def upload(client: paramiko.SSHClient, files: "list[Path]") -> None:
         sftp.close()
 
 
-def add_torrents(client: paramiko.SSHClient, files: "list[Path]", port: int) -> int:
+def add_torrents(client, files, port):
     """Stream the remote's own output through as it arrives, keep its exit code."""
     command = (
         f"bash -s -- {shlex.quote(str(port))} {BATCH_SIZE} "
@@ -232,7 +232,7 @@ def add_torrents(client: paramiko.SSHClient, files: "list[Path]", port: int) -> 
     return status
 
 
-def main(argv: "list[str]") -> int:
+def main(argv):
     if any(arg in ("-h", "--help") for arg in argv):
         print(USAGE)
         return 0
