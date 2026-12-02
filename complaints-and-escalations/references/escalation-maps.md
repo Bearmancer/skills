@@ -19,12 +19,12 @@ Costly sequencing:
 
 ## 2. Telecom and ISP
 
-Instruments: Telecom Consumers Complaint Redressal Regulations 2012 as amended (the 2026 fourth amendment phases oversight, survey and reporting duties in at 60 days and complaint-centre, portal and accessibility duties at 90); QoS of Access and Broadband Regulations 2024 as amended 30 November 2026; Telecom Consumers Protection Regulations 2012 as amended 2026 for tariff; TCCCPR 2018 as amended 2026 for spam. Re-read the commencement note of each amendment before quoting a figure.
+Instruments: Telecom Consumers Complaint Redressal Regulations 2012 as amended; QoS of Access and Broadband Regulations 2024 as amended 30 November 2026; Telecom Consumers Protection Regulations 2012 as amended 2026 for tariff; TCCCPR 2018 as amended 2026 for spam. Re-read the commencement note of each amendment before quoting a figure.
 
 | Tier | Door | Time |
 | --- | --- | --- |
 | 1 | Complaint centre; docket number by SMS or email | Fault repair 3 working days; billing or charging 4 weeks; closure of service 7 working days; deposit refund 45 days from closure with 10% a year interest if late (QoS clauses 7.1.2, 7.1.6, 7.1.7); other complaints 3 days (TCCRR 8) |
-| 2 | Appellate Authority, from the operator's page and TRAI's list | Appeal within 15 days of the complaint timeline expiring, condonation available; decision within 15 days, communicated in 3 (TCCRR 9 and 14) |
+| 2 | Appellate Authority, from the operator's page and TRAI's list | Appeal within the window in TCCRR 9 (re-read it before quoting a figure); decision within 15 days, communicated in 3 (TCCRR 14) |
 | 3 | DoT, CPGRAMS, TRAI consumer feedback, Sanchar Saathi for fraud and spam | Record and reply only; TRAI does not adjudicate individual complaints |
 | 4 | Consumer Commission, or Permanent Lok Adalat for a public utility service | Two years |
 
@@ -54,7 +54,7 @@ Money rules worth citing:
 - Unauthorised electronic transactions, current regime: RBI circular 6 July 2017, carried into the 2025 Directions. Zero customer liability where the bank is at fault or where a third-party breach is reported within 3 working days; capped liability at 4 to 7 working days; the board-approved policy thereafter; shadow reversal within 10 working days; settlement within 90 days.
 - From 1 January 2027 (amendment directions 24 June 2026): covers fraudulent transactions including approvals under coercion; zero liability if reported within 5 calendar days; 45 calendar days to resolve, 60 cross-border; small-value compensation for individuals whose gross loss is up to Rs 50,000 at 85% of the loss or Rs 25,000, whichever is less, once in a lifetime, conditional on reporting to 1930 or cybercrime.gov.in and to the bank within 5 calendar days. Name the regime by transaction date.
 - Failed transactions: automatic reversal plus Rs 100 a day (circular 20 September 2019) — next day for UPI person-to-person, IMPS and card-to-card; 5 days for ATM, POS, e-commerce card and UPI merchant payments. UPI runs through the app's dispute facility and NPCI UPI Help.
-- Credit information: the institution and the credit information company must resolve a correction request within 30 days, then Rs 100 a day (circular 26 October 2023). Data-accuracy grievances under Credit Information Companies Act 2005 section 18 sit outside the Ombudsman scheme: company, Internal Ombudsman, then compensation claim.
+- Credit information: the institution and the credit information company must resolve a correction request within 30 days, then Rs 100 a day (circular 26 October 2023). Data-accuracy grievances under Credit Information Companies Act 2005 sections 19 (accuracy) and 21 (correction) sit outside the Ombudsman scheme: company, Internal Ombudsman, then compensation claim.
 - Insurance: Bima Bharosa, then Insurance Ombudsman after a month of silence or a rejection, within 1 year, award to Rs 30 lakh, excluded where a court or consumer forum holds the same matter.
 - Securities: SEBI SCORES 2.0 (21 days for the entity), then Smart ODR.
 - BCSBI has been dissolved; cite RBI directions instead.

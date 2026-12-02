@@ -57,7 +57,7 @@ Bharatiya Sakshya Adhiniyam 2023, s.63 (old Evidence Act s.65B): read 2 December
 - Defamation (BNS 356): a public post, tag or mass email naming a person or a company with an accusation of crime. Truth for public good is a defence only if provable.
 - Criminal intimidation (BNS 351) and extortion (BNS 308): "pay or I will file an FIR" is the shape of both.
 - False evidence in a judicial proceeding (BNS 229, old IPC 193) and forgery (BNS 336): an invented fact or a forged exhibit in a complaint. Each fact in the letter must have an exhibit.
-- Section 38(10) of the Consumer Protection Act, read 2 December 2026, still says every proceeding before the District Commission is a judicial proceeding "within the meaning of sections 193 and 228 of the Indian Penal Code": quote it as enacted and add the Sanhita equivalents in brackets (BNS 229 and 267).
+- Section 38(10) of the Consumer Protection Act, read 2 December 2026, still says every proceeding before the District Commission is a judicial proceeding "within the meaning of section 193 and 228 of the Indian Penal Code": quote it as enacted and add the Sanhita equivalents in brackets (BNS 229 and 267).
 - No provision on costs for a frivolous complaint was found in the Act text read; do not state one.
 
 ## 7. Old to new code map
