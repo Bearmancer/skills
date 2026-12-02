@@ -32,8 +32,8 @@ from pathlib import Path
 
 ROLES = {"main": 1, "guest": 2, "composer": 4, "conductor": 5, "dj": 6,
          "remixer": 3, "producer": 7, "arranger": 8}
-RELEASE = {"red": {"album": "1", "anthology": "6", "live": "11"},
-           "ops": {"album": "1", "anthology": "6", "live": "11"}}
+RELEASE_TYPES = {"album": "1", "anthology": "6", "live": "11"}
+RELEASE = {"red": RELEASE_TYPES, "ops": RELEASE_TYPES}
 # FLAC / Lossless (16-bit) / CD — the only shape this skill files.
 CODES = {"red": {"formats": ["1"], "bitrates": ["8"], "media": ["0"]},
          "ops": {"formats": ["1"], "bitrates": ["0"], "media": ["0"]}}

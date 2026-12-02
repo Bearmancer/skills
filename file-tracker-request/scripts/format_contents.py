@@ -15,10 +15,6 @@ def work_name(title):
         s = head.strip()
 
 
-def strip_movement(title):
-    return work_name(title)
-
-
 def format_contents(extract, performers):
     lines = ["Contents:"]
     for i, disc in enumerate(extract.get("works", [])):
@@ -32,7 +28,7 @@ def format_contents(extract, performers):
         prev_composer = None
         for w in disc.get("works", []):
             composer = (w.get("composer") or "").strip()
-            work = strip_movement(w.get("work") or "")
+            work = work_name(w.get("work") or "")
             if not work:
                 continue
             key = (composer, work)
