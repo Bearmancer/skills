@@ -92,6 +92,8 @@ Each machine's WebUI address and port are in `stack-state.md`; `qbt_base()` read
 - **Local or tailnet WebUI:** `add_qbt_torrents(paths, base=None, save_path, category)` defaults to `qbt_base()`, dedupes by infohash (`qbt_info_hash`) and returns `(added, skipped, count_after)`.
 - **Remote box (WebUI bound to its own localhost):** `uv run scripts/qbt_remote_add.py <ssh-alias> <dir> <webui-port>` — one SFTP upload session, curl batches of 25, staging removed only when every batch returned 200 (about 8 s for 300 files). The `ssh` CLI it replaced is blocked host-wide.
 - **Other calls:** `GET /api/v2/app/preferences`, `POST /api/v2/app/setPreferences` (form field `json=`), `POST /api/v2/torrents/createCategory` / `editCategory` (`set_qbt_category_dir`).
+- **v5.3 param renames (verified 2026-12-03):** `torrents/add` honors `savepath`, not `save_path` — a wrong name is silently ignored and the torrent lands on the default path. `pause`/`resume` are gone: use `stop`/`start` (`hashes=`). `setSavePath` takes `id=<torrent hash>`. `setFilePriority` does not exist (404); per-file priority is `POST /api/v2/torrents/filePrio` with `hash=<torrent hash>&id=<single file index>&priority=<0-7>` — one call per file, `ids` is rejected ("File IDs must be integers"). `torrents/files` returns `priority` per file; `properties` has no `completion_on_disk_size`.
+- **Selective download:** add with `paused=true`, `GET /torrents/files`, set 7 on wanted / 0 on the rest, `setSavePath`, `start`. Skip-hash-checking of a partly-downloaded unwanted set happens automatically when priority 0 drops the pieces.
 
 ### Working on a remote box with paramiko
 
