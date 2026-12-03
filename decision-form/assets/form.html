@@ -407,9 +407,9 @@
 			tree(
 				branch(
 					hub(`${project.name}: ${counts(issues)}`),
-					[...grouped(issues, "milestone")].map(([milestone, rows]) =>
+					[...grouped(issues, "initiative")].map(([initiative, rows]) =>
 						branch(
-							node(el("b", { textContent: milestone || "No milestone" }), chip(counts(rows)), bar(rows)),
+							node(el("b", { textContent: initiative || "No initiative" }), chip(counts(rows)), bar(rows)),
 							issueTree(rows),
 						)
 					),
@@ -418,16 +418,16 @@
 		);
 	}
 
-	function drawOverview(pane, linear) {
-		const legend = [...grouped(linear.issues, "status")].map(([status, rows]) =>
+	function drawOverview(pane, fibery) {
+		const legend = [...grouped(fibery.issues, "status")].map(([status, rows]) =>
 			el("span", { className: "chip" }, dot(status), ` ${status} ${rows.length}`)
 		);
 		pane.append(
-			el("p", {}, `Linear read ${linear.read}. `, ...legend),
+			el("p", {}, `Fibery read ${fibery.read}. `, ...legend),
 			tree(branch(
-				hub(`Team ${linear.team}: ${counts(linear.issues)}`),
-				linear.projects.map(project => {
-					const issues = linear.issues.filter(i => i.project === project.name);
+				hub(`Workspace ${fibery.workspace}: ${counts(fibery.issues)}`),
+				fibery.projects.map(project => {
+					const issues = fibery.issues.filter(i => i.project === project.name);
 					const head = el(
 						"button",
 						{
@@ -443,17 +443,17 @@
 				}),
 			)),
 		);
-		const loose = linear.issues.filter(i => !i.project);
+		const loose = fibery.issues.filter(i => !i.project);
 		if (loose.length) pane.append(tree(branch(hub("No project"), issueTree(loose))));
 	}
 
-	function drawLabels(pane, linear) {
-		const used = name => linear.issues.filter(i => i.labels?.includes(name)).length;
+	function drawLabels(pane, fibery) {
+		const used = name => fibery.issues.filter(i => i.labels?.includes(name)).length;
 		pane.append(
 			tree(
 				branch(
-					hub(`Labels: ${linear.labels.length}`),
-					[...grouped(linear.labels, "group")].map(([group, rows]) =>
+					hub(`Labels: ${fibery.labels.length}`),
+					[...grouped(fibery.labels, "group")].map(([group, rows]) =>
 						branch(
 							node(el("b", { textContent: group || "No group" })),
 							rows.map(l => branch(node(l.name, chip(`${used(l.name)} issues`)))),
@@ -464,14 +464,14 @@
 		);
 	}
 
-	function drawDocuments(pane, linear) {
+	function drawDocuments(pane, fibery) {
 		pane.append(
 			tree(
 				branch(
-					hub(`Documents: ${linear.documents.length}`),
-					[...grouped(linear.documents, "project")].map(([project, rows]) =>
+					hub(`Documents: ${fibery.documents.length}`),
+					[...grouped(fibery.documents, "project")].map(([project, rows]) =>
 						branch(
-							node(el("b", { textContent: project || `Team ${linear.team}` })),
+							node(el("b", { textContent: project || `Workspace ${fibery.workspace}` })),
 							rows.map(d => branch(node(link(d.title, d.url)))),
 						)
 					),
@@ -514,7 +514,7 @@
 	async function load() {
 		const reply = await fetch("form.json");
 		if (!reply.ok) throw new Error(`${reply.status} ${await reply.text()}`);
-		const { key, form, linear, saved, ...meta } = await reply.json();
+		const { key, form, fibery, saved, ...meta } = await reply.json();
 		({ version, sigs } = meta);
 		draftKey = `decision-form-${key}`;
 		const stash = stored(draftKey);
@@ -531,14 +531,14 @@
 		);
 		document.title = $("title").textContent = form.title;
 		const overview = addTab("Overview");
-		drawOverview(overview, linear);
-		const homes = new Map(linear.projects.map(project => {
+		drawOverview(overview, fibery);
+		const homes = new Map(fibery.projects.map(project => {
 			const pane = addTab(project.name);
-			drawProject(pane, project, linear.issues.filter(i => i.project === project.name));
+			drawProject(pane, project, fibery.issues.filter(i => i.project === project.name));
 			return [project.name, pane];
 		}));
-		drawLabels(addTab("Labels"), linear);
-		drawDocuments(addTab("Documents"), linear);
+		drawLabels(addTab("Labels"), fibery);
+		drawDocuments(addTab("Documents"), fibery);
 		let group = "";
 		form.questions.forEach((q, index) => {
 			const home = homes.get(q.group);

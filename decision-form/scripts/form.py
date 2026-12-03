@@ -47,19 +47,19 @@ def problems(form):
     return found
 
 
-def gaps(linear):
-    found = [f"linear.json: missing {key}" for key in ("team", "read") if blank(linear, key)]
+def gaps(fibery):
+    found = [f"fibery.json: missing {key}" for key in ("workspace", "read") if blank(fibery, key)]
     for section, keys in SHAPE.items():
-        if not isinstance(linear.get(section), list):
-            found.append(f"linear.json: {section} is not a list")
+        if not isinstance(fibery.get(section), list):
+            found.append(f"fibery.json: {section} is not a list")
             continue
-        found += [f"linear.json: {section}[{n}] missing {key}" for n, row in enumerate(linear[section]) for key in keys if blank(row, key)]
+        found += [f"fibery.json: {section}[{n}] missing {key}" for n, row in enumerate(fibery[section]) for key in keys if blank(row, key)]
     if found:
         return found
-    names = {project["name"] for project in linear["projects"]}
+    names = {project["name"] for project in fibery["projects"]}
     if not names:
-        found.append("linear.json: no projects")
-    return found + [f"linear.json: {i['id']} project {i.get('project')!r} not in projects" for i in linear["issues"] if i.get("project") not in names | {None}]
+        found.append("fibery.json: no projects")
+    return found + [f"fibery.json: {i['id']} project {i.get('project')!r} not in projects" for i in fibery["issues"] if i.get("project") not in names | {None}]
 
 
 def checked(path, check):
@@ -76,7 +76,7 @@ def load(folder):
 
 
 def taxonomy(folder):
-    return checked(folder / "linear.json", gaps)
+    return checked(folder / "fibery.json", gaps)
 
 
 def where(folder):
@@ -148,13 +148,13 @@ def read(folder):
 
 
 def serve(folder, port):
-    form, linear, gist = load(folder), taxonomy(folder), gist_id(folder)
+    form, fibery, gist = load(folder), taxonomy(folder), gist_id(folder)
     host = json.loads(run("tailscale", "status", "--json"))["Self"]["DNSName"].rstrip(".")
     origins = {f"127.0.0.1:{port}": f"http://127.0.0.1:{port}", f"{host}:{port}": f"https://{host}:{port}"}
 
     def page():
         answers, version = saved(gist)
-        return {"key": gist, "form": form, "linear": linear, "saved": current(form, answers), "version": version, "sigs": sigs(form)}
+        return {"key": gist, "form": form, "fibery": fibery, "saved": current(form, answers), "version": version, "sigs": sigs(form)}
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, body, kind):

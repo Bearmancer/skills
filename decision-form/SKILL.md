@@ -1,6 +1,6 @@
 ---
 name: decision-form
-description: Clickable web page that collects the user's decisions through granular tick boxes with an inline remedial explanation for every question and every box, the Linear taxonomy (projects, milestones, issues, sub-issues, labels, documents) always drawn as graphical tabs, white and dark mode, no limit on questions or boxes, answers saved to a secret gist and served on the tailnet. All form text is written with the ultracave skill. Use whenever the user asks for a decision form, questionnaire, interactive page, interactive gist, tick boxes or a web page to answer questions, dismisses the question tool and wants to click instead, or when many decisions are waiting on the user, even if they never say "form".
+description: Use when the user asks for a decision form, questionnaire, interactive page or gist, tick boxes, or a web page to answer questions, dismisses the question tool, or many decisions wait on the user. Builds a clickable tick-box page; answers saved to a secret gist.
 ---
 
 # Decision form
@@ -21,37 +21,37 @@ Load `ultracave` skill first. Form text and chat: ultracave only.
 - Run or read proof for each claim a question rests on. No proof: say so in `explain`.
 - Earlier note asked something: answer it first.
 
-## 2. Read Linear into `linear.json`
+## 2. Read Fibery into `fibery.json`
 
-Page always draws Linear taxonomy as tabs: Overview, one tab per project, Labels, Documents. Project tab: tree of milestone, issue, sub-issue, then that project's questions.
+Page always draws Fibery taxonomy as tabs: Overview, one tab per project, Labels, Documents. Project tab: tree of initiative, issue, sub-issue, then that project's questions.
 
-Every new round: agent reads live Linear with its Linear tools (projects, issues, labels, documents; follow `hasNextPage`), writes `linear.json` into form folder. Never reuse old file. Never type rows from memory.
+Every new round: agent reads live Fibery with the Fibery MCP (query `Dev/Project`, `Dev/Issue`, `Dev/Labels`, `Dev/Document`; page with `q/limit`/`q/offset`), writes `fibery.json` into form folder. Never reuse old file. Never type rows from memory.
 
 ```json
 {
-	"team": "Bearmancer",
-	"read": "2026-11-28 21:40 IST",
-	"projects": [{ "name": "skills", "url": "https://linear.app/..." }],
+	"workspace": "lord-lance",
+	"read": "2026-12-03 21:40 IST",
+	"projects": [{ "name": "RCO 125", "url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Project/..." }],
 	"issues": [
 		{
-			"id": "BEA-492",
+			"id": "42",
 			"title": "Self-sufficiency plan",
-			"url": "https://linear.app/...",
-			"project": "skills",
-			"milestone": "Close open lanes",
+			"url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Issue/...",
+			"project": "RCO 125",
+			"initiative": "Music",
 			"parent": null,
-			"status": "backlog",
+			"status": "To Do",
 			"labels": ["Workstream"]
 		}
 	],
 	"labels": [{ "group": "Type", "name": "Workstream" }],
-	"documents": [{ "title": "Failure reference", "url": "https://linear.app/...", "project": null }]
+	"documents": [{ "title": "Failure reference", "url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Document/...", "project": null }]
 }
 ```
 
-- `status`: Linear status type (`backlog`, `unstarted`, `started`, `completed`, `canceled`, `triage`).
-- Every non-archived issue. Script refuses issue whose project is not listed.
-- `project`, `milestone`, `parent`, label `group`: `null` when none.
+- `status`: Fibery workflow state as read live (e.g. `To Do`, `In Progress`, `Done`).
+- Every open issue. Script refuses issue whose project is not listed.
+- `project`, `initiative`, `parent`, label `group`: `null` when none.
 - Page serves file on tailnet. Gist holds answers only.
 
 ## 3. Write `questions.json`
@@ -79,7 +79,7 @@ Put in durable form folder (project or EPIC folder, never temp).
 
 Optional: `group`, `rec`. Rest required.
 
-`group` equal to Linear project name: question sits in that project's tab. Any other `group`, or none: Overview tab.
+`group` equal to Fibery project name: question sits in that project's tab. Any other `group`, or none: Overview tab.
 
 No limit: questions, boxes per question, ticks. Never trim or merge to shorten.
 
@@ -110,7 +110,7 @@ Never pre-tick. `rec` only prints "recommended". Page adds note field per questi
 
 `up` refuses a bad form, creates secret gist once (`gist-id.txt`, bound to that folder: a copy is refused), runs server as scheduled task `decision-form-<port>`, runs `tailscale serve`, prints form link and gist link.
 
-- Edited `questions.json` or `linear.json`: run `up` again.
+- Edited `questions.json` or `fibery.json`: run `up` again.
 - `-Port` default 8765. One form per port.
 - Needs pwsh 7, uv, `gh` logged in, tailscale.
 - Secret gist is unlisted, not private: anyone with link can read it. Keep keys, passwords and personal data out of questions.
@@ -122,7 +122,7 @@ Give user both links. Stop. Wait.
 
 Never press Submit on user's form: it writes answers user never gave.
 
-Test copy: put only `questions.json` plus `linear.json` in temp folder (never copy `gist-id.txt`: refused), `up -Form <temp> -Port 8766`, click, Submit, `read`, `down -Port 8766`, delete that temp gist with `gh gist delete <id> --yes`.
+Test copy: put only `questions.json` plus `fibery.json` in temp folder (never copy `gist-id.txt`: refused), `up -Form <temp> -Port 8766`, click, Submit, `read`, `down -Port 8766`, delete that temp gist with `gh gist delete <id> --yes`.
 
 Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped.
 
