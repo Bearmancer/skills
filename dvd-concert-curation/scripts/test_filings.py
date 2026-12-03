@@ -1,0 +1,96 @@
+"""Check filings.py flags non-music filed in the library, the same programme filed in both
+libraries, folders holding media with no tags.json, tags.json titles filed under another name
+and titles whose file is gone, while skipping source-shaped names; and its exit codes.
+
+Runs with: uv run scripts/test_filings.py
+"""
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from filings import SOURCE_RX, audit, main, nonmusic, titles_of, toks
+
+fails = []
+SIGS = {"symphony.mkv": (2700.0, ("audio:pcm_s16le", "video:mpeg2video")),
+        "talk.mkv": (1354.0, ("audio:pcm_s16le", "video:mpeg2video")),
+        "plain.mkv": (900.0, ("audio:aac", "video:h264")),
+        "mirror.mkv": (1354.0, ("audio:pcm_s16le", "video:mpeg2video"))}
+probe = lambda p: SIGS.get(p.name.lower())
+
+
+def expect(name, cond):
+    if not cond:
+        fails.append(name)
+
+
+def tags(root, folder, body):
+    d = Path(root) / folder
+    d.mkdir(parents=True)
+    (d / "tags.json").write_text(json.dumps(body), encoding="utf-8")
+    return d
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    lib, spo = Path(tmp) / "Concerts", Path(tmp) / "Spoken Word"
+    lib.mkdir(), spo.mkdir()
+
+    f = tags(lib, "Classical/1955 Disc", {"disc": "1955 Disc", "titles": [
+        {"title_file": "symphony.mkv", "chapters": [{"kind": "music", "seconds": 2700}]},
+        {"title_file": "talk.mkv", "chapters": [{"kind": "talk", "seconds": 1354}]}]})
+    (f / "symphony.mkv").touch(), (f / "talk.mkv").touch()
+    (spo / "Daniel Barenboim").mkdir()
+    (spo / "Daniel Barenboim" / "mirror.mkv").touch()
+
+    tags(lib, "Classical/Bare", {"disc": "Bare", "titles": [
+        {"title_file": "gone.mkv", "chapters": [{"kind": "music", "seconds": 100}]},
+        {"title_file": "title 03.mkv", "chapters": [{"kind": "trailer", "seconds": 40}]},
+        {"title_file": "A1_t00.mkv", "chapters": [{"kind": "music", "seconds": 60}]}]})
+    tags(lib, "Classical/Whole Disc", {"disc": "Work Disc (X, 1966)", "titles": [
+        {"title_file": "Work Disc (X, 1966).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
+    j = tags(lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [
+        {"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]},
+        {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]})
+    (j / "placeholder.mkv").touch()
+    (spo / "Paavo Järvi").mkdir()
+    (spo / "Paavo Järvi" / "Paavo interview 1 (2010-2012).mkv").touch()
+    (spo / "Paavo Järvi" / "Mahler's Symphony No. 5 in D major - Paavo Järvi (2011).mkv").touch()
+    (spo / "Paavo Järvi" / "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv").touch()
+    (lib / "Classical/Unrecorded").mkdir(parents=True)
+    (lib / "Classical/Unrecorded" / "plain.mkv").touch()
+
+    filed, dupes, unrecorded, renamed, missing = audit(lib, spo, probe=probe)
+    expect("talk filed", [p.name for p, _ in filed] == ["talk.mkv"])
+    expect("music not filed", all(p.name != "symphony.mkv" for p, _ in filed))
+    expect("cross-root dupe", [(a.name, b.name) for a, b in dupes] == [("talk.mkv", "mirror.mkv")])
+    expect("unrecorded folder", [p.name for p in unrecorded] == ["plain.mkv"])
+    expect("renamed elsewhere", {(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed} == {
+        ("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"),
+        ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv")})
+    expect("gone is missing", {n for _, n, _ in missing} == {"gone.mkv"})
+    reported = {n for _, n, _ in missing} | {n for _, n, _ in renamed}
+    expect("source names skipped", not {"title 03.mkv", "A1_t00.mkv"} & reported)
+    expect("whole-disc source skipped", not any("Work Disc" in n for n in reported))
+    expect("exit 1 on findings", main([str(lib), str(spo)]) != 0)
+
+expect("source rx", all(SOURCE_RX.match(n) for n in ("title 03.mkv", "A1_t00.mkv", "VTS_01_2.mkv", "MAHLER5_t01.mkv")))
+expect("source rx keeps works", not SOURCE_RX.match("Bernard Haitink, Een Dirigentenleven - Bernard Haitink (1992).mkv"))
+expect("list shape", titles_of([{"title": "title 01.mkv", "kind": "music"}]) == [{"title_file": "title 01.mkv", "chapters": [{"title": "title 01.mkv", "kind": "music"}]}])
+expect("majority talk", nonmusic({"chapters": [{"kind": "music", "seconds": 10}, {"kind": "talk", "seconds": 900}]}))
+expect("folded intro stays music", not nonmusic({"chapters": [{"kind": "music", "seconds": 2000}, {"kind": "intro", "seconds": 90}, {"kind": "applause", "seconds": 180}]}))
+expect("programme fallback", nonmusic({"chapters": [], "programme": "Documentary Confidence and Humility, 45:36"}))
+expect("tokens keep accents", toks("Järvi's No. 1 (2010)") == {"järvi", "no", "2010"})
+
+with tempfile.TemporaryDirectory() as tmp:
+    expect("exit 2 on missing root", main([str(Path(tmp) / "nope"), str(Path(tmp) / "also")]) == 2)
+    clean_lib, clean_spo = Path(tmp) / "L", Path(tmp) / "S"
+    d = tags(clean_lib, "Classical/Work", {"disc": "Work", "titles": [
+        {"title_file": "symphony.mkv", "chapters": [{"kind": "music", "seconds": 2700}]}]})
+    (d / "symphony.mkv").touch()
+    (clean_spo / "x").mkdir(parents=True)
+    expect("clean tree exits 0", main([str(clean_lib), str(clean_spo)]) == 0)
+
+print("FAILURES:", fails or "none")
+sys.exit(int(bool(fails)))

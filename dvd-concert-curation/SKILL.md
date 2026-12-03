@@ -1,6 +1,6 @@
 ---
 name: dvd-concert-curation
-description: "Use when processing ripped classical or concert DVD folders into a library that keeps only full works: classify works, movements and extras, merge per-movement rips, cut whole-disc or whole-title rips into one file per work and delete the whole file, name every file and chapter, restyle titles, filenames and folders, and verify merges and cuts before deleting sources. Triggers: DVDs, tags.json, per-work merge, title rip, whole-disc rip, strategy B, default names such as A1_t00 or title_t00, concert video."
+description: "Use when processing ripped classical or concert DVD folders into a library of full works: classify works and extras, merge per-movement rips, cut whole-disc rips per work, name files and chapters, verify before deleting sources. Triggers: tags.json, title rip, A1_t00, concert video."
 ---
 
 # dvd-concert-curation
@@ -100,6 +100,17 @@ metadata record beside every folder.
 - **One writer per folder**, held by the folder lock.
 - **Watch every run to its end.** Starting a background or scheduled run does not finish
   a step. Read its final result and check the files on disk before reporting.
+- **Non-music leaves the library.** A standalone talk, interview, rehearsal film or
+  documentary is filed in the spoken-word library, never beside the works: whole
+  programmes to `<spoken>/Video/<person>/`, disc bonuses to `<spoken>/Extras/<person>/`,
+  interviews to `<spoken>/Interviews/<person>/`, rehearsal films to
+  `<spoken>/Rehearsals/`. Keep the filename; only the folder moves. Record each move as
+  `flags[]` `{key, chapters, detail}` in the disc's `tags.json` with
+  `key: nonMusicRelocated` (or `nonMusicDupesRemoved`, `nonMusicOutputAbsent`), naming the
+  destination path and the proof. Flags are the one hand-written part of `tags.json`; they
+  change its sha256, so a manifest pinned to that folder must be re-planned before a re-cut.
+- **Every media folder is recorded.** A folder holding an MKV carries `tags.json`, in the
+  folder or its parent. Media under a folder with no `tags.json` is a filing gap.
 
 ## Pick the tool by rip shape
 
@@ -185,10 +196,34 @@ pipeline steps or diagnoses a failed gate.
    times by hand.
    _Done when_ it exits 0.
 
-5. **Close out.** Run `closecheck.py` over every kept output and the library-wide
-   `namecheck.py` (Concerts and Spoken Word); _done when_ both exit 0. Record
-   decisions in the owning LEDGER and report per folder. Purge the
+5. **Close out.** Run `closecheck.py` over every kept output, the library-wide
+   `namecheck.py` and `filings.py` (Concerts and Spoken Word); _done when_ all three exit 0.
+   Record decisions in the owning LEDGER and report per folder. Purge the
    work directory only after a search shows it holds no media that exists nowhere else.
+
+## Filing audit
+
+```
+uv run scripts/filings.py [<library> [<spoken>]]
+```
+
+Roots come from `DVD_LIBRARY`/`DVD_SPOKEN`. It reports five gaps, each an exit 1: a
+standalone non-music file filed inside the concert library (its `tags.json` title is
+majority `talk`, or its name is spoken-word shaped with no record); the same programme
+filed in both libraries (equal ffprobe duration and stream signature); a folder holding
+media with no `tags.json`; a `tags.json` title whose file sits in either library under
+another name — a relocation without a flag; and a `tags.json` title whose file exists
+nowhere. Source-shaped names (`title NN.mkv`, `A1_t00.mkv`, `*_tNN`, `VTS_NN_N`),
+`(title rip)` variants and a title named after the folder's own `disc` field (the
+whole-disc file, deleted in the run that split it) are inputs, not outputs, and are
+skipped. Reads only.
+
+Probe with the right tool: `mkvmerge -J` gives duration and segment title but reports
+chapters as `{"num_entries": N}` only, and needs a Windows-style path (a Git-bash
+`/g/...` path fails with `open file error`). Chapter names come from
+`mkvextract chapters`; duration plus stream signature from `ffprobe -show_format
+-show_streams`. `.incomplete` and `_rips` hold raw staged discs, not filings: both are
+skipped.
 
 ## Title restyle (existing library)
 
