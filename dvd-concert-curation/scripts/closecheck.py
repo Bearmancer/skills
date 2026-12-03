@@ -5,6 +5,7 @@ uv run scripts/closecheck.py <path>[=<bytes>] [<path>[=<bytes>] ...]
 Exit 0 = every path exists (and matches its size when given), 1 = any missing or
 different. Reads only. Run before marking a ticket Done and before dispatching on one.
 """
+
 import sys
 from pathlib import Path
 

@@ -16,37 +16,37 @@ There are 15 Vorbis keys: ALBUM, ALBUM ARTIST, TITLE, COMPOSER, CONDUCTOR, ORCHE
 
 Library boxes (partial copies: fewer discs on disk than in MB, and unmatched MB media are skipped):
 
-| Box | Release MBID |
-| --- | --- |
+| Box                                   | Release MBID                         |
+| ------------------------------------- | ------------------------------------ |
 | Karajan - Complete EMI Recordings v.1 | b92d6fd5-c9d9-427d-9c97-02a03a1ea384 |
-| Karajan DG Split | 4a31ba40-a2d1-4491-b7b3-3bc4abaaca3d |
-| Solti Complete Chicago Recordings | 4f4e5b1f-29e0-4407-b95b-67d834820ba9 |
-| Solti in Europe (2023) | 648443f1-5ee6-4f92-b218-53cbd11a6a45 |
-| Solti London (2021) | f01d0418-f03c-4c86-b4af-20fd33dbd920 |
+| Karajan DG Split                      | 4a31ba40-a2d1-4491-b7b3-3bc4abaaca3d |
+| Solti Complete Chicago Recordings     | 4f4e5b1f-29e0-4407-b95b-67d834820ba9 |
+| Solti in Europe (2023)                | 648443f1-5ee6-4f92-b218-53cbd11a6a45 |
+| Solti London (2021)                   | f01d0418-f03c-4c86-b4af-20fd33dbd920 |
 
 ## Steps
 
 1. **Resolve the release.** `toolbox audio tag` takes a release MBID (`--mbid`) or a Discogs release (`--discogs`), never a release-group. Find it through the matrix's release-identification row (`routing.md`).
-   *Done when:* the release's media and track layout matches the files on disk.
+   _Done when:_ the release's media and track layout matches the files on disk.
 2. **Fresh exe.** Compare `git -C C:\Users\Lance\Dev\Toolbox log -1 --format=%ci -- src` with the LastWriteTime of `artifacts\publish\src\App\release\toolbox.exe`. If the source is newer, run `dotnet publish C:\Users\Lance\Dev\Toolbox\src\App -c Release`.
-   *Done when:* the exe is newer than the last `src` commit.
+   _Done when:_ the exe is newer than the last `src` commit.
 3. **Dry run.** Set a UTF-8 console first, because pwsh defaults to cp1252:
    ```powershell
    [Console]::OutputEncoding = [Text.Encoding]::UTF8
    toolbox audio tag "<path>" --mbid <mbid> --dry-run 2>&1 | Tee-Object "$env:TEMP\opencode\dry_<name>.txt"
    ```
-   *Done when:* it exits 0 with a plan.
+   _Done when:_ it exits 0 with a plan.
 4. **Read the plan.** Tally the changes by key, check the LABEL values, check the name fields for non-Latin residue (expect none), and confirm the DATE changes (normally none). Explain any pairing error (a duplicate track number, no matching row) before going on.
-   *Done when:* every anomaly is explained or fixed.
+   _Done when:_ every anomaly is explained or fixed.
 5. **Back up** every FLAC's tags (`uv pip install mutagen` once per machine):
    ```powershell
    uv run <skill dir>/scripts/backup_tags.py "<path>" "$env:TEMP\opencode\backup_<name>.json"
    ```
-   *Done when:* the JSON covers every FLAC.
+   _Done when:_ the JSON covers every FLAC.
 6. **Apply, owner-gated.** Show the plan and get approval, then run the same command without `--dry-run`.
-   *Done when:* it exits 0 and reports a Run ID.
+   _Done when:_ it exits 0 and reports a Run ID.
 7. **Prove it on disk** with mutagen (`FLAC(path).tags`) or `metaflac --export-tags-to=-`, never ffprobe (ffprobe renames Vorbis keys and collapses duplicates). Set-check the whole tree: each field's distinct values match the plan, there is one spelling per person, and the file count equals `fd -e flac`.
-   *Done when:* the tags on disk match the approved plan.
+   _Done when:_ the tags on disk match the approved plan.
 8. **Close out.** Delete the dry-run, write logs and backup once verified, and ask keep-or-delete for anything ambiguous.
 
 ## Traps

@@ -71,10 +71,7 @@ def _chapter_rows(topic_dir):
 
 
 def _chapters(topic_dir):
-    return [
-        {"id": f"ch{n}", "label": f"{n} · {name}", "href": href}
-        for n, name, href in _chapter_rows(topic_dir)
-    ]
+    return [{"id": f"ch{n}", "label": f"{n} · {name}", "href": href} for n, name, href in _chapter_rows(topic_dir)]
 
 
 KINDS = ("narrative", "explainer")
@@ -125,15 +122,16 @@ def write_topic_index(site_root, topic, topic_title=None, kind=None, subject=Non
         head_extra += f'<meta name="subject" content="{footnotes.esc(subject)}">\n'
     head_extra += render.record_meta(record, claims_doc or {"claims": []})
     write_text(topic_dir / "assets" / "course-index.js", _feed_js(_chapters(topic_dir)))
-    rows = "".join(
-        f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{footnotes.esc(href)}">{footnotes.esc(name)}</a></td></tr>'
-        for n, name, href in _chapter_rows(topic_dir)
-    )
+    rows = "".join(f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{footnotes.esc(href)}">{footnotes.esc(name)}</a></td></tr>' for n, name, href in _chapter_rows(topic_dir))
     previous = index.read_text(encoding="utf-8") if index.exists() else ""
     extras = "".join(INDEX_EXTRAS.findall(previous))
     body = f'<h1>{footnotes.esc(title)}</h1>\n<table class="hub-table numbered"><tr><th>#</th><th>Title</th></tr>{rows}</table>{extras}'
     page = render.page_shell(
-        title, body, asset_prefix="../", feed_src="assets/course-index.js", head_extra=head_extra,
+        title,
+        body,
+        asset_prefix="../",
+        feed_src="assets/course-index.js",
+        head_extra=head_extra,
         bar=render.bar_home(topic, "../assets/course-index.js", "../", chapter_base="lessons/"),
     )
     write_text(index, page)
@@ -144,8 +142,13 @@ def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title=None
     path = lesson_path(site_root, lesson)
     topic_title = topic_title or _existing_title(site_root, lesson["topic"]) or _title_case(lesson["topic"])
     page = render.render_lesson(
-        lesson, claims_doc, sources_doc, asset_prefix="../../",
-        topics_feed="../assets/course-index.js", nav=[("Index", "../index.html")], record=record,
+        lesson,
+        claims_doc,
+        sources_doc,
+        asset_prefix="../../",
+        topics_feed="../assets/course-index.js",
+        nav=[("Index", "../index.html")],
+        record=record,
     )
     write_text(path, page)
     write_topic_index(site_root, lesson["topic"], topic_title, kind, subject or lesson.get("subject"), record=record, claims_doc=claims_doc)
@@ -164,8 +167,14 @@ def single_path(site_root, mode, topic):
 def write_single(site_root, lesson, claims_doc, sources_doc, *, record=None):
     path = single_path(site_root, lesson["mode"], lesson["topic"])
     page = render.render_lesson(
-        lesson, claims_doc, sources_doc, asset_prefix="../", topics_feed="../assets/course-index.js",
-        nav=[("Home", "../index.html")], bar=render.bar_answer("../index.html", f"{lesson['mode']}-{lesson['topic']}"), record=record,
+        lesson,
+        claims_doc,
+        sources_doc,
+        asset_prefix="../",
+        topics_feed="../assets/course-index.js",
+        nav=[("Home", "../index.html")],
+        bar=render.bar_answer("../index.html", f"{lesson['mode']}-{lesson['topic']}"),
+        record=record,
     )
     write_text(path, page)
     return path
@@ -189,19 +198,31 @@ def index_rows(site_root):
         if (d / "index.html").exists() and (d / "lessons").is_dir():
             title = _h1(d / "index.html") or _title_case(d.name)
             count = len(_chapters(d))
-            rows.append({
-                "id": d.name, "title": title, "type": "Course",
-                "subject": read_course_subject(d) or "", "count": str(count), "href": f"{d.name}/index.html",
-            })
+            rows.append(
+                {
+                    "id": d.name,
+                    "title": title,
+                    "type": "Course",
+                    "subject": read_course_subject(d) or "",
+                    "count": str(count),
+                    "href": f"{d.name}/index.html",
+                }
+            )
     answers = site_root / "answers"
     if answers.is_dir():
         for kind, prefix in (("Rules", "rules-"), ("Answer", "answer-"), ("Picks", "recommend-"), ("Verdict", "verdict-")):
             for f in sorted(answers.glob(f"{prefix}*.html")):
-                title = _h1(f) or _title_case(f.stem[len(prefix):])
-                rows.append({
-                    "id": f.stem, "title": title, "type": kind,
-                    "subject": read_page_subject(f) or "", "count": "1", "href": f"answers/{f.name}",
-                })
+                title = _h1(f) or _title_case(f.stem[len(prefix) :])
+                rows.append(
+                    {
+                        "id": f.stem,
+                        "title": title,
+                        "type": kind,
+                        "subject": read_page_subject(f) or "",
+                        "count": "1",
+                        "href": f"answers/{f.name}",
+                    }
+                )
     return rows
 
 
@@ -223,14 +244,8 @@ def regenerate_index(site_root):
     sections = []
     for subject in sorted({r["subject"] or "Other" for r in rows}):
         items = sorted((r for r in rows if (r["subject"] or "Other") == subject), key=lambda r: r["title"].casefold())
-        table = "".join(
-            f'<tr><td>{n}</td><td><a href="{footnotes.esc(r["href"])}">{footnotes.esc(r["title"])}</a></td></tr>'
-            for n, r in enumerate(items, 1)
-        )
-        sections.append(
-            f'<h2 class="subject-heading">{footnotes.esc(subject)}</h2>\n'
-            f'<table class="hub-table numbered"><tr><th>#</th><th>Topic</th></tr>{table}</table>'
-        )
+        table = "".join(f'<tr><td>{n}</td><td><a href="{footnotes.esc(r["href"])}">{footnotes.esc(r["title"])}</a></td></tr>' for n, r in enumerate(items, 1))
+        sections.append(f'<h2 class="subject-heading">{footnotes.esc(subject)}</h2>\n<table class="hub-table numbered"><tr><th>#</th><th>Topic</th></tr>{table}</table>')
     body = "<h1>Index</h1>\n" + "\n".join(sections)
     page = render.page_shell("Index", body, asset_prefix="", bar=render.bar_home(None, None, ""), feed_src="assets/course-index.js")
     path = site_root / "index.html"

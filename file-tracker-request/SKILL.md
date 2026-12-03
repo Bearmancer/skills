@@ -87,8 +87,8 @@ Work list → description body: `scripts/format_contents.py --extract extract.js
 block and retrofitting old requests: `references/description.md`.
 
 **Cross-check against the retailer contents listing before posting.** MB composer
-credits contain real errors — on Mehta's *Philharmonic Edition*, *Les préludes* was
-credited to Wagner, the *Manon* aria to Verdi, BWV 1043 to Vivaldi. Fix composer/work/
+credits contain real errors — on Mehta's _Philharmonic Edition_, _Les préludes_ was
+credited to Wagner, the _Manon_ aria to Verdi, BWV 1043 to Vivaldi. Fix composer/work/
 opus typos and add any composer the correction introduces to the artist rows.
 
 ## Procedure
@@ -98,7 +98,7 @@ opus typos and add any composer the correction introduces to the artist rows.
    existing rip, and `torrents.php?cataloguenumber=<cat>` for an exact match. Box
    titles appear under many spellings, so try conductor + label too. A rip already on
    the tracker means there is nothing to request: report the torrent and stop.
-   **The check is cross-site** (owner ruling 2026-11-19): if *either* tracker already
+   **The check is cross-site** (owner ruling 2026-11-19): if _either_ tracker already
    has the album, do not request it on the other one either. For a multi-volume series,
    drop every volume present on either site and request only the remainder — the Inbal
    Exton Bruckner request covers 2/4/7/8 because RED holds 5/6/9, and the Mahler request
@@ -198,7 +198,7 @@ it is the form whose hidden `action` is `vote`, with `#amount_box`, `#unit` and 
   none. A blocked dialog pauses the whole tab, so handle it before the next call.
 - OPS enforces a **minimum vote of 100 MiB**.
 - Verify by reloading: `#total_bounty` and the "Top Contributors" line must show the new
-  total. The "Bounty" label near the vote box is the *entered* amount, not the total —
+  total. The "Bounty" label near the vote box is the _entered_ amount, not the total —
   reading it as the total gives a false "nothing changed".
 
 ## Failure modes

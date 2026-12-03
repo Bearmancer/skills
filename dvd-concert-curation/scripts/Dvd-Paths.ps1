@@ -5,13 +5,13 @@
 # variables - never edit this file to move machines.
 
 $script:DvdDefaults = [ordered]@{
-    DVD_SOURCES    = 'D:\DVDs'
-    DVD_WORK       = (Join-Path $env:TEMP 'opencode/dvd-titles')
+	DVD_SOURCES = 'D:\DVDs'
+	DVD_WORK    = (Join-Path $env:TEMP 'opencode/dvd-titles')
 }
 
 function Get-DvdRoot {
-    param([Parameter(Mandatory)][string]$Name)
-    $v = [Environment]::GetEnvironmentVariable($Name)
-    if ($v) { return $v }
-    return $script:DvdDefaults[$Name]
+	param([Parameter(Mandatory)][string]$Name)
+	$v = [Environment]::GetEnvironmentVariable($Name)
+	if ($v) { return $v }
+	return $script:DvdDefaults[$Name]
 }

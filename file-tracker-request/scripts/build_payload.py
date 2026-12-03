@@ -30,15 +30,13 @@ import sys
 import unicodedata
 from pathlib import Path
 
-ROLES = {"main": 1, "guest": 2, "composer": 4, "conductor": 5, "dj": 6,
-         "remixer": 3, "producer": 7, "arranger": 8}
+ROLES = {"main": 1, "guest": 2, "composer": 4, "conductor": 5, "dj": 6, "remixer": 3, "producer": 7, "arranger": 8}
 RELEASE_TYPES = {"album": "1", "anthology": "6", "live": "11"}
 RELEASE = {"red": RELEASE_TYPES, "ops": RELEASE_TYPES}
 # FLAC / Lossless (16-bit) / CD — the only shape this skill files.
-CODES = {"red": {"formats": ["1"], "bitrates": ["8"], "media": ["0"]},
-         "ops": {"formats": ["1"], "bitrates": ["0"], "media": ["0"]}}
+CODES = {"red": {"formats": ["1"], "bitrates": ["8"], "media": ["0"]}, "ops": {"formats": ["1"], "bitrates": ["0"], "media": ["0"]}}
 TIERS = ((1, 2), (10, 5), (20, 7))  # max discs -> GB; above 20 -> 10 GB
-MIB = 1024 ** 2
+MIB = 1024**2
 TAG_MAX = 200
 CONDUCTOR_COMPOSER_OK = {"Lorin Maazel"}
 CLOSING = """It would be greatly appreciated if the uploaded files contained proper tags defined as:
@@ -72,7 +70,7 @@ def tag_string(tags):
 
 def bounty_bytes(album):
     if "bounty_mb" in album:
-        return int(album["bounty_mb"]) * MIB, f'{album["bounty_mb"]}', "mb"
+        return int(album["bounty_mb"]) * MIB, f"{album['bounty_mb']}", "mb"
     if "bounty_gb" in album:
         gb = album["bounty_gb"]
     else:
@@ -107,7 +105,7 @@ def check(album):
             errs.append(f"unknown role {role!r} for {name}")
     cond = {a.get("name") for a in arts if role_code(a.get("role")) == 5}
     comp = {a.get("name") for a in arts if role_code(a.get("role")) == 4}
-    if (both := (cond & comp) - CONDUCTOR_COMPOSER_OK):
+    if both := (cond & comp) - CONDUCTOR_COMPOSER_OK:
         errs.append(f"conductor also filed as composer: {sorted(both)}")
     if not cond:
         errs.append("no conductor row")
@@ -152,12 +150,7 @@ def payload(album, site):
     bytes_, box, unit = bounty_bytes(album)
     text, tags = tag_string(album.get("tags") or [])
     arts = [{"name": a["name"].strip(), "role": role_code(a["role"])} for a in album["artists"]]
-    return {"site": site, "type": "Music", "artists": arts, "title": album["title"],
-            "recordlabel": album["label"], "cataloguenumber": album["catno"],
-            "year": str(album["year"]), "image": image, "tags": text, "tag_list": tags,
-            "releasetype": RELEASE[site][album.get("release", "album")],
-            **CODES[site], "bounty": {"amount_box": box, "unit": unit, "bytes": bytes_},
-            "description": description(album)}
+    return {"site": site, "type": "Music", "artists": arts, "title": album["title"], "recordlabel": album["label"], "cataloguenumber": album["catno"], "year": str(album["year"]), "image": image, "tags": text, "tag_list": tags, "releasetype": RELEASE[site][album.get("release", "album")], **CODES[site], "bounty": {"amount_box": box, "unit": unit, "bytes": bytes_}, "description": description(album)}
 
 
 def main():
@@ -186,4 +179,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

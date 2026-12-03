@@ -11,14 +11,17 @@ sys.path.insert(0, str(Path(__file__).parent))
 from build_payload import bounty_bytes, check, norm_tag, payload, tag_string  # noqa: E402
 
 GOOD = {
-    "title": "Mahler: Symphony No. 6 in A minor 'Tragic'", "label": "Exton", "catno": "OVCL-00854",
-    "year": 2024, "discs": 2, "image": "https://files.catbox.moe/x.jpg",
-    "artists": [{"name": "Jonathan Nott", "role": "conductor"},
-                {"name": "Tokyo Symphony Orchestra", "role": "main"},
-                {"name": "Gustav Mahler", "role": "composer"}],
+    "title": "Mahler: Symphony No. 6 in A minor 'Tragic'",
+    "label": "Exton",
+    "catno": "OVCL-00854",
+    "year": 2024,
+    "discs": 2,
+    "image": "https://files.catbox.moe/x.jpg",
+    "artists": [{"name": "Jonathan Nott", "role": "conductor"}, {"name": "Tokyo Symphony Orchestra", "role": "main"}, {"name": "Gustav Mahler", "role": "composer"}],
     "tags": ["Jonathan Nott", "exton", "Tokyo Symphony Orchestra", "hybrid-sacd", "austro-german romantic"],
     "contents": "Contents:\n2-disc set\nGustav Mahler — Symphony No. 6",
-    "sources": ["https://tokyosymphony.jp/news/52092/"], "bounty_mb": 200,
+    "sources": ["https://tokyosymphony.jp/news/52092/"],
+    "bounty_mb": 200,
 }
 fails = []
 
@@ -62,9 +65,9 @@ expect("lossless code per site", red["bitrates"] == ["8"] and ops["bitrates"] ==
 expect("roles numeric", [a["role"] for a in red["artists"]] == [5, 1, 4])
 expect("closing block last", red["description"].endswith("shortening box name"))
 expect("download line", "Can be downloaded from: https://tokyosymphony.jp/news/52092/" in red["description"])
-expect("tier 1 disc = 2 GB", bounty_bytes({"discs": 1})[0] == 2 * 1024 ** 3)
-expect("tier 12 discs = 7 GB", bounty_bytes({"discs": 12})[0] == 7 * 1024 ** 3)
-expect("tier 25 discs = 10 GB", bounty_bytes({"discs": 25})[0] == 10 * 1024 ** 3)
+expect("tier 1 disc = 2 GB", bounty_bytes({"discs": 1})[0] == 2 * 1024**3)
+expect("tier 12 discs = 7 GB", bounty_bytes({"discs": 12})[0] == 7 * 1024**3)
+expect("tier 25 discs = 10 GB", bounty_bytes({"discs": 25})[0] == 10 * 1024**3)
 disc = copy.deepcopy(GOOD)
 disc["image"] = "https://i.discogs.com/a.jpg"
 try:
@@ -75,4 +78,3 @@ except SystemExit:
 
 print("FAIL: " + ", ".join(fails) if fails else "all checks pass")
 sys.exit(1 if fails else 0)
-

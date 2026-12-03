@@ -22,14 +22,14 @@ references/design.md   skill-local decision record
 
 ## Where to look
 
-| Task                           | Location                       | Notes                                                         |
-| ------------------------------ | ------------------------------ | ------------------------------------------------------------- |
-| Add or change a search surface | `registry/registry.yaml`       | then regenerate `references/routing.md`                       |
-| Change a role prompt           | `references/roles.md`          | the `Checking roles:` line names fresh-subagent roles |
-| Change a phase or its order    | `scripts/driver.py`, `scripts/phases/` | phases and handlers are registered in `phases/__init__.py` |
-| Page layout                    | `references/layouts.md`, `assets/` | one layout per page                                        |
-| Publish or removal mechanics   | `scripts/publish.py`, `scripts/remove.py`, `scripts/cli.py` | ADR 0030, 0034, 0039; page meta record: `scripts/render.py` |
-| Run the checks                 | `scripts/selfcheck.py`         | `rr selfcheck` (full suite, never `-k`); `.githooks/pre-commit` runs it for `research-rigorously/` changes once per clone: `git config core.hooksPath .githooks` |
+| Task                           | Location                                                    | Notes                                                                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add or change a search surface | `registry/registry.yaml`                                    | then regenerate `references/routing.md`                                                                                                                          |
+| Change a role prompt           | `references/roles.md`                                       | the `Checking roles:` line names fresh-subagent roles                                                                                                            |
+| Change a phase or its order    | `scripts/driver.py`, `scripts/phases/`                      | phases and handlers are registered in `phases/__init__.py`                                                                                                       |
+| Page layout                    | `references/layouts.md`, `assets/`                          | one layout per page                                                                                                                                              |
+| Publish or removal mechanics   | `scripts/publish.py`, `scripts/remove.py`, `scripts/cli.py` | ADR 0030, 0034, 0039; page meta record: `scripts/render.py`                                                                                                      |
+| Run the checks                 | `scripts/selfcheck.py`                                      | `rr selfcheck` (full suite, never `-k`); `.githooks/pre-commit` runs it for `research-rigorously/` changes once per clone: `git config core.hooksPath .githooks` |
 
 ## Conventions
 

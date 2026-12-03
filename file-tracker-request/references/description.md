@@ -60,6 +60,7 @@ and shipped a wrong body once (Levine, RED 386899, corrected 2026-11-19).
 
 Retrofitting requests posted before the rule (owner ruling: "EDIT Red and post comment on
 OPS. When edit not possible use comment"):
+
 - **RED** — `requests.php?action=edit&id=<id>` carries the same `form#request_form`; append
   the block to `#description`, fire `change`, click `#button`. Verified on all ten requests.
 - **OPS** — the request cannot be edited, so post the block as a comment:

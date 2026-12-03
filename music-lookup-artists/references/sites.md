@@ -4,13 +4,13 @@
 
 Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artists/1.0` (never a personal address). Pace at 1 request/s; on 500/502/503 wait and retry with growing delay (up to 8 tries). A busy reply is never read as a result. Never fire MB calls in parallel.
 
-| Need | Endpoint |
-| --- | --- |
-| Search releases | `/release?query=<lucene>&limit=25` |
-| Release, media, credits, labels | `/release/<mbid>?inc=recordings+artist-credits+labels` |
-| Recording dates and venues | `/release/<mbid>?inc=recordings+recording-level-rels+artist-rels+place-rels` |
+| Need                                  | Endpoint                                                                                                                          |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Search releases                       | `/release?query=<lucene>&limit=25`                                                                                                |
+| Release, media, credits, labels       | `/release/<mbid>?inc=recordings+artist-credits+labels`                                                                            |
+| Recording dates and venues            | `/release/<mbid>?inc=recordings+recording-level-rels+artist-rels+place-rels`                                                      |
 | Huge boxes without embedded relations | `/recording?release=<mbid>&inc=artist-rels+place-rels&limit=100&offset=N` (browse; not position-ordered — join by recording MBID) |
-| Cover | `https://coverartarchive.org/release/<mbid>` (404 for many new releases) |
+| Cover                                 | `https://coverartarchive.org/release/<mbid>` (404 for many new releases)                                                          |
 
 - Lucene: `barcode:`, `catno:`, `release:` (title only, no wildcards), `artist:`. A disc titled `Symphony no. 5` is missed by `release:Mahler` — search `artist:"<conductor>" AND release:"<work title>"`. Quote handling varies by fetch tool; when a quoted query gets mangled, send the query string as a file or a request body, not through a shell.
 - JSON shape: `media[].tracks[]`; a track's `title` is omitted when it equals the recording title (106 of 152 tracks on the Végh box) — fall back to `recording.title`. Artist credits are arrays of `{name, artist, joinphrase}`; the credited name is `name` (it can differ from `artist.name`).

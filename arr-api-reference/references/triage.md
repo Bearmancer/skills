@@ -29,7 +29,7 @@ Stale queue entries with `status: downloadClientUnavailable` stay after the clie
 
 Symptoms: Sonarr/Radarr health says "No indexers available with RSS sync enabled", an app has fewer indexers than Prowlarr offers, or the sync log shows `Validation failed`.
 
-1. Read the app's `*.debug.txt` for the ` -- ` lines under `Validation failed` (the plain log omits them):
+1. Read the app's `*.debug.txt` for the `--` lines under `Validation failed` (the plain log omits them):
    - `Unable to connect to indexer ... 429:TooManyRequests ... localhost:<prowlarr-port>/<id>/` is Prowlarr's backoff on indexer `<id>` (`GET /api/v1/indexerstatus`), not the site.
    - `Name: Should be unique` means an app indexer with that name already exists outside Prowlarr's mapping.
 2. Run `POST /api/v1/indexer/test` per Prowlarr indexer to get each site's real answer. Bad keys, 403s and bans need the user's new credentials; disable those indexers rather than retrying.

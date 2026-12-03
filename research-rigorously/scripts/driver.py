@@ -123,9 +123,7 @@ class RunState:
     @classmethod
     def from_file(cls, path):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        return cls(
-            **{k: v for k, v in data.items() if k in inspect.signature(cls).parameters}
-        )
+        return cls(**{k: v for k, v in data.items() if k in inspect.signature(cls).parameters})
 
 
 def now():
@@ -214,9 +212,7 @@ class Driver:
             st.log.append({"phase": phase, "at": self.clock(), "data": result.data})
             if phase == "infer_mode":
                 if result.mode not in PHASES:
-                    self._fail(
-                        phase, f"infer_mode returned unknown mode {result.mode!r}", []
-                    )
+                    self._fail(phase, f"infer_mode returned unknown mode {result.mode!r}", [])
                     break
                 st.mode = result.mode
             phases = self.phases()
@@ -292,13 +288,7 @@ class Driver:
         batched = {a for items in grouped.values() for _, a, _ in items}
         loose = [a for a in asks if a not in batched]
         (self.run_dir / "ASKS.md").write_text(
-            f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n"
-            f"- Progress: {self._progress(asks)}\n\n"
-            "Answer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed "
-            "here: it appears only in its batch file under `## batches`, one fresh subagent per batch file "
-            "that sees only that batch.\n\n"
-            + "".join(f"- {a}\n" for a in loose)
-            + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
+            f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n- Progress: {self._progress(asks)}\n\nAnswer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed here: it appears only in its batch file under `## batches`, one fresh subagent per batch file that sees only that batch.\n\n" + "".join(f"- {a}\n" for a in loose) + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
             encoding="utf-8",
         )
 
@@ -306,10 +296,7 @@ class Driver:
         budget = self.state.context.get("budget") or {}
         agents_dir = Path(asks[0]).parent if asks else None
         ask_count = len(list(agents_dir.glob("*.ask.md"))) if agents_dir else 0
-        return (
-            f"claims {self._claims_count()}/{budget.get('max_claims', 'default')}"
-            f" · asks {ask_count}/{budget.get('max_asks', 'default')}"
-        )
+        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {ask_count}/{budget.get('max_asks', 'default')}"
 
     def _claims_count(self):
         path = self.run_dir / "claims.yaml"
@@ -330,13 +317,7 @@ class Driver:
         st = self.state
         st.status = SUSPENDED
         st.needs_user = f"Key pool {exc.pool} is exhausted during phase {phase}."
-        text = (
-            f"# Run {st.run_id} needs you\n\n"
-            f"- Topic: {st.topic}\n- Phase: {phase}\n- Reason: {st.needs_user}\n"
-            f"- Detail: {exc.detail or '-'}\n\n"
-            "Add keys or wait for the reset window, then resume: re-run the driver on this run directory.\n"
-            "State is saved; settled claims are kept.\n"
-        )
+        text = f"# Run {st.run_id} needs you\n\n- Topic: {st.topic}\n- Phase: {phase}\n- Reason: {st.needs_user}\n- Detail: {exc.detail or '-'}\n\nAdd keys or wait for the reset window, then resume: re-run the driver on this run directory.\nState is saved; settled claims are kept.\n"
         # Resume deletes ASKS.md, so asks raised before the suspension are listed here.
         pending = self._pending_asks()
         if pending:
@@ -351,16 +332,9 @@ class Driver:
             "reason": reason,
             "problems": [str(p) for p in problems],
         }
-        body = (
-            "\n".join(f"- {p}" for p in st.failure["problems"]) or "- (none recorded)"
-        )
+        body = "\n".join(f"- {p}" for p in st.failure["problems"]) or "- (none recorded)"
         (self.run_dir / "REPORT.md").write_text(
-            f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n"
-            + (
-                f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n"
-                if st.context.get("undo_problems") and not st.context.get("reverted")
-                else "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n"
-            ),
+            f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n"),
             encoding="utf-8",
         )
 
@@ -403,8 +377,7 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
             if orig is None:
                 live.append(key)
             elif not orig.done():
-                results[key] = TaskResult(False, attempts=tries[key],
-                    error=f"timeout after {timeout}s (original still running, not re-run)")
+                results[key] = TaskResult(False, attempts=tries[key], error=f"timeout after {timeout}s (original still running, not re-run)")
             elif orig.exception() is None:
                 results[key] = TaskResult(True, orig.result(), attempts=tries[key])
             else:
@@ -423,8 +396,7 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
                 try:
                     results[key] = TaskResult(True, fut.result(), attempts=tries[key])
                 except NeedsAgent as exc:
-                    results[key] = TaskResult(False, error=str(exc),
-                        attempts=tries[key], waiting=exc.asks)
+                    results[key] = TaskResult(False, error=str(exc), attempts=tries[key], waiting=exc.asks)
                 except AskBudgetExhausted:
                     raise
                 except RateLimited:
@@ -438,16 +410,14 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
                     if tries[key] <= retries:
                         queue.append(key)
                     else:
-                        results[key] = TaskResult(False, attempts=tries[key],
-                            error=f"{type(exc).__name__}: {exc}")
+                        results[key] = TaskResult(False, attempts=tries[key], error=f"{type(exc).__name__}: {exc}")
             for fut in pending:
                 key = futures[fut]
                 if tries[key] <= retries:
                     timed_out[key] = fut
                     queue.append(key)
                 else:
-                    results[key] = TaskResult(False, attempts=tries[key],
-                        error=f"timeout after {timeout}s (still running)")
+                    results[key] = TaskResult(False, attempts=tries[key], error=f"timeout after {timeout}s (still running)")
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         if halve:
@@ -486,14 +456,13 @@ def _write_batch(batches_dir, role, batch, batch_lines):
         reply = str(ask).replace(".ask.md", ".reply.md")
         lines.append(f"- ask: {ask}")
         lines.append(f"  reply: {reply}")
-    lines.append(
-        "\nWorker procedure: read each source before answering; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead."
-    )
+    lines.append("\nWorker procedure: read each source before answering; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead.")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     batch_lines.append(str(path))
 
 
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
+
 
 def _gathering_asks(directory):
     return [p for p in directory.glob("*.ask.md") if p.name.startswith(GATHERING_STEPS)]
@@ -537,8 +506,7 @@ class HandRunner:
 
     def run(self, role, prompt, step="", context=None):
         files = [str(f) for f in (context or {}).get("files", ())]
-        digest = hashlib.sha256(
-            "\0".join([role, prompt, *files]).encode("utf-8")).hexdigest()[:10]
+        digest = hashlib.sha256("\0".join([role, prompt, *files]).encode("utf-8")).hexdigest()[:10]
         name = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', step) or 'step'}-{digest}"
         reply = self.dir / f"{name}.reply.md"
         if reply.exists():
@@ -556,8 +524,7 @@ class HandRunner:
                 raise NeedsAgent([twins[0]])
             existing = self._ask_count()
             if self.max_asks is not None and existing >= self.max_asks:
-                pending = [str(p) for p in sorted(_gathering_asks(self.dir))
-                    if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
+                pending = [str(p) for p in sorted(_gathering_asks(self.dir)) if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
                 if pending:
                     # Use the answers already asked for before declaring the budget spent.
                     raise NeedsAgent(pending)
@@ -565,11 +532,7 @@ class HandRunner:
         self.dir.mkdir(parents=True, exist_ok=True)
         attached = "".join(f"- {f}\n" for f in files)
         ask.write_text(
-            f"role: {role}\nstep: {step}\n"
-            f"fresh subagent: {'yes' if role in self.checking else 'no'}\n"
-            f"reply file: {reply}\n"
-            + (f"attached files:\n{attached}" if files else "")
-            + f"\n---\n\n{prompt}\n",
+            f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if role in self.checking else 'no'}\nreply file: {reply}\n" + (f"attached files:\n{attached}" if files else "") + f"\n---\n\n{prompt}\n",
             encoding="utf-8",
         )
         raise NeedsAgent([ask])

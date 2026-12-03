@@ -4,10 +4,7 @@ from .footnotes import Notes, esc, safe_url
 
 FONTS = ("Literata", "Source Serif 4", "Newsreader", "Crimson Pro", "EB Garamond", "Merriweather", "Lora", "Libre Baskerville", "Atkinson Hyperlegible", "Inter", "IBM Plex Sans", "Charter")
 LINK = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
-THEME_INIT = (
-    "<script>try{var t=localStorage.getItem('theme');"
-    "if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
-)
+THEME_INIT = "<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
 STATUS_ORDER = ("true", "untrue", "interpretive", "not-found", "unchecked")
 
 
@@ -53,14 +50,7 @@ def inline(text, terms=None):
 def type_panel():
     fonts = "".join(f"<option{' selected' if f == 'Charter' else ''}>{esc(f)}</option>" for f in FONTS)
     sizes = "".join(f"<option{' selected' if s == 'M' else ''}>{s}</option>" for s in ("S", "M", "L", "XL"))
-    return (
-        '<span class="sep" aria-hidden="true"></span>'
-        '<div class="type-panel"><span class="aa" aria-hidden="true">Aa</span>'
-        f'<select aria-label="Font" data-font-select>{fonts}</select>'
-        f'<select aria-label="Size" data-size-select>{sizes}</select>'
-        '<button type="button" data-theme-toggle aria-label="Colour theme: auto. Activate to change." aria-pressed="false">Theme: auto</button>'
-        "</div>"
-    )
+    return f'<span class="sep" aria-hidden="true"></span><div class="type-panel"><span class="aa" aria-hidden="true">Aa</span><select aria-label="Font" data-font-select>{fonts}</select><select aria-label="Size" data-size-select>{sizes}</select><button type="button" data-theme-toggle aria-label="Colour theme: auto. Activate to change." aria-pressed="false">Theme: auto</button></div>'
 
 
 def _options(entries, base, current, placeholder=None):
@@ -74,29 +64,17 @@ def _options(entries, base, current, placeholder=None):
 def _topic_select(current, feed, base):
     cur = f' data-current="{esc(current)}"' if current else ""
     feed_attr = f' data-feed="{esc(feed)}"' if feed else ""
-    return (
-        '<label class="grp"><span class="lbl">Topic</span>'
-        f'<select aria-label="Topic" data-topic{cur}{feed_attr} data-base="{esc(base)}"></select></label>'
-    )
+    return f'<label class="grp"><span class="lbl">Topic</span><select aria-label="Topic" data-topic{cur}{feed_attr} data-base="{esc(base)}"></select></label>'
 
 
 def bar_chapter(topic, topic_feed, base, current, chapters):
     cur = f' data-current="{esc(current)}"' if current else ""
-    return (
-        '<header class="A-bar"><div class="row">'
-        f"{_topic_select(topic, topic_feed, base)}"
-        f'<select aria-label="Chapter" data-index{cur}>{_options(chapters or [], "", current)}</select>'
-        f"{type_panel()}</div></header>"
-    )
+    return f'<header class="A-bar"><div class="row">{_topic_select(topic, topic_feed, base)}<select aria-label="Chapter" data-index{cur}>{_options(chapters or [], "", current)}</select>{type_panel()}</div></header>'
 
 
 def bar_answer(home_href, current=None):
     base = home_href.rsplit("index.html", 1)[0]
-    return (
-        '<header class="A-bar"><div class="row">'
-        f"{_topic_select(current, None, base)}"
-        f"{type_panel()}</div></header>"
-    )
+    return f'<header class="A-bar"><div class="row">{_topic_select(current, None, base)}{type_panel()}</div></header>'
 
 
 def bar_home(current_topic, feed, base, chapter_base=None):
@@ -106,12 +84,7 @@ def bar_home(current_topic, feed, base, chapter_base=None):
         chapter = '<select aria-label="Chapter" data-index data-placeholder="Select a chapter" data-follows-topic></select>'
     else:
         chapter = f'<select aria-label="Chapter" data-index data-placeholder="Select a chapter" data-base="{esc(chapter_base)}"></select>'
-    return (
-        '<header class="A-bar" data-state="home"><div class="row">'
-        f'<label class="grp"><span class="lbl">Topic</span><select aria-label="Topic" data-topic{cur}{feed_attr} data-base="{esc(base)}" data-placeholder="Select a topic"></select></label>'
-        f'<label class="grp"><span class="lbl">Chapter</span>{chapter}</label>'
-        f"{type_panel()}</div></header>"
-    )
+    return f'<header class="A-bar" data-state="home"><div class="row"><label class="grp"><span class="lbl">Topic</span><select aria-label="Topic" data-topic{cur}{feed_attr} data-base="{esc(base)}" data-placeholder="Select a topic"></select></label><label class="grp"><span class="lbl">Chapter</span>{chapter}</label>{type_panel()}</div></header>'
 
 
 def _anchor_rel(href, label):
@@ -120,14 +93,7 @@ def _anchor_rel(href, label):
 
 def page_shell(title, body, *, asset_prefix, bar, feed_src=None, head_extra=""):
     feed = f'\t\t<script src="{esc(feed_src)}"></script>\n' if feed_src else ""
-    return (
-        '<!DOCTYPE html>\n<html lang="en" data-size="M">\n<head>\n'
-        '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"{head_extra}{THEME_INIT}\n<title>{esc(title)}</title>\n"
-        f'<link rel="stylesheet" href="{esc(asset_prefix)}assets/lesson.css">\n</head>\n<body>\n'
-        f"{bar}\n{body}\n{feed}"
-        f'\t\t<script src="{esc(asset_prefix)}assets/shell.js"></script>\n</body>\n</html>\n'
-    )
+    return f'<!DOCTYPE html>\n<html lang="en" data-size="M">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n{head_extra}{THEME_INIT}\n<title>{esc(title)}</title>\n<link rel="stylesheet" href="{esc(asset_prefix)}assets/lesson.css">\n</head>\n<body>\n{bar}\n{body}\n{feed}\t\t<script src="{esc(asset_prefix)}assets/shell.js"></script>\n</body>\n</html>\n'
 
 
 def _sources(sources_doc):
@@ -140,12 +106,7 @@ def appendix(sources_doc, extra_html=""):
     failed = [s for s in rows if s["status"] == "failed"]
     read_items = "".join(f'<li>{_anchor(s["url"], s["publisher"])} <span class="small">({esc(s["tier"])})</span></li>' for s in read) or "<li>none</li>"
     fail_items = "".join(f"<li>{esc(s['url'])}: {esc(s.get('fail_reason', ''))}</li>" for s in failed) or "<li>none</li>"
-    return (
-        '<section class="appendix" aria-labelledby="appendix-h"><h2 id="appendix-h">Appendix</h2>'
-        f'<h3>Sources read ({len(read)})</h3><ul class="sources-read">{read_items}</ul>'
-        f'<h3>Sources failed to grab ({len(failed)})</h3><ul class="sources-failed">{fail_items}</ul>'
-        f"{extra_html}</section>"
-    )
+    return f'<section class="appendix" aria-labelledby="appendix-h"><h2 id="appendix-h">Appendix</h2><h3>Sources read ({len(read)})</h3><ul class="sources-read">{read_items}</ul><h3>Sources failed to grab ({len(failed)})</h3><ul class="sources-failed">{fail_items}</ul>{extra_html}</section>'
 
 
 class _Ctx:
@@ -192,17 +153,9 @@ class _Ctx:
     def sentence(self, s):
         block = s.get("block", "plain")
         if block == "debate":
-            return (
-                f'<aside class="debate" data-claims="{esc(" ".join(s["claims"]))}">'
-                '<span class="box-title">Debate <span class="pill st-interpretive">interpretive</span></span>'
-                f"<p>{self.span(s)}</p>{self.positions(s)}</aside>"
-            )
+            return f'<aside class="debate" data-claims="{esc(" ".join(s["claims"]))}"><span class="box-title">Debate <span class="pill st-interpretive">interpretive</span></span><p>{self.span(s)}</p>{self.positions(s)}</aside>'
         if block == "errata":
-            return (
-                f'<aside class="errata" data-claims="{esc(" ".join(s["claims"]))}">'
-                '<span class="box-title">Errata <span class="pill st-untrue">untrue</span></span>'
-                f"<p>{self.span(s)}</p>{self.contradicting(s)}</aside>"
-            )
+            return f'<aside class="errata" data-claims="{esc(" ".join(s["claims"]))}"><span class="box-title">Errata <span class="pill st-untrue">untrue</span></span><p>{self.span(s)}</p>{self.contradicting(s)}</aside>'
         return self.span(s)
 
     def para(self, s):
@@ -215,9 +168,7 @@ class _Ctx:
     def errata_box(self, sentences):
         if not sentences:
             return ""
-        items = "".join(
-            f"<li>{self.span(s)}{self.contradicting(s)}</li>" for s in sentences
-        )
+        items = "".join(f"<li>{self.span(s)}{self.contradicting(s)}</li>" for s in sentences)
         return f'<aside class="errata" id="errata"><span class="box-title">Errata <span class="pill st-untrue">untrue</span></span><ul>{items}</ul></aside>'
 
 
@@ -229,10 +180,7 @@ def _cell(ctx, cell, head):
 def _node(ctx, node):
     if "outcome" in node:
         return f'<span class="outcome">{ctx.sentence(node["outcome"])}</span>'
-    branches = "".join(
-        f'<li><span class="branch">{esc(b["label"])}</span>{_node(ctx, b["node"])}</li>'
-        for b in node["branches"]
-    )
+    branches = "".join(f'<li><span class="branch">{esc(b["label"])}</span>{_node(ctx, b["node"])}</li>' for b in node["branches"])
     return f'<span class="q">{esc(node["question"])}</span><ul>{branches}</ul>'
 
 
@@ -276,9 +224,7 @@ def diagram_svg(nodes, edges, title):
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-labelledby="dg-title dg-desc">',
         f'<title id="dg-title">{esc(title)}</title>',
-        '<desc id="dg-desc">'
-        + esc("; ".join(f"{_label(nodes, e['from'])} to {_label(nodes, e['to'])}" + (f" ({e['label']})" if e.get("label") else "") for e in edges))
-        + "</desc>",
+        '<desc id="dg-desc">' + esc("; ".join(f"{_label(nodes, e['from'])} to {_label(nodes, e['to'])}" + (f" ({e['label']})" if e.get("label") else "") for e in edges)) + "</desc>",
         '<defs><marker id="dg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker></defs>',
     ]
     for e in edges:
@@ -360,7 +306,7 @@ def unchecked_claims(claims_doc):
     rows = [c for c in claims_doc.get("claims", []) if c["status"] == "unchecked"]
     if not rows:
         return ""
-    return '<h3>Not checked (ask limit reached)</h3><ul class="claims-unchecked">' + "".join(f'<li>{esc(c["text"])}</li>' for c in rows) + "</ul>"
+    return '<h3>Not checked (ask limit reached)</h3><ul class="claims-unchecked">' + "".join(f"<li>{esc(c['text'])}</li>" for c in rows) + "</ul>"
 
 
 def _glossary_terms(lesson):
@@ -386,14 +332,7 @@ def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, chapters=Non
     errata = ctx.errata_box([{"block": "errata", **s} for s in lesson.get("errata", [])])
     unchecked = unchecked_claims(claims_doc)
     unchecked_section = f'<section class="unchecked-claims">{unchecked}</section>\n' if unchecked else ""
-    body = (
-        f"<h1>{esc(lesson['title'])}</h1>\n"
-        f'<p class="answer">{answer}</p>\n'
-        f'<section class="layout layout-{esc(layout)}">{layout_html}</section>\n'
-        f"{extra}{errata}\n"
-        f"{unchecked_section}"
-        f"{ctx.notes.render()}\n{appendix(sources_doc)}\n{footer}"
-    )
+    body = f'<h1>{esc(lesson["title"])}</h1>\n<p class="answer">{answer}</p>\n<section class="layout layout-{esc(layout)}">{layout_html}</section>\n{extra}{errata}\n{unchecked_section}{ctx.notes.render()}\n{appendix(sources_doc)}\n{footer}'
     the_bar = bar if bar is not None else bar_chapter(lesson["topic"], asset_prefix + "assets/course-index.js", asset_prefix, current, chapters)
     return page_shell(lesson["title"], body, asset_prefix=asset_prefix, bar=the_bar, feed_src=topics_feed, head_extra=head)
 
@@ -414,10 +353,7 @@ def record_meta(record, claims_doc):
         f'<meta name="research-rigorously-answered-by" content="{esc(", ".join(record.get("answered_by") or []))}">',
         f'<meta name="research-rigorously-date" content="{esc(record.get("date") or "")}">',
     ]
-    head += [
-        f'<meta name="research-rigorously-claims-{status}" content="{counts[status]}">'
-        for status in STATUS_ORDER
-    ]
+    head += [f'<meta name="research-rigorously-claims-{status}" content="{counts[status]}">' for status in STATUS_ORDER]
     return "\n".join(head) + "\n"
 
 
@@ -444,30 +380,17 @@ def render_verify(claims_doc, sources_doc, meta, *, asset_prefix, record=None):
     nf = "".join(f'<li>{esc(c["text"])} <span class="small">{esc(", ".join(c.get("anchors", [])))}</span></li>' for c in claims_doc.get("claims", []) if c["status"] == "not-found")
     nf_html = f'<h3>Claims not found</h3><ul class="claims-not-found">{nf}</ul>' if nf else ""
     unchecked_html = unchecked_claims(claims_doc)
-    body = (
-        f"<h1>{esc(meta['title'])}</h1>\n"
-        f'<p class="surtitle">{esc(meta.get("date", ""))} &middot; {esc(meta.get("input_ref", ""))}</p>\n'
-        f"{header}\n{listing}\n{ctx.notes.render()}\n{appendix(sources_doc, nf_html + unchecked_html)}"
-    )
-    return page_shell(meta["title"], body, asset_prefix=asset_prefix, bar=bar_answer(asset_prefix + "index.html"),
-                      feed_src=asset_prefix + "assets/course-index.js",
-                      head_extra='<meta name="robots" content="noindex">\n' + record_meta(record, claims_doc))
+    body = f'<h1>{esc(meta["title"])}</h1>\n<p class="surtitle">{esc(meta.get("date", ""))} &middot; {esc(meta.get("input_ref", ""))}</p>\n{header}\n{listing}\n{ctx.notes.render()}\n{appendix(sources_doc, nf_html + unchecked_html)}'
+    return page_shell(meta["title"], body, asset_prefix=asset_prefix, bar=bar_answer(asset_prefix + "index.html"), feed_src=asset_prefix + "assets/course-index.js", head_extra='<meta name="robots" content="noindex">\n' + record_meta(record, claims_doc))
 
 
 def _card(ctx, c):
     status = c["status"]
     where = f' <span class="loc">{esc(", ".join(c["anchors"]))}</span>' if c.get("anchors") else ""
-    evidence = "".join(
-        f'<p class="ev">{esc(ctx.sources.get(ev["source"], {}).get("publisher", ev["source"]))} <span class="loc">{esc(ev["locator"])}</span> '
-        f'<span class="small">{esc(ev["stance"])}</span> <q>{esc(ev["quote"])}</q>{ctx.notes.cite(ev["source"], ev["locator"])}</p>'
-        for ev in c.get("evidence", [])
-    )
+    evidence = "".join(f'<p class="ev">{esc(ctx.sources.get(ev["source"], {}).get("publisher", ev["source"]))} <span class="loc">{esc(ev["locator"])}</span> <span class="small">{esc(ev["stance"])}</span> <q>{esc(ev["quote"])}</q>{ctx.notes.cite(ev["source"], ev["locator"])}</p>' for ev in c.get("evidence", []))
     positions = ""
     for p in c.get("positions", []):
         holders = f'<p class="holders">Held by: {esc(", ".join(p["holders"]))}</p>' if p.get("holders") else ""
         srcs = ctx.notes.cite_all([(sid, "") for sid in p["sources"]])
         positions += f'<div class="position"><p>{inline(p["text"])}</p>{holders}<p class="srcs">Sources:{srcs}</p></div>'
-    return (
-        f'<li class="card" id="{esc(c["id"])}"><div class="claim-head"><span class="pill st-{esc(status)}">{esc(status)}</span>{where}</div>'
-        f'<p class="claim-text">{esc(c["text"])}</p>{evidence}{positions}</li>'
-    )
+    return f'<li class="card" id="{esc(c["id"])}"><div class="claim-head"><span class="pill st-{esc(status)}">{esc(status)}</span>{where}</div><p class="claim-text">{esc(c["text"])}</p>{evidence}{positions}</li>'

@@ -42,9 +42,10 @@ I have had no working connection for 11 of the last 30 days. I ask for a rebate 
 1. On 3 November 2026 the connection failed. I reported it on the same day by the customer care number and received docket 55012873 (exhibit 1).
 2. The fault was not repaired by 6 November 2026, the third working day (exhibit 2, the engineer's visit message of 5 November).
 3. On 9 November 2026 I wrote to the complaint centre again (exhibit 3).
-(and so on, each fact dated and with its exhibit)
+   (and so on, each fact dated and with its exhibit)
 
 Grounds
+
 1. Clause 4.2 of the Customer Agreement, accepted by me on 12 August 2026, promises repair within 72 hours (exhibit 8).
 2. Clause 7.1.2 of the Standards of Quality of Service of Access and Broadband Service Regulations 2024 requires repair of a fault within 3 working days.
 
@@ -55,6 +56,7 @@ Meera Iyer
 9812345670, meera.iyer@example.in
 
 Enclosures
+
 1. Docket message of 3 November 2026 ...
 
 ## 3. Writing rules

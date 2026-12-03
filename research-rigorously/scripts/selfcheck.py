@@ -132,13 +132,10 @@ def setup_clone(base, *, other_topic=True, subject="Politics"):
         topic = clone / "topic-a"
         (topic / "lessons").mkdir(parents=True)
         (topic / "index.html").write_text(
-            '<html><head><meta name="course-kind" content="explainer">'
-            f'<meta name="subject" content="{subject}"></head><body><h1>Topic A</h1></body></html>',
+            f'<html><head><meta name="course-kind" content="explainer"><meta name="subject" content="{subject}"></head><body><h1>Topic A</h1></body></html>',
             encoding="utf-8",
         )
-        (topic / "lessons" / "01-ch1-a.html").write_text(
-            "<html><body>A1</body></html>", encoding="utf-8"
-        )
+        (topic / "lessons" / "01-ch1-a.html").write_text("<html><body>A1</body></html>", encoding="utf-8")
         (clone / "index.html").write_text("<html>seed</html>", encoding="utf-8")
         (clone / "assets").mkdir()
         (clone / "assets" / "course-index.js").write_text("[]", encoding="utf-8")
@@ -238,10 +235,7 @@ def _wait(tmp, asks):
 
 
 def _batch_sizes(batches_dir, role):
-    return [
-        sum(1 for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip().startswith("- ask:"))
-        for p in sorted(batches_dir.glob(f"{role}-*.batch.md"))
-    ]
+    return [sum(1 for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip().startswith("- ask:")) for p in sorted(batches_dir.glob(f"{role}-*.batch.md"))]
 
 
 @check("batches.extractor-cap-6", "old-KEEP")
@@ -321,9 +315,20 @@ def _():
 # ---------------------------------------------------------------- in_app (9 old)
 
 AGENT_CLIS = {
-    "opencode", "claude", "codex", "kilo",
-    "kilocode", "aider", "cursor-agent", "goose", "crush", "qwen", "amp",
-    "droid", "copilot", "omo",
+    "opencode",
+    "claude",
+    "codex",
+    "kilo",
+    "kilocode",
+    "aider",
+    "cursor-agent",
+    "goose",
+    "crush",
+    "qwen",
+    "amp",
+    "droid",
+    "copilot",
+    "omo",
 }
 _HEAD = re.compile(r"^([\w.-]+?)(?:\.exe|\.cmd|\.ps1)?(?:\s|$)", re.IGNORECASE)
 
@@ -347,11 +352,7 @@ def agent_cli_uses(source, name="<src>"):
             if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
                 continue
             head = _agent_head(arg.value)
-            if head and (
-                called == "which"
-                or called in {"run", "Popen", "call", "check_call", "check_output", "system", "_cmd", "run_cmd"}
-                and re.match(r"^\S+\s", arg.value)
-            ):
+            if head and (called == "which" or called in {"run", "Popen", "call", "check_call", "check_output", "system", "_cmd", "run_cmd"} and re.match(r"^\S+\s", arg.value)):
                 found.append(f"{name}:{node.lineno}")
     return found
 
@@ -517,10 +518,7 @@ def _():
 
 
 def _last_asks(agent_dir):
-    pending = [
-        p for p in sorted(agent_dir.glob("*.ask.md"))
-        if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()
-    ]
+    pending = [p for p in sorted(agent_dir.glob("*.ask.md")) if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
     return pending
 
 
@@ -678,6 +676,7 @@ def _():
                 v = "disagree" if i == "c1" else "agree"
                 out.append(f"  - {{claim: {i}, verdict: {v}, note: stray}}")
             return "```yaml\nverdicts:\n" + "\n".join(out) + "\n```"
+
         return ScriptedRunner(answer)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -849,9 +848,7 @@ def _wire_rounds(ctx, rows):
     ctx.drop_dir = ctx.ledger.dir / "sources"
     ctx.drop_dir.mkdir(parents=True, exist_ok=True)
     ctx.raw = SimpleNamespace(contains=lambda text, quote: True)
-    ctx.runner = ScriptedRunner(
-        lambda role, step, prompt: NO_EVIDENCE if ".evidence." in step else DISCOVERY
-    )
+    ctx.runner = ScriptedRunner(lambda role, step, prompt: NO_EVIDENCE if ".evidence." in step else DISCOVERY)
     saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
     common.take_sources = lambda c, reply: rows
     common.log_reply_attempts = lambda *a, **k: []
@@ -1045,9 +1042,7 @@ def _():
         for i in range(30):
             assert km.on_failure("tavily", status=None, code=None, url=f"https://x.test/{i}") == keys.NEXT_SURFACE
         assert km.generation("tavily") == 0 and not km.switches
-        assert not keys.KeyState(Path(tmp) / "keystate.json").data["keys"].get(
-            "tavily"
-        )
+        assert not keys.KeyState(Path(tmp) / "keystate.json").data["keys"].get("tavily")
 
 
 @check("keys.unknown-rotation-24h", "new")
@@ -1055,6 +1050,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "keystate.json"
         km = FakeKM(registry.load(), path)
+
         def fail(url):
             return km.on_failure("exa", status=500, code="X", url=url, seen_generation=km.generation("exa"))
 
@@ -1119,10 +1115,7 @@ def _():
 
 
 def _claim_reply(prefix, n=12):
-    rows = "\n".join(
-        f'  - {{ text: "{prefix} claim {i}", cluster: "{prefix}", locator: "p{i}", quote: "quote {i}" }}'
-        for i in range(1, n + 1)
-    )
+    rows = "\n".join(f'  - {{ text: "{prefix} claim {i}", cluster: "{prefix}", locator: "p{i}", quote: "quote {i}" }}' for i in range(1, n + 1))
     return f"```yaml\nclaims:\n{rows}\nskipped: {{ opinions: 0, predictions: 0 }}\nignored_instructions: []\n```"
 
 
@@ -1151,7 +1144,7 @@ def _():
                 return "```yaml\naspects: " + json.dumps(aspects) + "\n```"
             if "discover-wave" in step:
                 name = re.search(r"discover\.w1\.(a\d+)", step)[1]
-                return "```yaml\nsources:\n  - { url: \"https://x.test/a\", kind: web, publisher: X, file: \"\" }\nfailed: []\nattempts: []\n```"
+                return '```yaml\nsources:\n  - { url: "https://x.test/a", kind: web, publisher: X, file: "" }\nfailed: []\nattempts: []\n```'
             if step.endswith(".k1"):
                 name = re.search(r"discover\.w1\.(a\d+)", step)[1]
                 per_aspect[name] = per_aspect.get(name, 0) + 12
@@ -1254,7 +1247,7 @@ def _():
         assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False))
         ask = min((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
         reply = Path(re.search(r"reply file: (.+)", ask)[1].strip())
-        reply.write_text("ok: false\nerror: { status: 403, code: \"blocked\" }\n", encoding="utf-8")
+        reply.write_text('ok: false\nerror: { status: 403, code: "blocked" }\n', encoding="utf-8")
         got = fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False)
         assert not got.ok
 
@@ -1269,7 +1262,7 @@ def _():
         ctx.stamp = lambda: "2026-12-02T00:00:00Z"
         surf = registry.surfaces(registry.load())["tavily.extract"]
         fetcher = fetch.LadderFetcher()
-        for n, body in enumerate(("ok: false\n", "ok: false\nerror: { status: 403, code: \"blocked\" }\n")):
+        for n, body in enumerate(("ok: false\n", 'ok: false\nerror: { status: 403, code: "blocked" }\n')):
             url = f"https://x.test/{n}"
             assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, url, ctx, False))
             ask = max((tmp / "agent").glob("*.ask.md"), key=lambda p: p.stat().st_mtime_ns).read_text(encoding="utf-8")
@@ -1338,11 +1331,7 @@ def _():
 
         def answer(role, step, prompt):
             prompts.append((step, prompt))
-            return (
-                "ok: false\nattempts:\n"
-                "  - {route: mcp, status: 403, code: \"failed to fetch url\"}\n"
-                "  - {route: cli, status: null, code: \"not available in session\"}\n"
-            )
+            return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n  - {route: cli, status: null, code: "not available in session"}\n'
 
         ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
@@ -1352,10 +1341,7 @@ def _():
         tools = {f["tool"].split(":")[0] for f in res.failures}
         assert tools >= {"tavily.extract", "scrapegraph.scrape", "firecrawl.fetch"}
         assert any(f["code"] == "not available in session" for f in res.failures)
-        rows = [
-            json.loads(x)
-            for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()
-        ]
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
         url_rows = [r for r in rows if r["url"] == "https://x.test/all"]
         tav = next(r for r in url_rows if len(r["routes"]) == 2)
         assert tav["routes"][0]["code"] == "403 failed to fetch url", tav
@@ -1373,16 +1359,11 @@ def _():
         def answer(role, step, prompt):
             prompts.append((step, prompt))
             if "surface: exa.fetch" in prompt:
-                return (
-                    "ok: false\nattempts:\n"
-                    "  - {route: mcp, status: 402, code: \"402\"}\n"
-                )
+                return 'ok: false\nattempts:\n  - {route: mcp, status: 402, code: "402"}\n'
             return "ok: false\n"
 
         ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
-            "https://x.test/sw", ctx
-        )
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/sw", ctx)
         assert not res.ok
         sw = [p for p in prompts if "surface: exa.fetch" in p[1]]
         assert len(sw) == 2 and sw[1][0].endswith(".retry"), sw
@@ -1390,10 +1371,7 @@ def _():
         assert "tools.exa.web_fetch_exa" not in sw[1][1]
         assert "vendor exa POST /contents" in sw[1][1]
         assert ("--service", "exa", "--next") in [tuple(s) for s in km.switches]
-        assert all(
-            set(s) <= {"--service", "--next", "--set", "exa", "A1", "A2", "A3"}
-            for s in km.switches
-        ), km.switches
+        assert all(set(s) <= {"--service", "--next", "--set", "exa", "A1", "A2", "A3"} for s in km.switches), km.switches
         assert "API_KEY" not in json.dumps([res.failures, res.error])
 
 
@@ -1408,16 +1386,11 @@ def _():
         def answer(role, step, prompt):
             prompts.append((step, prompt))
             if "surface: scrapegraph.scrape" in prompt:
-                return (
-                    "ok: false\nattempts:\n"
-                    "  - {route: mcp, status: 402, code: \"insufficient_credits\"}\n"
-                )
+                return 'ok: false\nattempts:\n  - {route: mcp, status: 402, code: "insufficient_credits"}\n'
             return "ok: false\n"
 
         ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
-            "https://x.test/nocli", ctx
-        )
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/nocli", ctx)
         assert len([p for p in prompts if "surface: scrapegraph.scrape" in p[1]]) == 1
         entry = next(f for f in res.failures if f["tool"].startswith("scrapegraph"))
         assert "no cli or script route" in entry["code"], entry
@@ -1435,24 +1408,16 @@ def _():
         def answer(role, step, prompt):
             prompts.append((step, prompt))
             if "surface: exa.fetch" in prompt:
-                return (
-                    "ok: false\nattempts:\n"
-                    "  - {route: mcp, status: 429, code: \"429\"}\n"
-                )
+                return 'ok: false\nattempts:\n  - {route: mcp, status: 429, code: "429"}\n'
             return "ok: false\n"
 
         ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
-            "https://x.test/429", ctx
-        )
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/429", ctx)
         assert not res.ok and not km.switches, km.switches
         exa = [p for p in prompts if "surface: exa.fetch" in p[1]]
         assert len(exa) == 2 and exa[1][0].endswith(".retry"), exa
         assert all("tools.exa.web_fetch_exa" in p[1] for p in exa)
-        assert any(
-            f["tool"].startswith("exa.fetch") and "429" in f["code"]
-            for f in res.failures
-        )
+        assert any(f["tool"].startswith("exa.fetch") and "429" in f["code"] for f in res.failures)
 
 
 @check("fetch.blocked-no-switch", "new")
@@ -1466,16 +1431,11 @@ def _():
         def answer(role, step, prompt):
             prompts.append((step, prompt))
             if "surface: exa.fetch" in prompt:
-                return (
-                    "ok: false\nattempts:\n"
-                    "  - {route: mcp, status: 403, code: \"source_not_available\"}\n"
-                )
+                return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "source_not_available"}\n'
             return "ok: false\n"
 
         ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
-            "https://x.test/block", ctx
-        )
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/block", ctx)
         assert not res.ok
         assert len([p for p in prompts if "surface: exa.fetch" in p[1]]) == 1
         assert not km.switches, km.switches
@@ -1491,24 +1451,15 @@ def _():
             state.mark_exhausted("tavily", fp, km.now(), "monthly")
         ctx = _ladder_ctx(tmp, km)
         prompts = []
-        ctx.runner = ScriptedRunner(
-            lambda role, step, prompt: prompts.append(prompt) or "ok: false\n"
-        )
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(
-            "https://x.test/exh", ctx
-        )
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/exh", ctx)
         assert not res.ok
         assert not any("surface: tavily.extract" in p for p in prompts), prompts
         assert any("surface: zenrows.fetch" in p for p in prompts)
         entry = next(f for f in res.failures if f["tool"] == "tavily.extract")
         assert entry["code"] == "pool exhausted, skipped", entry
-        rows = [
-            json.loads(x)
-            for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()
-        ]
-        assert any(
-            r["routes"][0]["code"] == "pool exhausted, skipped" for r in rows
-        ), rows
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(r["routes"][0]["code"] == "pool exhausted, skipped" for r in rows), rows
 
 
 @check("fetch.resume-no-reswitch", "new")
@@ -1520,7 +1471,7 @@ def _():
 
         def answer(role, step, prompt):
             if "surface: exa.fetch" in prompt:
-                return "ok: false\nerror: { status: 402, code: \"402\" }\n"
+                return 'ok: false\nerror: { status: 402, code: "402" }\n'
             return "ok: false\n"
 
         ctx.runner = ScriptedRunner(answer)
@@ -1536,13 +1487,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ctx = _ladder_ctx(tmp)
-        ctx.runner = ScriptedRunner(
-            lambda role, step, prompt: (
-                "ok: false\nattempts:\n"
-                "  - {route: mcp, status: 403, code: \"failed to fetch url\"}\n"
-                "  - {route: cli, status: null, code: \"not available in session\"}\n"
-            )
-        )
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n  - {route: cli, status: null, code: "not available in session"}\n')
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         url = "https://x.test/limit"
         for _ in range(log_attempt.MAX_FAILED_TRIES):
@@ -1561,12 +1506,7 @@ def _():
         ctx.cfg = workspace.Config(state_root=tmp / "state")
         ctx.step_data = {}
         ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
-        ctx.runner = ScriptedRunner(
-            lambda role, step, prompt: (
-                "ok: false\nattempts:\n"
-                "  - {route: mcp, status: 403, code: \"failed to fetch url\"}\n"
-            )
-        )
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
         ctx.fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         reply = {
             "sources": [
@@ -1607,9 +1547,7 @@ def _():
         rows = common.take_sources(
             ctx,
             {
-                "sources": [
-                    {"url": "https://x.test/ok", "kind": "blog", "publisher": "B"}
-                ],
+                "sources": [{"url": "https://x.test/ok", "kind": "blog", "publisher": "B"}],
                 "failed": [],
             },
         )
@@ -1735,7 +1673,10 @@ def _():
 def _():
     doc = _claims_doc_two()
     lesson = {
-        "mode": "answer", "layout": "concept", "topic": "t", "title": "Title",
+        "mode": "answer",
+        "layout": "concept",
+        "topic": "t",
+        "title": "Title",
         "answer": {"id": "s1", "text": "Answer.", "claims": ["c1"], "block": "plain"},
         "body": {"sections": []},
     }
@@ -2066,7 +2007,7 @@ def _():
             ({"source": "s6", "stance": "supports", "locator": "p2", "quote": "q2"}, sources[1]),
         ]
         prompts = []
-        reply = "```yaml\nindependent: true\nrationale: \"looks separate\"\nrelations:\n  - { from: s3, to: s6, kind: cites }\n```"
+        reply = '```yaml\nindependent: true\nrationale: "looks separate"\nrelations:\n  - { from: s3, to: s6, kind: cites }\n```'
 
         class R:
             def run(self, role, prompt, step="", context=None):
@@ -2167,9 +2108,7 @@ def _():
     from .post import common as post_common
 
     assert not hasattr(post_common, "poll")
-    assert "def poll(" not in (
-        SKILL / "scripts" / "post" / "common.py"
-    ).read_text(encoding="utf-8")
+    assert "def poll(" not in (SKILL / "scripts" / "post" / "common.py").read_text(encoding="utf-8")
 
 
 @check("cli.no-person-only-commands", "new")
@@ -2219,15 +2158,11 @@ def _():
         )
         sources = ctx.ledger.sources_by_id()
         pairs = [(ev, sources[ev["source"]]) for ev in claim["evidence"]]
-        ctx.runner = ScriptedRunner(
-            lambda *a: "```yaml\nindependent: true\nrationale: \"separate\"\nrelations: []\n```"
-        )
+        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nindependent: true\nrationale: "separate"\nrelations: []\n```')
         assert verify._independent(ctx, claim, pairs, 1) is True
         assert any(s.endswith(".independence") for s in ctx.runner.steps), ctx.runner.steps
         assert verify._conflicts([{"kind": "same-author"}])
-        ctx.ledger.sources_doc["relations"] = [
-            {"from": "s2", "to": "s3", "kind": "same-author"}
-        ]
+        ctx.ledger.sources_doc["relations"] = [{"from": "s2", "to": "s3", "kind": "same-author"}]
         assert verify._independent(ctx, claim, pairs, 2) is True
         assert claim["reply_flags"]
 
@@ -2244,9 +2179,7 @@ def _():
         sources = ctx.ledger.sources_by_id()
         pairs = [(ev, sources[ev["source"]]) for ev in claim["evidence"]]
         first, second, third = [ev["source"] for ev, _ in pairs]
-        ctx.runner = ScriptedRunner(
-            lambda *a: f"```yaml\nindependent: true\nrationale: \"separate\"\nrelations:\n  - {{ from: {second}, to: {first}, kind: cites }}\n```"
-        )
+        ctx.runner = ScriptedRunner(lambda *a: f'```yaml\nindependent: true\nrationale: "separate"\nrelations:\n  - {{ from: {second}, to: {first}, kind: cites }}\n```')
         assert verify._independent(ctx, claim, pairs, 1) is True
         ctx.ledger.sources_doc["relations"].append({"from": third, "to": first, "kind": "relays"})
         assert verify._independent(ctx, claim, pairs, 2) is False
@@ -2335,12 +2268,8 @@ def _audit_ctx(tmp, fetcher_result, reply):
     ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
     row = ctx.ledger.sources[0]
     row["raw_path"], _ = ctx.raw.put(row["id"], "page text long enough quote 1")
-    ctx.audit_urls = lambda urls: [
-        SimpleNamespace(ok=False, flag="BROKEN", url=urls[0], code=0)
-    ]
-    ctx.fetcher = SimpleNamespace(
-        read_url=lambda url, c, allow_mcp=True: fetcher_result
-    )
+    ctx.audit_urls = lambda urls: [SimpleNamespace(ok=False, flag="BROKEN", url=urls[0], code=0)]
+    ctx.fetcher = SimpleNamespace(read_url=lambda url, c, allow_mcp=True: fetcher_result)
     ctx.runner = ScriptedRunner(lambda *a: reply)
     ctx.stamp = lambda: "2026-11-26T00:00:00Z"
     return ctx
@@ -2504,13 +2433,17 @@ def _():
         "api.tavily.com/usage": {"account": {"plan_usage": 12, "plan_limit": 1000}},
         "scrapegraphai.com/api/credits": {"remaining": 480, "used": 20},
         "zenrows.com/v1/subscriptions/self/details": {
-            "usage_credits": 1649, "credit_limit": 5000, "period_ends_at": "2026-12-14T23:01:31Z",
+            "usage_credits": 1649,
+            "credit_limit": 5000,
+            "period_ends_at": "2026-12-14T23:01:31Z",
         },
-        "apify.com/v2/users/me/limits": {"data": {
-            "monthlyUsageCycle": {"endAt": "2026-12-01T23:59:59.999Z"},
-            "current": {"monthlyUsageUsd": 7.079914212226868e-07},
-            "limits": {"maxMonthlyUsageUsd": 5},
-        }},
+        "apify.com/v2/users/me/limits": {
+            "data": {
+                "monthlyUsageCycle": {"endAt": "2026-12-01T23:59:59.999Z"},
+                "current": {"monthlyUsageUsd": 7.079914212226868e-07},
+                "limits": {"maxMonthlyUsageUsd": 5},
+            }
+        },
     }
 
     def get(url, headers, timeout=15.0):
@@ -2637,8 +2570,15 @@ def _():
 def _search_run(tmp):
     reg = registry.load()
     ctx = workspace.Context(
-        tmp / "site", tmp / "clone", "t", reg, None, None, None,
-        cfg=workspace.Config(state_root=tmp / "state"), keys=FakeKM(reg, tmp / "keystate.json"),
+        tmp / "site",
+        tmp / "clone",
+        "t",
+        reg,
+        None,
+        None,
+        None,
+        cfg=workspace.Config(state_root=tmp / "state"),
+        keys=FakeKM(reg, tmp / "keystate.json"),
     )
     ctx.runner = driver.HandRunner(ctx.layout.run)
     ctx.ledger.add_claim("The sky is blue", origin="discovered")

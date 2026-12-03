@@ -74,11 +74,7 @@ def step_prompt(key):
         prompt = _steps()[key]
     except KeyError:
         raise AgentReplyError(f"no step prompt {key!r} in roles.md") from None
-    return (
-        f"{prompt}\nReader profile: {_reader_profile()}"
-        if key in AUTHOR_STEPS
-        else prompt
-    )
+    return f"{prompt}\nReader profile: {_reader_profile()}" if key in AUTHOR_STEPS else prompt
 
 
 def source_block(text):
@@ -116,9 +112,7 @@ def call(
     for attempt in range(2):
         text = runner.run(
             role,
-            prompt
-            if attempt == 0
-            else f"{prompt}\n\n---\n\nYour previous reply was rejected: {last}. Reply again, YAML only.",
+            prompt if attempt == 0 else f"{prompt}\n\n---\n\nYour previous reply was rejected: {last}. Reply again, YAML only.",
             step if attempt == 0 else f"{step}.retry",
             context,
         )

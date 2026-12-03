@@ -12,9 +12,7 @@ from . import common as pc
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    pc.add_id_commands(ap.add_subparsers(dest="cmd", required=True), {
-        "stop": ("POST", "/agent/runs/{id}/stop"),
-        "cancel": ("POST", "/agent/runs/{id}/cancel")})
+    pc.add_id_commands(ap.add_subparsers(dest="cmd", required=True), {"stop": ("POST", "/agent/runs/{id}/stop"), "cancel": ("POST", "/agent/runs/{id}/cancel")})
     pc.dispatch("exa", ap.parse_args(argv))
 
 

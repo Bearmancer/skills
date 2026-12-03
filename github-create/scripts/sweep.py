@@ -47,8 +47,7 @@ def get_current_user():
         if owner:
             return owner
     print(
-        "ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); "
-        "refusing to guess.",
+        "ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); refusing to guess.",
         file=sys.stderr,
     )
     sys.exit(2)
@@ -60,8 +59,7 @@ def is_personal_repo(name_with_owner, current_user, forks_set):
 
 
 def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
-    raw = run_cmd(["gh", "search", "prs", "--author", "@me", "--limit", str(CENSUS_LIMIT),
-                   "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
+    raw = run_cmd(["gh", "search", "prs", "--author", "@me", "--limit", str(CENSUS_LIMIT), "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
     if not raw:
         warnings.append("PR census failed (gh search prs returned nothing).")
         failures.append("PR census")
@@ -73,13 +71,9 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
         failures.append("PR census")
         return []
     if len(items) >= CENSUS_LIMIT:
-        warnings.append(
-            f"PR census hit the {CENSUS_LIMIT}-result search ceiling; older PRs are missing."
-        )
+        warnings.append(f"PR census hit the {CENSUS_LIMIT}-result search ceiling; older PRs are missing.")
 
-    third_party = [
-        i for i in items if not is_personal_repo(i["repository"]["nameWithOwner"], current_user, forks_set)
-    ]
+    third_party = [i for i in items if not is_personal_repo(i["repository"]["nameWithOwner"], current_user, forks_set)]
 
     if not fetch_details:
         return third_party
@@ -89,8 +83,7 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
             continue
         repo = item["repository"]["nameWithOwner"]
         num = item["number"]
-        detail_raw = run_cmd(["gh", "pr", "view", str(num), "--repo", repo, "--json",
-                              "mergeable,reviewDecision,statusCheckRollup,headRefName"])
+        detail_raw = run_cmd(["gh", "pr", "view", str(num), "--repo", repo, "--json", "mergeable,reviewDecision,statusCheckRollup,headRefName"])
         if detail_raw:
             try:
                 d = json.loads(detail_raw)
@@ -99,16 +92,10 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
                 item["headRefName"] = d.get("headRefName")
 
                 rollup = d.get("statusCheckRollup") or []
-                ci_failed = [
-                    c.get("name") or c.get("context")
-                    for c in rollup
-                    if c.get("conclusion") in ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED"]
-                ]
+                ci_failed = [c.get("name") or c.get("context") for c in rollup if c.get("conclusion") in ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED"]]
                 item["ci_total"] = len(rollup)
                 item["ci_failures"] = len(ci_failed)
-                item["ci_in_progress"] = sum(
-                    1 for c in rollup if c.get("status") in ["IN_PROGRESS", "QUEUED"]
-                )
+                item["ci_in_progress"] = sum(1 for c in rollup if c.get("status") in ["IN_PROGRESS", "QUEUED"])
                 item["failure_names"] = ci_failed
             except Exception:
                 pass
@@ -116,8 +103,7 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
 
 
 def sweep_issues(current_user, forks_set, warnings, failures):
-    raw = run_cmd(["gh", "search", "issues", "--author", "@me", "--limit", str(CENSUS_LIMIT),
-                   "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
+    raw = run_cmd(["gh", "search", "issues", "--author", "@me", "--limit", str(CENSUS_LIMIT), "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
     if not raw:
         warnings.append("Issue census failed (gh search issues returned nothing).")
         failures.append("issue census")
@@ -129,18 +115,13 @@ def sweep_issues(current_user, forks_set, warnings, failures):
         failures.append("issue census")
         return []
     if len(items) >= CENSUS_LIMIT:
-        warnings.append(
-            f"Issue census hit the {CENSUS_LIMIT}-result search ceiling; older issues are missing."
-        )
+        warnings.append(f"Issue census hit the {CENSUS_LIMIT}-result search ceiling; older issues are missing.")
 
-    return [
-        i for i in items if not is_personal_repo(i["repository"]["nameWithOwner"], current_user, forks_set)
-    ]
+    return [i for i in items if not is_personal_repo(i["repository"]["nameWithOwner"], current_user, forks_set)]
 
 
 def sweep_forks(current_user, warnings, failures):
-    raw = run_cmd(["gh", "repo", "list", "--fork", "--json", "nameWithOwner,name,parent,defaultBranchRef",
-                   "--limit", str(CENSUS_LIMIT)])
+    raw = run_cmd(["gh", "repo", "list", "--fork", "--json", "nameWithOwner,name,parent,defaultBranchRef", "--limit", str(CENSUS_LIMIT)])
     if not raw:
         warnings.append("Fork census failed (gh repo list returned nothing).")
         failures.append("fork census")
@@ -157,13 +138,9 @@ def sweep_forks(current_user, warnings, failures):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Account-wide GitHub sweep for third-party PRs, issues, and fork branches."
-    )
+    parser = argparse.ArgumentParser(description="Account-wide GitHub sweep for third-party PRs, issues, and fork branches.")
     parser.add_argument("--json", action="store_true", help="Output raw JSON")
-    parser.add_argument(
-        "--open-only", action="store_true", help="Only include open items"
-    )
+    parser.add_argument("--open-only", action="store_true", help="Only include open items")
     parser.add_argument("--prs-only", action="store_true", help="Sweep PRs only")
     parser.add_argument("--issues-only", action="store_true", help="Sweep issues only")
     parser.add_argument("--forks-only", action="store_true", help="Sweep forks only")
@@ -219,14 +196,10 @@ def main():
         lines.append("")
     if "prs" in summary:
         p = summary["prs"]
-        lines.append(
-            f"**Pull Requests:** {p['total']} total ({p['open']} Open, {p['merged']} Merged, {p['closed']} Closed)"
-        )
+        lines.append(f"**Pull Requests:** {p['total']} total ({p['open']} Open, {p['merged']} Merged, {p['closed']} Closed)")
     if "issues" in summary:
         i = summary["issues"]
-        lines.append(
-            f"**Issues:** {i['total']} total ({i['open']} Open, {i['closed']} Closed)"
-        )
+        lines.append(f"**Issues:** {i['total']} total ({i['open']} Open, {i['closed']} Closed)")
     lines.append(f"**Tracked Forks:** {summary['forks']}")
     lines.append("")
 
@@ -248,23 +221,17 @@ def main():
 
                 ci_str = f"CI: {ci_tot - ci_fail - ci_run}/{ci_tot} passed"
                 if ci_fail > 0:
-                    ci_str += (
-                        f" ({ci_fail} failed: {', '.join(pr.get('failure_names', []))})"
-                    )
+                    ci_str += f" ({ci_fail} failed: {', '.join(pr.get('failure_names', []))})"
                 if ci_run > 0:
                     ci_str += f" ({ci_run} queued/running)"
 
                 lines.append(f"- **[{repo}#{num}]** {title}")
-                lines.append(
-                    f"  - Mergeable: `{mergeable}` | Review: `{rev}` | {ci_str}"
-                )
+                lines.append(f"  - Mergeable: `{mergeable}` | Review: `{rev}` | {ci_str}")
                 lines.append(f"  - URL: {pr['url']}")
             lines.append("")
 
     if "issues" in report and not args.open_only:
-        open_issues = [
-            i for i in report["issues"] if i.get("state", "").lower() == "open"
-        ]
+        open_issues = [i for i in report["issues"] if i.get("state", "").lower() == "open"]
         lines.append("## Open Issues by Repository")
         by_repo = defaultdict(list)
         for iss in open_issues:
@@ -273,9 +240,7 @@ def main():
         for r, r_issues in sorted(by_repo.items()):
             lines.append(f"### {r} ({len(r_issues)} open)")
             for iss in r_issues:
-                lines.append(
-                    f"- **#{iss['number']}**: {iss['title']} ([Link]({iss['url']}))"
-                )
+                lines.append(f"- **#{iss['number']}**: {iss['title']} ([Link]({iss['url']}))")
             lines.append("")
 
     out_text = "\n".join(lines)

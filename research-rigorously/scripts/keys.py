@@ -265,8 +265,7 @@ def _signature(status, code):
 
 
 class KeyManager:
-    def __init__(self, reg, state_path, *, run=subprocess.run, skill_dir=registry.ROOT, now=_utcnow,
-                 reconnect_wait=5.0, sleep=time.sleep):
+    def __init__(self, reg, state_path, *, run=subprocess.run, skill_dir=registry.ROOT, now=_utcnow, reconnect_wait=5.0, sleep=time.sleep):
         self.reg = reg
         self.state_path = state_path
         self.run = run
@@ -277,8 +276,7 @@ class KeyManager:
         self._unkeyed_unknown = set()
 
     def _switch(self, *args):
-        proc = self.run([sys.executable, "-m", "scripts.keys", *args], cwd=self.skill_dir,
-                        capture_output=True, text=True, check=False)
+        proc = self.run([sys.executable, "-m", "scripts.keys", *args], cwd=self.skill_dir, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"keys {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or '')[:200]}")
         return proc.stdout
@@ -606,10 +604,18 @@ def main(argv=None, get=default_get, run=run_on_path):
         args.run = argv[cut + 1 :]
     if args.run is not None and (args.service in (None, "all") or not args.run):
         parser.error("--run needs one --service and a command after it")
-    clashes = [flag for flag, on in (
-        ("--list", args.list), ("--usage", args.usage), ("--fingerprints", args.fingerprints),
-        ("--set", args.set_account is not None), ("--next", args.next), ("--dry-run", args.dry_run),
-    ) if on]
+    clashes = [
+        flag
+        for flag, on in (
+            ("--list", args.list),
+            ("--usage", args.usage),
+            ("--fingerprints", args.fingerprints),
+            ("--set", args.set_account is not None),
+            ("--next", args.next),
+            ("--dry-run", args.dry_run),
+        )
+        if on
+    ]
     if args.run is not None and clashes:
         parser.error(f"--run takes only --service before it; drop {' '.join(clashes)}")
     if args.usage and args.service == "exa":

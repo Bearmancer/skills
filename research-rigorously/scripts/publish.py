@@ -33,19 +33,12 @@ def run_git(cwd, *args, check=True):
         check=False,
     )
     if check and proc.returncode != 0:
-        raise PublishError(
-            f"git {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()[:300]}"
-        )
+        raise PublishError(f"git {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()[:300]}")
     return (proc.stdout or "").strip() if proc.returncode == 0 else ""
 
 
 def _ok(cwd, *args):
-    return (
-        subprocess.run(
-            ["git", "-C", str(cwd), *args], capture_output=True, check=False
-        ).returncode
-        == 0
-    )
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False).returncode == 0
 
 
 class GitPublisher:
@@ -159,9 +152,7 @@ class GitPublisher:
                     self.pending_path.unlink(missing_ok=True)
                     raise
             self.pending_path.unlink(missing_ok=True)
-        return PublishResult(
-            sha=sha, base=base, branch=self.pages_branch, pushed=self.has_remote
-        )
+        return PublishResult(sha=sha, base=base, branch=self.pages_branch, pushed=self.has_remote)
 
     def apply(self, paths, message, change):
         paths = list(paths)
@@ -206,9 +197,7 @@ class GitPublisher:
             pages = [p for p in changed if p not in HOME_INDEX]
             base = self.head()
             if pages and _ok(self.main_root, "diff", "--quiet", f"{result.sha}^", "HEAD", "--", *pages):
-                return PublishResult(
-                    sha=base, base=result.sha, branch=self.pages_branch, pushed=self.has_remote
-                )
+                return PublishResult(sha=base, base=result.sha, branch=self.pages_branch, pushed=self.has_remote)
             paths = [*pages, *HOME_INDEX]
             self._require_clean(paths)
             try:

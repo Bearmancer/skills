@@ -1,4 +1,5 @@
 """Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure."""
+
 import re
 import subprocess
 import sys

@@ -30,6 +30,7 @@ Runlog lands beside the manifest as firstcurate-runlog.jsonl (JSONL). Existing o
 are re-verified, never overwritten. Exit 0 = folder passed; exit 1 = first failure
 stopped the folder. Per-folder lock: one lane per folder.
 """
+
 import json
 import re
 import shutil
@@ -60,8 +61,7 @@ def stats(o, atoms, pkts, header, allp):
     a0 = atoms[idx[0] - 1]
     last = atoms[idx[-1] - 1]
     nominal_start = a0["start"]
-    nominal_end = last["end"] if last["end"] is not None else (
-        atoms[idx[-1]]["start"] if len(atoms) > idx[-1] else header["seconds"])
+    nominal_end = last["end"] if last["end"] is not None else (atoms[idx[-1]]["start"] if len(atoms) > idx[-1] else header["seconds"])
     keys = [p for p, k, _ in pkts if k and p <= nominal_start + 1e-6]
     if not keys:
         raise RuntimeError(f"no keyframe at/before {nominal_start:.3f}s in {o['source']}")
@@ -70,34 +70,24 @@ def stats(o, atoms, pkts, header, allp):
     range_sec = nominal_end - cut_start
     range_video = sum(sz for p, _, sz in pkts if cut_start <= p < nominal_end)
     expected = sum(sz for t, sz in allp if cut_start <= t < nominal_end)
-    return {"cutStart": round(cut_start, 6), "nominalEnd": round(nominal_end, 6),
-            "chapterTimes": chapter_times, "rangeSec": round(range_sec, 3),
-            "rangeVideoBytes": range_video,
-            "audioTruth": "range packets, all streams",
-            "expectedBytes": int(expected)}
+    return {"cutStart": round(cut_start, 6), "nominalEnd": round(nominal_end, 6), "chapterTimes": chapter_times, "rangeSec": round(range_sec, 3), "rangeVideoBytes": range_video, "audioTruth": "range packets, all streams", "expectedBytes": int(expected)}
 
 
 def _all_stream_packets(path):
-    code, text = C.run_out(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time,size",
-                            "-of", "json", str(path)])
+    code, text = C.run_out(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time,size", "-of", "json", str(path)])
     if code != 0:
         raise RuntimeError(f"ffprobe packet scan failed on {path}")
-    return [(float(x["pts_time"]), int(x["size"]))
-            for x in json.loads(text).get("packets", [])
-            if x.get("pts_time") not in (None, "N/A") and x.get("size") is not None]
+    return [(float(x["pts_time"]), int(x["size"])) for x in json.loads(text).get("packets", []) if x.get("pts_time") not in (None, "N/A") and x.get("size") is not None]
 
 
 def cut_one(folder, o, c):
     out_path = folder / o["name"]
-    code, text = C.run(["ffmpeg", "-v", "error", "-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}",
-                        "-i", folder / o["source"], "-map", "0", "-c", "copy",
-                        "-avoid_negative_ts", "make_zero", out_path])
+    code, text = C.run(["ffmpeg", "-v", "error", "-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-i", folder / o["source"], "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", out_path])
     if code >= 2:
         raise RuntimeError(f"ffmpeg cut exit {code}: {text[-400:]}")
     chap_code = C.apply_chapters(out_path, C.chapters_xml(zip(c["chapterTimes"], o["chapterNames"])), WORK)
     title_code, _ = C.write_title(out_path, o["title"], WORK)
-    return {"ffmpegExit": code, "ffmpegMessages": text.splitlines()[:5],
-            "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
+    return {"ffmpegExit": code, "ffmpegMessages": text.splitlines()[:5], "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
 
 
 def error_key(line):
@@ -105,8 +95,7 @@ def error_key(line):
 
 
 def decode_errors(source_args):
-    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", *source_args,
-                        "-map", "0:v", "-map", "0:a", "-f", "null", "-"], capture_output=True)
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", *source_args, "-map", "0:v", "-map", "0:a", "-f", "null", "-"], capture_output=True)
     lines = r.stderr.decode("utf-8", "replace").splitlines()
     return r.returncode, Counter(error_key(x) for x in lines if x.strip())
 
@@ -141,18 +130,11 @@ def checks(folder, o, c):
     in_codecs, out_codecs = C.streams(src), C.streams(out_path)
     cs = {
         "chapters": {"expected": want, "actual": got, "pass": got == want},
-        "duration": {"rangeSec": c["rangeSec"], "outputSec": round(out_sec, 3),
-                     "deltaSec": round(out_sec - c["rangeSec"], 3), "toleranceSec": round(tol, 3),
-                     "pass": abs(out_sec - c["rangeSec"]) <= tol},
+        "duration": {"rangeSec": c["rangeSec"], "outputSec": round(out_sec, 3), "deltaSec": round(out_sec - c["rangeSec"], 3), "toleranceSec": round(tol, 3), "pass": abs(out_sec - c["rangeSec"]) <= tol},
         "codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
-        "size": {"truth": f"range video packets + {c['audioTruth']}", "expectedBytes": c["expectedBytes"],
-                 "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0,
-                 "pass": abs(size_pct) <= 2.0},
-        "decode": {"cutExit": cut_exit, "sourceExit": src_exit, "cutErrors": cut_errors.total(),
-                   "sourceErrors": src_errors.total(), "addedErrors": added,
-                   "pass": cut_exit in (0, src_exit) and not added},
-        "title": {"expected": o["title"], "segment": segment, "global": gtitle, "stem": out_path.stem,
-                  "pass": segment == gtitle == out_path.stem == o["title"]},
+        "size": {"truth": f"range video packets + {c['audioTruth']}", "expectedBytes": c["expectedBytes"], "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
+        "decode": {"cutExit": cut_exit, "sourceExit": src_exit, "cutErrors": cut_errors.total(), "sourceErrors": src_errors.total(), "addedErrors": added, "pass": cut_exit in (0, src_exit) and not added},
+        "title": {"expected": o["title"], "segment": segment, "global": gtitle, "stem": out_path.stem, "pass": segment == gtitle == out_path.stem == o["title"]},
     }
     return cs, all(x["pass"] for x in cs.values())
 
@@ -208,9 +190,7 @@ def main():
                 spans.setdefault(src, []).append((c["cutStart"], c["nominalEnd"]))
                 mapped.setdefault(src, []).extend(o["chapters"])
                 for k, v in row["checks"].items():
-                    print(f"    {k}: {'PASS' if v['pass'] else 'FAIL'}  "
-                          + json.dumps({x: y for x, y in v.items() if x not in ('pass', 'messages', 'expected', 'actual')},
-                                       ensure_ascii=False)[:220])
+                    print(f"    {k}: {'PASS' if v['pass'] else 'FAIL'}  " + json.dumps({x: y for x, y in v.items() if x not in ("pass", "messages", "expected", "actual")}, ensure_ascii=False)[:220])
             except Exception as e:
                 row["error"] = str(e)
                 print(f"    FAILED: {e}")
@@ -235,8 +215,7 @@ def main():
             shutil.move(str(a), str(b))
             log({"rowType": "moved", "folder": str(folder), "from": mv[0], "to": mv[1]})
             print(f"    moved: {mv[0]} -> {mv[1]}")
-        unproven = {s.name: g for s in spans
-                    if (g := gaps(spans[s], header_cache[s]["seconds"], len(atoms_cache[s]), mapped[s]))}
+        unproven = {s.name: g for s in spans if (g := gaps(spans[s], header_cache[s]["seconds"], len(atoms_cache[s]), mapped[s]))}
         if unproven:
             log({"rowType": "source-kept", "folder": str(folder), "unproven": unproven})
             sys.exit(1)

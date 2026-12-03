@@ -35,16 +35,12 @@ def prompt_block(domain):
     if domain.startswith("music/"):
         files.insert(0, "music/rules.md")
     parts += [_read(rel).strip() for rel in files]
-    parts.append(
-        "Domain source order replaces the default preference order; domain bans always apply."
-    )
+    parts.append("Domain source order replaces the default preference order; domain bans always apply.")
     return "\n\n".join(parts)
 
 
 def _fold(text):
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)
-    )
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
 def _unaccent(text):
@@ -53,9 +49,7 @@ def _unaccent(text):
 
 @lru_cache(maxsize=1)
 def banned_hosts():
-    line = next(
-        ln for ln in _read("music/rules.md").splitlines() if ln.startswith("- Domains,")
-    )
+    line = next(ln for ln in _read("music/rules.md").splitlines() if ln.startswith("- Domains,"))
     return tuple(re.findall(r"`([^`]+)`", line.split(":", 1)[1]))
 
 
@@ -63,22 +57,13 @@ def banned_host(url, domain):
     if not domain.startswith("music/"):
         return False
     host = re.sub(r"^www\.", "", (urlparse(url).hostname or "").lower())
-    return any(
-        host.startswith(pat[:-1]) if pat.endswith(".*") else host == pat or host.endswith("." + pat)
-        for pat in banned_hosts()
-    )
+    return any(host.startswith(pat[:-1]) if pat.endswith(".*") else host == pat or host.endswith("." + pat) for pat in banned_hosts())
 
 
 @lru_cache(maxsize=1)
 def _composer_aliases():
-    text = (
-        _read("music/classical/exclusions.md")
-        .split("## Composer ban list", 1)[1]
-        .split("##", 1)[0]
-    )
-    line = next(
-        ln for ln in text.splitlines() if "," in ln and not ln.startswith("Unban")
-    )
+    text = _read("music/classical/exclusions.md").split("## Composer ban list", 1)[1].split("##", 1)[0]
+    line = next(ln for ln in text.splitlines() if "," in ln and not ln.startswith("Unban"))
     out = {}
     for entry in line.rstrip(".").split(", "):
         name = _unaccent(re.sub(r"\(.*?\)", "", entry)).strip()
@@ -95,18 +80,8 @@ def _composer_aliases():
 
 
 def _given_names(surname, qualifier):
-    names = {w.lower() for w in re.findall(r"[A-Za-z]{2,}", qualifier)} | {
-        *FULL_GIVEN.get(surname, ())
-    }
-    return frozenset(
-        names
-        | {
-            c.lower()
-            for c in re.findall(
-                r"[A-Za-z]", "".join(re.findall(r"(?:[A-Za-z]\.)+", qualifier))
-            )
-        }
-    )
+    names = {w.lower() for w in re.findall(r"[A-Za-z]{2,}", qualifier)} | {*FULL_GIVEN.get(surname, ())}
+    return frozenset(names | {c.lower() for c in re.findall(r"[A-Za-z]", "".join(re.findall(r"(?:[A-Za-z]\.)+", qualifier)))})
 
 
 def _namesake(hay, start, given):
@@ -115,14 +90,7 @@ def _namesake(hay, start, given):
         if not NAME_TOKEN.fullmatch(tok):
             break
         run.append(tok)
-    return any(
-        not (
-            set(tok.lower().replace(".", "")) <= given
-            if "." in tok
-            else tok.lower() in given
-        )
-        for tok in run
-    )
+    return any(not (set(tok.lower().replace(".", "")) <= given if "." in tok else tok.lower() in given) for tok in run)
 
 
 def banned_composer(text, prompt):

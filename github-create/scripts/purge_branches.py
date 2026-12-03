@@ -59,8 +59,7 @@ def get_current_user():
         if owner:
             return owner
     print(
-        "ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); "
-        "refusing to guess.",
+        "ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); refusing to guess.",
         file=sys.stderr,
     )
     sys.exit(2)
@@ -68,8 +67,7 @@ def get_current_user():
 
 def get_forks():
     """Forks of the authenticated user; None when the listing call failed (fail closed)."""
-    raw = run_cmd(["gh", "repo", "list", "--fork",
-                   "--json", "nameWithOwner,name,parent,defaultBranchRef", "--limit", "1000"])
+    raw = run_cmd(["gh", "repo", "list", "--fork", "--json", "nameWithOwner,name,parent,defaultBranchRef", "--limit", "1000"])
     if not raw:
         return None
     try:
@@ -80,12 +78,7 @@ def get_forks():
 
 def get_all_prs():
     """Paginated viewer PR census. Returns None when incomplete (fail closed)."""
-    query = (
-        "query($cursor: String) { viewer { pullRequests(first: 100, after: $cursor, "
-        "orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } "
-        "nodes { headRefName state headRepository { nameWithOwner } "
-        "repository { nameWithOwner } } } } }"
-    )
+    query = "query($cursor: String) { viewer { pullRequests(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { headRefName state headRepository { nameWithOwner } repository { nameWithOwner } } } } }"
     nodes = []
     cursor = None
     for _ in range(50):  # hard cap: 5000 PRs; beyond that, refuse to guess
@@ -146,7 +139,7 @@ def get_worktree_branches():
                 continue
             for line in wt.splitlines():
                 if line.startswith("branch refs/heads/"):
-                    branch = line[len("branch refs/heads/"):]
+                    branch = line[len("branch refs/heads/") :]
                     for repo in repos:
                         pairs.add((repo.lower(), branch))
     return pairs, scan_ok
@@ -168,15 +161,8 @@ def graphql_compare_batch(upstream_full, upstream_default, head_owner, branches)
         fields = []
         for j, b in enumerate(chunk):
             esc = b.replace("\\", "\\\\").replace('"', '\\"')
-            fields.append(
-                f'c{j}: ref(qualifiedName: "refs/heads/{esc_default}") '
-                f'{{ compare(headRef: "{head_owner}:{esc}") {{ status aheadBy }} }}'
-            )
-        query = (
-            f'query {{ repository(owner: "{owner}", name: "{name}") {{ '
-            + " ".join(fields)
-            + " } }"
-        )
+            fields.append(f'c{j}: ref(qualifiedName: "refs/heads/{esc_default}") {{ compare(headRef: "{head_owner}:{esc}") {{ status aheadBy }} }}')
+        query = f'query {{ repository(owner: "{owner}", name: "{name}") {{ ' + " ".join(fields) + " } }"
         raw = run_cmd(["gh", "api", "graphql", "-f", f"query={query}"])
         repo_node = None
         if raw:
@@ -200,10 +186,7 @@ def graphql_compare_batch(upstream_full, upstream_default, head_owner, branches)
 
 def rest_compare(upstream_full, upstream_default, head_owner, branch):
     """(status, ahead_by) or None when inconclusive (fail closed)."""
-    cmp_raw = run_cmd(
-        ["gh", "api", f"repos/{upstream_full}/compare/{ref_path(upstream_default)}...{head_owner}:{ref_path(branch)}",
-         "--jq", "{status: .status, ahead_by: .ahead_by}"]
-    )
+    cmp_raw = run_cmd(["gh", "api", f"repos/{upstream_full}/compare/{ref_path(upstream_default)}...{head_owner}:{ref_path(branch)}", "--jq", "{status: .status, ahead_by: .ahead_by}"])
     if not cmp_raw:
         return None
     try:
@@ -216,15 +199,9 @@ def rest_compare(upstream_full, upstream_default, head_owner, branch):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Purge merged/closed/stale branches across all user forks without prompts."
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Report candidates without deleting"
-    )
-    parser.add_argument(
-        "--verbose", action="store_true", help="Print detailed evaluation per branch"
-    )
+    parser = argparse.ArgumentParser(description="Purge merged/closed/stale branches across all user forks without prompts.")
+    parser.add_argument("--dry-run", action="store_true", help="Report candidates without deleting")
+    parser.add_argument("--verbose", action="store_true", help="Print detailed evaluation per branch")
     parser.add_argument(
         "--fork",
         action="append",
@@ -286,22 +263,16 @@ def main():
         parent = f.get("parent") or {}
         parent_owner = (parent.get("owner") or {}).get("login")
         parent_name = parent.get("name")
-        upstream_full = (
-            f"{parent_owner}/{parent_name}" if parent_owner and parent_name else None
-        )
+        upstream_full = f"{parent_owner}/{parent_name}" if parent_owner and parent_name else None
         upstream_default = None
         if upstream_full:
             if upstream_full not in upstream_defaults:
-                upstream_defaults[upstream_full] = run_cmd(
-                    ["gh", "api", f"repos/{upstream_full}", "--jq", ".default_branch"]
-                )
+                upstream_defaults[upstream_full] = run_cmd(["gh", "api", f"repos/{upstream_full}", "--jq", ".default_branch"])
             upstream_default = upstream_defaults[upstream_full]
         fork_default = (f.get("defaultBranchRef") or {}).get("name", "main")
 
         # Get remote branches on fork (paginated: forks can carry thousands).
-        raw_branches = run_cmd(
-            ["gh", "api", f"repos/{fork_full}/branches", "--paginate", "--jq", ".[].name"]
-        )
+        raw_branches = run_cmd(["gh", "api", f"repos/{fork_full}/branches", "--paginate", "--jq", ".[].name"])
         if not raw_branches:
             print(
                 f"ERROR: branch listing failed for {fork_full}; refusing to report a clean purge (fail closed).",
@@ -344,9 +315,7 @@ def main():
             continue
 
         # Batched compares, REST fallback for anything inconclusive.
-        batch = graphql_compare_batch(
-            upstream_full, upstream_default, head_owner, [b for b, _ in pending]
-        )
+        batch = graphql_compare_batch(upstream_full, upstream_default, head_owner, [b for b, _ in pending])
 
         for b, states in pending:
             result = batch.get(b)
@@ -374,19 +343,17 @@ def main():
             if not args.dry_run:
                 del_res = subprocess.run(
                     ["gh", "api", "-X", "DELETE", f"repos/{fork_full}/git/refs/heads/{ref_path(b)}"],
-                    capture_output=True, text=True, encoding="utf-8",
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
                 )
                 if del_res.returncode == 0:
                     purged.append({"fork": fork_full, "branch": b, "reason": delete_reason})
                     print(f"  [PURGED] {fork_full}:{b} ({delete_reason})")
                 else:
-                    print(
-                        f"  [FAILED] Could not delete {fork_full}:{b}: {del_res.stderr.strip()}"
-                    )
+                    print(f"  [FAILED] Could not delete {fork_full}:{b}: {del_res.stderr.strip()}")
             else:
-                purged.append(
-                    {"fork": fork_full, "branch": b, "reason": f"[DRY-RUN] {delete_reason}"}
-                )
+                purged.append({"fork": fork_full, "branch": b, "reason": f"[DRY-RUN] {delete_reason}"})
                 print(f"  [CANDIDATE] {fork_full}:{b} ({delete_reason})")
 
     print("\n=== PURGE REPORT ===")

@@ -59,6 +59,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 **0031 Run robustness.** Out-of-round or repeated-paradigm attempts are rejected when logged, so a bad agent report costs a retry of the round, not the run. The gate verifier re-asks about a disputed claim once, alone, before it counts. A lone weaker contradiction does not demote a claim on round one: both sides must meet the truth bar, or the rounds run out. Round failures stop a run at the round cap. The ask ceiling and the claim cap are the only brakes: a not-found claim needs the round cap of logged rounds, so a persistently failing round still stops the run (resumable). Claims cut off at the ask ceiling become `unchecked` (ADR 0037) and assert nothing.
 
 **0032 Run hardening.**
+
 - A failed live check reverts the publish and marks the run `reverted`; resume refuses, so a new run is needed. The undo is a new commit on `main` naming the reverted one (`git revert --no-commit <sha>`, then the publisher's own commit), pushed. An undo that fails is retried by `resume`, and `start` refuses until it is done.
 - A discovery agent's own text is used only when the driver cannot fetch the URL, and then the source is `unknown`, never a tier. Agent URLs must be http(s); other schemes never fetch.
 - Agent-supplied text for an unfetchable URL stays unverified and is not re-fetched by another route.

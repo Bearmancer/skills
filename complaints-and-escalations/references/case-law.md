@@ -6,13 +6,13 @@ Contents: 1 Sources, 2 Reading an Act, 3 Finding and reading a case, 4 Citation 
 
 ## 1. Sources
 
-| Need | Source |
-| --- | --- |
-| Statute text | indiacode.gov.in, the official Act repository |
-| Text of record | the Gazette, egazette.gov.in, when currency is disputed |
-| Judgments, citations, cited-by | indiankanoon.org |
+| Need                           | Source                                                                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Statute text                   | indiacode.gov.in, the official Act repository                                                                     |
+| Text of record                 | the Gazette, egazette.gov.in, when currency is disputed                                                           |
+| Judgments, citations, cited-by | indiankanoon.org                                                                                                  |
 | Rules, regulations, directions | the regulator's own site: trai.gov.in, rbi.org.in, dgca.gov.in, irdai.gov.in, sebi.gov.in, consumeraffairs.gov.in |
-| Live case status | services.ecourts.gov.in; captcha, so a human step |
+| Live case status               | services.ecourts.gov.in; captcha, so a human step                                                                 |
 
 Read one Act or one section for the case at hand. India Code's terms allow personal, non-commercial use and forbid bulk harvesting, so no collection is crawled and no site is mapped for download.
 

@@ -13,6 +13,7 @@ val b = readLine()          // BAD
 val a = readln()            // GOOD
 val b = readlnOrNull()      // GOOD
 ```
+
 (`reader.readLine()` on a `BufferedReader` is a different, fine API.)
 
 ```kotlin
@@ -54,6 +55,7 @@ val parsed = try { Uuid.parse(s) } catch (e: IllegalArgumentException) { null }
 val id = Uuid.random()                               // v4, unchanged and stable
 val parsed = Uuid.parseOrNull(s)                     // also parseHexDashOrNull / parseHexOrNull
 ```
+
 `java.util.UUID` is still right where a Java API demands it; convert with the stdlib helpers.
 Use `Uuid.generateV7()` for time-ordered ids (E).
 
@@ -75,6 +77,7 @@ val ok = xs.isSorted()
 users.isSortedBy(User::age)
 xs.isSortedDescending(); xs.isSortedWith(comparator); xs.isSortedByDescending { it.score }
 ```
+
 Fewer than two elements returns `true`.
 
 ## All-equal and all-distinct (E in 2.4.20, `ExperimentalStdlibApi`)
@@ -88,6 +91,7 @@ val same = xs.distinct().size <= 1
 val unique = xs.allDistinct()            // allDistinctBy { it.id }
 val same = xs.allEqual()                 // allEqualBy { it.date }
 ```
+
 Collections, sequences, arrays; structural equality.
 
 ## Maps with nullable values (E in 2.4.0, `ExperimentalStdlibApi`)
@@ -123,6 +127,7 @@ assertEquals(expected, actual, "Unexpected: ${items.joinToString()}")
 // GOOD
 assertEquals(expected, actual) { "Unexpected: ${items.joinToString()}" }
 ```
+
 Applies to `assertTrue/False`, `assertEquals/NotEquals`, `assertSame/NotSame`, `assertIs/IsNot`,
 `assertNull`, `assertContains`, `assertContentEquals`. Matters most with the Power-assert plugin,
 which now has a runtime library and a `@PowerAssert` annotation (2.4.0) for library authors.
@@ -140,6 +145,7 @@ message/cause/both/none need nothing.
 val added = tags.add("wasm").onTrue { println("Tag added") }          // returns the Boolean
 val message = ifOrNull("wasm" in tags) { "Wasm tag is available" }    // String? without an else
 ```
+
 Preview only; plain `if` expressions are correct on stable.
 
 ## Unicode code points (P, 2.5.0-Beta2, `ExperimentalUnicodeApi`)

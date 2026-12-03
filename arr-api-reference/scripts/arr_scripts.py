@@ -66,9 +66,7 @@ def qbt_base():
     section = web.group(1) if web else ""
 
     def key(name):
-        m = re.search(rf"^{name}=(.*)$", section, re.MULTILINE) or re.search(
-            rf"^WebUI\\{name}=(.*)$", text, re.MULTILINE
-        )
+        m = re.search(rf"^{name}=(.*)$", section, re.MULTILINE) or re.search(rf"^WebUI\\{name}=(.*)$", text, re.MULTILINE)
         return m.group(1).strip() if m else ""
 
     return f"http://{_reachable_bind(key('Address'))}:{key('Port') or 8080}"
@@ -122,17 +120,11 @@ def add_arr_download_client(
     resp = requests.get(f"{base}/downloadclient/schema", headers=headers, timeout=10)
     resp.raise_for_status()
     tmpl = next(
-        (
-            t
-            for t in resp.json()
-            if t["implementation"].casefold() == implementation.casefold()
-        ),
+        (t for t in resp.json() if t["implementation"].casefold() == implementation.casefold()),
         None,
     )
     if tmpl is None:
-        raise ValueError(
-            f"No download client implementation named '{implementation}' in {app}'s schema."
-        )
+        raise ValueError(f"No download client implementation named '{implementation}' in {app}'s schema.")
 
     set_arr_field_value(tmpl["fields"], "host", dc_host)
     set_arr_field_value(tmpl["fields"], "port", dc_port)
@@ -152,9 +144,7 @@ def add_arr_download_client(
         "tags": [],
     }
 
-    resp = requests.post(
-        f"{base}/downloadclient", headers=headers, json=body, timeout=10
-    )
+    resp = requests.post(f"{base}/downloadclient", headers=headers, json=body, timeout=10)
     resp.raise_for_status()
     return resp.json()
 
@@ -162,9 +152,7 @@ def add_arr_download_client(
 def set_prowlarr_category_map(client_id, mapping, default_category=None):
     base, headers = arr_base_and_headers("Prowlarr")
 
-    resp = requests.get(
-        f"{base}/downloadclient/{client_id}", headers=headers, timeout=10
-    )
+    resp = requests.get(f"{base}/downloadclient/{client_id}", headers=headers, timeout=10)
     resp.raise_for_status()
     client = resp.json()
     client["fields"] = merge_arr_fields(client["fields"])
@@ -172,13 +160,9 @@ def set_prowlarr_category_map(client_id, mapping, default_category=None):
     if default_category:
         set_arr_field_value(client["fields"], "category", default_category)
 
-    client["categories"] = [
-        {"clientCategory": k, "categories": v} for k, v in mapping.items()
-    ]
+    client["categories"] = [{"clientCategory": k, "categories": v} for k, v in mapping.items()]
 
-    resp = requests.put(
-        f"{base}/downloadclient/{client_id}", headers=headers, json=client, timeout=10
-    )
+    resp = requests.put(f"{base}/downloadclient/{client_id}", headers=headers, json=client, timeout=10)
     resp.raise_for_status()
     return resp.json()
 
@@ -282,18 +266,12 @@ def find_arr_job(name_match):
     ]
 
 
-def add_emby_library_path(
-    library_name, path, api_key, emby_base="http://localhost:8096"
-):
+def add_emby_library_path(library_name, path, api_key, emby_base="http://localhost:8096"):
     headers = {"X-Emby-Token": api_key}
-    resp = requests.get(
-        f"{emby_base}/Library/VirtualFolders", headers=headers, timeout=10
-    )
+    resp = requests.get(f"{emby_base}/Library/VirtualFolders", headers=headers, timeout=10)
     resp.raise_for_status()
     libs = resp.json()
-    target = next(
-        (lib for lib in libs if lib["Name"].casefold() == library_name.casefold()), None
-    )
+    target = next((lib for lib in libs if lib["Name"].casefold() == library_name.casefold()), None)
     if target is None:
         raise ValueError(f"No Emby library named '{library_name}'.")
 
@@ -345,15 +323,7 @@ def wire_bazarr(bazarr=None):
             f"settings-{s}-ssl": "false",
             f"settings-{s}-apikey": get_arr_api_key(app),
         }
-    resp = requests.post(
-        f"{bazarr}/api/system/settings", headers=headers, data=form, timeout=10
-    )
+    resp = requests.post(f"{bazarr}/api/system/settings", headers=headers, data=form, timeout=10)
     resp.raise_for_status()
-    got = requests.get(
-        f"{bazarr}/api/system/settings", headers=headers, timeout=10
-    ).json()
-    return {
-        s: bool(got["general"][f"use_{s}"] and got[s]["apikey"])
-        for s in ("sonarr", "radarr")
-    }
-
+    got = requests.get(f"{bazarr}/api/system/settings", headers=headers, timeout=10).json()
+    return {s: bool(got["general"][f"use_{s}"] and got[s]["apikey"]) for s in ("sonarr", "radarr")}

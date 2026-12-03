@@ -29,16 +29,16 @@ Remedial guide. These three replace every credentialed client and are the **firs
 
 ## Decision ladder
 
-| Situation | Route |
-| --- | --- |
-| MusicBrainz data | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
-| No URL yet | Exa or Tavily search, scoped to the rank-1 site — before any built-in search |
-| Know the URL, static page | Tavily extract first; built-in fetch only as fallback |
-| Discogs release page | Firecrawl scrape first (Tavily extract measured dead) |
-| Know the URL, JS-only or challenged | Firecrawl scrape (retry once on a shell) |
-| Old table-layout page (MusicWeb) | Built-in fetch text mode or Firecrawl — never Tavily extract |
-| MCP not connected / route failed | Built-in web search/fetch as fallback; append the failure to the ledger |
-| Every route blocked | Next rank; append to the ledger; never retry a failed route |
+| Situation                           | Route                                                                                                           |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| MusicBrainz data                    | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
+| No URL yet                          | Exa or Tavily search, scoped to the rank-1 site — before any built-in search                                    |
+| Know the URL, static page           | Tavily extract first; built-in fetch only as fallback                                                           |
+| Discogs release page                | Firecrawl scrape first (Tavily extract measured dead)                                                           |
+| Know the URL, JS-only or challenged | Firecrawl scrape (retry once on a shell)                                                                        |
+| Old table-layout page (MusicWeb)    | Built-in fetch text mode or Firecrawl — never Tavily extract                                                    |
+| MCP not connected / route failed    | Built-in web search/fetch as fallback; append the failure to the ledger                                         |
+| Every route blocked                 | Next rank; append to the ledger; never retry a failed route                                                     |
 
 ## The delegation briefing (mandatory on every call)
 

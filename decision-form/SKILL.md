@@ -29,12 +29,23 @@ Every new round: agent reads live Linear with its Linear tools (projects, issues
 
 ```json
 {
-  "team": "Bearmancer",
-  "read": "2026-11-28 21:40 IST",
-  "projects": [{ "name": "skills", "url": "https://linear.app/..." }],
-  "issues": [{ "id": "BEA-492", "title": "Self-sufficiency plan", "url": "https://linear.app/...", "project": "skills", "milestone": "Close open lanes", "parent": null, "status": "backlog", "labels": ["Workstream"] }],
-  "labels": [{ "group": "Type", "name": "Workstream" }],
-  "documents": [{ "title": "Failure reference", "url": "https://linear.app/...", "project": null }]
+	"team": "Bearmancer",
+	"read": "2026-11-28 21:40 IST",
+	"projects": [{ "name": "skills", "url": "https://linear.app/..." }],
+	"issues": [
+		{
+			"id": "BEA-492",
+			"title": "Self-sufficiency plan",
+			"url": "https://linear.app/...",
+			"project": "skills",
+			"milestone": "Close open lanes",
+			"parent": null,
+			"status": "backlog",
+			"labels": ["Workstream"]
+		}
+	],
+	"labels": [{ "group": "Type", "name": "Workstream" }],
+	"documents": [{ "title": "Failure reference", "url": "https://linear.app/...", "project": null }]
 }
 ```
 
@@ -49,20 +60,20 @@ Put in durable form folder (project or EPIC folder, never temp).
 
 ```json
 {
-  "title": "Search tool decisions",
-  "questions": [
-    {
-      "id": "tavily-command",
-      "group": "skills",
-      "title": "Tavily typed command",
-      "text": "Keep it?",
-      "explain": "Tavily: web search company. Skill can call it two ways: MCP (tool agent calls itself) or typed command `tvly search`. Today both listed. Example: MCP call fails, agent types `tvly search`.",
-      "options": [
-        { "label": "Keep typed command", "explain": "`tvly search` stays listed as second way.", "rec": true },
-        { "label": "Remove typed command", "explain": "Only MCP stays. MCP fails: no Tavily search." }
-      ]
-    }
-  ]
+	"title": "Search tool decisions",
+	"questions": [
+		{
+			"id": "tavily-command",
+			"group": "skills",
+			"title": "Tavily typed command",
+			"text": "Keep it?",
+			"explain": "Tavily: web search company. Skill can call it two ways: MCP (tool agent calls itself) or typed command `tvly search`. Today both listed. Example: MCP call fails, agent types `tvly search`.",
+			"options": [
+				{ "label": "Keep typed command", "explain": "`tvly search` stays listed as second way.", "rec": true },
+				{ "label": "Remove typed command", "explain": "Only MCP stays. MCP fails: no Tavily search." }
+			]
+		}
+	]
 }
 ```
 

@@ -24,7 +24,7 @@ Header `X-Api-Key`; base `http://<host>:<port>/api/v3` (Prowlarr `/api/v1`). Plu
 | Backup                                                          | `POST /command {"name":"Backup"}`                                                                                                                 |
 | Re-search one series (clears stale `downloadClientUnavailable`) | `POST /command {"name":"SeriesSearch","seriesId":<id>}`                                                                                           |
 | Prowlarr applications                                           | `GET`/`POST /applications`, `GET /applications/schema`                                                                                            |
-| Prowlarr force indexer→app sync                                 | `POST /command {"name":"ApplicationIndexerSync","forceSync":true}`, poll `GET /command/{id}` until `completed`                                  |
+| Prowlarr force indexer→app sync                                 | `POST /command {"name":"ApplicationIndexerSync","forceSync":true}`, poll `GET /command/{id}` until `completed`                                    |
 | Prowlarr indexer health                                         | `GET /indexerstatus` (`disabledTill` = backoff), `POST /indexer/test` with the full indexer object (gives the site's own error)                   |
 | Prowlarr client                                                 | `GET`/`PUT /downloadclient/{id}`: send `.fields` **and** `.categories`                                                                            |
 
@@ -113,13 +113,14 @@ The `ssh`, `scp`, `sftp` and `tar` command-line binaries are blocked host-wide b
 
 Per-app log files, process names and ports are per machine: `stack-state.md`.
 
-- The arr logs roll as numbered files (`.0.txt`, `.1.txt`); the no-suffix or highest number is newest. `*.debug.*` is verbose and only written with `LogLevel` `debug` in `config.xml` (per-machine levels in `stack-state.md`). Validation failures (`Name: Should be unique`, `Unable to connect to indexer`) appear only in `*.debug.*`, as ` -- ` lines under `Validation failed`.
+- The arr logs roll as numbered files (`.0.txt`, `.1.txt`); the no-suffix or highest number is newest. `*.debug.*` is verbose and only written with `LogLevel` `debug` in `config.xml` (per-machine levels in `stack-state.md`). Validation failures (`Name: Should be unique`, `Unable to connect to indexer`) appear only in `*.debug.*`, as `--` lines under `Validation failed`.
 - Live queue: Sonarr/Radarr `GET /api/v3/queue` (`status`, `trackedDownloadStatus`, `errorMessage`); Prowlarr has none (check the arr app or SABnzbd).
 - Edits to `config.xml` / `sabnzbd.ini` made while the app runs are overwritten at the next write or exit: stop, edit, restart. API-driven changes need neither.
 
 ## Bazarr
 
 Default port `6767`, config `config\config.yaml` under Bazarr's data dir (paths per machine in `stack-state.md`). The API key is under `auth:` (not `general:`); header `X-API-KEY`, query `apikey`, or form field `apikey`. Code: `get_bazarr_api_key`, `bazarr_base` (reads `general.ip`/`general.port`), `wire_bazarr` (ran live).
+
 - **Settings are validated:** an out-of-range value answers 406 naming the allowed set (e.g. `general.page_size must is_in [25, 50, 100, 250, 500, 1000]`), and nothing saves. `GET /api/system/settings` returns the whole tree; re-`GET` after every `POST`.
 
 - **`POST /api/system/settings` takes form-encoded** `settings-<section>-<key>` fields; a JSON body is silently ignored and nothing saves. It accepts partial updates and answers 204 (406 plus a message on validation failure). It is hidden from swagger; `PUT`/`PATCH` give 405.

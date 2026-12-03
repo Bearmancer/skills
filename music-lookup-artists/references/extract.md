@@ -6,17 +6,23 @@ The contracts the old script layer enforced, now built by hand from the fetched 
 
 ```json
 {
-  "release": { "id": "...", "title": "...", "artist": "...", "date": "...",
-               "barcode": "...", "label": "...", "catalogue": "..." },
-  "media": 14,
-  "tracks": 152,
-  "distinct_artists": 40,
-  "by_role": { "1": 30, "4": 8, "5": 2 },
-  "dual_credit_review": ["Name"],
-  "conductor_review": ["Name"],
-  "artists": [ { "name": "...", "role": 1, "type": "Person|Orchestra|...|null", "id": "mbid-or-name" } ],
-  "works": [ { "cd": 1, "mb_title": "disc title or null",
-               "works": [ { "composer": "...", "work": "..." } ] } ]
+	"release": {
+		"id": "...",
+		"title": "...",
+		"artist": "...",
+		"date": "...",
+		"barcode": "...",
+		"label": "...",
+		"catalogue": "..."
+	},
+	"media": 14,
+	"tracks": 152,
+	"distinct_artists": 40,
+	"by_role": { "1": 30, "4": 8, "5": 2 },
+	"dual_credit_review": ["Name"],
+	"conductor_review": ["Name"],
+	"artists": [{ "name": "...", "role": 1, "type": "Person|Orchestra|...|null", "id": "mbid-or-name" }],
+	"works": [{ "cd": 1, "mb_title": "disc title or null", "works": [{ "composer": "...", "work": "..." }] }]
 }
 ```
 
@@ -56,12 +62,14 @@ Fetch `/release/<mbid>?inc=recordings+artist-credits+labels` (`sites.md`).
 Three groups: **Composers, Orchestras, Soloists**.
 
 From MusicBrainz:
+
 - Composers: track-level credit persons (skip junk names and ensemble types).
 - Orchestras: recording-level credits whose artist type is Orchestra / Choir / Ensemble / Chorus.
 - Soloists: recording-level Person credits whose surname matches no lead or composer surname; plus release-credit persons who are neither composer nor conductor (a release-credit person who is neither composed nor conducted performed on it). Surname = last word after dropping particles (de, van, von, der, den, di, da, du, le, la, el, al).
 - Junk names skipped: `[no artist]`, `[unknown]`, `[traditional]`, `[anonymous]`.
 
 From Discogs / AllMusic free-text roles, classify each credit line:
+
 - role contains composer/composed → Composers.
 - role matches producer, engineer, photography, design, notes, writer, text, interview, funding, remaster, transferring, editor, archivist, coordination, music director/supervisor → **drop**.
 - role says orchestra/choir/chorus/ensemble, or the name looks like an ensemble (orchestra, philharmonic, sinfonia, choir, chorus, chamber ensemble, …) → Orchestras.

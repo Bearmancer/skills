@@ -12,8 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from namecheck import census, main
 
 DEFAULTS = ["A1_t00", "B2_t01", "A10_t05", "title_t05", "title 07", "title12", "MAHLER5_t01", "Extras_t3"]
-KEPT = ["Verdi's Aida - Arturo Toscanini (1949)", "Applause", "Titles and Credits", "Mahler's Symphony No. 5 (2011)",
-        "The McCartney Years - Volume One (film credits) (title rip)"]
+KEPT = ["Verdi's Aida - Arturo Toscanini (1949)", "Applause", "Titles and Credits", "Mahler's Symphony No. 5 (2011)", "The McCartney Years - Volume One (film credits) (title rip)"]
 fails = []
 
 

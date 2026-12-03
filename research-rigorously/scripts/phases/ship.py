@@ -17,8 +17,7 @@ def _rel(ctx, path):
 
 
 def default_live_fetch(url):
-    r = http_fetch(url, {"User-Agent": "research-rigorously-live-check/1",
-        "Cache-Control": "no-cache"}, 30)
+    r = http_fetch(url, {"User-Agent": "research-rigorously-live-check/1", "Cache-Control": "no-cache"}, 30)
     return r.status, r.body
 
 
@@ -57,8 +56,7 @@ def render_pages(ctx, d):
     ctx.ledger.save()
     claims_doc, sources_doc = ctx.ledger.claims_doc, ctx.ledger.sources_doc
     site.sync_assets(ctx.site_root)
-    record = {"answered_by": list(d.state.context.get("answered_by") or []),
-              "date": ctx.stamp()}
+    record = {"answered_by": list(d.state.context.get("answered_by") or []), "date": ctx.stamp()}
     pages = []
     if d.state.mode == "verify":
         ctx_state = d.state.context
@@ -70,11 +68,9 @@ def render_pages(ctx, d):
             "slug": ctx.topic,
             "date": ctx_state["verify_date"],
             "skipped": skipped.get("opinions", 0) + skipped.get("predictions", 0),
-            "input_ref": "pasted text" if first["url"].startswith("text:")
-            else first["url"],
+            "input_ref": "pasted text" if first["url"].startswith("text:") else first["url"],
         }
-        path = site.write_verify(
-            ctx.site_root, claims_doc, sources_doc, meta, record=record)
+        path = site.write_verify(ctx.site_root, claims_doc, sources_doc, meta, record=record)
         pages.append(_rel(ctx, path))
     else:
         published_kind = site.read_course_kind(ctx.main_root / ctx.topic)
@@ -82,23 +78,16 @@ def render_pages(ctx, d):
         d.state.context.setdefault("kind_before", published_kind)
         topic_dir = ctx.site_root / ctx.topic
         published_index = ctx.main_root / ctx.topic / "index.html"
-        if (d.state.mode == "learn" and published_index.is_file()
-                and not (topic_dir / "index.html").exists()):
+        if d.state.mode == "learn" and published_index.is_file() and not (topic_dir / "index.html").exists():
             # Seed the staged index from what is published so its preserved extras survive.
             topic_dir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(published_index, topic_dir / "index.html")
         for ch in d.state.context["chapters"]:
             doc = lesson.load(write.lessons_dir(ctx) / f"ch{ch['n']}.yaml")
             if d.state.mode in site.SINGLE_MODES:
-                path = site.write_single(
-                    ctx.site_root, doc, claims_doc, sources_doc, record=record
-                )
+                path = site.write_single(ctx.site_root, doc, claims_doc, sources_doc, record=record)
             else:
-                path = site.write_lesson(
-                    ctx.site_root, doc, claims_doc, sources_doc,
-                    topic_title=write.topic_title(ctx),
-                    kind=d.state.context.get("course_kind") or published_kind,
-                    subject=doc.get("subject") or published_subject, record=record)
+                path = site.write_lesson(ctx.site_root, doc, claims_doc, sources_doc, topic_title=write.topic_title(ctx), kind=d.state.context.get("course_kind") or published_kind, subject=doc.get("subject") or published_subject, record=record)
             pages.append(_rel(ctx, path))
     d.state.context["pages"] = pages
     return PhaseResult(data={"pages": pages})
@@ -111,19 +100,15 @@ def _verifier_rows(ctx, claims):
         out.append(f"- {c['id']} [{c['status']}] {c['text']}")
         for ev in c["evidence"]:
             s = by_id.get(ev["source"], {})
-            out.append(
-                f'    evidence {ev["source"]} ({s.get("publisher")}, {s.get("tier")}, {s.get("url")}) {ev["stance"]} at {ev["locator"]}: "{ev["quote"]}"'
-            )
+            out.append(f'    evidence {ev["source"]} ({s.get("publisher")}, {s.get("tier")}, {s.get("url")}) {ev["stance"]} at {ev["locator"]}: "{ev["quote"]}"')
         for p in c.get("positions", []):
             out.append(f"    position: {p['text']} (sources {', '.join(p['sources'])})")
     return "\n".join(out)
 
 
 def _gate_call(ctx, claims, step):
-    data = agents.call(ctx.runner, "verifier", "gate",
-        _verifier_rows(ctx, claims) + "\n", step, required=("verdicts",))
-    return {str(v.get("claim")): v for v in data["verdicts"] or []
-            if isinstance(v, dict)}
+    data = agents.call(ctx.runner, "verifier", "gate", _verifier_rows(ctx, claims) + "\n", step, required=("verdicts",))
+    return {str(v.get("claim")): v for v in data["verdicts"] or [] if isinstance(v, dict)}
 
 
 def verifier_problems(ctx):
@@ -140,8 +125,7 @@ def verifier_problems(ctx):
     if asks:
         # Every missing batch ask goes out in one wave: one resume answers the lot.
         raise NeedsAgent(asks)
-    disputed = [c for c in claims
-        if (verdicts.get(c["id"]) or {}).get("verdict") != "agree"]
+    disputed = [c for c in claims if (verdicts.get(c["id"]) or {}).get("verdict") != "agree"]
     asks = []
     for c in disputed:
         try:
@@ -157,13 +141,10 @@ def verifier_problems(ctx):
         if v is None:
             problems.append(f"verifier gave no verdict for {c['id']}")
         elif v.get("verdict") != "agree":
-            problems.append(
-                f"verifier disagrees on {c['id']} ({c['status']}): {v.get('note') or 'no note'}"
-            )
+            problems.append(f"verifier disagrees on {c['id']} ({c['status']}): {v.get('note') or 'no note'}")
         else:
             agree += 1
-    return problems, {"checked": len(claims), "agree": agree,
-                      "rechecked": len(disputed)}
+    return problems, {"checked": len(claims), "agree": agree, "rechecked": len(disputed)}
 
 
 def page_problems(ctx, d):
@@ -188,8 +169,7 @@ def page_problems(ctx, d):
             problems.append(f"{rel}: listed page is marked noindex")
         problems += [f"{rel}: {p}" for p in footnotes.problems(text, source_ids)]
     index = ctx.main_root / "index.html"
-    if (verify and index.exists()
-            and "answers/verify-" in index.read_text(encoding="utf-8")):
+    if verify and index.exists() and "answers/verify-" in index.read_text(encoding="utf-8"):
         problems.append("home index lists a verify page")
     return problems
 
@@ -207,36 +187,24 @@ def course_problems(ctx, d):
         index = topic_dir / "index.html"
         text = index.read_text(encoding="utf-8") if index.exists() else ""
         if kind not in site.KINDS:
-            problems.append(
-                f"{ctx.topic}: index.html does not declare its course kind "
-                "(a course-kind meta must hold narrative or explainer)"
-            )
-        elif (d.state.context.get("kind_before") == "narrative" and kind == "explainer"
-                and not d.state.context.get("allow_kind_downgrade")):
-            problems.append(
-                f"{ctx.topic}: course kind dropped from narrative to explainer (start with --kind explainer --allow-kind-downgrade to do that)"
-            )
+            problems.append(f"{ctx.topic}: index.html does not declare its course kind (a course-kind meta must hold narrative or explainer)")
+        elif d.state.context.get("kind_before") == "narrative" and kind == "explainer" and not d.state.context.get("allow_kind_downgrade"):
+            problems.append(f"{ctx.topic}: course kind dropped from narrative to explainer (start with --kind explainer --allow-kind-downgrade to do that)")
         if 'class="hub-table numbered"' not in text or 'class="index-rows"' in text:
-            problems.append(
-                f"{ctx.topic}/index.html: topic index is not the numbered hub-table"
-            )
+            problems.append(f"{ctx.topic}/index.html: topic index is not the numbered hub-table")
         scan += [index, *sorted((topic_dir / "reference").glob("*.html"))]
         if not site.read_course_subject(topic_dir):
             problems.append(f"{ctx.topic}: index.html has no subject meta")
     elif d.state.mode != "verify":
         for path in scan:
             if path.exists() and not site.read_page_subject(path):
-                problems.append(
-                    f"{path.relative_to(ctx.site_root).as_posix()}: page has no subject meta"
-                )
+                problems.append(f"{path.relative_to(ctx.site_root).as_posix()}: page has no subject meta")
     if kind == "explainer":
         if (ctx.site_root / ctx.topic / "reference" / "cast-map.html").exists():
             problems.append(f"{ctx.topic}: explainer has reference/cast-map.html")
         for path in scan:
             if path.exists() and CAST_LINK.search(path.read_text(encoding="utf-8")):
-                problems.append(
-                    f"{path.relative_to(ctx.site_root).as_posix()}: explainer links a Cast page"
-                )
+                problems.append(f"{path.relative_to(ctx.site_root).as_posix()}: explainer links a Cast page")
     return problems
 
 
@@ -253,9 +221,7 @@ def lesson_problems(ctx, d):
     for ch in d.state.context.get("chapters", []):
         doc = lesson.load(write.lessons_dir(ctx) / f"ch{ch['n']}.yaml")
         problems += [f"ch{ch['n']} {p}" for p in lesson.validate(doc)]
-        problems += [f"ch{ch['n']} {v}"
-            for v in lesson.sentence_violations(doc, ctx.ledger.claims_doc)
-            if v.severity == "error"]
+        problems += [f"ch{ch['n']} {v}" for v in lesson.sentence_violations(doc, ctx.ledger.claims_doc) if v.severity == "error"]
     return problems
 
 
@@ -294,13 +260,7 @@ def recheck_refusal(ctx, url, text):
     new = flat(text)
     if not any(_same_page(flat(ctx.raw.get(s.get("raw_path"))), new) for s in rows.values()):
         return "page changed since it was read"
-    if not all(
-        ctx.raw.contains(text, ev["quote"])
-        for c in ctx.ledger.claims
-        if c["status"] in write.PUBLISHABLE
-        for ev in c["evidence"]
-        if ev["source"] in rows
-    ):
+    if not all(ctx.raw.contains(text, ev["quote"]) for c in ctx.ledger.claims if c["status"] in write.PUBLISHABLE for ev in c["evidence"] if ev["source"] in rows):
         return "quoted words are missing"
     return None
 
@@ -323,9 +283,7 @@ def recheck_url(ctx, url):
         if result is not None:
             if result.ok and (why := recheck_refusal(ctx, url, result.text)):
                 result.ok, result.error = False, why
-            routes.append({"route": "ladder-nonmcp",
-                "status": "ok" if result.ok else "error",
-                "code": (result.error or "")[:200], "tried": list(result.tried)})
+            routes.append({"route": "ladder-nonmcp", "status": "ok" if result.ok else "error", "code": (result.error or "")[:200], "tried": list(result.tried)})
         if result is not None and result.ok:
             return True, routes
     tools = mcp_fetch_tools(ctx.reg)
@@ -333,18 +291,13 @@ def recheck_url(ctx, url):
         step = "gate.urlaudit." + hashlib.sha256(url.encode()).hexdigest()[:10]
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        payload = (
-            f"url: {url}\nmcp fetch tools (try each until one returns the page):\n"
-            + "\n".join(f"- {tool}" for tool in tools)
-            + f"\nsave the page text to: {dest}\n"
-        )
+        payload = f"url: {url}\nmcp fetch tools (try each until one returns the page):\n" + "\n".join(f"- {tool}" for tool in tools) + f"\nsave the page text to: {dest}\n"
         try:
             data = agents.call(ctx.runner, "discovery", "fetch", payload, step, required=("ok",))
         except agents.Unanswerable as exc:
             routes.append({"route": "mcp", "status": "error", "code": f"unanswerable: {exc.reason}"})
             data = None
-        text = (dest.read_text(encoding="utf-8", errors="replace")
-            if data is not None and data.get("ok") and dest.exists() else "")
+        text = dest.read_text(encoding="utf-8", errors="replace") if data is not None and data.get("ok") and dest.exists() else ""
         dest.unlink(missing_ok=True)
         why = recheck_refusal(ctx, url, text) if text.strip() else None
         if text.strip() and not why:
@@ -357,22 +310,14 @@ def recheck_url(ctx, url):
 
 
 def record_link_failure(ctx, url, routes):
-    workspace.Layout(ctx.cfg.state_root, ctx.topic).record_link_failure(
-        {"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "gate", "routes": routes}
-    )
+    workspace.Layout(ctx.cfg.state_root, ctx.topic).record_link_failure({"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "gate", "routes": routes})
 
 
 def audit_problems(ctx):
     if ctx.audit_urls is None:
         return [], "skipped: no auditor configured"
     by_id = ctx.ledger.sources_by_id()
-    urls = list(dict.fromkeys(
-        by_id[ev["source"]]["url"]
-        for c in ctx.ledger.claims
-        if c["status"] in write.PUBLISHABLE
-        for ev in c["evidence"]
-        if ev["source"] in by_id
-        and by_id[ev["source"]]["url"].startswith(("http://", "https://"))))
+    urls = list(dict.fromkeys(by_id[ev["source"]]["url"] for c in ctx.ledger.claims if c["status"] in write.PUBLISHABLE for ev in c["evidence"] if ev["source"] in by_id and by_id[ev["source"]]["url"].startswith(("http://", "https://"))))
     bad = []
     for r in ctx.audit_urls(urls):
         if r.ok:
@@ -390,11 +335,9 @@ def gates(ctx, d):
     ctx.ledger.save()
     verdicts = {}
     problems = []
-    found = ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc,
-        ctx.ledger.attempts(), publish=True, round_order=ctx.reg["round_order"])
+    found = ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc, ctx.ledger.attempts(), publish=True, round_order=ctx.reg["round_order"])
     errors = [str(v) for v in found if v.severity == "error"]
-    verdicts["ledger_check"] = {"errors": len(errors),
-        "warnings": len(found) - len(errors)}
+    verdicts["ledger_check"] = {"errors": len(errors), "warnings": len(found) - len(errors)}
     problems += errors
     v_problems, v_counts = verifier_problems(ctx)
     verdicts["verifier"] = {**v_counts, "disagreements": len(v_problems)}
@@ -426,10 +369,8 @@ def build_record(ctx, d):
         "answered_by": st.get("answered_by", []),
         "claims": dict(Counter(c["status"] for c in claims)),
         "surfaces": dict(Counter(a["surface"] for a in ctx.ledger.attempts())),
-        "sources_read": [s["url"] for s in sources
-            if s["status"] == "read" and s.get("kind") != "input"],
-        "sources_failed": [{"url": s["url"], "reason": s.get("fail_reason")}
-            for s in sources if s["status"] == "failed"],
+        "sources_read": [s["url"] for s in sources if s["status"] == "read" and s.get("kind") != "input"],
+        "sources_failed": [{"url": s["url"], "reason": s.get("fail_reason")} for s in sources if s["status"] == "failed"],
         "fetch_failures": ctx.step_data.get("fetch_failures", []),
         "gates": st.get("gates", {}),
         "skipped": st.get("skipped"),
@@ -438,13 +379,8 @@ def build_record(ctx, d):
         "ignored_instructions": ctx.step_data.get("ignored", []),
         "diff_vs_previous": {
             "new": [c["id"] for c in claims if c["id"] not in baseline],
-            "status_changed": {
-                c["id"]: [baseline[c["id"]]["status"], c["status"]]
-                for c in claims
-                if c["id"] in baseline and baseline[c["id"]]["status"] != c["status"]
-            },
-            "unchanged": sum(1 for c in claims
-                if c["id"] in baseline and baseline[c["id"]]["status"] == c["status"]),
+            "status_changed": {c["id"]: [baseline[c["id"]]["status"], c["status"]] for c in claims if c["id"] in baseline and baseline[c["id"]]["status"] != c["status"]},
+            "unchanged": sum(1 for c in claims if c["id"] in baseline and baseline[c["id"]]["status"] == c["status"]),
         },
     }
 
@@ -489,9 +425,7 @@ def _subject(ctx, sha):
 
 def _own_commit(ctx, message):
     """The newest commit whose subject is this run's publish message, or None."""
-    rows = ctx.publisher.git(
-        ctx.main_root, "log", "--fixed-strings", f"--grep={message}", "--format=%H %s"
-    )
+    rows = ctx.publisher.git(ctx.main_root, "log", "--fixed-strings", f"--grep={message}", "--format=%H %s")
     pairs = (row.partition(" ") for row in rows.splitlines())
     return next((sha for sha, _, subject in pairs if subject == message), None)
 
@@ -523,8 +457,7 @@ def publish(ctx, d):
         site.regenerate_index(ctx.main_root)
         return deleted
 
-    result = ctx.publisher.publish(pages, ctx.layout.site, message,
-        generated=HOME_INDEX, after=after)
+    result = ctx.publisher.publish(pages, ctx.layout.site, message, generated=HOME_INDEX, after=after)
     if not result.sha:
         raise PublishError("publish returned no commit id; the run is not marked published")
     if result.sha == result.base:
@@ -540,16 +473,14 @@ def publish(ctx, d):
     d.state.context["published_deleted"] = deleted
     d.write_record(status="published")
     d.save_finished()
-    return PhaseResult(data={"sha": result.sha, "pushed": result.pushed,
-        "pages": d.state.context.get("pages", [])})
+    return PhaseResult(data={"sha": result.sha, "pushed": result.pushed, "pages": d.state.context.get("pages", [])})
 
 
 def live_check(ctx, d):
     if not ctx.cfg.site_url:
         raise GateFailed("live-check", url_problems(ctx))
     if d.state.context.get("reverted"):
-        raise GateFailed("live-check", [
-            "the publish was reverted on main; a resume cannot re-publish, start a new run"])
+        raise GateFailed("live-check", ["the publish was reverted on main; a resume cannot re-publish, start a new run"])
     if d.state.context.get("undo_problems"):
         _undo(ctx, d)
     fetch = ctx.live_fetch or default_live_fetch
@@ -572,11 +503,9 @@ def live_check(ctx, d):
 
 
 def _undo(ctx, d):
-    published = (PublishResult(**d.state.context["published"])
-        if d.state.context.get("published") else PublishResult())
+    published = PublishResult(**d.state.context["published"]) if d.state.context.get("published") else PublishResult()
     problems = d.state.context["undo_problems"]
     if not ctx.publisher.revert(published).sha:
-        raise GateFailed("live-check",
-            [*problems, "nothing was reverted: no publish commit is recorded; check main by hand"])
+        raise GateFailed("live-check", [*problems, "nothing was reverted: no publish commit is recorded; check main by hand"])
     d.state.context["reverted"] = True
     raise GateFailed("live-check", [*problems, "the publish was reverted on main"])

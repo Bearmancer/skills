@@ -17,6 +17,7 @@ firstcurate run right before the originals go (manifest "vacuum" key, the strict
 already passed), or standalone after each residue folder's manifest, passing curation
 runlog rows and output bytes verify on disk, plus the approved dry-run list unchanged.
 """
+
 import argparse
 import hashlib
 import json
@@ -128,6 +129,7 @@ def cache_store(kind, path, payload):
 
 # ---------- research ----------
 
+
 def load_research(folder, research_path):
     tags = json.loads((folder / "tags.json").read_text(encoding="utf-8-sig"))
     overrides = json.loads(Path(research_path).read_text(encoding="utf-8-sig")) if research_path else {}
@@ -136,7 +138,7 @@ def load_research(folder, research_path):
         chapters = []
         for c in t.get("chapters", []):
             c = dict(c)
-            key = f'{t["title_file"]}|{c["chapter"]}'
+            key = f"{t['title_file']}|{c['chapter']}"
             if key in overrides:
                 c.update(overrides[key])
                 c["ownerResearch"] = True
@@ -157,6 +159,7 @@ def chapter_label(c):
 
 
 # ---------- shape + join ----------
+
 
 def detect_shape(folder):
     mkvs = sorted(p.name for p in folder.glob("*.mkv"))
@@ -184,6 +187,7 @@ def join_source(name, titles):
 
 
 # ---------- naming ----------
+
 
 def possessive(c):
     display = clean(c.get("composer_display"))
@@ -276,6 +280,7 @@ def name_violations(o, dirs):
 
 # ---------- plan ----------
 
+
 def probe_header(path):
     code, text = run_out(["mkvmerge", "-J", path])
     if code != 0:
@@ -283,7 +288,7 @@ def probe_header(path):
     j = json.loads(text)
     return {
         "seconds": round(j["container"]["properties"].get("duration", 0) / 1e9, 3),
-        "tracks": [f'{t["type"]}:{t["codec"]}' for t in j["tracks"]],
+        "tracks": [f"{t['type']}:{t['codec']}" for t in j["tracks"]],
         "chapterEntries": sum(c.get("num_entries", 0) for c in j.get("chapters", [])),
         "bytes": path.stat().st_size,
     }
@@ -332,14 +337,22 @@ def build_group(members, folder, dirs):
         c = m["chapter"]
         label = chapter_label(c)
         if label is None:
-            label = f'{c["chapter"]}. {work}'
+            label = f"{c['chapter']}. {work}"
             flags.append("fallbackChapterName")
-        sources.append({
-            "file": m["file"], "titleFile": m["title"]["titleFile"], "chapter": int(c["chapter"]),
-            "kind": c["kind"], "role": m["role"], "chapterName": label,
-            "tagsSeconds": c.get("seconds"), "confidence": c.get("confidence"),
-            "ownerResearch": bool(c.get("ownerResearch")), **m["probe"],
-        })
+        sources.append(
+            {
+                "file": m["file"],
+                "titleFile": m["title"]["titleFile"],
+                "chapter": int(c["chapter"]),
+                "kind": c["kind"],
+                "role": m["role"],
+                "chapterName": label,
+                "tagsSeconds": c.get("seconds"),
+                "confidence": c.get("confidence"),
+                "ownerResearch": bool(c.get("ownerResearch")),
+                **m["probe"],
+            }
+        )
     ripped = {(s["titleFile"], s["chapter"]) for s in sources}
     missing = []
     for c in members[0]["title"]["chapters"]:
@@ -354,14 +367,23 @@ def build_group(members, folder, dirs):
     if any(s["confidence"] == "low" for s in sources):
         flags.append("lowConfidence")
     return {
-        "outputName": name, "mkvTitle": name[:-4], "composer": clean(first.get("composer_display") or first.get("composer")),
-        "work": work, "soloists": soloists, "conductor": conductor[0] if conductor else None,
-        "orchestra": orchestra[0] if orchestra else None, "year": year[0] if year else None,
-        "venue": clean(first.get("venue")) or None, "performanceDate": clean(first.get("performance_date")) or None,
-        "flags": sorted(set(flags)), "nameShorteningSteps": steps, "missingChapters": missing,
+        "outputName": name,
+        "mkvTitle": name[:-4],
+        "composer": clean(first.get("composer_display") or first.get("composer")),
+        "work": work,
+        "soloists": soloists,
+        "conductor": conductor[0] if conductor else None,
+        "orchestra": orchestra[0] if orchestra else None,
+        "year": year[0] if year else None,
+        "venue": clean(first.get("venue")) or None,
+        "performanceDate": clean(first.get("performance_date")) or None,
+        "flags": sorted(set(flags)),
+        "nameShorteningSteps": steps,
+        "missingChapters": missing,
         "expectedSeconds": round(sum(s["seconds"] for s in sources), 3),
         "expectedTagsSeconds": round(sum(float(s["tagsSeconds"] or 0) for s in sources), 3),
-        "sourceBytes": sum(s["bytes"] for s in sources), "sources": sources,
+        "sourceBytes": sum(s["bytes"] for s in sources),
+        "sources": sources,
     }
 
 
@@ -432,9 +454,7 @@ def make_plan(folder, dest, research):
         year = clean(c.get("performance_year"))
         name = subject + (f" - {join_performers(people)}" if people else "") + (f" ({year})" if year else "")
         name, steps = fit_name(sanitize(name) + ".mkv", dirs, clean(c.get("orchestra")))
-        out = {"outputName": name, "mkvTitle": name[:-4], "standalone": True, "flags": ["standaloneExtra"], "nameShorteningSteps": steps,
-               "missingChapters": [], "sources": [{"file": m["file"], "titleFile": m["title"]["titleFile"], "chapter": int(c["chapter"]), "kind": c["kind"],
-                                                    "role": "standalone", "chapterName": subject, "tagsSeconds": c.get("seconds"), **m["probe"]}]}
+        out = {"outputName": name, "mkvTitle": name[:-4], "standalone": True, "flags": ["standaloneExtra"], "nameShorteningSteps": steps, "missingChapters": [], "sources": [{"file": m["file"], "titleFile": m["title"]["titleFile"], "chapter": int(c["chapter"]), "kind": c["kind"], "role": "standalone", "chapterName": subject, "tagsSeconds": c.get("seconds"), **m["probe"]}]}
         out["expectedSeconds"] = out["sources"][0]["seconds"]
         out["sourceBytes"] = out["sources"][0]["bytes"]
         for row in coverage:
@@ -448,10 +468,14 @@ def make_plan(folder, dest, research):
     if len(set(names)) != len(names):
         violations["(names)"] = ["duplicate output names"]
     return {
-        "folder": str(folder), "dest": str(dest), "shape": shape,
+        "folder": str(folder),
+        "dest": str(dest),
+        "shape": shape,
         "tagsJsonSha256": hashlib.sha256((folder / "tags.json").read_bytes()).hexdigest(),
         "research": str(research) if research else None,
-        "outputs": outputs, "unclassified": unclassified, "coverage": coverage,
+        "outputs": outputs,
+        "unclassified": unclassified,
+        "coverage": coverage,
         "census": {"movementFiles": len(movement), "assigned": len(assigned), "ok": census_ok},
         "violations": violations,
     }
@@ -477,6 +501,7 @@ def print_plan(plan):
 
 
 # ---------- strategy B: whole-title chapter cuts ----------
+
 
 def parse_time(t):
     h, m, s = t.split(":")
@@ -506,15 +531,13 @@ def video_packet_index(path):
     if cached:
         return [tuple(p) for p in cached["packets"]]
     for attempt in range(3):
-        code, text = run_out(["ffprobe", "-v", "error", "-select_streams", "v:0",
-                              "-show_entries", "packet=pts_time,flags,size", "-of", "json", path])
+        code, text = run_out(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags,size", "-of", "json", path])
         if code == 0:
             break
         time.sleep(5 * (attempt + 1))
     if code != 0:
         raise RuntimeError(f"ffprobe packet scan failed on {path}")
-    pkts = [(float(p["pts_time"]), "K" in p.get("flags", ""), int(p["size"]))
-            for p in json.loads(text)["packets"] if p.get("pts_time") not in (None, "N/A")]
+    pkts = [(float(p["pts_time"]), "K" in p.get("flags", ""), int(p["size"])) for p in json.loads(text)["packets"] if p.get("pts_time") not in (None, "N/A")]
     if not pkts:
         raise RuntimeError(f"no video packets on {path}")
     cache_store("pktindex", path, {"packets": pkts})
@@ -522,8 +545,7 @@ def video_packet_index(path):
 
 
 def audio_stream(path):
-    code, text = run_out(["ffprobe", "-v", "error", "-select_streams", "a:0",
-                          "-show_entries", "stream=codec_name,sample_rate,channels,bits_per_raw_sample,bits_per_sample,bit_rate", "-of", "json", path])
+    code, text = run_out(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name,sample_rate,channels,bits_per_raw_sample,bits_per_sample,bit_rate", "-of", "json", path])
     if code != 0:
         raise RuntimeError(f"ffprobe audio properties exit {code} on {path}")
     streams = json.loads(text).get("streams") or []
@@ -607,11 +629,7 @@ def plan_b(folder, approved_path, research, dest):
         exp_sec = nominal_end - cut_start
         out = dict(o)
         out["strategy"] = "b"
-        out["cut"] = {"titleFile": tf, "nominalStart": round(nominal_start, 6), "cutStart": round(cut_start, 6),
-                      "cutEnd": round(nominal_end, 6), "keyframeBackoffSec": round(nominal_start - cut_start, 3),
-                      "chapterTimes": [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in nums[1:]],
-                      "rangeVideoBytes": range_video_bytes, "audioBps": abps,
-                      "expectedSeconds": round(exp_sec, 3), "expectedBytes": int(range_video_bytes + abps * exp_sec)}
+        out["cut"] = {"titleFile": tf, "nominalStart": round(nominal_start, 6), "cutStart": round(cut_start, 6), "cutEnd": round(nominal_end, 6), "keyframeBackoffSec": round(nominal_start - cut_start, 3), "chapterTimes": [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in nums[1:]], "rangeVideoBytes": range_video_bytes, "audioBps": abps, "expectedSeconds": round(exp_sec, 3), "expectedBytes": int(range_video_bytes + abps * exp_sec)}
         out["expectedSeconds"] = round(exp_sec, 3)
         out["sourceBytes"] = out["cut"]["expectedBytes"]
         outputs.append(out)
@@ -624,13 +642,11 @@ def plan_b(folder, approved_path, research, dest):
             n = int(c["chapter"])
             out_name = covered.get((t["titleFile"], n))
             disposition = "cut" if out_name else ("kept title rip" if rip.exists() else "UNCOVERED")
-            coverage.append({"titleFile": t["titleFile"], "chapter": n, "kind": c["kind"], "seconds": c.get("seconds"),
-                             "disposition": disposition, "output": out_name})
+            coverage.append({"titleFile": t["titleFile"], "chapter": n, "kind": c["kind"], "seconds": c.get("seconds"), "disposition": disposition, "output": out_name})
     in_cuts = sum(1 for r in coverage if r["disposition"] == "cut")
     kept = sum(1 for r in coverage if r["disposition"] == "kept title rip")
     uncov = [r for r in coverage if r["disposition"] == "UNCOVERED"]
-    census = {"titleRips": len(atoms_cache), "chapters": len(coverage), "inCuts": in_cuts, "keptInRips": kept,
-              "ok": not uncov and all((folder / tf).exists() for tf in atoms_cache)}
+    census = {"titleRips": len(atoms_cache), "chapters": len(coverage), "inCuts": in_cuts, "keptInRips": kept, "ok": not uncov and all((folder / tf).exists() for tf in atoms_cache)}
     violations = {}
     for o in outputs:
         bad = name_violations(o, [dest])
@@ -640,12 +656,7 @@ def plan_b(folder, approved_path, research, dest):
             violations[o["outputName"]] = bad
     if len({o["outputName"] for o in outputs}) != len(outputs):
         violations["(names)"] = ["duplicate output names"]
-    return {"folder": str(folder), "dest": str(dest), "shape": "whole-title", "strategy": "b",
-            "tagsJsonSha256": hashlib.sha256((folder / "tags.json").read_bytes()).hexdigest(),
-            "research": str(research) if research else None,
-            "approvedManifest": str(approved_path),
-            "approvedManifestSha256": hashlib.sha256(approved_path.read_bytes()).hexdigest(),
-            "outputs": outputs, "unclassified": [], "coverage": coverage, "census": census, "violations": violations}
+    return {"folder": str(folder), "dest": str(dest), "shape": "whole-title", "strategy": "b", "tagsJsonSha256": hashlib.sha256((folder / "tags.json").read_bytes()).hexdigest(), "research": str(research) if research else None, "approvedManifest": str(approved_path), "approvedManifestSha256": hashlib.sha256(approved_path.read_bytes()).hexdigest(), "outputs": outputs, "unclassified": [], "coverage": coverage, "census": census, "violations": violations}
 
 
 def apply_chapters(path, xml, work):
@@ -658,17 +669,14 @@ def apply_chapters(path, xml, work):
 
 
 def chapters_xml(pairs):
-    atoms = "".join(f'    <ChapterAtom>\n      <ChapterTimeStart>{fmt_time(t)}</ChapterTimeStart>\n'
-                    f'      <ChapterDisplay>\n        <ChapterString>{escape(n)}</ChapterString>\n'
-                    "      </ChapterDisplay>\n    </ChapterAtom>\n" for t, n in pairs)
+    atoms = "".join(f"    <ChapterAtom>\n      <ChapterTimeStart>{fmt_time(t)}</ChapterTimeStart>\n      <ChapterDisplay>\n        <ChapterString>{escape(n)}</ChapterString>\n      </ChapterDisplay>\n    </ChapterAtom>\n" for t, n in pairs)
     return '<?xml version="1.0" encoding="UTF-8"?>\n<Chapters>\n  <EditionEntry>\n' + atoms + "  </EditionEntry>\n</Chapters>\n"
 
 
 def cut_output(o, folder, path, work):
     cut = o["cut"]
     rip = folder / cut["titleFile"]
-    args = ["ffmpeg", "-v", "error", "-ss", f"{cut['cutStart']:.6f}", "-to", f"{cut['cutEnd']:.6f}",
-            "-i", rip, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", path]
+    args = ["ffmpeg", "-v", "error", "-ss", f"{cut['cutStart']:.6f}", "-to", f"{cut['cutEnd']:.6f}", "-i", rip, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", path]
     code, text = run(args)
     if code >= 2:
         raise RuntimeError(f"ffmpeg cut exit {code}: {text[-800:]}")
@@ -681,8 +689,7 @@ def video_seconds_tail(path):
     _, jt = run_out(["mkvmerge", "-J", path])
     dur = json.loads(jt)["container"]["properties"].get("duration", 0) / 1e9
     seek = max(0.0, dur - 5.0)
-    code, text = run_out(["ffprobe", "-v", "error", "-read_intervals", f"{seek:.3f}", "-select_streams", "v:0",
-                          "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", path])
+    code, text = run_out(["ffprobe", "-v", "error", "-read_intervals", f"{seek:.3f}", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", path])
     best = max_packet_end(text) if code == 0 else None
     if best is None or abs(best - dur) > 0.5:
         return video_seconds(path), "video-stream-packets-full-scan"
@@ -713,24 +720,13 @@ def verify_output_b(o, folder, path, cut_exit):
     checks = {
         "cut": {"exit": cut_exit, "pass": cut_exit is not None and cut_exit < 2},
         "chapters": {"expected": want, "actual": got, "pass": got == want},
-        "duration": {"metric": "video-stream-packets", "rangeSec": range_sec, "outputSec": round(out_sec, 3),
-                     "deltaVsRangeSec": round(out_sec - range_sec, 3), "cutToleranceSec": round(tol_cut, 3),
-                     "approvedSec": round(ref_sec, 3), "approvedMetric": ref_metric, "deltaVsApprovedSec": round(out_sec - ref_sec, 3),
-                     "matchToleranceSec": round(tol_match, 3),
-                     "pass": abs(out_sec - range_sec) <= tol_cut and abs(out_sec - ref_sec) <= tol_match},
+        "duration": {"metric": "video-stream-packets", "rangeSec": range_sec, "outputSec": round(out_sec, 3), "deltaVsRangeSec": round(out_sec - range_sec, 3), "cutToleranceSec": round(tol_cut, 3), "approvedSec": round(ref_sec, 3), "approvedMetric": ref_metric, "deltaVsApprovedSec": round(out_sec - ref_sec, 3), "matchToleranceSec": round(tol_match, 3), "pass": abs(out_sec - range_sec) <= tol_cut and abs(out_sec - ref_sec) <= tol_match},
         "codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
-        "size": {"truth": f"source-range video packet bytes + {audio_truth}", "expectedBytes": expected_bytes,
-                 "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
+        "size": {"truth": f"source-range video packet bytes + {audio_truth}", "expectedBytes": expected_bytes, "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
         "decode": decode(path),
-        "title": {"expected": o["mkvTitle"], "segment": segment, "global": gtitle, "stem": path.stem,
-                  "pass": segment == gtitle == path.stem == o["mkvTitle"]},
+        "title": {"expected": o["mkvTitle"], "segment": segment, "global": gtitle, "stem": path.stem, "pass": segment == gtitle == path.stem == o["mkvTitle"]},
     }
-    comparison = {"approvedFile": approved.name, "nameMatch": approved.name == path.name,
-                  "chaptersMatch": approved_chapters == got, "approvedChapters": approved_chapters,
-                  "durationDeltaSec": round(out_sec - ref_sec, 3),
-                  "segmentBytesMatch": (asegment or "").encode("utf-8") == (segment or "").encode("utf-8"),
-                  "globalBytesMatch": (aglobal or "").encode("utf-8") == (gtitle or "").encode("utf-8"),
-                  "approvedBytes": approved.stat().st_size, "cutBytes": out_bytes}
+    comparison = {"approvedFile": approved.name, "nameMatch": approved.name == path.name, "chaptersMatch": approved_chapters == got, "approvedChapters": approved_chapters, "durationDeltaSec": round(out_sec - ref_sec, 3), "segmentBytesMatch": (asegment or "").encode("utf-8") == (segment or "").encode("utf-8"), "globalBytesMatch": (aglobal or "").encode("utf-8") == (gtitle or "").encode("utf-8"), "approvedBytes": approved.stat().st_size, "cutBytes": out_bytes}
     return checks, all(c["pass"] for c in checks.values()), comparison
 
 
@@ -751,6 +747,7 @@ def print_plan_b(plan):
 
 # ---------- merge (strategy A) ----------
 
+
 def global_title(path):
     code, text = run_out(["mkvextract", "tags", path])
     if code != 0 or not text.strip():
@@ -766,8 +763,7 @@ def global_title(path):
 
 
 def write_title(path, title, work):
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n<Tags>\n  <Tag>\n    <Targets>\n      <TargetTypeValue>50</TargetTypeValue>\n    </Targets>\n'
-           f'    <Simple>\n      <Name>TITLE</Name>\n      <String>{escape(title)}</String>\n    </Simple>\n  </Tag>\n</Tags>\n')
+    xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<Tags>\n  <Tag>\n    <Targets>\n      <TargetTypeValue>50</TargetTypeValue>\n    </Targets>\n    <Simple>\n      <Name>TITLE</Name>\n      <String>{escape(title)}</String>\n    </Simple>\n  </Tag>\n</Tags>\n'
     tmp = work / "tags-tmp.xml"
     tmp.write_text(xml, encoding="utf-8")
     try:
@@ -796,7 +792,7 @@ def merge_output(o, folder, path, work):
             raise RuntimeError(f"extracted {len(found)} chapters != {len(names)} planned")
         parts, pos = [], 0
         for m, n in zip(found, names):
-            parts += [xml[pos:m.start()], f"<ChapterString>{escape(n)}</ChapterString>"]
+            parts += [xml[pos : m.start()], f"<ChapterString>{escape(n)}</ChapterString>"]
             pos = m.end()
         xml = "".join(parts) + xml[pos:]
     chap_code = apply_chapters(path, xml, work)
@@ -805,6 +801,7 @@ def merge_output(o, folder, path, work):
 
 
 # ---------- verification (six checks + title invariant) ----------
+
 
 def streams(path):
     code, text = run_out(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "json", path])
@@ -904,10 +901,7 @@ def cmd_merge(args, verify_only):
     ok_all = True
     for o in plan["outputs"]:
         path = out_dir / o["outputName"]
-        row = {"timestamp": now(), "rowType": "output", "folder": str(folder), "output": o["outputName"],
-               "strategy": "b" if strategy_b else "a",
-               "mode": "verify" if verify_only else "merge", "approvedBy": getattr(args, "approved_by", None), "resumed": path.exists(),
-               "sourcesCount": len(o["sources"]), "missingChaptersCount": len(o.get("missingChapters", [])), "pass": False, "error": None}
+        row = {"timestamp": now(), "rowType": "output", "folder": str(folder), "output": o["outputName"], "strategy": "b" if strategy_b else "a", "mode": "verify" if verify_only else "merge", "approvedBy": getattr(args, "approved_by", None), "resumed": path.exists(), "sourcesCount": len(o["sources"]), "missingChaptersCount": len(o.get("missingChapters", [])), "pass": False, "error": None}
         print(f"--- {o['outputName']}")
         try:
             build_exit = None
@@ -949,8 +943,7 @@ def cmd_merge(args, verify_only):
             st = (folder / tf).stat()
             if st.st_size != snap["bytes"] or st.st_mtime_ns != snap["mtime"]:
                 title_ok = False
-        summary = {"timestamp": now(), "rowType": "folder-summary", "folder": str(folder),
-                   "strategy": "b", "titleRipsUnchanged": title_ok, "coverage": plan["census"], "pass": ok_all and title_ok}
+        summary = {"timestamp": now(), "rowType": "folder-summary", "folder": str(folder), "strategy": "b", "titleRipsUnchanged": title_ok, "coverage": plan["census"], "pass": ok_all and title_ok}
         emit(runlog, summary)
         print(f"title rips unchanged: {title_ok}; coverage: {plan['census']}")
         ok_all = ok_all and title_ok
@@ -990,8 +983,7 @@ def vacuum_scan(roots, manifests):
         rip = any(c.lower() == VACUUM_RIP for c in folder.parts)
         whole = len(hits) == len(files)
         for p in hits:
-            why = ("pre-curation rip folder" if rip else "approved manifest" if p.name.lower() in cache[mf]
-                   else "whole-title rip" if whole else None)
+            why = "pre-curation rip folder" if rip else "approved manifest" if p.name.lower() in cache[mf] else "whole-title rip" if whole else None
             rows.append({"folder": str(folder), "file": p.name, "bytes": p.stat().st_size, "manifest": mf, "exempt": why})
     return rows
 
@@ -1007,8 +999,7 @@ def vacuum_manifests(paths):
 
 def vacuum_drift(rows, approved):
     want = {(r["folder"], r["file"]): r["exempt"] for r in approved}
-    return sorted(str(Path(r["folder"], r["file"])) for r in rows
-                  if (k := (r["folder"], r["file"])) not in want or want[k] != r["exempt"])
+    return sorted(str(Path(r["folder"], r["file"])) for r in rows if (k := (r["folder"], r["file"])) not in want or want[k] != r["exempt"])
 
 
 def vacuum_emit(log, row):
@@ -1020,8 +1011,7 @@ def vacuum_evidence(path):
     if not path or not Path(path).is_file():
         return "manifest missing"
     m = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    outs = {n: str(Path(m.get("dest", m["folder"]), n)) for o in m.get("outputs", [])
-            if (n := (o.get("outputName") or o.get("name")))}
+    outs = {n: str(Path(m.get("dest", m["folder"]), n)) for o in m.get("outputs", []) if (n := (o.get("outputName") or o.get("name")))}
     if not outs:
         return None if m.get("preVerifiedNote") else "no verified works"
     log = Path(m["dest"], "runlog.json") if m.get("dest") else Path(path).parent / "firstcurate-runlog.jsonl"
@@ -1173,4 +1163,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-

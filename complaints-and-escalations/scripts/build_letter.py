@@ -2,6 +2,7 @@
 Needs: uv pip install reportlab
 Usage: uv run build_letter.py <letter.md> [police]
 Exit 1 and no PDF if any check fails. Second arg `police` skips the threat check (letters to police or a Magistrate)."""
+
 import re
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ checks = {
 }
 if "police" not in sys.argv[2:]:
     checks["threat wording"] = r"or else|will (file|lodge|register) (an? )?(fir|criminal|police)|criminal (case|action|proceedings?) (against|will)|\bjail\b|\barrest|put you (in|behind)|ruin|expose you|go public"
-problems = [f"{label}: {m.group(0)!r} at line {text[:m.start()].count("\n") + 1}" for label, pat in checks.items() for m in re.finditer(pat, text, re.I)]
+problems = [f"{label}: {m.group(0)!r} at line {text[: m.start()].count('\n') + 1}" for label, pat in checks.items() for m in re.finditer(pat, text, re.I)]
 for pat, msg in (
     (r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d\b", "no full date like 2 December 2026"),
     (r"[\w.+-]+@[\w-]+\.[\w.]+", "no email address"),
@@ -44,9 +45,11 @@ body = ParagraphStyle("b", fontName="Body", fontSize=10.5, leading=15, alignment
 indent = ParagraphStyle("i", parent=body, leftIndent=14)
 head = ParagraphStyle("h", parent=body, fontName="BodyB", alignment=0, spaceBefore=6)
 
+
 def md(s):
     s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s).replace("\n", "<br/>")
+
 
 story = []
 for block in re.split(r"\n\s*\n", text.strip()):

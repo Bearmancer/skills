@@ -110,29 +110,29 @@ transport, tab handling) live in `browser-fill.md` with the tested
 `../scripts/fill_request.js`.
 
 ```js
-await page.goto('https://redacted.sh/requests.php?action=new', { waitUntil: 'domcontentloaded' });
-await page.selectOption('#categories', 'Music');           // Categories(), rows + required
-await page.fill('input[name="artists[]"]', 'Artist');
-await page.selectOption('select[name="importance[]"]', '1');
-await page.click('a[onclick*="AddArtistField"]');           // per extra artist
-await page.locator('input[name="artists[]"]').nth(1).fill('Second Artist');
-await page.fill('input[name="title"]', 'Album');
-await page.fill('input[name="year"]', '1997');
-await page.fill('input[name="recordlabel"]', 'Label');       // optional
-await page.fill('input[name="cataloguenumber"]', 'CAT-001'); // optional
-await page.fill('input[name="image"]', 'https://…');         // optional, https only
-await page.selectOption('#releasetype', '1');
-await page.fill('#tags', 'rock, alternative');               // official tags, comma-separated
-await page.fill('#description', 'Reason for the request…');
-for (const v of ['1']) await page.check(`input[name="formats[]"][value="${v}"]`);
-for (const v of ['8']) await page.check(`input[name="bitrates[]"][value="${v}"]`);
-for (const v of ['0', '7']) await page.check(`input[name="media[]"][value="${v}"]`);
-await page.fill('#amount_box', '100');
-await page.selectOption('#unit', 'mb');
+await page.goto("https://redacted.sh/requests.php?action=new", { waitUntil: "domcontentloaded" });
+await page.selectOption("#categories", "Music"); // Categories(), rows + required
+await page.fill("input[name=\"artists[]\"]", "Artist");
+await page.selectOption("select[name=\"importance[]\"]", "1");
+await page.click("a[onclick*=\"AddArtistField\"]"); // per extra artist
+await page.locator("input[name=\"artists[]\"]").nth(1).fill("Second Artist");
+await page.fill("input[name=\"title\"]", "Album");
+await page.fill("input[name=\"year\"]", "1997");
+await page.fill("input[name=\"recordlabel\"]", "Label"); // optional
+await page.fill("input[name=\"cataloguenumber\"]", "CAT-001"); // optional
+await page.fill("input[name=\"image\"]", "https://…"); // optional, https only
+await page.selectOption("#releasetype", "1");
+await page.fill("#tags", "rock, alternative"); // official tags, comma-separated
+await page.fill("#description", "Reason for the request…");
+for (const v of ["1"]) await page.check(`input[name="formats[]"][value="${v}"]`);
+for (const v of ["8"]) await page.check(`input[name="bitrates[]"][value="${v}"]`);
+for (const v of ["0", "7"]) await page.check(`input[name="media[]"][value="${v}"]`);
+await page.fill("#amount_box", "100");
+await page.selectOption("#unit", "mb");
 await page.evaluate(() => Calculate());
 // assert #amount === 104857600 and #button not disabled, then:
-page.once('dialog', d => d.accept());
-await page.click('#button');
+page.once("dialog", d => d.accept());
+await page.click("#button");
 ```
 
 ## Verify and gotchas

@@ -65,9 +65,7 @@ def classify(url, got):
     if got.error:
         return UrlResult(url, 0, f"BROKEN({got.error})", url)
     if got.code >= 400 or got.code == 0:
-        return UrlResult(
-            url, got.code, "BLOCKED" if got.code in BLOCKED_CODES else "BROKEN", url
-        )
+        return UrlResult(url, got.code, "BLOCKED" if got.code in BLOCKED_CODES else "BROKEN", url)
     if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
         return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
     if robot_check(got.body):
@@ -105,11 +103,7 @@ def main(argv=None):
     bad = 0
     for res in audit(urls):
         bad += not res.ok
-        print(
-            f"{res.code} {res.flag} {res.final} <- {res.url}"
-            if res.final != res.url
-            else f"{res.code} {res.flag} {res.url}"
-        )
+        print(f"{res.code} {res.flag} {res.final} <- {res.url}" if res.final != res.url else f"{res.code} {res.flag} {res.url}")
     return 1 if bad else 0
 
 

@@ -20,7 +20,7 @@ Surname's Work - Performers (Year).mkv
 
 - The composer is the surname in possessive form (`Surname's`), never
   `First Last - Work`. First names drop from the name.
-- Performer enumeration: exactly two performers join with ` and `; three or more join
+- Performer enumeration: exactly two performers join with `and`; three or more join
   with `, ` (commas). Roles stay curated (soloists, conductor, orchestra).
 - No track numbering anywhere in the name.
 - Soloists/conductor/orchestra are curated per folder from tags.json (the research pass),
@@ -54,7 +54,7 @@ Folder names are coherent descriptive disc titles, never default/incoherent stri
 (underscore catalogue-style names like `Composer_Work_Conductor`, bracketed
 `Work {Duo-Name}`, `???`). Name the disc by its content in the same possessive spirit
 (e.g. `<Composer>'s <Work> (<Conductor>)`); a multi-composer disc gets a descriptive
-title covering its composers. A ` / ` join seen in one owner example was illustrative,
+title covering its composers. A `/` join seen in one owner example was illustrative,
 not a mandated join. Folder renames are owner-gated through the title-survey review.
 
 ## Filename sanitization (Windows)

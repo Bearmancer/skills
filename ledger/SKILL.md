@@ -37,13 +37,13 @@ Session id: `$env:OPENCODE_SESSION_ID` in OpenCode; elsewhere the harness's sess
 
 ## Lock, cache, and temp
 
-| Thing | What it is | Correct action |
-|---|---|---|
-| `LEDGER.md.lock` | this session's ledger write lock, beside `LEDGER.md` | hold for the chat, release at the end, verify gone; never commit |
-| uv cache (`AppData\Local\uv\cache`) | uv's download and build cache | manage with `uv cache clean` / `prune` / `dir` / `size`; it rebuilds |
-| `AppData\Local\Temp\opencode` | harness scratch | delete known scratch artifacts only; the rest belongs to other sessions |
-| `uv.lock`, `bun.lock`, package locks | a repo's dependency lockfiles | commit and keep them, like `LEDGER.md` |
-| `.venv` | a local virtual environment | uv manages the interpreter; leave an existing one alone unless Lance confirms |
+| Thing                                | What it is                                           | Correct action                                                                |
+| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `LEDGER.md.lock`                     | this session's ledger write lock, beside `LEDGER.md` | hold for the chat, release at the end, verify gone; never commit              |
+| uv cache (`AppData\Local\uv\cache`)  | uv's download and build cache                        | manage with `uv cache clean` / `prune` / `dir` / `size`; it rebuilds          |
+| `AppData\Local\Temp\opencode`        | harness scratch                                      | delete known scratch artifacts only; the rest belongs to other sessions       |
+| `uv.lock`, `bun.lock`, package locks | a repo's dependency lockfiles                        | commit and keep them, like `LEDGER.md`                                        |
+| `.venv`                              | a local virtual environment                          | uv manages the interpreter; leave an existing one alone unless Lance confirms |
 
 ## Why it exists
 

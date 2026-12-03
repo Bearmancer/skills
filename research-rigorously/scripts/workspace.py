@@ -221,14 +221,12 @@ class Ledger:
             self.claims.append(claim)
             return claim, True
 
-    def add_source(self, url, *, kind, tier, publisher, status="read", fail_reason=None,
-                   language=None, authority=None, cites=None, retrieved_at=None, content_hash=None, raw_path=None):
+    def add_source(self, url, *, kind, tier, publisher, status="read", fail_reason=None, language=None, authority=None, cites=None, retrieved_at=None, content_hash=None, raw_path=None):
         key = normalize_url(url)
         with self.lock:
             existing = next((s for s in self.sources if normalize_url(s["url"]) == key), None)
             row = {"url": url.strip(), "kind": kind, "tier": tier, "publisher": publisher or "unknown", "status": status}
-            optional = {"language": language, "authority": authority, "cites": cites,
-                        "retrieved_at": retrieved_at, "content_hash": content_hash, "raw_path": raw_path}
+            optional = {"language": language, "authority": authority, "cites": cites, "retrieved_at": retrieved_at, "content_hash": content_hash, "raw_path": raw_path}
             row.update({k: v for k, v in optional.items() if v})
             if status == "failed":
                 row["fail_reason"] = fail_reason or "unspecified"
@@ -265,8 +263,7 @@ class Ledger:
     def add_chapter(self, parent, *, n, source_id, raw_path):
         """Register one chapter of a media source as its own source row (ADR 0038)."""
         with self.lock:
-            row = {"id": source_id, "url": f"{parent['url']}#ch{n}", "kind": parent.get("kind") or "unknown",
-                   "tier": parent["tier"], "publisher": parent["publisher"], "status": "read", "raw_path": raw_path}
+            row = {"id": source_id, "url": f"{parent['url']}#ch{n}", "kind": parent.get("kind") or "unknown", "tier": parent["tier"], "publisher": parent["publisher"], "status": "read", "raw_path": raw_path}
             if parent.get("retrieved_at"):
                 row["retrieved_at"] = parent["retrieved_at"]
             self.sources.append(row)
@@ -305,8 +302,7 @@ class RawStore:
 
 
 class Context:
-    def __init__(self, site_root, main_root, topic, reg, runner, fetcher, publisher, cfg=None, keys=None,
-                 audit_urls=None, live_fetch=None, clock=None, sleep=time.sleep):
+    def __init__(self, site_root, main_root, topic, reg, runner, fetcher, publisher, cfg=None, keys=None, audit_urls=None, live_fetch=None, clock=None, sleep=time.sleep):
         self.site_root = site_root
         self.main_root = main_root
         self.topic = topic

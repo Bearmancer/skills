@@ -14,23 +14,23 @@ Measured on 2026-12-02. Re-verify before relying on a field.
 
 Rows below AVBASE, IAFD, FreeOnes and Babepedia are carried from earlier notes and unverified this session; re-check before relying on them.
 
-| Source | Use | Limit |
-|---|---|---|
-| minnano-av | maker and series pages with full runs and counts | no style tags |
-| JAV-A | series page states "N works", numbered run | search by site only |
-| FANZA | official store, maker then genre filter; content id `h_021pts` + 5 digits (`PTS-499` is `h_021pts00499`) | genre filter keeps esthetic and massage separate; combine both |
-| MissAV, JavTrailers | English titles, label pages | no series grouping; verify any hit back on AVBASE by code |
-| javinfo.dev | cast, cup filter | no natural-versus-enhanced flag |
-| Boobpedia | performer cup type | no scene data |
-| IAFD | cast, scene breakdown tables, studio rosters | no natural-versus-enhanced field, only measurements |
+| Source              | Use                                                                                                      | Limit                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| minnano-av          | maker and series pages with full runs and counts                                                         | no style tags                                                  |
+| JAV-A               | series page states "N works", numbered run                                                               | search by site only                                            |
+| FANZA               | official store, maker then genre filter; content id `h_021pts` + 5 digits (`PTS-499` is `h_021pts00499`) | genre filter keeps esthetic and massage separate; combine both |
+| MissAV, JavTrailers | English titles, label pages                                                                              | no series grouping; verify any hit back on AVBASE by code      |
+| javinfo.dev         | cast, cup filter                                                                                         | no natural-versus-enhanced flag                                |
+| Boobpedia           | performer cup type                                                                                       | no scene data                                                  |
+| IAFD                | cast, scene breakdown tables, studio rosters                                                             | no natural-versus-enhanced field, only measurements            |
 
 ## Performer attribute sources
 
-| Source | Gives | Notes |
-|---|---|---|
-| StashDB | `breast_type`, `cup_size`, `band_size` per performer | needs an invite and an API key; see `performer-filter.md` |
-| FreeOnes bio | `Boobs fake` or `natural`, `Bust`, `Cup`, `Bra`, `Butt` as text | `https://www.freeones.com/<Slug>/bio`; slug is `First_Last` with every letter after the first lowercased (`A.j._Applegate`); some slugs 404 |
-| Babepedia | `Boobs: Real` / `Natural` / `Fake` (an `Enhanced` label is parsed but not yet seen), `Bra/cup size: 34C` | `https://www.babepedia.com/babe/<Slug>`; the bare `/<Slug>` 404s. Slug keeps case (`A.J._Applegate`). A 404 means no page under that slug, not that the performer has no page; `sitemapmain.xml` to `sitemapmain5.xml` list 250,000 `/babe/` URLs for slug lookup |
+| Source       | Gives                                                                                                    | Notes                                                                                                                                                                                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| StashDB      | `breast_type`, `cup_size`, `band_size` per performer                                                     | needs an invite and an API key; see `performer-filter.md`                                                                                                                                                                                                         |
+| FreeOnes bio | `Boobs fake` or `natural`, `Bust`, `Cup`, `Bra`, `Butt` as text                                          | `https://www.freeones.com/<Slug>/bio`; slug is `First_Last` with every letter after the first lowercased (`A.j._Applegate`); some slugs 404                                                                                                                       |
+| Babepedia    | `Boobs: Real` / `Natural` / `Fake` (an `Enhanced` label is parsed but not yet seen), `Bra/cup size: 34C` | `https://www.babepedia.com/babe/<Slug>`; the bare `/<Slug>` 404s. Slug keeps case (`A.J._Applegate`). A 404 means no page under that slug, not that the performer has no page; `sitemapmain.xml` to `sitemapmain5.xml` list 250,000 `/babe/` URLs for slug lookup |
 
 Measured on 1,573 roster names: FreeOnes returned a page for nearly all but only 1,273 of the first 1,477 carried a `Boobs` line; Babepedia returned 1,572 rows with 1,473 carrying one. A value can be a bare cup (`B`, `DD`) rather than band plus cup, so compare cup letters only.
 

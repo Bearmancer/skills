@@ -1,7 +1,7 @@
 param(
-    [Parameter(Mandatory, Position = 0)][ValidateSet('up', 'down')][string]$Mode,
-    [string]$Form,
-    [int]$Port = 8765
+	[Parameter(Mandatory, Position = 0)][ValidateSet('up', 'down')][string]$Mode,
+	[string]$Form,
+	[int]$Port = 8765
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -14,25 +14,25 @@ $proxies = @(foreach ($key in @($web.Keys) -like "*:$Port") { $web[$key].Handler
 if (@($proxies | Where-Object { $_.Proxy -ne $target })) { throw "tailnet port $Port already serves something else" }
 
 if ($Mode -eq 'up') {
-    if (-not $Form) { throw 'up needs -Form <folder>' }
-    $folder = (Get-Item -LiteralPath $Form).FullName.TrimEnd('\')
-    uv run $script prepare $folder
+	if (-not $Form) { throw 'up needs -Form <folder>' }
+	$folder = (Get-Item -LiteralPath $Form).FullName.TrimEnd('\')
+	uv run $script prepare $folder
 }
 
 if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
-    Stop-ScheduledTask -TaskName $task
-    Unregister-ScheduledTask -TaskName $task -Confirm:$false
+	Stop-ScheduledTask -TaskName $task
+	Unregister-ScheduledTask -TaskName $task -Confirm:$false
 }
 foreach ($connection in Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
-    $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($connection.OwningProcess)"
-    if ($owner.CommandLine -notlike '*decision-form*form.py*') { throw "port $Port held by $($owner.Name) $($owner.ProcessId)" }
-    Stop-Process -Id $owner.ProcessId -Force
+	$owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($connection.OwningProcess)"
+	if ($owner.CommandLine -notlike '*decision-form*form.py*') { throw "port $Port held by $($owner.Name) $($owner.ProcessId)" }
+	Stop-Process -Id $owner.ProcessId -Force
 }
 
 if ($Mode -eq 'down') {
-    if ($proxies) { $null = tailscale serve "--https=$Port" off }
-    "down: port $Port"
-    return
+	if ($proxies) { $null = tailscale serve "--https=$Port" off }
+	"down: port $Port"
+	return
 }
 
 $action = New-ScheduledTaskAction -Execute (Get-Command uv).Source -Argument "run `"$script`" serve `"$folder`" --port $Port"

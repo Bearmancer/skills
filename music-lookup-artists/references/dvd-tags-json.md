@@ -10,24 +10,24 @@ One entry per title chapter:
 
 ```json
 {
-  "title": "title 01.mkv",
-  "chapter": 2,
-  "composer": "Ludwig van Beethoven",
-  "work": "Piano Concerto No. 5 in E-flat major, Op. 73 \"Emperor\"",
-  "movement_number": 1,
-  "movement": "Allegro",
-  "kind": "music",
-  "conductor": "Antoni Wit",
-  "orchestra": "Bilkent Symphony Orchestra",
-  "soloists": ["Idil Biret"],
-  "choir": null,
-  "performance_year": 2008,
-  "performance_date": null,
-  "venue": null,
-  "seconds": 1087.5,
-  "confidence": "high",
-  "evidence": ["https://..."],
-  "release": { "label": "Arthaus", "catalogue": "100 148", "urls": ["https://..."] }
+	"title": "title 01.mkv",
+	"chapter": 2,
+	"composer": "Ludwig van Beethoven",
+	"work": "Piano Concerto No. 5 in E-flat major, Op. 73 \"Emperor\"",
+	"movement_number": 1,
+	"movement": "Allegro",
+	"kind": "music",
+	"conductor": "Antoni Wit",
+	"orchestra": "Bilkent Symphony Orchestra",
+	"soloists": ["Idil Biret"],
+	"choir": null,
+	"performance_year": 2008,
+	"performance_date": null,
+	"venue": null,
+	"seconds": 1087.5,
+	"confidence": "high",
+	"evidence": ["https://..."],
+	"release": { "label": "Arthaus", "catalogue": "100 148", "urls": ["https://..."] }
 }
 ```
 

@@ -2,14 +2,17 @@
 
 uv run scripts/check.py [<folder> ...]
 """
+
 import subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
 
+
 def run(argv):
     print("+", " ".join(argv), flush=True)
     return subprocess.run(argv).returncode
+
 
 def main(argv):
     rc = 0
@@ -20,6 +23,7 @@ def main(argv):
         rc |= run([sys.executable, str(HERE / "namecheck.py"), folder])
     print("PASS" if rc == 0 else "FAIL")
     return rc
+
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

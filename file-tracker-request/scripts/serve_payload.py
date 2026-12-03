@@ -28,4 +28,3 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
-

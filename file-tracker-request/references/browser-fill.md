@@ -32,8 +32,8 @@ list and the final tag string.
 never globals. Run form code in the main world by injecting a script element:
 
 ```js
-const s = document.createElement('script');
-s.textContent = fillCode;      // plain IIFE string
+const s = document.createElement("script");
+s.textContent = fillCode; // plain IIFE string
 document.head.appendChild(s);
 ```
 
@@ -43,9 +43,12 @@ is `display:none`: `wait_for` on it times out; poll with eval instead:
 
 ```js
 for (let i = 0; i < 80; i++) {
-  r = await tools.browse.eval({tab, expression:
-    `(async()=>{await new Promise(r=>setTimeout(r,500));const n=document.getElementById('__fill_result');return n?n.textContent:null})()`});
-  if (r) break;
+	r = await tools.browse.eval({
+		tab,
+		expression:
+			`(async()=>{await new Promise(r=>setTimeout(r,500));const n=document.getElementById('__fill_result');return n?n.textContent:null})()`,
+	});
+	if (r) break;
 }
 ```
 
@@ -66,14 +69,17 @@ for (let i = 0; i < 80; i++) {
 server per site) → one `execute` per site:
 
 ```js
-const t = await tools.browse.tabs({action:"new", url, keepVisible:true, group:"req"});
-await tools.browse.wait_for({tab:t.tab, selector:"form#request_form #categories", timeout:25000});
-await tools.browse.eval({tab:t.tab, expression:`(async()=>{
+const t = await tools.browse.tabs({ action: "new", url, keepVisible: true, group: "req" });
+await tools.browse.wait_for({ tab: t.tab, selector: "form#request_form #categories", timeout: 25000 });
+await tools.browse.eval({
+	tab: t.tab,
+	expression: `(async()=>{
   const b = await (await fetch('http://127.0.0.1:${port}/payload')).json();
   const n = document.createElement('pre'); n.id='__payload'; n.style.display='none';
   n.textContent = JSON.stringify(b.payload); document.body.appendChild(n);
   const s = document.createElement('script'); s.textContent = b.code; document.head.appendChild(s);
-})()`});
+})()`,
+});
 // poll #__fill_result as above; require ok:true, then confirm, then click #button
 ```
 
@@ -97,16 +103,16 @@ python-pathlib-guard. Run every script as `uv run <file.py> <args>`; the host's 
 
 ## Site switches
 
-| Concern | RED | OPS |
-| --- | --- | --- |
-| Add artist row | `AddArtistField()` (global) | `artist_add()` if defined, else click `#artist-add` |
-| Bounty recompute | `Calculate()` on `change` | jQuery on `input` — fire native `input` on `#amount_box` and `#unit`; no global |
-| Narrowing | uncheck "All" masters, check chosen subs | everything starts checked; set every sub to wanted state, fire `change` |
-| Checksum box | `#needchecksum` | `#needcksum` |
-| Min log score | text input | range; fire `input` + `change` |
-| Extra field | `oclc` | `groupid` (empty for a new group) |
-| Tags | free tags | official `#genre_tags` values only |
-| Image | any HTTPS | Discogs URLs rejected server-side → rehost |
+| Concern          | RED                                      | OPS                                                                             |
+| ---------------- | ---------------------------------------- | ------------------------------------------------------------------------------- |
+| Add artist row   | `AddArtistField()` (global)              | `artist_add()` if defined, else click `#artist-add`                             |
+| Bounty recompute | `Calculate()` on `change`                | jQuery on `input` — fire native `input` on `#amount_box` and `#unit`; no global |
+| Narrowing        | uncheck "All" masters, check chosen subs | everything starts checked; set every sub to wanted state, fire `change`         |
+| Checksum box     | `#needchecksum`                          | `#needcksum`                                                                    |
+| Min log score    | text input                               | range; fire `input` + `change`                                                  |
+| Extra field      | `oclc`                                   | `groupid` (empty for a new group)                                               |
+| Tags             | free tags                                | official `#genre_tags` values only                                              |
+| Image            | any HTTPS                                | Discogs URLs rejected server-side → rehost                                      |
 
 Fire `change` (bubbles) after every programmatic change. Set formats and media
 before log/cue — on OPS the row vanishes unless FLAC **and** CD are checked. Log,

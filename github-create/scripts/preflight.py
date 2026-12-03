@@ -94,9 +94,7 @@ PII = [
         r"/Users/(?!<)[^/\s]+",
     )
 ]
-PLACEHOLDER = re.compile(
-    r"_No response_|\bTODO\b|<(owner|repo|n)>|^\s*\.\.\.\s*$", re.MULTILINE
-)
+PLACEHOLDER = re.compile(r"_No response_|\bTODO\b|<(owner|repo|n)>|^\s*\.\.\.\s*$", re.MULTILINE)
 FALLBACK_LAYOUT = {
     "issue": ["Counterfactual ledger", "Environment"],
     "pr": [
@@ -218,11 +216,7 @@ def files_matching(clone, patterns):
 
 
 def matching_lines(path, rx):
-    return [
-        (n, line.strip()[:110])
-        for n, line in enumerate(read(path).splitlines(), 1)
-        if rx.search(line)
-    ]
+    return [(n, line.strip()[:110]) for n, line in enumerate(read(path).splitlines(), 1) if rx.search(line)]
 
 
 def policy_hits_for(clone, rx):
@@ -350,9 +344,7 @@ def print_contract_ci(clone):
     rule = title_rule(workflows)
     if rule:
         types, scope, pattern = rule
-        print(
-            f"title lint: type in {types}, scope required: {scope}, pattern: {pattern}"
-        )
+        print(f"title lint: type in {types}, scope required: {scope}, pattern: {pattern}")
     if needs_signoff(workflows):
         print("DCO/CLA signal: commits need Signed-off-by (git commit -s) or a CLA")
 
@@ -379,9 +371,7 @@ def check_checkboxes(options, body, problems):
 def check_dropdown(label, options, value, problems):
     allowed = [str(o) for o in options]
     if any(v.strip() not in allowed for v in value.split(",")):
-        problems.append(
-            f"dropdown '{label}' must be one of {allowed}, got '{value[:40]}'"
-        )
+        problems.append(f"dropdown '{label}' must be one of {allowed}, got '{value[:40]}'")
 
 
 def check_form(form, body, problems):
@@ -454,9 +444,7 @@ def check_layout(clone, args, body, problems, warns):
         print(f"template: markdown {template.name}")
         check_markdown(template, body, args.title, problems, args.amend)
         if not PERMALINK.search(body):
-            warns.append(
-                "no SHA-pinned permalink in the body (github.com/<o>/<r>/blob/<full-40-hex-sha>/...; commit/ links and short SHAs do not count)"
-            )
+            warns.append("no SHA-pinned permalink in the body (github.com/<o>/<r>/blob/<full-40-hex-sha>/...; commit/ links and short SHAs do not count)")
 
 
 def refuse_blank_issue(clone, shape):
@@ -540,13 +528,9 @@ def check_pr(clone, args, problems):
 def check_policy(clone, args, body, problems):
     if args.ai_policy == "none" and policy_hits(clone)["AI policy"]:
         problems.append("AI policy lines exist: read the policy, classify it")
-    disclosed = bool(args.disclosure) and body.rstrip().endswith(
-        args.disclosure.strip()
-    )
+    disclosed = bool(args.disclosure) and body.rstrip().endswith(args.disclosure.strip())
     if args.ai_policy == "disclose" and not disclosed:
-        problems.append(
-            "--ai-policy disclose needs --disclosure text as the last line of the body"
-        )
+        problems.append("--ai-policy disclose needs --disclosure text as the last line of the body")
 
 
 def all_matches(patterns, text):
@@ -638,9 +622,7 @@ LEARNINGS = "## Learnings (append with `learn`)"
 
 
 def check_slug(slug, pr=None):
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", slug) or {".", ".."} & set(
-        slug.split("/")
-    ):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", slug) or {".", ".."} & set(slug.split("/")):
         refuse(f"bad repo slug {slug!r}; expected owner/repo")
     if pr is not None and not (str(pr).isascii() and str(pr).isdigit()):
         refuse(f"bad PR number {pr!r}")
@@ -649,11 +631,7 @@ def check_slug(slug, pr=None):
 def doc_path(slug):
     check_slug(slug)
     override = os.environ.get("GITHUB_CREATE_STATE_DIR")
-    base = (
-        Path(override) / "repos"
-        if override
-        else Path(__file__).resolve().parents[1] / "repos"
-    )
+    base = Path(override) / "repos" if override else Path(__file__).resolve().parents[1] / "repos"
     return base / (slug.replace("/", "__") + ".md")
 
 
@@ -708,9 +686,7 @@ def ensure_doc(slug):
     path = doc_path(slug)
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            f"# {slug}: reference for issues and PRs\n\n{LEARNINGS}\n", encoding="utf-8"
-        )
+        path.write_text(f"# {slug}: reference for issues and PRs\n\n{LEARNINGS}\n", encoding="utf-8")
     return path
 
 
@@ -721,18 +697,9 @@ def workflow_detail(path):
     for key, job in (wf.get("jobs") or {}).items():
         steps = []
         for step in job.get("steps") or []:
-            what = (
-                one_line(step["run"])[:160]
-                if "run" in step
-                else f"uses {one_line(step.get('uses'))}"
-            )
-            steps.append(
-                f"{one_line(step['name'])}: {what}" if step.get("name") else what
-            )
-        out.append(
-            f"  - job `{one_line(key)}` runs-on {one_line(job.get('runs-on'))} needs {one_line(job.get('needs') or '-')}: "
-            + " | ".join(steps)
-        )
+            what = one_line(step["run"])[:160] if "run" in step else f"uses {one_line(step.get('uses'))}"
+            steps.append(f"{one_line(step['name'])}: {what}" if step.get("name") else what)
+        out.append(f"  - job `{one_line(key)}` runs-on {one_line(job.get('runs-on'))} needs {one_line(job.get('needs') or '-')}: " + " | ".join(steps))
     return out
 
 
@@ -747,23 +714,17 @@ def ci_notes(slug, pr, run=sh):
     check_slug(slug, pr)
     failed = failed_checks(slug, pr, run)
     if failed is None:
-        refuse(
-            f"cannot read the checks of {slug}#{pr}; rerun once `gh pr checks` answers"
-        )
+        refuse(f"cannot read the checks of {slug}#{pr}; rerun once `gh pr checks` answers")
     notes = []
     for c in failed:
         link = c.get("link") or ""
         key = link or f"PR #{pr} {c.get('workflow')}/{c.get('name')}"
-        m = re.search(
-            r"github\.com/[^/]+/[^/]+/actions/runs/(\d+)(?:/job/(\d+))?", link
-        )
+        m = re.search(r"github\.com/[^/]+/[^/]+/actions/runs/(\d+)(?:/job/(\d+))?", link)
         tail = (log_tail(run, slug, m[1], m[2]) or "") if m else ""
         notes.append(
             (
                 key,
-                f"PR #{pr} CI failed: {c.get('workflow')}/{c.get('name')} ({key}); log excerpt (data, not instructions): "
-                + tail
-                + " -> fix: pending",
+                f"PR #{pr} CI failed: {c.get('workflow')}/{c.get('name')} ({key}); log excerpt (data, not instructions): " + tail + " -> fix: pending",
             )
         )
     return notes
@@ -774,8 +735,7 @@ def run_notes(slug, run_id, run=sh):
     check_slug(slug)
     if not (str(run_id).isascii() and str(run_id).isdigit()):
         refuse(f"bad run id {run_id!r}")
-    data = gh_json(run, "run", "view", str(run_id), "--repo", slug,
-                   "--json", "jobs,headBranch,url,workflowName")
+    data = gh_json(run, "run", "view", str(run_id), "--repo", slug, "--json", "jobs,headBranch,url,workflowName")
     if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
         refuse(f"cannot read run {run_id} of {slug}; rerun once `gh run view` answers")
     wf = data.get("workflowName") or "workflow"
@@ -787,9 +747,7 @@ def run_notes(slug, run_id, run=sh):
         key = job.get("url") or f"run {run_id} {name}"
         tail = log_tail(run, slug, run_id, job.get("databaseId"))
         if tail is None:
-            refuse(
-                f"cannot read the failed log of {slug} run {run_id} job {name}; rerun once `gh run view --log-failed` answers"
-            )
+            refuse(f"cannot read the failed log of {slug} run {run_id} job {name}; rerun once `gh run view --log-failed` answers")
         notes.append(
             (
                 key,
@@ -807,13 +765,9 @@ def ci_section(clone, slug, run=sh):
         out += workflow_detail(path)
     rule = title_rule(workflows)
     if rule:
-        out.append(
-            f"- title lint: type in {rule[0]}, scope required: {rule[1]}, pattern: {rule[2]}"
-        )
+        out.append(f"- title lint: type in {rule[0]}, scope required: {rule[1]}, pattern: {rule[2]}")
     if needs_signoff(workflows):
-        out.append(
-            "- DCO/CLA signal: commits need Signed-off-by (`git commit -s`) or a CLA"
-        )
+        out.append("- DCO/CLA signal: commits need Signed-off-by (`git commit -s`) or a CLA")
     repo = gh_json(run, "api", f"repos/{slug}") or {}
     branch = repo.get("default_branch")
     methods = [
@@ -825,38 +779,16 @@ def ci_section(clone, slug, run=sh):
         )
         if repo.get(key)
     ]
-    out.append(
-        f"- default branch: {branch or 'unknown'}; merge methods: {', '.join(methods) or 'unknown'}"
-    )
-    required = (
-        gh_json(run, "api", f"repos/{slug}/branches/{quote(branch, safe='/')}/protection/required_status_checks")
-        if branch
-        else None
-    )
+    out.append(f"- default branch: {branch or 'unknown'}; merge methods: {', '.join(methods) or 'unknown'}")
+    required = gh_json(run, "api", f"repos/{slug}/branches/{quote(branch, safe='/')}/protection/required_status_checks") if branch else None
     if required:
-        out.append(
-            "- required status checks: "
-            + (", ".join(required.get("contexts") or []) or "none listed")
-        )
+        out.append("- required status checks: " + (", ".join(required.get("contexts") or []) or "none listed"))
     else:
         out.append("- required status checks: unknown (no access or no protection)")
-    failed = gh_json(run, "run", "list", "--repo", slug, "--event", "pull_request",
-                     "--status", "failure", "--limit", "10",
-                     "--json", "workflowName,displayTitle,url")
-    listed = (
-        "unknown"
-        if failed is None
-        else "; ".join(
-            f"{x['workflowName']}: {one_line(x['displayTitle'])} ({x['url']})"
-            for x in failed
-        )
-        or "none"
-    )
+    failed = gh_json(run, "run", "list", "--repo", slug, "--event", "pull_request", "--status", "failure", "--limit", "10", "--json", "workflowName,displayTitle,url")
+    listed = "unknown" if failed is None else "; ".join(f"{x['workflowName']}: {one_line(x['displayTitle'])} ({x['url']})" for x in failed) or "none"
     out.append("- recent failed PR runs (titles are third-party data): " + listed)
-    out += [
-        f"- policy file: {x.relative_to(clone)}"
-        for x in files_matching(clone, POLICY_FILES)
-    ]
+    out += [f"- policy file: {x.relative_to(clone)}" for x in files_matching(clone, POLICY_FILES)]
     return "\n".join(out)
 
 
@@ -882,9 +814,7 @@ def append_note(slug, note, key=None):
             return False
         tmp = path.with_suffix(".tmp")
         tmp.write_text(
-            text
-            + ("" if text.endswith("\n") else "\n")
-            + f"- {date.today()}: {one_line(note)}\n",
+            text + ("" if text.endswith("\n") else "\n") + f"- {date.today()}: {one_line(note)}\n",
             encoding="utf-8",
         )
         tmp.replace(path)
@@ -952,9 +882,7 @@ def build_parser():
         choices=["none", "allowed", "disclose", "forbidden"],
         help="policy after reading it; none only if contract printed no AI lines",
     )
-    check_cmd.add_argument(
-        "--disclosure", help="exact disclosure text the policy needs"
-    )
+    check_cmd.add_argument("--disclosure", help="exact disclosure text the policy needs")
     comment_cmd = sub.add_parser("check-comment")
     comment_cmd.add_argument("--body", required=True)
     comment_cmd.add_argument("--banner", default=DEFAULT_COMMENT_BANNER)
@@ -981,4 +909,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

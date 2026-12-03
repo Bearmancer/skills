@@ -18,17 +18,10 @@ MAX_ROUNDS = registry.load()["max_rounds"]
 CREDIBLE_TIERS = ("T1", "T2")
 ASK_BUDGET_REASON = "ask budget"
 CLAIM_ID = re.compile(r"^c[0-9]+$")
-LEAD_ONLY = tuple(
-    "." + host
-    for line in (ROOT / "references/domains/general/exclusions.md").read_text(encoding="utf-8").splitlines()
-    if line.startswith("- Proof bans")
-    for host in re.findall(r"`([^`]+)`", line)
-)
+LEAD_ONLY = tuple("." + host for line in (ROOT / "references/domains/general/exclusions.md").read_text(encoding="utf-8").splitlines() if line.startswith("- Proof bans") for host in re.findall(r"`([^`]+)`", line))
 
 
-class Violation(
-    namedtuple("Violation", "rule claim message severity", defaults=("error",))
-):
+class Violation(namedtuple("Violation", "rule claim message severity", defaults=("error",))):
     def __str__(self):
         where = self.claim or "-"
         return f"[{self.severity}] {self.rule} {where}: {self.message}"
@@ -101,9 +94,7 @@ def _schema_errors(schema_name, data):
     if schema_name == "claims.schema.json":
         cap = schema["$defs"]["claim"]["properties"]["rounds"]["maximum"]
         if cap != MAX_ROUNDS:
-            raise ValueError(
-                f"claims.schema.json rounds maximum {cap} drifted from registry max_rounds {MAX_ROUNDS}"
-            )
+            raise ValueError(f"claims.schema.json rounds maximum {cap} drifted from registry max_rounds {MAX_ROUNDS}")
     validator = Draft202012Validator(schema)
     out = []
     for err in sorted(validator.iter_errors(data), key=lambda e: list(e.absolute_path)):
@@ -129,10 +120,7 @@ def contradicting(claim, sources, tiers=None):
 
 
 def _by_stance(claim, sources, stance, tiers):
-    return [(ev, src) for ev in claim.get("evidence", [])
-            if (src := sources.get(ev["source"])) and src.get("status") == "read"
-            and not lead_only(src["url"]) and ev["stance"] == stance
-            and (tiers is None or src["tier"] in tiers)]
+    return [(ev, src) for ev in claim.get("evidence", []) if (src := sources.get(ev["source"])) and src.get("status") == "read" and not lead_only(src["url"]) and ev["stance"] == stance and (tiers is None or src["tier"] in tiers)]
 
 
 def origin_count(pairs):

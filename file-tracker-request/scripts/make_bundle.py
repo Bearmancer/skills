@@ -17,7 +17,5 @@ if "tag_list" not in payload:
 here = Path(__file__).parent
 code = (here / "fill_request.js").read_text(encoding="utf-8")
 verify = (here / "verify_request.js").read_text(encoding="utf-8")
-Path(sys.argv[2]).write_text(json.dumps({"payload": payload, "code": code, "verify": verify}, ensure_ascii=False),
-                             encoding="utf-8")
+Path(sys.argv[2]).write_text(json.dumps({"payload": payload, "code": code, "verify": verify}, ensure_ascii=False), encoding="utf-8")
 print("bundle:", sys.argv[2], "artists:", len(payload["artists"]), "tags:", payload["tags"])
-

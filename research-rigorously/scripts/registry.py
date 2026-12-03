@@ -45,10 +45,7 @@ def surfaces(reg):
 
 
 def discovery_surfaces(reg, paradigm, wired_only=True):
-    return [
-        s for s in surfaces(reg).values()
-        if s.ladder == "discovery" and s.paradigm == paradigm and (s.wired or not wired_only)
-    ]
+    return [s for s in surfaces(reg).values() if s.ladder == "discovery" and s.paradigm == paradigm and (s.wired or not wired_only)]
 
 
 def last_resort(reg, surf):
@@ -143,8 +140,7 @@ def validate(reg):
         if name not in reg.get("servers", {}):
             problems.append(f"last_resort_servers: unknown server {name}")
     for i, rnd in enumerate(reg.get("round_order", []), 1):
-        if not any(cap["paradigm"] in rnd and cap["ladder"] == "discovery" and server.get("wired")
-                   for server in reg["servers"].values() for cap in server["capabilities"].values()):
+        if not any(cap["paradigm"] in rnd and cap["ladder"] == "discovery" and server.get("wired") for server in reg["servers"].values() for cap in server["capabilities"].values()):
             problems.append(f"round {i} {rnd} has no wired discovery surface")
     if problems:
         raise RegistryError("; ".join(problems))

@@ -1,4 +1,3 @@
-
 import argparse
 import sys
 
@@ -24,26 +23,15 @@ def download_clients(app):
 
 
 def get_arr_download_client_categories(app, category_field):
-    return {
-        client["name"]: field["value"]
-        for client in download_clients(app)
-        for field in client["fields"]
-        if field["name"] == category_field and field.get("value")
-    }
+    return {client["name"]: field["value"] for client in download_clients(app) for field in client["fields"] if field["name"] == category_field and field.get("value")}
 
 
 def get_prowlarr_client_categories():
-    return {
-        client["name"]: [c["clientCategory"] for c in client.get("categories", [])]
-        for client in download_clients("Prowlarr")
-        if client.get("categories")
-    }
+    return {client["name"]: [c["clientCategory"] for c in client.get("categories", [])] for client in download_clients("Prowlarr") if client.get("categories")}
 
 
 def main():
-    argparse.ArgumentParser(
-        description="Check that every arr download-client category exists in SABnzbd and is mapped in Prowlarr. Reads the live services; takes no options."
-    ).parse_args()
+    argparse.ArgumentParser(description="Check that every arr download-client category exists in SABnzbd and is mapped in Prowlarr. Reads the live services; takes no options.").parse_args()
     problems = []
 
     sab_cats = get_sab_categories()
@@ -55,19 +43,12 @@ def main():
 
     for client_name, category in arr_cats.items():
         if category not in sab_cats:
-            problems.append(
-                f"'{client_name}' download-client category '{category}' "
-                f"has no matching SABnzbd category (SAB has: {sorted(sab_cats)})"
-            )
+            problems.append(f"'{client_name}' download-client category '{category}' has no matching SABnzbd category (SAB has: {sorted(sab_cats)})")
 
     prowlarr_all_mapped = {c for cats in prowlarr_cats.values() for c in cats}
     for category in arr_cats.values():
         if category not in prowlarr_all_mapped:
-            problems.append(
-                f"category '{category}' used by an arr download-client has no "
-                f"Prowlarr clientCategory mapping — matched jobs fall through to "
-                f"Prowlarr's default client category instead"
-            )
+            problems.append(f"category '{category}' used by an arr download-client has no Prowlarr clientCategory mapping — matched jobs fall through to Prowlarr's default client category instead")
 
     if problems:
         print(f"Category wiring mismatch ({len(problems)}):")
@@ -84,4 +65,3 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
-

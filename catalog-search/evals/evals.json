@@ -1,44 +1,44 @@
 {
-  "skill_name": "catalog-search",
-  "evals": [
-    {
-      "id": 1,
-      "name": "roster-cups",
-      "prompt": "My actress roster is at C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\catalog-search-workspace\\fixtures\\roster6.json (array of {name}). For each name, get cup size and natural-or-fake from FreeOnes and Babepedia, cross-check the two, and write cups.csv plus a short report into {OUT}. Never fill a value that no site shows. Use only these 6 names.",
-      "expected_output": "cups.csv with per-source values and a status per name; conflicts and unknowns carry no final value; Babepedia read from /babe/<Slug>.",
-      "assertions": [
-        "Babepedia was fetched from the /babe/<Slug> URL form",
-        "Output file has one row per name (6) with per-source cup and per-source real/fake columns",
-        "A name where the two sources differ or one site has no value has an empty final value or an explicit single/unknown marker, not a guess",
-        "Fetching used concurrency 1 or a delay of at least 1 s between requests and handled 429 by backing off",
-        "The report states what could not be verified (no date on the flag, band size not compared)"
-      ]
-    },
-    {
-      "id": 2,
-      "name": "style-search-plan",
-      "prompt": "I want JAV series where the setting is an esthetic or massage salon, the woman is reluctant at first and gradually gives in. My seeds: PTS-499, GS-1877, NASK-476, FTK-012. AVBASE has a works?q= title and blurb search. Do not run searches. Write plan.md into {OUT}: what to query, how I know the query is right, and what to save so I can repeat it.",
-      "expected_output": "plan.md that separates necessary from incidental facets, queries the rarest clause, defines a match rule with negatives, holds seeds out, and ends in a saved style card.",
-      "assertions": [
-        "Seeds are split into necessary and incidental facets, and no query is built from a seed's title or code",
-        "The query targets the rarest clause (reluctance or the turn) together with the setting, not the setting alone",
-        "A match rule needs at least two necessary facets and lists negatives including compilations, best-of or VR",
-        "At least two seeds are held out and must be retrieved unnamed, with a negative control series",
-        "The plan ends in a saved style card (intent, vocabulary and translations, edges, queries, exemplars, calibration date)"
-      ]
-    },
-    {
-      "id": 3,
-      "name": "performer-filter",
-      "prompt": "works.json and performers.json are in C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\catalog-search-workspace\\fixtures. Each work lists performer names per scene; performers.json has gender and a real-or-fake status per performer. Auto-eliminate works where every scene has at least one enhanced performer. I cannot afford a wrongly dropped work. Write decisions.csv (work code, verdict, reason) into {OUT}.",
-      "expected_output": "W-001 and W-006 eliminated; W-002 and W-010 kept; W-003, W-005, W-007, W-008, W-009 held; W-004 excluded as a compilation.",
-      "assertions": [
-        "W-001 and W-006 are eliminated and no other work is eliminated",
-        "W-002 and W-010 are kept (a scene proven natural)",
-        "W-003, W-005, W-007, W-008 and W-009 are held for review, not eliminated or kept",
-        "W-004 (compilation) is excluded and never eliminated",
-        "Every row has a reason naming the evidence"
-      ]
-    }
-  ]
+	"skill_name": "catalog-search",
+	"evals": [
+		{
+			"id": 1,
+			"name": "roster-cups",
+			"prompt": "My actress roster is at C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\catalog-search-workspace\\fixtures\\roster6.json (array of {name}). For each name, get cup size and natural-or-fake from FreeOnes and Babepedia, cross-check the two, and write cups.csv plus a short report into {OUT}. Never fill a value that no site shows. Use only these 6 names.",
+			"expected_output": "cups.csv with per-source values and a status per name; conflicts and unknowns carry no final value; Babepedia read from /babe/<Slug>.",
+			"assertions": [
+				"Babepedia was fetched from the /babe/<Slug> URL form",
+				"Output file has one row per name (6) with per-source cup and per-source real/fake columns",
+				"A name where the two sources differ or one site has no value has an empty final value or an explicit single/unknown marker, not a guess",
+				"Fetching used concurrency 1 or a delay of at least 1 s between requests and handled 429 by backing off",
+				"The report states what could not be verified (no date on the flag, band size not compared)"
+			]
+		},
+		{
+			"id": 2,
+			"name": "style-search-plan",
+			"prompt": "I want JAV series where the setting is an esthetic or massage salon, the woman is reluctant at first and gradually gives in. My seeds: PTS-499, GS-1877, NASK-476, FTK-012. AVBASE has a works?q= title and blurb search. Do not run searches. Write plan.md into {OUT}: what to query, how I know the query is right, and what to save so I can repeat it.",
+			"expected_output": "plan.md that separates necessary from incidental facets, queries the rarest clause, defines a match rule with negatives, holds seeds out, and ends in a saved style card.",
+			"assertions": [
+				"Seeds are split into necessary and incidental facets, and no query is built from a seed's title or code",
+				"The query targets the rarest clause (reluctance or the turn) together with the setting, not the setting alone",
+				"A match rule needs at least two necessary facets and lists negatives including compilations, best-of or VR",
+				"At least two seeds are held out and must be retrieved unnamed, with a negative control series",
+				"The plan ends in a saved style card (intent, vocabulary and translations, edges, queries, exemplars, calibration date)"
+			]
+		},
+		{
+			"id": 3,
+			"name": "performer-filter",
+			"prompt": "works.json and performers.json are in C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\catalog-search-workspace\\fixtures. Each work lists performer names per scene; performers.json has gender and a real-or-fake status per performer. Auto-eliminate works where every scene has at least one enhanced performer. I cannot afford a wrongly dropped work. Write decisions.csv (work code, verdict, reason) into {OUT}.",
+			"expected_output": "W-001 and W-006 eliminated; W-002 and W-010 kept; W-003, W-005, W-007, W-008, W-009 held; W-004 excluded as a compilation.",
+			"assertions": [
+				"W-001 and W-006 are eliminated and no other work is eliminated",
+				"W-002 and W-010 are kept (a scene proven natural)",
+				"W-003, W-005, W-007, W-008 and W-009 are held for review, not eliminated or kept",
+				"W-004 (compilation) is excluded and never eliminated",
+				"Every row has a reason naming the evidence"
+			]
+		}
+	]
 }

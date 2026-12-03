@@ -20,10 +20,8 @@ def expect(name, cond):
         fails.append(name)
 
 
-expect("decoder addresses ignored", error_key("[mpeg2video @ 000001b0fada0c40] skipped MB in I-frame at 3 7")
-       == error_key("[mpeg2video @ 0000023b92417180] skipped MB in I-frame at 12 4"))
-expect("different errors stay different",
-       error_key("[mpeg2video @ 0000023b] slice mismatch") != error_key("[mpeg2video @ 0000023b] Warning MVs not available"))
+expect("decoder addresses ignored", error_key("[mpeg2video @ 000001b0fada0c40] skipped MB in I-frame at 3 7") == error_key("[mpeg2video @ 0000023b92417180] skipped MB in I-frame at 12 4"))
+expect("different errors stay different", error_key("[mpeg2video @ 0000023b] slice mismatch") != error_key("[mpeg2video @ 0000023b] Warning MVs not available"))
 
 expect("complete cover", gaps([(0, 100), (99.5, 250), (250, 399.4)], 400, 5, [1, 2, 3, 4, 5]) == [])
 expect("unmapped chapter", gaps([(0, 400)], 400, 3, [1, 3]) == ["chapters not in any output: [2]"])

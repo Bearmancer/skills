@@ -16,15 +16,15 @@ Music streaming services are not a source, not a mention, on any music task.
 
 The ban covers the label's own catalogue, storefront and news pages. A retailer, review or database page that only names the label is fine.
 
-| Label | Domains |
-| --- | --- |
-| Decca | `deccaclassics.com`, `store.deccaclassics.com`, `decca.com` |
-| Deutsche Grammophon | `deutschegrammophon.com`, `store.deutschegrammophon.com` |
-| Philips / Mercury | the UMG pages that carry these imprints (under `deccaclassics.com`, `deutschegrammophon.com`, `universalmusic.*`) |
-| Eloquence | `eloquenceclassics.com` |
-| Sony Classical | `sonyclassical.com`, `sonyclassical.de` |
-| Warner Classics | `warnerclassics.com` |
-| Harmonia Mundi / Alpha | `harmoniamundi.com`, `alpha-classics.com`, `outhere-music.com` |
+| Label                  | Domains                                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Decca                  | `deccaclassics.com`, `store.deccaclassics.com`, `decca.com`                                                       |
+| Deutsche Grammophon    | `deutschegrammophon.com`, `store.deutschegrammophon.com`                                                          |
+| Philips / Mercury      | the UMG pages that carry these imprints (under `deccaclassics.com`, `deutschegrammophon.com`, `universalmusic.*`) |
+| Eloquence              | `eloquenceclassics.com`                                                                                           |
+| Sony Classical         | `sonyclassical.com`, `sonyclassical.de`                                                                           |
+| Warner Classics        | `warnerclassics.com`                                                                                              |
+| Harmonia Mundi / Alpha | `harmoniamundi.com`, `alpha-classics.com`, `outhere-music.com`                                                    |
 
 Allowed as a low-rank source when they carry the field: Naxos (including `naxos.com/individuallabel` pages for distributed labels), Orfeo, Hänssler/Profil, CPO/Capriccio, Hyperion, Chandos, BIS, Arthaus/Unitel/C Major, RCA, Columbia, Erato/Teldec, EMI, Nonesuch.
 

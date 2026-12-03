@@ -68,7 +68,7 @@ async def etymologies(c, words):
 
 
 async def etym_all(c, words):
-    batches = await asyncio.gather(*(etymologies(c, words[i:i + 21]) for i in range(0, len(words), 21)))
+    batches = await asyncio.gather(*(etymologies(c, words[i : i + 21]) for i in range(0, len(words), 21)))
     return {word: note for batch in batches for word, note in batch.items()}
 
 
@@ -96,10 +96,7 @@ async def attest(c, word):
             title = field.get("meta_title", "untitled")
             passages = (" ".join(re.sub(r"\{\{\{|\}\}\}", "", t).split()) for t in hit["highlight"]["text"])
             if "meta_year" in field and not re.search(r"dictionar|thesaurus|glossar|vocabular|lexic|spelling|crossword|wordsmanship|\bwords?\b", title, re.IGNORECASE) and (passage := next(filter(literal.search, passages), None)):
-                found.append(f"Work: {title} | {field.get('meta_creator', 'author not given')} | language: {field.get('meta_languageSorter', 'not given')}\n"
-                             f"Date: {field['meta_year']} (year of this scanned edition per its Internet Archive record; not first publication)\n"
-                             f"Link: {httpx.URL(f"https://archive.org/details/{field['identifier']}", params={"q": word})}\n"
-                             f"Passage (OCR): {passage}")
+                found.append(f"Work: {title} | {field.get('meta_creator', 'author not given')} | language: {field.get('meta_languageSorter', 'not given')}\nDate: {field['meta_year']} (year of this scanned edition per its Internet Archive record; not first publication)\nLink: {httpx.URL(f'https://archive.org/details/{field['identifier']}', params={'q': word})}\nPassage (OCR): {passage}")
         if not found and (body.get("timed_out") or body.get("_shards", {}).get("failed")):
             raise ValueError("partial search")
     except (httpx.HTTPError, KeyError, ValueError) as e:
@@ -148,7 +145,7 @@ async def main():
         cache = load_cache()
         text = {w: cache[w] for w in tags if w in cache}
         items = [(f"https://www.etymonline.com/word/{w.lower().replace(' ', '%20')}", w) for w in tags if w not in text]
-        raw = {w: v for chunk in await asyncio.gather(*(exa_chunk(c, dict(items[i:i + 10])) for i in range(0, len(items), 10))) for w, v in chunk.items()}
+        raw = {w: v for chunk in await asyncio.gather(*(exa_chunk(c, dict(items[i : i + 10])) for i in range(0, len(items), 10))) for w, v in chunk.items()}
         fb = [w for w, (kind, v) in raw.items() if kind == "tag" and v in NOENTRY]
         for w, (kind, v) in raw.items():
             if kind != "tag":

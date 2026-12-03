@@ -156,14 +156,8 @@ def main(
         return 1
 
     base = site_url.rstrip("/")
-    generated = [
-        (rel, site.lf((site_root / rel).read_bytes()))
-        for rel in INDEX_PATHS
-        if (site_root / rel).is_file()
-    ]
-    problems, attempts = live_check_until(
-        fetch or default_live_fetch, base, dict(generated), rels, sleep
-    )
+    generated = [(rel, site.lf((site_root / rel).read_bytes())) for rel in INDEX_PATHS if (site_root / rel).is_file()]
+    problems, attempts = live_check_until(fetch or default_live_fetch, base, dict(generated), rels, sleep)
     print("removed:")
     for rel in rels:
         print(f"  {rel}")
@@ -184,8 +178,5 @@ def main(
         return 1
     shutil.rmtree(layout.root, ignore_errors=True)
     marker.unlink(missing_ok=True)
-    print(
-        f"live check: {len(rels)} removed URL(s) 404, "
-        f"{len(generated)} generated file(s) match ({attempts} attempt(s))"
-    )
+    print(f"live check: {len(rels)} removed URL(s) 404, {len(generated)} generated file(s) match ({attempts} attempt(s))")
     return 0

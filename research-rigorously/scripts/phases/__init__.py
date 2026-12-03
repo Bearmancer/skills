@@ -52,11 +52,13 @@ def _settle_ask_budget(ctx, d):
     ctx.ledger.save()
     d.state.context["ask_budget_exhausted"] = True
     d.save()
-    return PhaseResult(data={
-        "ask_budget": "exhausted",
-        "settled_true": settled_true,
-        "settled_unchecked": settled_unchecked,
-    })
+    return PhaseResult(
+        data={
+            "ask_budget": "exhausted",
+            "settled_true": settled_true,
+            "settled_unchecked": settled_unchecked,
+        }
+    )
 
 
 def make_handlers(ctx):
@@ -65,8 +67,7 @@ def make_handlers(ctx):
             # Only the gathering phases are capped; entering one restores the
             # ceiling (it counts gathering asks only), and every other phase clears it.
             if ctx.runner is not None:
-                ctx.runner.max_asks = (
-                    ctx.cfg.max_asks if name in driver.CEILING_PHASES else None)
+                ctx.runner.max_asks = ctx.cfg.max_asks if name in driver.CEILING_PHASES else None
             try:
                 return fn(ctx, d)
             except driver.AskBudgetExhausted:

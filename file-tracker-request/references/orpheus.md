@@ -99,26 +99,26 @@ Field order below; browser mechanics and the tested injection body live in
 `browser-fill.md` / `../scripts/fill_request.js` (`payload.site = "ops"`).
 
 ```js
-await page.goto('https://orpheus.network/requests.php?action=new', { waitUntil: 'domcontentloaded' });
-await page.selectOption('#categories', 'Music');            // fires init_category_form()
-await page.fill('#artist_0', 'Artist');
-await page.selectOption('#importance_0', '1');
-await page.click('#artist-add');                            // per extra artist
-await page.fill('#artist_1', 'Second Artist');
-await page.selectOption('#importance_1', '1');
-await page.fill('input[name="title"]', 'Album');
-await page.fill('input[name="year"]', '1997');
-await page.fill('input[name="recordlabel"]', 'Label');       // optional
-await page.fill('input[name="cataloguenumber"]', 'CAT-001'); // optional
-await page.fill('input[name="image"]', 'https://i.postimg.cc/…'); // rehosted, never Discogs
-await page.selectOption('#releasetype', '7');
-await page.fill('#tags', 'classical, opera');                // official tags only
-await page.fill('#description', 'Reason for the request…');
+await page.goto("https://orpheus.network/requests.php?action=new", { waitUntil: "domcontentloaded" });
+await page.selectOption("#categories", "Music"); // fires init_category_form()
+await page.fill("#artist_0", "Artist");
+await page.selectOption("#importance_0", "1");
+await page.click("#artist-add"); // per extra artist
+await page.fill("#artist_1", "Second Artist");
+await page.selectOption("#importance_1", "1");
+await page.fill("input[name=\"title\"]", "Album");
+await page.fill("input[name=\"year\"]", "1997");
+await page.fill("input[name=\"recordlabel\"]", "Label"); // optional
+await page.fill("input[name=\"cataloguenumber\"]", "CAT-001"); // optional
+await page.fill("input[name=\"image\"]", "https://i.postimg.cc/…"); // rehosted, never Discogs
+await page.selectOption("#releasetype", "7");
+await page.fill("#tags", "classical, opera"); // official tags only
+await page.fill("#description", "Reason for the request…");
 // Defaults are "all"; set each sub to the wanted state (narrow, don't select-all).
-for (const v of ['0', '2', '3', '4', '5']) await page.uncheck(`input[name="formats[]"][value="${v}"]`);
+for (const v of ["0", "2", "3", "4", "5"]) await page.uncheck(`input[name="formats[]"][value="${v}"]`);
 // needlog/needcksum/needcue: uncheck (skill default).
-await page.fill('#amount_box', '10');
-await page.selectOption('#unit', 'gb');
+await page.fill("#amount_box", "10");
+await page.selectOption("#unit", "gb");
 // fire native 'input' on #amount_box and #unit — recalculate_bounty is jQuery-bound
 // assert #amount === 10737418240 and #button not disabled, then click #button (no dialog)
 ```

@@ -3,9 +3,7 @@ import re
 LONG_MEDIA_SECONDS = 30 * 60
 OUTLINE_STEP_SECONDS = 300
 OUTLINE_LINE_CHARS = 160
-DESCRIPTION_LINE = re.compile(
-    r"^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-\u2013\u2014:.)]?\s*(\S.*)$"
-)
+DESCRIPTION_LINE = re.compile(r"^\s*[\[(]?((?:\d{1,2}:)?\d{1,2}:\d{2})[\])]?\s*[-\u2013\u2014:.)]?\s*(\S.*)$")
 MARKER = re.compile(r"^\[(?:(\d+):)?(\d{1,2}):(\d{2})\]")
 STAMP = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})")
 
@@ -47,18 +45,13 @@ def plan(duration, chapters):
     out = []
     for i, ch in enumerate(items):
         nxt = float(items[i + 1]["start_time"]) if i + 1 < len(items) else duration
-        end = (
-            min(int(float(ch.get("end_time") or nxt)), int(duration))
-            if duration
-            else int(float(ch.get("end_time") or nxt))
-        )
+        end = min(int(float(ch.get("end_time") or nxt)), int(duration)) if duration else int(float(ch.get("end_time") or nxt))
         start = int(float(ch.get("start_time") or 0))
         if end > start:
             out.append(
                 {
                     "n": len(out) + 1,
-                    "title": " ".join(str(ch.get("title") or "").split())
-                    or f"Chapter {len(out) + 1}",
+                    "title": " ".join(str(ch.get("title") or "").split()) or f"Chapter {len(out) + 1}",
                     "start": start,
                     "end": end,
                 }
@@ -74,11 +67,7 @@ def from_decision(duration, items):
         raw = str(item.get("start", "")).strip().strip("[]")
         m = STAMP.fullmatch(raw)
         t = _seconds(m) if m else int(raw) if raw.isdigit() else None
-        if (
-            t is not None
-            and t < duration
-            and (not picked or t > picked[-1]["start_time"])
-        ):
+        if t is not None and t < duration and (not picked or t > picked[-1]["start_time"]):
             picked.append({"title": item.get("title"), "start_time": t})
     return plan(duration, picked)
 

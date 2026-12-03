@@ -67,42 +67,28 @@ def backup_arr_stack():
     for app in apps:
         base, headers = arr_base_and_headers(app)
         triggered_at = time.time()
-        resp = requests.post(
-            f"{base}/command", headers=headers, json={"name": "Backup"}, timeout=10
-        )
+        resp = requests.post(f"{base}/command", headers=headers, json={"name": "Backup"}, timeout=10)
         resp.raise_for_status()
         command_id = resp.json()["id"]
 
         status = None
         for _ in range(30):
             time.sleep(1)
-            status_resp = requests.get(
-                f"{base}/command/{command_id}", headers=headers, timeout=10
-            )
+            status_resp = requests.get(f"{base}/command/{command_id}", headers=headers, timeout=10)
             status_resp.raise_for_status()
             status = status_resp.json().get("status")
             if status == "completed":
                 break
         else:
-            raise TimeoutError(
-                f"{app} backup command {command_id} did not complete within 30s "
-                f"(last status: {status})"
-            )
+            raise TimeoutError(f"{app} backup command {command_id} did not complete within 30s (last status: {status})")
 
         backups_dir = Path(rf"C:\ProgramData\{app}\Backups\manual")
-        zips = sorted(
-            backups_dir.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True
-        )
+        zips = sorted(backups_dir.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
         if not zips:
-            raise FileNotFoundError(
-                f"{app} backup command reported completed but no zip found in {backups_dir}"
-            )
+            raise FileNotFoundError(f"{app} backup command reported completed but no zip found in {backups_dir}")
         newest = zips[0]
         if newest.stat().st_mtime < triggered_at:
-            raise RuntimeError(
-                f"{app} backup command reported completed but newest zip {newest} "
-                f"predates the backup trigger time — refusing to copy a stale backup"
-            )
+            raise RuntimeError(f"{app} backup command reported completed but newest zip {newest} predates the backup trigger time — refusing to copy a stale backup")
         shutil.copy2(newest, configs / f"{app} - {date}.zip")
 
     sab_resp = sab_api(mode="config", name="create_backup")
@@ -129,4 +115,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

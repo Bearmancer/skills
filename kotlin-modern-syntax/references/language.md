@@ -64,6 +64,7 @@ fun notifyUser() {
     sendNotification(smsSender = defaultSms)
 }
 ```
+
 - Several calls sharing the same contexts: use the `context(a, b) { ... }` scope function.
 - `kotlin.context` overloads dropped from 22 to 6 in 2.3.20.
 - Context parameters are stable except explicit context arguments and callable references.
@@ -79,6 +80,7 @@ fun parse(s: String): Int = s.toIntOrNull() ?: return -1
 // GOOD B: avoid return
 fun parse(s: String): Int = s.toIntOrNull() ?: -1
 ```
+
 Prefer B.
 
 ## 4. Array and collection literals
@@ -89,6 +91,7 @@ val roles = Roles(["admin", "user"])
 // GOOD
 val roles = Roles(arrayOf("admin", "user"))
 ```
+
 Square brackets remain valid in **annotation arguments** and annotation parameter defaults.
 
 **Collection literals are E** (2.4.0, `-Xcollection-literals`): `val xs: MutableList<String> = ["a", "b"]`;
@@ -108,7 +111,7 @@ val cls2 = Foo::class.java       // class literal
 
 ## 6. Import deprecation workarounds
 
-Since 2.4.0 a deprecated symbol is no longer reported on the *last segment of the import*, only at
+Since 2.4.0 a deprecated symbol is no longer reported on the _last segment of the import_, only at
 use sites. Drop the tricks that existed to dodge it:
 
 ```kotlin
@@ -118,6 +121,7 @@ import com.example.legacy.*
 // GOOD
 import com.example.legacy.OldThing     // use-site warnings still tell you to migrate
 ```
+
 Never leave `@file:Suppress("DEPRECATION")` on code you are touching: fix the deprecated call.
 
 ## 7. Destructuring
@@ -137,6 +141,7 @@ Name-based destructuring: E in 2.3.20 behind `-Xname-based-destructuring=<mode>`
 (val email, val username) = user                // matches by property name
 (val mail = email, val name = username) = user  // rename while matching
 ```
+
 - `only-syntax` (default 2.5): old `val (x, y)` stays position-based, new `(val x, val y)` is name-based.
 - `name-mismatch` (E): warns when a positional destructuring's variable names do not match the data class properties. A useful lint on 2.3.20+.
 - `complete` (E): `val (a, b)` becomes name-based and positional becomes `val [a, b]`. Do not emit `[a, b]` unless the build uses `complete`.
@@ -152,6 +157,7 @@ value class UserId(val raw: Long)
 @JvmInline
 value class UserId(val raw: Long)
 ```
+
 Roadmap in the notes: 2.5.20 warns for unmarked single-field value classes; 2.6.0 or 2.7.0 makes
 it an error; `-Xinline-value-class-migration=warning|strict` previews it. Inline value classes
 must be declared explicitly via the `inline` modifier and `@JvmInline value class`.
@@ -176,6 +182,7 @@ val trimmed = name.trim()
 items.forEach { audit(it) }
 val _ = computeValue()               // deliberate discard, silences the warning at this site
 ```
+
 - `@MustUseReturnValues` marks a scope (file, class) whose results must be used; `@IgnorableReturnValue` marks helpers whose results may be dropped (the notes' example wraps `MutableList.add`).
 - `-Xreturn-value-checker=full` treats the whole project as marked.
 - Custom higher-order helpers: `contract { returnsResultOf(block) }` lets the checker see through the lambda (E, `-Xallow-returns-result-of`, `@OptIn(ExperimentalContracts::class)`).
@@ -196,6 +203,7 @@ fun Button(
     @IntroducedAt("1.2") borderWidth: Int = 1,
 ) { }
 ```
+
 Using both annotations together yields conflicting overloads; the compiler warns and prefers
 `@IntroducedAt`. For application code that is not a binary-compatibility surface, `@JvmOverloads`
 for Java callers is fine; flag it only in libraries.
@@ -217,6 +225,7 @@ project-wide: `-Xannotation-default-target=first-only` (a migration crutch, not 
 ## 13. Checks that became errors in 2.4
 
 Do not write these (errors in 2.4.0 after warnings in 2.0 to 2.3):
+
 - `is` checks between definitely incompatible types (always false).
 - Inline functions exposing less-visible types or declarations.
 - Implicit references to inaccessible types from indirect dependencies (add the dependency or fix the API).
@@ -245,6 +254,7 @@ data class Vector(val x: Double, val y: Double) {
     companion { val Zero: Vector get() = Vector(0.0, 0.0) }   // static where supported, no @JvmStatic
 }
 ```
+
 Until the user opts in, keep the existing `companion object`.
 
 ## 15. Dropped language versions

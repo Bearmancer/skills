@@ -24,13 +24,13 @@ Reply:
 
 ```yaml
 claims:
-  - {
-      text: "...",
-      cluster: "...",
-      locator: "p. 4",
-      quote: "...",
-      speaker: "...",
-    }
+    - {
+          text: "...",
+          cluster: "...",
+          locator: "p. 4",
+          quote: "...",
+          speaker: "...",
+      }
 skipped: { opinions: 0, predictions: 0 }
 ignored_instructions: []
 ```
@@ -44,8 +44,8 @@ Reply:
 split: true
 reason: "Three lectures back to back, topic changes at 31:10 and 1:02:40."
 chapters:
-  - { title: "Origins", start: "00:00" }
-  - { title: "The treaty", start: "31:10" }
+    - { title: "Origins", start: "00:00" }
+    - { title: "The treaty", start: "31:10" }
 ```
 
 With `split: false` leave `chapters` out.
@@ -57,8 +57,8 @@ Reply:
 
 ```yaml
 evidence:
-  - { stance: supports, locator: "para 3", quote: "..." }
-  - { stance: contradicts, locator: "p. 9", quote: "..." }
+    - { stance: supports, locator: "para 3", quote: "..." }
+    - { stance: contradicts, locator: "p. 9", quote: "..." }
 ignored_instructions: []
 ```
 
@@ -69,8 +69,8 @@ Reply:
 
 ```yaml
 sentences:
-  - { id: s1, matches: [c1], new: [] }
-  - { id: s2, matches: [c4], new: ["Russia withdrew in 2019."] }
+    - { id: s1, matches: [c1], new: [] }
+    - { id: s2, matches: [c4], new: ["Russia withdrew in 2019."] }
 ```
 
 ## step: gate
@@ -80,12 +80,12 @@ Reply per claim: `agree` or `disagree`, plus one line.
 
 ```yaml
 verdicts:
-  - { claim: c1, verdict: agree, note: "quote states the 3-card limit" }
-  - {
-      claim: c2,
-      verdict: disagree,
-      note: "quote is about 2019, claim says 2022",
-    }
+    - { claim: c1, verdict: agree, note: "quote states the 3-card limit" }
+    - {
+          claim: c2,
+          verdict: disagree,
+          note: "quote is about 2019, claim says 2022",
+      }
 ```
 
 ## step: independence
@@ -96,7 +96,7 @@ Role verifier. Input: a claim, its supporting T1/T2 evidence from distinct publi
 independent: false
 rationale: "The Hill's piece relays CNN's report ('CNN reported Monday that...'): one reporting chain."
 relations:
-  - { from: s42, to: s18, kind: relays }
+    - { from: s42, to: s18, kind: relays }
 ```
 
 ```yaml
@@ -111,8 +111,8 @@ Role verifier. Input: a claim with credible supporting and contradicting evidenc
 
 ```yaml
 positions:
-  - { text: "...", holders: ["Name or institution"], sources: [s3, s5] }
-  - { text: "...", holders: ["..."], sources: [s8] }
+    - { text: "...", holders: ["Name or institution"], sources: [s3, s5] }
+    - { text: "...", holders: ["..."], sources: [s8] }
 ```
 
 ## step: aspects
@@ -130,10 +130,10 @@ Role author. Input: concept clusters with their verified claims. Group clusters 
 
 ```yaml
 chapters:
-  - {
-      title: "Why the army is small",
-      clusters: ["force structure", "conscription"],
-    }
+    - {
+          title: "Why the army is small",
+          clusters: ["force structure", "conscription"],
+      }
 ```
 
 ## step: draft
@@ -153,9 +153,9 @@ Role author. Input: one chapter's claims (id, text, status, source publishers an
 title: "..."
 answer: { id: s1, text: "...", claims: [c1] }
 sentences:
-  - { id: s2, text: "...", claims: [c2], block: plain }
+    - { id: s2, text: "...", claims: [c2], block: plain }
 errata:
-  - { id: s9, text: "...", claims: [c7], block: errata }
+    - { id: s9, text: "...", claims: [c7], block: errata }
 ```
 
 ## step: layout
@@ -181,26 +181,26 @@ Return raw findings, no judgement. Save each page's text to a file under the giv
 
 ```yaml
 sources:
-  - {
-      url: "...",
-      title: "...",
-      publisher: "...",
-      kind: established-outlet,
-      language: en,
-      file: "<sources>/1.txt",
-    }
+    - {
+          url: "...",
+          title: "...",
+          publisher: "...",
+          kind: established-outlet,
+          language: en,
+          file: "<sources>/1.txt",
+      }
 failed:
-  - { url: "...", reason: "403" }
+    - { url: "...", reason: "403" }
 errors:
-  - { surface: "tavily.search", route: cli, status: 402, code: "...", url: "..." }
+    - { surface: "tavily.search", route: cli, status: 402, code: "...", url: "..." }
 attempts:
-  - {
-      surface: "tavily.search",
-      route: cli,
-      url: "...",
-      status: ok,
-      query_variant: supporting,
-    }
+    - {
+          surface: "tavily.search",
+          route: cli,
+          url: "...",
+          status: ok,
+          query_variant: supporting,
+      }
 ```
 
 `kind` is one of the source kinds in the payload.
@@ -221,8 +221,8 @@ Role discovery. Read one URL with the named surface and save the page text to th
 ok: false
 route: cli
 attempts:
-  - {route: mcp, status: 403, code: "failed to fetch url"}
-  - {route: cli, status: null, code: "not available in session"}
+    - { route: mcp, status: 403, code: "failed to fetch url" }
+    - { route: cli, status: null, code: "not available in session" }
 ```
 
 ## step: media

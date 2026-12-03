@@ -67,13 +67,13 @@ Re-run §1. Any action left → next pass (§0). One full pass with zero actions
 
 ### A. Execution Ledger
 
-| Repository | Item / Branch | Status | Actions executed |
-| :-- | :-- | :-- | :-- |
-| `<owner>/<repo>` | PR #`<num>` | `UPDATED` | fix executed in `<sha>`, build + tests green (`<run counts>`), rebased to land the fix, one resolution comment |
-| `<owner>/<repo>` | PR #`<num>` | `AWAITING` | mergeable, green, left intact |
-| `<owner>/<repo>` | Issue #`<num>` | `LINKED` | body names `Linked PR #<n>` (or banner comment) |
-| `<user>/<fork>` | Branch `<name>` | `PURGED` | merged in PR #`<num>`; ref deleted |
-| `<owner>/<repo>` | PR #`<num>` | `BLOCKED` | 3 distinct attempts, reasons, quarantine path |
+| Repository       | Item / Branch   | Status     | Actions executed                                                                                               |
+| :--------------- | :-------------- | :--------- | :------------------------------------------------------------------------------------------------------------- |
+| `<owner>/<repo>` | PR #`<num>`     | `UPDATED`  | fix executed in `<sha>`, build + tests green (`<run counts>`), rebased to land the fix, one resolution comment |
+| `<owner>/<repo>` | PR #`<num>`     | `AWAITING` | mergeable, green, left intact                                                                                  |
+| `<owner>/<repo>` | Issue #`<num>`  | `LINKED`   | body names `Linked PR #<n>` (or banner comment)                                                                |
+| `<user>/<fork>`  | Branch `<name>` | `PURGED`   | merged in PR #`<num>`; ref deleted                                                                             |
+| `<owner>/<repo>` | PR #`<num>`     | `BLOCKED`  | 3 distinct attempts, reasons, quarantine path                                                                  |
 
 ### B. Summary Totals
 

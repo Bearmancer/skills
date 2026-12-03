@@ -82,7 +82,9 @@ def real_services(main_root, reg, cfg=None):
 
     cfg = cfg if cfg is not None else workspace.Config()
     return Services(
-        runner=None, fetcher=LadderFetcher(), keys=KeyManager(reg, workspace.keystate_file(cfg.state_root)),
+        runner=None,
+        fetcher=LadderFetcher(),
+        keys=KeyManager(reg, workspace.keystate_file(cfg.state_root)),
         audit_urls=lambda urls: urlaudit.audit(urls),
     )
 
@@ -98,9 +100,7 @@ def build_context(main_root, topic, services, cfg):
     from .workspace import Context, Layout
 
     layout = Layout(cfg.state_root, topic)
-    return Context(site_root=layout.site, main_root=main_root, topic=topic, publisher=make_publisher(main_root, cfg),
-                   reg=registry.load(), runner=services.runner, fetcher=services.fetcher,
-                   cfg=cfg, keys=services.keys, audit_urls=services.audit_urls, live_fetch=services.live_fetch)
+    return Context(site_root=layout.site, main_root=main_root, topic=topic, publisher=make_publisher(main_root, cfg), reg=registry.load(), runner=services.runner, fetcher=services.fetcher, cfg=cfg, keys=services.keys, audit_urls=services.audit_urls, live_fetch=services.live_fetch)
 
 
 def read_state(run_yaml):
@@ -172,8 +172,7 @@ def run_main(argv=None, services=real_services):
     if args.cmd == "remove":
         from . import remove
 
-        return remove.main(args.site_root.resolve(), args.topic, site_url=args.site_url,
-                           dry_run=args.dry_run, force=args.force, state_root=args.state_root)
+        return remove.main(args.site_root.resolve(), args.topic, site_url=args.site_url, dry_run=args.dry_run, force=args.force, state_root=args.state_root)
     from . import driver, registry, workspace
     from .phases import make_handlers
 
@@ -186,10 +185,7 @@ def run_main(argv=None, services=real_services):
                 print(f"error: the publish for {args.topic} is live and its undo did not finish; retry the undo with `rr.py resume --topic {args.topic}`")
                 return 1
             if previous.status in (driver.RUNNING, driver.WAITING, driver.SUSPENDED) and not args.restart:
-                print(
-                    f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `rr.py resume --topic {args.topic}`, "
-                    "or wipe it and start over with `start --restart` (the sources stay)"
-                )
+                print(f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `rr.py resume --topic {args.topic}`, or wipe it and start over with `start --restart` (the sources stay)")
                 return 1
             wipe_run(layout)
         main_root = args.site_root.resolve()
@@ -258,13 +254,7 @@ VENDOR_SCRIPTS = {
     "exa-agent-run": "scripts.post.exa_agent_run",
     "exa-batches": "scripts.post.exa_batches",
 }
-VENDOR_HELP = (
-    "vendor: call a vendor REST API or one of its folded POST scripts.\n\n"
-    "  rr vendor <pool> <METHOD> <path> [--body JSON|@file] [--param k=v] [--header k=v]\n"
-    "      generic REST call\n"
-    "  rr vendor exa-agent-run stop|cancel <run_id>\n"
-    "  rr vendor exa-batches start|status|cancel\n"
-)
+VENDOR_HELP = "vendor: call a vendor REST API or one of its folded POST scripts.\n\n  rr vendor <pool> <METHOD> <path> [--body JSON|@file] [--param k=v] [--header k=v]\n      generic REST call\n  rr vendor exa-agent-run stop|cancel <run_id>\n  rr vendor exa-batches start|status|cancel\n"
 
 HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <command> ...`.
 

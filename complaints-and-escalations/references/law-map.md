@@ -21,11 +21,11 @@ Also read in the Act text on 2 December 2026: s.2(6) complaint, s.2(9) consumer 
 
 Consumer Protection (Jurisdiction of the District Commission, the State Commission and the National Commission) Rules 2021, G.S.R. 912(E) of 30 December 2021, read 2 December 2026: the value is the consideration paid for goods and services, not the compensation claimed.
 
-| Forum | Consideration paid |
-| --- | --- |
-| District Commission | up to Rs 50 lakh |
-| State Commission | above Rs 50 lakh, up to Rs 2 crore |
-| National Commission | above Rs 2 crore |
+| Forum               | Consideration paid                 |
+| ------------------- | ---------------------------------- |
+| District Commission | up to Rs 50 lakh                   |
+| State Commission    | above Rs 50 lakh, up to Rs 2 crore |
+| National Commission | above Rs 2 crore                   |
 
 Place, s.34(2) read 2 December 2026: the District Commission where the opposite party resides, carries on business, has a branch office or personally works for gain (clause (a)); or, in clause (d), where the complainant resides or personally works for gain. A complainant may file where they live.
 
@@ -64,18 +64,18 @@ Bharatiya Sakshya Adhiniyam 2023, s.63 (old Evidence Act s.65B): read 2 December
 
 Only mappings verified in project memory on 1 December 2026 or read from the Acts on 2 December 2026:
 
-| Old | New |
-| --- | --- |
-| IPC 193 | BNS 229 |
-| IPC 195 | BNS 231 |
-| IPC 228 | BNS 267 |
-| IPC 384 / 383 | BNS 308(2) / 308(1) |
-| IPC 415, 417 / 420 | BNS 318(1), 318(2) / 318(4) |
-| IPC 499 / 500 | BNS 356(1) / 356(2) |
-| IPC 503 / 506 | BNS 351(1) / 351(2), 351(3) |
-| CrPC 154 | BNSS 173 |
-| CrPC 156(3), 200 | BNSS 175(3), 223 |
-| IEA 65B | BSA 63 |
+| Old                            | New                            |
+| ------------------------------ | ------------------------------ |
+| IPC 193                        | BNS 229                        |
+| IPC 195                        | BNS 231                        |
+| IPC 228                        | BNS 267                        |
+| IPC 384 / 383                  | BNS 308(2) / 308(1)            |
+| IPC 415, 417 / 420             | BNS 318(1), 318(2) / 318(4)    |
+| IPC 499 / 500                  | BNS 356(1) / 356(2)            |
+| IPC 503 / 506                  | BNS 351(1) / 351(2), 351(3)    |
+| CrPC 154                       | BNSS 173                       |
+| CrPC 156(3), 200               | BNSS 175(3), 223               |
+| IEA 65B                        | BSA 63                         |
 | IEA 91, 92, 106, 114, 115, 165 | BSA 94, 95, 109, 119, 121, 168 |
 
 The three Sanhitas came into force on 1 July 2024. Conduct before that date is judged under the old Acts: ask the user the date of the act before choosing which set to cite. For anything not listed, follow `case-law.md` section 2 and confirm in the bare Act.

@@ -44,16 +44,9 @@ class Notes:
             s = self.sources[sid]
             where = f", {esc(loc)}" if loc else ""
             url = safe_url(s["url"])
-            link = (
-                f' <a href="{esc(url)}">{esc(url)}</a>' if url else f" {esc(s['url'])}"
-            )
-            backs = "".join(
-                f'<a class="back" href="#fnref-{n}{"" if k == 1 else f"-{k}"}" aria-label="Back to text">{BACK}</a>'
-                for k in range(1, self.uses[(sid, loc)] + 1)
-            )
-            items.append(
-                f'<li id="fn-{n}" data-source="{esc(sid)}">{esc(s["publisher"])}{where}.{link} {backs}</li>'
-            )
+            link = f' <a href="{esc(url)}">{esc(url)}</a>' if url else f" {esc(s['url'])}"
+            backs = "".join(f'<a class="back" href="#fnref-{n}{"" if k == 1 else f"-{k}"}" aria-label="Back to text">{BACK}</a>' for k in range(1, self.uses[(sid, loc)] + 1))
+            items.append(f'<li id="fn-{n}" data-source="{esc(sid)}">{esc(s["publisher"])}{where}.{link} {backs}</li>')
         return f'<section class="notes" aria-labelledby="notes-h"><h2 id="notes-h">Notes</h2><ol class="footnotes">{"".join(items)}</ol></section>'
 
 
@@ -98,11 +91,7 @@ class _Scan(HTMLParser):
             self.notes.append((self.note, a.get("data-source", "")))
             self.backs[self.note] = []
         if not self._in(1):
-            self.external += [
-                v
-                for k, v in a.items()
-                if k in REFERENCE_ATTRS and EXTERNAL_REF.match(v)
-            ]
+            self.external += [v for k, v in a.items() if k in REFERENCE_ATTRS and EXTERNAL_REF.match(v)]
         if tag == "a":
             href = a.get("href", "")
             if self._in(2) or (href.startswith("#fn-") and not self._in(1)):

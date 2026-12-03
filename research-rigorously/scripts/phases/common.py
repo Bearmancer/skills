@@ -29,9 +29,7 @@ def find_inputs(prompt):
 
 
 def bind_domain(ctx, d):
-    ctx.step_data.setdefault(
-        "domain", domains.domain_for(d.state.mode or "learn", d.state.prompt)
-    )
+    ctx.step_data.setdefault("domain", domains.domain_for(d.state.mode or "learn", d.state.prompt))
 
 
 def host_of(url):
@@ -51,8 +49,7 @@ def pieces(ctx, row, text):
     found = chunks(text, MAX_SOURCE_CHARS)
     kept = found[: ctx.cfg.max_source_chunks]
     if skipped := sum(map(len, found[len(kept) :])):
-        print(f"{row['id']}: piece limit {ctx.cfg.max_source_chunks} skipped {skipped} of {len(text)} characters",
-            file=sys.stderr)
+        print(f"{row['id']}: piece limit {ctx.cfg.max_source_chunks} skipped {skipped} of {len(text)} characters", file=sys.stderr)
     return kept
 
 
@@ -61,12 +58,21 @@ def store_source(ctx, url, res, *, kind, publisher, language=None, authority=Non
     with ctx.ledger.lock:
         if not res.ok:
             return ctx.ledger.add_source(
-                url, kind=kind, tier=tier, publisher=publisher,
-                status="failed", fail_reason=res.error or "unspecified",
+                url,
+                kind=kind,
+                tier=tier,
+                publisher=publisher,
+                status="failed",
+                fail_reason=res.error or "unspecified",
             )
         row = ctx.ledger.add_source(
-            url, kind=kind, tier=tier, publisher=publisher, language=language,
-            authority=authority, retrieved_at=ctx.stamp(),
+            url,
+            kind=kind,
+            tier=tier,
+            publisher=publisher,
+            language=language,
+            authority=authority,
+            retrieved_at=ctx.stamp(),
         )
         if row.get("raw_path") and ctx.raw.get(row["raw_path"]) is not None:
             return row
@@ -106,8 +112,7 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None)
         if room <= 0:
             break
         try:
-            data = agents.call(ctx.runner, "extractor", "claims",
-                agents.source_block(piece), f"{step}.k{i}", required=("claims",))
+            data = agents.call(ctx.runner, "extractor", "claims", agents.source_block(piece), f"{step}.k{i}", required=("claims",))
         except agents.Unanswerable:
             continue  # no evidence from this source piece
         skipped = data.get("skipped") or {}
@@ -121,18 +126,14 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None)
             claim_text = " ".join(str(item.get("text", "")).split())
             quote = " ".join(str(item.get("quote", "")).split())
             locator = str(item.get("locator") or "").strip()
-            if (not claim_text or len(claim_text.split()) > MAX_CLAIM_WORDS
-                or not quote or len(quote.split()) > MAX_QUOTE_WORDS
-                or not ctx.raw.contains(piece, quote)):
+            if not claim_text or len(claim_text.split()) > MAX_CLAIM_WORDS or not quote or len(quote.split()) > MAX_QUOTE_WORDS or not ctx.raw.contains(piece, quote):
                 out.dropped += 1
                 continue
             cluster = " ".join(str(item.get("cluster") or "").split()) or "General"
             with ctx.ledger.lock:
                 if room <= 0 or len(ctx.ledger.claims) >= ctx.cfg.max_claims:
                     break
-                claim, created = ctx.ledger.add_claim(
-                    claim_text, origin, cluster, [locator] if locator else None
-                )
+                claim, created = ctx.ledger.add_claim(claim_text, origin, cluster, [locator] if locator else None)
                 if evidence and locator:
                     ctx.ledger.add_evidence(claim["id"], row["id"], "supports", locator, quote)
                 out.claims.append(claim)
@@ -140,24 +141,18 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None)
                     out.new += 1
                     room -= 1
     if out.ignored:
-        ctx.step_data.setdefault("ignored", []).extend(
-            {"source": row["id"], "text": t[:200]} for t in out.ignored
-        )
+        ctx.step_data.setdefault("ignored", []).extend({"source": row["id"], "text": t[:200]} for t in out.ignored)
     return out
 
 
 def extract_input(ctx, d, sid, *, origin, step, evidence):
     row = ctx.ledger.source(sid)
-    chapters = [
-        ch for ch in d.state.context.get("media_chapters", []) if ch["source"] == sid
-    ]
+    chapters = [ch for ch in d.state.context.get("media_chapters", []) if ch["source"] == sid]
     if not chapters:
         return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence)
     total = Extracted()
     for ch in chapters:
-        got = extract_claims(ctx, row, origin=origin, evidence=evidence,
-            step=f"{step}.ch{ch['n']}",
-            text=ctx.raw.get(ch["raw_path"]) or "")
+        got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "")
         ch["claim_ids"] = list(dict.fromkeys([*ch["claim_ids"], *(c["id"] for c in got.claims)]))
         total.claims += got.claims
         total.new += got.new
@@ -189,19 +184,11 @@ def take_sources(ctx, reply):
             continue
         kind = src.get("kind") if src.get("kind") in kinds else "unknown"
         publisher = str(src.get("publisher") or host_of(url))
-        authority = (
-            src.get("authority")
-            if src.get("authority") in ("designer", "publisher")
-            else None
-        )
+        authority = src.get("authority") if src.get("authority") in ("designer", "publisher") else None
         if domains.banned_host(url, ctx.step_data.get("domain", "general")):
-            store_source(ctx, url,
-                FetchResult(False, error="streaming service: banned on music runs"),
-                kind="unknown", publisher=host_of(url))
+            store_source(ctx, url, FetchResult(False, error="streaming service: banned on music runs"), kind="unknown", publisher=host_of(url))
             continue
-        settled = next((s for s in ctx.ledger.sources
-            if s["status"] == "read" and normalize_url(s["url"]) == normalize_url(url)),
-            None)
+        settled = next((s for s in ctx.ledger.sources if s["status"] == "read" and normalize_url(s["url"]) == normalize_url(url)), None)
         if settled is not None:
             stored = source_text(ctx, settled)
             if stored.strip():
@@ -217,13 +204,10 @@ def take_sources(ctx, reply):
         text = text or str(src.get("text") or "")
         res = ctx.fetcher.read(url, ctx)
         if not res.ok:
-            ctx.step_data.setdefault("fetch_failures", []).append(
-                {"url": url, "routes": res.failures
-                    or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
+            ctx.step_data.setdefault("fetch_failures", []).append({"url": url, "routes": res.failures or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
         if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS:
             res, kind = FetchResult(True, text, "agent"), "unknown"
-        row = store_source(ctx, url, res, kind=kind, publisher=publisher,
-            language=src.get("language"), authority=authority)
+        row = store_source(ctx, url, res, kind=kind, publisher=publisher, language=src.get("language"), authority=authority)
         if row["status"] == "read":
             out.append((row, source_text(ctx, row)))
     for bad in reply.get("failed") or []:
@@ -231,9 +215,7 @@ def take_sources(ctx, reply):
             continue
         url = str(bad.get("url") or "").strip()
         if url:
-            store_source(ctx, url,
-                FetchResult(False, error=str(bad.get("reason") or "unspecified")),
-                kind="unknown", publisher=host_of(url))
+            store_source(ctx, url, FetchResult(False, error=str(bad.get("reason") or "unspecified")), kind="unknown", publisher=host_of(url))
     return out
 
 
@@ -246,7 +228,9 @@ def log_reply_attempts(ctx, reply, claim, round_no, allowed=None, earlier=frozen
             continue
         try:
             record = log_attempt.build_record(
-                ctx.reg, claim=claim, round_no=round_no,
+                ctx.reg,
+                claim=claim,
+                round_no=round_no,
                 surface=str(item.get("surface") or ""),
                 route=str(item.get("route") or ""),
                 url=str(item.get("url") or ""),
@@ -281,9 +265,7 @@ def server_of(ctx, reply, err):
         return None
     routes = {str(err.get("route"))}
     if not err.get("route"):
-        tried = [a for a in reply.get("attempts") or []
-            if isinstance(a, dict) and a.get("surface") == surf.id
-            and a.get("status") in ("error", "blocked")]
+        tried = [a for a in reply.get("attempts") or [] if isinstance(a, dict) and a.get("surface") == surf.id and a.get("status") in ("error", "blocked")]
         same = [a for a in tried if a.get("url") == err.get("url")]
         routes = {str(a.get("route")) for a in same or tried}
     keyed = routes and routes <= {"mcp", "cli"}
@@ -307,11 +289,7 @@ def _decide(ctx, reply, generations):
         if any(str(p).lower() in shown for p in srv.get("empty_results", [])):
             continue
         pool = srv.get("pool")
-        decisions.append(ctx.keys.on_failure(server,
-            status=err.get("status"),
-            code=err.get("code"),
-            url=str(err.get("url") or ""),
-            seen_generation=generations.get(pool, 0)))
+        decisions.append(ctx.keys.on_failure(server, status=err.get("status"), code=err.get("code"), url=str(err.get("url") or ""), seen_generation=generations.get(pool, 0)))
     return decisions
 
 

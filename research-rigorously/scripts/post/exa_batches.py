@@ -20,9 +20,7 @@ def main(argv=None):
     start = sub.add_parser("start")
     start.add_argument("--requests", required=True)
     start.add_argument("--metadata", help="JSON object of string values, or @file")
-    pc.add_id_commands(sub, {
-        "status": ("GET", "/batches/{id}"),
-        "cancel": ("POST", "/batches/{id}/cancel")})
+    pc.add_id_commands(sub, {"status": ("GET", "/batches/{id}"), "cancel": ("POST", "/batches/{id}/cancel")})
     args = ap.parse_args(argv)
     if args.cmd == "start":
         body = {"requests": pc.load_json_arg(args.requests)}

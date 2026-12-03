@@ -21,12 +21,12 @@ Costly sequencing:
 
 Instruments: Telecom Consumers Complaint Redressal Regulations 2012 as amended; QoS of Access and Broadband Regulations 2024 as amended 30 November 2026; Telecom Consumers Protection Regulations 2012 as amended 2026 for tariff; TCCCPR 2018 as amended 2026 for spam. Re-read the commencement note of each amendment before quoting a figure.
 
-| Tier | Door | Time |
-| --- | --- | --- |
-| 1 | Complaint centre; docket number by SMS or email | Fault repair 3 working days; billing or charging 4 weeks; closure of service 7 working days; deposit refund 45 days from closure with 10% a year interest if late (QoS clauses 7.1.2, 7.1.6, 7.1.7); other complaints 3 days (TCCRR 8) |
-| 2 | Appellate Authority, from the operator's page and TRAI's list | Appeal within the window in TCCRR 9 (re-read it before quoting a figure); decision within 15 days, communicated in 3 (TCCRR 14) |
-| 3 | DoT, CPGRAMS, TRAI consumer feedback, Sanchar Saathi for fraud and spam | Record and reply only; TRAI does not adjudicate individual complaints |
-| 4 | Consumer Commission, or Permanent Lok Adalat for a public utility service | Two years |
+| Tier | Door                                                                      | Time                                                                                                                                                                                                                                   |
+| ---- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Complaint centre; docket number by SMS or email                           | Fault repair 3 working days; billing or charging 4 weeks; closure of service 7 working days; deposit refund 45 days from closure with 10% a year interest if late (QoS clauses 7.1.2, 7.1.6, 7.1.7); other complaints 3 days (TCCRR 8) |
+| 2    | Appellate Authority, from the operator's page and TRAI's list             | Appeal within the window in TCCRR 9 (re-read it before quoting a figure); decision within 15 days, communicated in 3 (TCCRR 14)                                                                                                        |
+| 3    | DoT, CPGRAMS, TRAI consumer feedback, Sanchar Saathi for fraud and spam   | Record and reply only; TRAI does not adjudicate individual complaints                                                                                                                                                                  |
+| 4    | Consumer Commission, or Permanent Lok Adalat for a public utility service | Two years                                                                                                                                                                                                                              |
 
 - TDSAT hears licensor, licensee and provider-versus-group disputes (TRAI Act section 14). An individual cannot file there.
 - Telecommunications Act 2023 sections 28 and 30 are in force without rules, so no statutory online dispute resolution mechanism exists to name.
@@ -40,12 +40,12 @@ Instruments: Telecom Consumers Complaint Redressal Regulations 2012 as amended; 
 
 Instruments: Reserve Bank Integrated Ombudsman Scheme 2026, in force 1 July 2026, replacing the 2021 scheme for complaints received on or after that date (`rbidocs.rbi.org.in/rdocs/content/pdfs/SCHEME16012026_A.pdf`, FAQ `rbi.org.in/commonman/english/scripts/FAQs.aspx?Id=3407`); RBI Internal Ombudsman Directions 14 January 2026; Commercial Banks Responsible Business Conduct Directions 2025 as updated 1 October 2026; Digital Lending Directions 2025 (nodal officer at lender and LSP, in-app complaint facility, cooling-off period, Key Fact Statement).
 
-| Tier | Door | Time |
-| --- | --- | --- |
-| 1 | Branch, customer care or in-app, with acknowledgement | The regulated reply period |
-| 2 | Grievance redressal officer, then Principal Nodal Officer, then Internal Ombudsman where covered | Internal Ombudsman decides within 30 days of an automatic referral of a rejected or partly rejected complaint |
-| 3 | RBI Ombudsman: `cms.rbi.org.in`, `crpc@rbi.org.in`, or post to the Centralised Receipt and Processing Centre, RBI, Sector 17, Chandigarh 160017; 14448 is guidance only | Complain to the entity first and wait 30 days or an unsatisfactory reply, then file within 90 days of that |
-| 4 | Consumer Commission | Two years, and only outside the Ombudsman's scope |
+| Tier | Door                                                                                                                                                                    | Time                                                                                                          |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 1    | Branch, customer care or in-app, with acknowledgement                                                                                                                   | The regulated reply period                                                                                    |
+| 2    | Grievance redressal officer, then Principal Nodal Officer, then Internal Ombudsman where covered                                                                        | Internal Ombudsman decides within 30 days of an automatic referral of a rejected or partly rejected complaint |
+| 3    | RBI Ombudsman: `cms.rbi.org.in`, `crpc@rbi.org.in`, or post to the Centralised Receipt and Processing Centre, RBI, Sector 17, Chandigarh 160017; 14448 is guidance only | Complain to the entity first and wait 30 days or an unsatisfactory reply, then file within 90 days of that    |
+| 4    | Consumer Commission                                                                                                                                                     | Two years, and only outside the Ombudsman's scope                                                             |
 
 Ombudsman reach: no cap on the disputed amount; consequential loss to Rs 30 lakh, and to Rs 3 lakh for lost time, expense and harassment. An award lapses unless accepted in writing within 30 days, and acceptance settles the matter; appeal within 30 days. No fee. An advocate cannot file unless personally aggrieved. Rejected outright: a complaint merely copied to RBI, one filed before the entity had its 30 days, and one needing elaborate evidence or documentation.
 
@@ -68,12 +68,12 @@ Instruments: CAR Section 3 Series M Part IV Revision 4 (denied boarding, cancell
 - Refunds: 7 days for credit card, immediately for cash; agent or portal bookings stay the airline's liability, refundable in 14 working days; taxes and fees refundable even on a non-refundable fare; free cancellation or change within 48 hours of booking, except bookings made under 7 days before a domestic or 15 before an international departure; cancellation charge never above basic fare plus fuel; a credit shell only if the passenger chooses it.
 - Baggage, delay and injury claims run on the Act's two-year period, and the Limitation Act extensions do not apply to it (Supreme Court, Bhagwandas B. Ramchandani v British Airways, 29 July 2022).
 
-| Tier | Door |
-| --- | --- |
-| 1 | Airline customer care, with a reference number |
-| 2 | Nodal Officer, then Appellate Authority, both of which CAR clause 3.10.4 requires the airline to publish |
-| 3 | AirSewa (`airsewa.gov.in`); CPGRAMS routes aviation grievances to the Ministry; verify any DGCA feedback address before printing it |
-| 4 | Consumer Commission, whose remedy the Supreme Court holds additional to the Act, or Permanent Lok Adalat, where an air-transport award is final |
+| Tier | Door                                                                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Airline customer care, with a reference number                                                                                                  |
+| 2    | Nodal Officer, then Appellate Authority, both of which CAR clause 3.10.4 requires the airline to publish                                        |
+| 3    | AirSewa (`airsewa.gov.in`); CPGRAMS routes aviation grievances to the Ministry; verify any DGCA feedback address before printing it             |
+| 4    | Consumer Commission, whose remedy the Supreme Court holds additional to the Act, or Permanent Lok Adalat, where an air-transport award is final |
 
 - Railways: Railway Claims Tribunal for goods and luggage entrusted to the railway and for accident claims; Consumer Commission for other deficiency; RailMadad 139. IRCTC refund windows come from its current refund PDF; reported uniform 72, 24 and 8 hour windows are unconfirmed.
 - Online travel agencies: the E-Commerce Rules require a grievance officer with 48-hour acknowledgement and one month to redress, while the DGCA refund rule keeps the airline answerable for portal bookings.
@@ -84,13 +84,13 @@ Instruments: CAR Section 3 Series M Part IV Revision 4 (denied boarding, cancell
 
 Instruments: Consumer Protection (E-Commerce) Rules 2020; CCPA Guidelines for Prevention and Regulation of Dark Patterns 2023 under section 18 of the Act; Consumer Protection Act 2019 (law-map.md section 1).
 
-| Tier | Door | Time |
-| --- | --- | --- |
-| 1 | Seller, then platform support, with a ticket | The platform's own return or refund window |
-| 2 | The platform's grievance officer, named on its site | Acknowledge 48 hours, redress within one month |
-| 3 | National Consumer Helpline: 1915 or 1800-11-4000, WhatsApp 8800001915, `consumerhelpline.gov.in`, NCH app, UMANG | Docket only; convergence partners answer there; no adjudication |
-| 4 | CCPA, for a pattern harming many consumers | No individual compensation route |
-| 5 | Consumer Commission on e-Daakhil (`edaakhil.nic.in`) | Two years; value fixes the forum |
+| Tier | Door                                                                                                             | Time                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| 1    | Seller, then platform support, with a ticket                                                                     | The platform's own return or refund window                      |
+| 2    | The platform's grievance officer, named on its site                                                              | Acknowledge 48 hours, redress within one month                  |
+| 3    | National Consumer Helpline: 1915 or 1800-11-4000, WhatsApp 8800001915, `consumerhelpline.gov.in`, NCH app, UMANG | Docket only; convergence partners answer there; no adjudication |
+| 4    | CCPA, for a pattern harming many consumers                                                                       | No individual compensation route                                |
+| 5    | Consumer Commission on e-Daakhil (`edaakhil.nic.in`)                                                             | Two years; value fixes the forum                                |
 
 Platform and seller are separate parties: write to both. Keep product, packaging and invoice unaltered. A seller in another state does not move the forum (law-map.md section 2). A manufacturer's service centre refusing warranty work needs its own letter, quoting the warranty clause.
 

@@ -61,9 +61,7 @@ def render(reg):
             by_cap[cap],
             key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
         )
-        lines.append(
-            f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |"
-        )
+        lines.append(f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |")
 
     lines += [
         "",
@@ -76,11 +74,7 @@ def render(reg):
     ]
     for i, sid in enumerate(reg["fetch_ladder"], 1):
         s = surfs[sid]
-        route = "; ".join(
-            f"{kind}: "
-            + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names)
-            for kind, names in s.routes.items()
-        )
+        route = "; ".join(f"{kind}: " + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names) for kind, names in s.routes.items())
         lines.append(f"{i}. `{sid}` - {route}")
 
     lines += [
@@ -111,10 +105,7 @@ def render(reg):
                     [reg["servers"][n]["pool"] for n in lent],
                 )
             )
-            lines.append(
-                f"| {name} | {env} | {pool} | - | {srv.get('auth') or '-'} | keyless (no rotation) | "
-                f"{'yes' if srv.get('wired') else 'no'} |"
-            )
+            lines.append(f"| {name} | {env} | {pool} | - | {srv.get('auth') or '-'} | keyless (no rotation) | {'yes' if srv.get('wired') else 'no'} |")
             continue
         k = srv.get("key") or {}
         header = f"`{k['header']}: {k['prefix']}<key>`" if k.get("header") else "-"
@@ -127,9 +118,7 @@ def render(reg):
             mcp_col = f"`{mcp['env']}` env reference"
         else:
             mcp_col = "literal key (rotation cannot reach it)"
-        lines.append(
-            f"| {name} | `{k.get('env', '-')}` | `{srv.get('pool') or '-'}` | {header} | {srv.get('auth') or '-'} | {mcp_col} | {'yes' if srv.get('wired') else 'no'} |"
-        )
+        lines.append(f"| {name} | `{k.get('env', '-')}` | `{srv.get('pool') or '-'}` | {header} | {srv.get('auth') or '-'} | {mcp_col} | {'yes' if srv.get('wired') else 'no'} |")
     lines += [
         "",
         "## Error classes",
@@ -143,16 +132,15 @@ def render(reg):
         for cls in registry.ERROR_CLASSES:
             codes = (srv.get("errors") or {}).get(cls, [])
             verified = cls not in srv.get("unverified", [])
-            lines.append(
-                f"| {name} | {cls} | {', '.join(f'`{c}`' for c in codes) or '-'} | {'yes' if verified else 'no'} |"
-            )
+            lines.append(f"| {name} | {cls} | {', '.join(f'`{c}`' for c in codes) or '-'} | {'yes' if verified else 'no'} |")
     return "\n".join(lines) + "\n"
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Regenerate references/routing.md from registry/registry.yaml.")
     parser.add_argument(
-        "--check", action="store_true",
+        "--check",
+        action="store_true",
         help="exit 1 if routing.md is out of date instead of writing it",
     )
     args = parser.parse_args(argv)

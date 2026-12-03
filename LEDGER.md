@@ -1,6 +1,7 @@
 # Ledger - skills
 
 ## Implement Linear skills specs BEA-693, BEA-661, BEA-777, BEA-645 (2026-12-02)
+
 Goal: implement the four Linear specs, one branch and one squash-merged PR each, fixers on alibaba-token-plan/qwen3.8-flash.
 Concern: skills
 Purpose: build
@@ -8,6 +9,7 @@ Started: 2026-12-02
 Status: done
 
 ### Established facts
+
 - [F1] STARTING POINT: origin/main = local main = 51576a798fb1171a81e4b249e52ceb5d9bcd9cfd "fix(dvd-concert-curation): write disc paths with forward slashes (#42)" - source: git log -1 after fetch and reset to origin/main - established 2026-12-02
 - [F2] All GitHub PRs in Bearmancer/skills are MERGED (#1-#42); none open - source: gh pr list --state all - established 2026-12-02
 - [F3] #41 (8a4b735) logs every failed fetch to link-failures.jsonl (issue #16 items 1-2); #42 (51576a7) writes disc paths with forward slashes - source: fixer report ses_dcc796538ffeCnCTqi0NoJHlZ9 - established 2026-12-02
@@ -20,6 +22,7 @@ Status: done
 ### Hypotheses
 
 ### Attempts
+
 - [A1] 2026-12-02 hypothesis: none - reasoning: main held two commits already squashed upstream
   - executed: git diff --stat origin/main main (empty), then git reset --hard origin/main
   - outcome: success - evidence: `## main...origin/main`, HEAD 51576a7
@@ -27,6 +30,7 @@ Status: done
   - next: open ledger, clarify specs
 
 ### Decisions
+
 - [D1] 2026-12-02 decided: implement all four specs - rationale: owner answer "BEA-693, BEA-661, BEA-777 ... BEA-645 ... All where you can fix as well as invoking ledger stating now and individually doing squash merge for all. Mark this commit as starting point ie as current state. Also utilize wayfinder / interview me skill to clarify all implementation but delegate fixing to Qwen 3.8 flash" - SETTLED - re-open if: owner changes scope
 
 - [D2] 2026-12-02 decided: BEA-661 uses `.*_t0\d\.mkv` (t0 + one digit) - rationale: owner asked "Do you have access to sample data"; both samples (F6) match literal and corrected-digit forms, no counter-example, so the digit-exact form of the literal regex is the safe reading (F7) - evidence: owner answer - SETTLED - re-open if: a real non-digit clip name turns up
@@ -40,9 +44,11 @@ Status: done
 ### Spec change log
 
 ### Resume point
+
 - next: none for this unit. PRs: #43 BEA-777 (5917576), #44 ledger (b1d4f40), #45 BEA-661 (4bca007), #46 BEA-645 (29cee0f); BEA-693 already on main (91af495). Open: BEA-778 real-library audit of sync-disc (D:\DVDs absent), BEA-661 first real `vacuum plan` needs owner approval of the list, follow-up for out-of-ladder MCP readers.
 
 ## Complaints skill: Firecrawl-only law lookup and MCP credit failure (2026-12-02)
+
 Goal: read Indian Acts and judgments through the Firecrawl MCP only; find why MCP calls still fail after the key rotation.
 Concern: skills
 Purpose: debugging
@@ -50,6 +56,7 @@ Started: 2026-12-02T09:25Z
 Status: active
 
 ### Established facts
+
 - [F1] Firecrawl /v2/team/credit-usage returns only remainingCredits, planCredits, billingPeriodStart and billingPeriodEnd; there is no used field - source: live API output for all 10 pool keys - established 2026-12-02
 - [F2] The MCP credit error's stamp 2026-12-02T16:57:25.644Z equals billingPeriodEnd of pool entry FIRECRAWL_API_KEY(c55eaa3c3a07), remainingCredits 0 - source: error text against credit-usage output - established 2026-12-02
 - [F3] opencode.jsonc firecrawl Authorization is the reference {env:FIRECRAWL_API_KEY}, resolved when the MCP server starts; exa and tavily use the same form - source: config read via fc_diag2.py - established 2026-12-02
@@ -66,7 +73,7 @@ Status: active
 - [F15] Firecrawl's own billing terms explain the observed cost: scrape 1 credit per page, `+1 credit per PDF page` parsed, search 2 credits per 10 results, map 1, LLM formats +4; a document is billed even when the target returned 403 or 404, and default `maxAge` is 172800000 ms - source: https://docs.firecrawl.dev/billing and https://docs.firecrawl.dev/advanced-scraping-guide - established 2026-12-02
 - [F16] The `firecrawl` CLI exposes no domain filter for search (`--limit`, `--sources`, `--tbs`, `--domain-tools` only), so `includeDomains` is an MCP and API option, not a CLI one - source: `firecrawl search --help` - established 2026-12-02
 - [F9] opencode.jsonc was last written 2026-12-01 00:40, so no config edit is involved; the 15:25:31 instance started before the rotation and its children still answer this session - source: stat mtime, wmic - established 2026-12-02
-- [F21] Hosted-MCP calls draw a daily per-team allowance *before* team credits, and that allowance is invisible in `/v2/team/credit-usage`: 3 successful MCP `firecrawl_map` calls moved CHAILLY's counter by 0, while 1 REST `/v2/scrape` moved it by 1 (1023 to 1022) - source: `fc_probe.py CHAILLY --pool-test` 2026-12-02 - established 2026-12-02
+- [F21] Hosted-MCP calls draw a daily per-team allowance _before_ team credits, and that allowance is invisible in `/v2/team/credit-usage`: 3 successful MCP `firecrawl_map` calls moved CHAILLY's counter by 0, while 1 REST `/v2/scrape` moved it by 1 (1023 to 1022) - source: `fc_probe.py CHAILLY --pool-test` 2026-12-02 - established 2026-12-02
 - [F22] The MCP identity is the bearer's own team, not an unmapped app account: a fresh MCP `tools/call` made with MCN answers the exact error and the stamp `2026-12-03T05:13:41.682Z`, whose `05:13:41.682` is MCN's own `billingPeriodEnd 2026-12-29T05:13:41.682Z`; the identical call with CHAILLY returns results - source: `fc_probe.py CHAILLY MCN` 2026-12-02 - established 2026-12-02
 - [F23] No Firecrawl MCP surface on this host carries an inline key; both are env references resolved at app start: `.config/opencode/opencode.jsonc` `Bearer {env:FIRECRAWL_API_KEY}` and `.claude.json` `Bearer ${FIRECRAWL_API_KEY}`, both to `https://mcp.firecrawl.dev/v2/mcp` - source: `fc_surfaces.py` 2026-12-02 - established 2026-12-02
 - [F24] Start time alone decides the verdict: 8 `claude.exe` created 2026-12-02 01:00:58-01:13:39 local speak as MCN and answer RED, the 4 `opencode.exe` created 17:54:13-18:02:25 local speak as CHAILLY and answer GREEN; CHAILLY's `billingPeriodStart 2026-12-02T10:43:14.745Z` is 16:13 local, after the Claude start and before the OpenCode start - source: wmic CreationDate, credit-usage, fc_probe 2026-12-02 - established 2026-12-02
@@ -75,12 +82,14 @@ Status: active
 - [F27] The official client's correct wiring is `Client(streamable_http_client(url, http_client=httpx2.AsyncClient(headers={"Authorization": "Bearer …"})))` - the **unentered** context manager, because `client.py:102` enters the server argument and `client.py:398` itself does `_connect_transport(streamable_http_client(srv))` for a str; `StreamableHTTPTransport.__init__` takes only `url` and `max_sse_event_size`, so there is no headers argument and the bearer must ride on the httpx2 client - source: mcp 2.3.0 source read, then `fc_probe_mcp.py CHAILLY MCN` printed CHAILLY GREEN / MCN RED with the stamp - established 2026-12-02
 
 ### Hypotheses
+
 - [H1] 2026-12-02 belief: the credit error is stale config or a stale process environment - test: compare process, user and machine environment against the config header and the reset stamp - status: confirmed -> F2, F3, F6: the pre-rotation instance 15552 still answers this session's MCP calls
 - [H2] 2026-12-02 belief: MCN itself has no credits - test: credit-usage plus a direct REST scrape with MCN - status: refuted: used=0 of 1000 and REST 200
 - [H3] 2026-12-02 belief: the recurring failure is the key, so another rotation should clear it - test: same `firecrawl_search` over a fresh hosted-MCP connection with CHAILLY and with MCN, plus REST as control - status: refuted. Rotation cannot reach a live connection: the bearer is resolved once at app start (F3, F23), and the failing app has been up since 01:13 local while CHAILLY only existed from 16:13 (F24). The error is MCN-specific and reproducible on demand (F22)
-- [H4] 2026-12-02 belief: MCP spend is off-pool and the MCP bills an account unmapped to any pool key (the earlier open item) - test: 3 MCP maps then 1 REST scrape against `credit-usage` - status: refined, not confirmed. Spend is off-pool *while the daily allowance lasts* and hits the bearer's team credits after it (F21); the MCP account is the bearer's own team, and MCN's billing clock is the reset stamp (F22)
+- [H4] 2026-12-02 belief: MCP spend is off-pool and the MCP bills an account unmapped to any pool key (the earlier open item) - test: 3 MCP maps then 1 REST scrape against `credit-usage` - status: refined, not confirmed. Spend is off-pool _while the daily allowance lasts_ and hits the bearer's team credits after it (F21); the MCP account is the bearer's own team, and MCN's billing clock is the reset stamp (F22)
 
 ### Attempts
+
 - [A1] 2026-12-02 hypothesis: H2 - reasoning: cheapest check of the reported symptom
   - executed: tools.firecrawl.firecrawl_search and firecrawl_scrape over the MCP
   - outcome: fail - evidence: "Insufficient credits for this connected-app request ... the allowance resets at 2026-12-02T16:57:25.644Z", three tries
@@ -148,6 +157,7 @@ Status: active
   - next: the shell that must go is 3760 - an owner step, since it is an interactive window
 
 ### Guard and tooling failures hit on the way
+
 - IndiaCode free JSON API (eCourtsIndia): answered "gone" - source: probe 2026-12-02 - replaced by MCP-only reading
 - Indian Kanoon API: needs a prepaid token, search Rs 0.50 - source: pricing - kanoon.py removed
 - curl-based Act fetches: Credit Information Companies Act parsed to 2 sections, which is wrong; Telecom Act 2023 gave 62 sections; TRAI Act, Legal Services Authorities Act, Limitation Act, Carriage by Air Act and RTI Act failed with timeouts, 504 Gateway Time-out or exit 1 - source: background fetch log - whole path abandoned with sections.py and acts.json
@@ -160,6 +170,7 @@ Status: active
 - Firecrawl billing: one Act scrape cost 49 credits of a 1000 pool, BRUCKNER used=49 - source: credit-usage before and after - consequence: case-law.md now says scrape one Act once and search the saved file
 
 ### Decisions
+
 - [D1] 2026-12-02 decided: law and case lookup goes through the Firecrawl MCP only, no API client, no token, no curl - rationale: owner "Pivot to using MCP exclusively instead of trying to find API or imitate using curl" and "firecrawl MCP usage / not browse MCP" - SETTLED - re-open if: Firecrawl becomes unavailable
 - [D2] 2026-12-02 decided: scripts/sections.py, scripts/kanoon.py and data/acts.json deleted, tests cover build_letter only - rationale: D1 plus owner "remove any tests you made" - SETTLED
 - [D3] 2026-12-02 decided: rotate to the fully funded key MCN - rationale: owner "rotate FC key accurately i.e. the one with all credits"; BRUCKNER 951 and FIRECRAWL_API_KEY 0 dropped - SETTLED
@@ -167,6 +178,7 @@ Status: active
 - [D6] 2026-12-02 decided: `rr keys --set` must not report a rotation as complete while live hosts hold the old bearer; it lists them instead - rationale: owner chose "Yes - list pre-rotation hosts after each --set" over also refusing a 0-credit target, and over leaving the tool alone - SETTLED
 
 ### Resume point
+
 - done: PID 15552 closed by the owner, MCP verified on both sites (F10, F11, F12), all four commits pushed
 - blocked (owner step): the failing session is Claude Code (`~/.local/bin/claude.exe`), not Claude Desktop. PID 14136 was killed on approval and verified gone, but the relaunched `claude.exe 7740` came up under the still-open `powershell.exe 3760` (01:00:43) and so re-inherited MCN (F26). What remains is an owner step in a window this session must not close: shut 3760 (or open a new terminal) and start `claude` there, then the bearer re-resolves to CHAILLY
 - done: `rr keys --set` now names the processes a rotation cannot reach - after the write it prints every live `claude/opencode/codex/chatgpt/kilo/cline` process with its start time and its **outermost** shell ancestor, and says to restart the shell first, because a relaunch from an old shell re-reads the old value (F26, A13); `keys.parse-process-csv` and `keys.stale-bearers-names-outermost-shell` cover it, `rr selfcheck -k keys` 18/18, commit `95b702b`
@@ -221,6 +233,7 @@ Status: active
 - done: retro candidates logged: scope check between an approval and its diff size, batch ledger edits per phase, always run the full selfcheck not `-k`, guard-blocked commands already ruled in `shell-gotchas`
 
 ### Artifacts to revert
+
 - C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_diag.py, fc_diag2.py, fc_diag3.py, fc_team.py - all four deleted and verified gone (`ls fc_*`: No such file)
 - C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\fc_probe.py, fc_surfaces.py, fc_probe_mcp.py, fc_stale.py, mcp_api.py - the Phase 1 loop (hand-rolled), the surface scan, the library form that replaces it, the stale-bearer demo, and the API introspection whose answer is now in F27. All print key fingerprints only, never a key. `fc_probe.py` and `mcp_api.py` are superseded and can go; `fc_probe_mcp.py` is the loop to keep for this bug, and `fc_stale.py` is a 9-line driver for `keys.report_stale_bearers` now covered by selfcheck
 - The `taskkill /F /T /PID` call that failed with `Invalid argument/option - 'F:/'` is already ruled on in shell-gotchas line 71 (MSYS mangles slash flags; double them or set `MSYS_NO_PATHCONV=1`) - no skill edit needed, the call just ignored the rule

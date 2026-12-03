@@ -44,11 +44,9 @@ def format_contents(extract, performers):
 
 
 def main():
-    ap = argparse.ArgumentParser(
-        description="Render the Contents: block (Disc N / Composer \u2014 Work [performers]) from the music-lookup-artists tracker extract JSON."
-    )
+    ap = argparse.ArgumentParser(description="Render the Contents: block (Disc N / Composer \u2014 Work [performers]) from the music-lookup-artists tracker extract JSON.")
     ap.add_argument("--extract", required=True, help="music-lookup-artists tracker extract JSON")
-    ap.add_argument("--performers", help="JSON mapping disc number to performer string, e.g. {\"1\": \"Berliner Philharmoniker\"}")
+    ap.add_argument("--performers", help='JSON mapping disc number to performer string, e.g. {"1": "Berliner Philharmoniker"}')
     ap.add_argument("--out", help="write the block here instead of stdout")
     args = ap.parse_args()
 
@@ -68,4 +66,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

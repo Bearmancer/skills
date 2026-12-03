@@ -69,11 +69,11 @@ Judgement rules the verifier cannot check:
 
 Run: `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` (no arguments). The agent launches it itself (`Start-Process <pwsh> -File <wizard> -Wait`) and reads the run's `wizard.log`; this rig has no UAC prompt, so wizards run unattended. The owner can double-click: the `.ps1` open verb runs it under pwsh 7 and the window stays open on any outcome (the verb self-elevates silently, so admin wizards run even where the double-clicked window would otherwise run non-elevated and be refused). A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a double-click shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1 — read the error there. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
 
-| Symptom | Cause |
-| --- | --- |
-| Gate passed in the same second it opened | Buffered ENTER (module clears the queue; report if seen) |
-| Output frozen until Esc | QuickEdit click (module disables it; report if seen) |
-| `Class not registered` on a DISM cmdlet | Use the module's dism.exe helpers |
-| Paths "removed" but present at verification | Uninstall recreated them; rescan |
+| Symptom                                     | Cause                                                    |
+| ------------------------------------------- | -------------------------------------------------------- |
+| Gate passed in the same second it opened    | Buffered ENTER (module clears the queue; report if seen) |
+| Output frozen until Esc                     | QuickEdit click (module disables it; report if seen)     |
+| `Class not registered` on a DISM cmdlet     | Use the module's dism.exe helpers                        |
+| Paths "removed" but present at verification | Uninstall recreated them; rescan                         |
 
 One wizard per procedure: edit the existing file, never a `-v2` or dated copy. Repeatable setup lives at `scripts\<name>-setup.ps1` in the owning repo (committed); ephemeral at `Desktop\ps-wizard\<name>\<name>.ps1`.

@@ -6,6 +6,7 @@ uv run scripts/namecheck.py <folder> [<folder> ...]
 
 Exit 0 = clean, 1 = findings, 2 = a folder does not exist. Reads only.
 """
+
 import json
 import re
 import sys
@@ -58,8 +59,7 @@ def census(roots, read=titles, lengths=chapter_lengths):
     folders = {}
     for p in (p for root in roots for p in sorted(root.rglob("*")) if p.suffix.lower() == ".mkv" and p.is_file()):
         folders.setdefault(p.parent, []).append(p)
-    found = [(p, "disc structure left") for root in roots for p in (root, *root.rglob("*"))
-             if p.name.upper() == "VIDEO_TS" and p.is_dir()]
+    found = [(p, "disc structure left") for root in roots for p in (root, *root.rglob("*")) if p.name.upper() == "VIDEO_TS" and p.is_dir()]
     for files in folders.values():
         sizes = {}
         for p in files:

@@ -1,6 +1,6 @@
 ---
 name: dvd-concert-curation
-description: 'Use when processing ripped classical or concert DVD folders into a library that keeps only full works: classify works, movements and extras, merge per-movement rips, cut whole-disc or whole-title rips into one file per work and delete the whole file, name every file and chapter, restyle titles, filenames and folders, and verify merges and cuts before deleting sources. Triggers: DVDs, tags.json, per-work merge, title rip, whole-disc rip, strategy B, default names such as A1_t00 or title_t00, concert video.'
+description: "Use when processing ripped classical or concert DVD folders into a library that keeps only full works: classify works, movements and extras, merge per-movement rips, cut whole-disc or whole-title rips into one file per work and delete the whole file, name every file and chapter, restyle titles, filenames and folders, and verify merges and cuts before deleting sources. Triggers: DVDs, tags.json, per-work merge, title rip, whole-disc rip, strategy B, default names such as A1_t00 or title_t00, concert video."
 ---
 
 # dvd-concert-curation
@@ -97,10 +97,10 @@ metadata record beside every folder.
 
 ## Pick the tool by rip shape
 
-| Folder holds | Tool |
-|---|---|
-| Whole-disc or whole-title files to cut into works | `uv run scripts/firstcurate.py <manifest.json>` |
-| Per-movement rips (`Ttt-cc - …`, `NN - …`) to merge | `uv run scripts/curate.py plan`, then `merge`, then `verify` |
+| Folder holds                                                | Tool                                                                                            |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Whole-disc or whole-title files to cut into works           | `uv run scripts/firstcurate.py <manifest.json>`                                                 |
+| Per-movement rips (`Ttt-cc - …`, `NN - …`) to merge         | `uv run scripts/curate.py plan`, then `merge`, then `verify`                                    |
 | An approved plan to re-cut from `title NN.mkv` (strategy B) | `uv run scripts/curate.py plan <folder> --strategy b --manifest <approved.json> --out <b.json>` |
 
 ```
@@ -148,23 +148,23 @@ pipeline steps or diagnoses a failed gate.
 ## Pipeline
 
 0. **Preflight.** Run `uv run scripts/preflight.py <folder>`; record
-   `preflight.json`. *Done when* it exits 0 (no competing heavy job on the
+   `preflight.json`. _Done when_ it exits 0 (no competing heavy job on the
    volume, tools present, source census recursive).
 
 1. **Research.** Fill or refresh `tags.json`: composer, work, movements, performers,
    performance date, venue, kind, confidence, evidence URLs. Method and schema:
    `music-lookup-artists/references/dvd-tags-json.md`.
-   *Done when* every chapter of every title has an entry and gaps carry explicit flags.
+   _Done when_ every chapter of every title has an entry and gaps carry explicit flags.
 
 2. **Manifest.** Map every source chapter to exactly one output or an approved drop.
    Naming, sanitization and extras folding: `references/naming-and-chapters.md`.
-   *Done when* no chapter is unclassified and the owner has approved any judgement call.
+   _Done when_ no chapter is unclassified and the owner has approved any judgement call.
 
 3. **Split or merge, verify, publish, delete.** Run the tool from the table in the
    local work folder. Manifest schema, the checks and runlog rows:
    `references/verification.md`. Publish the passing outputs to
    `<library>/Classical/` or `<library>/Pop/` and hash-verify there.
-   *Done when* the run's last line is `FOLDER PASS`, each `source-deleted` row matches a
+   _Done when_ the run's last line is `FOLDER PASS`, each `source-deleted` row matches a
    file now gone, and the outputs exist in the library. A `source-kept` row lists what is
    unproven; fix the manifest or ask the owner.
 
@@ -177,10 +177,10 @@ pipeline steps or diagnoses a failed gate.
    repeat two or more siblings, and `VIDEO_TS` folders left behind. Repeat detection
    needs chapters, so in a folder with fewer than three videos also compare running
    times by hand.
-   *Done when* it exits 0.
+   _Done when_ it exits 0.
 
 5. **Close out.** Run `closecheck.py` over every kept output and the library-wide
-   `namecheck.py` (Concerts and Spoken Word); *done when* both exit 0. Record
+   `namecheck.py` (Concerts and Spoken Word); _done when_ both exit 0. Record
    decisions in the owning LEDGER and report per folder. Purge the
    work directory only after a search shows it holds no media that exists nowhere else.
 

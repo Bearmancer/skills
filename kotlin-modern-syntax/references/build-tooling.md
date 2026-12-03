@@ -19,6 +19,7 @@ kotlin {
     }
 }
 ```
+
 Per-target in KMP: `kotlin { jvm { compilerOptions { .. } } }`. To restore the pre-2.4 JVM module
 name: `kotlin { compilerOptions.moduleName(project.name) }`; 2.4.0 standardizes default names to
 `{group}:{project_name}` on every platform.
@@ -53,6 +54,7 @@ composeCompiler {
     includeComposeMappingFile.set(false)   // only if the R8 group-key mapping tasks cause trouble (default is on)
 }
 ```
+
 Flags that graduated and are default-on: strong skipping and intrinsic remember (removed in 2.5.0);
 `OptimizeNonSkippingGroups` and `PausableComposition` deprecated, removal in 2.6.0. Compose runtime
 1.10+ is needed for group-key stack traces on minified Android builds.
@@ -62,12 +64,13 @@ Flags that graduated and are default-on: strong skipping and intrinsic remember 
 ```xml
 <!-- GOOD (S in 2.3.20): auto source roots + kotlin-stdlib -->
 <plugin>
-  <groupId>org.jetbrains.kotlin</groupId>
-  <artifactId>kotlin-maven-plugin</artifactId>
-  <version>${kotlin.version}</version>
-  <extensions>true</extensions>
+	<groupId>org.jetbrains.kotlin</groupId>
+	<artifactId>kotlin-maven-plugin</artifactId>
+	<version>${kotlin.version}</version>
+	<extensions>true</extensions>
 </plugin>
 ```
+
 - BAD: hand-listed `src/main/kotlin` roots and an explicit `kotlin-stdlib` dependency when `<extensions>true</extensions>` is available. Opt out with `<kotlin.smart.defaults.enabled>false</kotlin.smart.defaults.enabled>`.
 - JPA: the Gradle `kotlin.plugin.jpa` plugin now applies `all-open` with a JPA preset automatically; `kotlin-maven-noarg` implicitly includes `kotlin-maven-allopen`. Delete redundant `allopen` JPA config and hand-written no-arg constructors made only for JPA.
 - 2.4.0: Java and JVM target versions align automatically; Maven Toolchains supported (S). Remove manual `jvmTarget` duplication where it merely repeats the Java target.

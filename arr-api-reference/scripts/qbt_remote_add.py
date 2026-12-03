@@ -29,13 +29,7 @@ import paramiko
 REMOTE_DIR = "/tmp/qbt_add"
 BATCH_SIZE = 25
 
-USAGE = (
-    "usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]\n"
-    "  <ssh-host>                 alias from ~/.ssh/config (e.g. oci)\n"
-    "  <dir-with-.torrent-files>  local folder holding the *.torrent files\n"
-    "  [webui-port=8080]          qBittorrent WebUI port on the remote side\n"
-    "run: uv run <this file> <ssh-host> <dir> [port]"
-)
+USAGE = "usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]\n  <ssh-host>                 alias from ~/.ssh/config (e.g. oci)\n  <dir-with-.torrent-files>  local folder holding the *.torrent files\n  [webui-port=8080]          qBittorrent WebUI port on the remote side\nrun: uv run <this file> <ssh-host> <dir> [port]"
 
 # Runs remotely in one bash, like the heredoc the shell version piped to `ssh "$host"
 # bash -s -- "$port"`. $3.. are the staged file paths.
@@ -82,10 +76,7 @@ def resolve_host(alias):
             cfg.parse(handle)
     entry = cfg.lookup(alias)
     if entry.get("proxycommand"):
-        fail(
-            f"host {alias!r} uses ProxyCommand {entry['proxycommand']!r}, which paramiko "
-            "cannot run (the ssh CLI is blocked). Give the host a direct Hostname in ~/.ssh/config."
-        )
+        fail(f"host {alias!r} uses ProxyCommand {entry['proxycommand']!r}, which paramiko cannot run (the ssh CLI is blocked). Give the host a direct Hostname in ~/.ssh/config.")
     return {
         "alias": alias,
         "hostname": entry.get("hostname") or alias,
@@ -113,10 +104,7 @@ def load_key(path):
         try:
             return key_class.from_private_key_file(str(path))
         except paramiko.PasswordRequiredException:
-            fail(
-                f"key {path} is passphrase-protected and paramiko cannot prompt (the ssh CLI "
-                "is blocked): use an unencrypted key."
-            )
+            fail(f"key {path} is passphrase-protected and paramiko cannot prompt (the ssh CLI is blocked): use an unencrypted key.")
         except (paramiko.SSHException, ValueError, OSError):
             continue
     return None
@@ -137,17 +125,11 @@ def connect(alias):
         fail(f"no host key database at {known}, so an unknown host key for {spec['hostname']} is refused")
     client.load_host_keys(str(known))
     if client.get_host_keys().lookup(spec["hostname"]) is None:
-        fail(
-            f"no host key for {spec['hostname']} in {known}: strict checking, refusing to "
-            "auto-add. A human must trust it in a real terminal: "
-            f"`paramiko-run {spec['alias']} --trust`"
-        )
+        fail(f"no host key for {spec['hostname']} in {known}: strict checking, refusing to auto-add. A human must trust it in a real terminal: `paramiko-run {spec['alias']} --trust`")
 
     keys = key_candidates(spec)
     if not keys:
-        fail(
-            f"no private key for {alias}: identityfile {spec['identity']} and ~/.ssh/id_* are empty"
-        )
+        fail(f"no private key for {alias}: identityfile {spec['identity']} and ~/.ssh/id_* are empty")
 
     errors = []
     for path in keys:
@@ -180,10 +162,7 @@ def connect(alias):
             fail(f"{spec['hostname']}:{spec['port']}: {type(error).__name__}: {error}")
         print(f"connected {spec['username']}@{spec['hostname']}:{spec['port']} (key {path})")
         return client
-    fail(
-        f"could not authenticate to {alias} ({spec['username']}@{spec['hostname']}:{spec['port']})"
-        " with any key:\n" + "\n".join(errors)
-    )
+    fail(f"could not authenticate to {alias} ({spec['username']}@{spec['hostname']}:{spec['port']}) with any key:\n" + "\n".join(errors))
 
 
 def exec_plain(client, command):
@@ -212,11 +191,7 @@ def upload(client, files):
 
 def add_torrents(client, files, port):
     """Stream the remote's own output through as it arrives, keep its exit code."""
-    command = (
-        f"bash -s -- {shlex.quote(str(port))} {BATCH_SIZE} "
-        + " ".join(shlex.quote(f"{REMOTE_DIR}/{path.name}") for path in files)
-        + f"\n{REMOTE_SCRIPT}"
-    )
+    command = f"bash -s -- {shlex.quote(str(port))} {BATCH_SIZE} " + " ".join(shlex.quote(f"{REMOTE_DIR}/{path.name}") for path in files) + f"\n{REMOTE_SCRIPT}"
     _, stdout, stderr = client.exec_command(command)
     out = io.TextIOWrapper(stdout, encoding="utf-8", errors="replace")
     err = io.TextIOWrapper(stderr, encoding="utf-8", errors="replace")
@@ -261,4 +236,3 @@ def main(argv):
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
-

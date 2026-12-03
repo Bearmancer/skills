@@ -677,7 +677,7 @@ ol.steps li {
 	margin: 1.2rem 0;
 }
 
-.cheat>div {
+.cheat > div {
 	background: var(--paper);
 	padding: 0.5rem 0.7rem;
 	min-width: 0;
@@ -922,7 +922,7 @@ sup.fn a {
 	padding: 0 0.1em;
 }
 
-sup.fn+sup.fn::before {
+sup.fn + sup.fn::before {
 	content: ",";
 	color: var(--ink-soft);
 }
@@ -992,7 +992,6 @@ ol.footnotes a.back {
 
 /* Print */
 @media print {
-
 	html,
 	body {
 		background: #fff;

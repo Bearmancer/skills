@@ -17,7 +17,6 @@ Symptom, no fix, or unclear → issue. Missing capability → feature issue, the
 
 The full create pipeline - steps 0-13: existing-thread search, version gate and workspace, issue pipeline, PR pipeline, CI, re-audit, cleanup - lives in `references/create-path.md`. Read it in full before any create-mode run; each step ends on a checkable criterion. Housekeeping asks take the Housekeeping mode section below instead.
 
-
 ## Housekeeping mode (sweep of what already exists)
 
 A sweep, audit or housekeeping ask over the account's own open PRs, review requests, issues and fork branches takes this path instead of the create path; the full protocol, invariants and ledger are `references/sweep.md` (read before any mutation). The gates, non-negotiable:

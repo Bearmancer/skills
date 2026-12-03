@@ -44,7 +44,6 @@ Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `s
 - asserts that cannot fail (`or True`, broad `raises(Exception)`, no mutation proof)
 - test counts that differ between runs (functions versus parametrized items: 137 versus 184)
 
-
 ## Guardrails
 
 Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. A test gets faster by doing less setup, never by being deleted, skipped or weakened: its assertions stay whole. Run `python -W error` through `uv`.
