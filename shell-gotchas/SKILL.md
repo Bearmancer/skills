@@ -83,7 +83,9 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - git-bash has no `pgrep`/`pkill`: list with `tasklist //FI "IMAGENAME eq <exe>.exe"`.
 - Inline `powershell`/`pwsh -c` is guard-blocked: write a `.ps1` file and run `pwsh -File`.
 - `cmd //c` (any `cmd`) is guard-blocked: run the command directly, or as a `.bat` file.
+- Guard-safe forms: `curl -d @file`, `uv run file.py`, `tasklist //FI`; no inline powershell/cmd //c/tail.
 - Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
+- `read` refuses binary/NUL files: fall back to a bounded PowerShell line-range dump; verify the end line.
 
 ## Bun eval kernel (Bun.$)
 

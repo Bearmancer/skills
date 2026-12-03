@@ -64,6 +64,7 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 2. Bot-blocked: walk routing.md's Bot-block chain, giving every page-reading tool its turn — the registry's page-read MCP tools in ladder order, then any left-over route, then your generic fetch tool — and stop at the first fetch that holds the content (ADR 0048). An account failure switches accounts per Key rotation and retries through the service's CLI or script; a service with neither is listed failed; a used-up pool is skipped and listed, never a stop for a page read; a plain rate limit is retried once before any switch; a block on the page itself moves on without switching.
 3. Report every route you tried in the reply, not one route and one error; the driver logs each attempt: URL, surface, route, status. On a failed fetch report the real status and code, or `not available in session` for a tool your catalog lacks; if you saw neither, omit both.
 4. All steps and accounts exhausted: the URL is blocked. Never guess its content; flag or drop the claim it carried.
+5. Fetch failure triage: DoH check (dns.google/resolve) first; 403/Cloudflare = block, use the reader route, then Apify verify — a 403 is not a dead domain.
 
 ## URL audit: single home for all skills
 

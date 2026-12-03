@@ -43,6 +43,7 @@ host configures server `x`; `Wired` below means enabled in the registry, not hos
 Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a
 challenge page or an empty body. A credit or auth failure rotates that server's key first, then the walk moves on.
 Every step exhausted: the URL is blocked; never guess its content.
+Never script login POSTs to sites that count failed logins; a captcha is an owner step.
 
 1. `direct.fetch` - http: `GET <url>`
 2. `tavily.extract` - mcp: `tools.tavily.tavily_extract`; cli: `tvly extract <url...(max 20)> --json -o <file>`
