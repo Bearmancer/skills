@@ -47,8 +47,9 @@ Keep a running list of every source that failed this lookup, each with its route
 - `references/routing.md`: the matrix (need, ranked sources, stop rule), the failure-ledger rule, discovery and fetch routes.
 - `references/exclusions.md`: the streaming ban, banned label sites, banned hosts.
 - `references/failures.md`: measured dead routes (the ledger seed) and the delegation briefing template.
-- `references/sites.md`: per-site facts, page patterns and traps; the MusicBrainz API endpoints.
+- `references/sites.md`: per-site facts, page patterns and traps; the MusicBrainz API endpoints; the bulk-query rule (`scripts/mb_sweep.py`).
 - `references/mcp-playbook.md`: how to drive Exa, Tavily and Firecrawl; the decision ladder; the full delegation briefing.
 - `references/extract.md`: tracker-extract JSON schema, artist classification, work grouping, cast-sheet rules.
 - `references/tagging.md`: Toolbox FLAC workflow (OpenCode only), the field contract, box MBIDs.
 - `references/dvd-tags-json.md`: tags.json schema, join rule, research method.
+- `scripts/mb_sweep.py`: bulk MusicBrainz query — lucene in, paced, one CSV row per track with performers, session dates and venue.
