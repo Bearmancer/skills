@@ -4,6 +4,8 @@
 
 Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artists/1.0` (never a personal address). Pace at 1 request/s; on 500/502/503 wait and retry with growing delay (up to 8 tries). A busy reply is never read as a result. Never fire MB calls in parallel.
 
+**Bulk MB work (more than ~3 calls): one script, not a fetch series.** `uv pip install musicbrainzngs` once per machine, then `uv run <skill dir>/scripts/mb_sweep.py "<lucene>" [offset] [limit]` — paced internally, prints one CSV row per track (release | date | label/catno | medium | recording | performers | session begin/end | venue). Raw ws/2 fetches are for single lookups only. `toolbox audio search` is release discovery only (MBID | title | artist credit | year | track count — no relations, no `composer:` field); its hits feed `audio tag`, and its MBIDs feed `mb_sweep` or a release GET.
+
 | Need                                  | Endpoint                                                                                                                          |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Search releases                       | `/release?query=<lucene>&limit=25`                                                                                                |
