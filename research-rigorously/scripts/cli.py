@@ -1,8 +1,8 @@
 """The `rr` command of the research-rigorously skill, run as `uv run <skill dir>/rr.py <command> ...`.
 
 Runs:
-  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--mode learn|rules|answer|verify|recommend] [--kind narrative|explainer] [--subject <name>] [--model <id>] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
-  rr resume --topic <slug> [--model <id>] [--state-root <dir>]
+  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--mode learn|rules|answer|verify|recommend] [--kind narrative|explainer] [--subject <name>] [--model <id>] [--providers <csv>] [--allow-model-change] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
+  rr resume --topic <slug> [--model <id>] [--allow-model-change] [--state-root <dir>]
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
 Tools:
@@ -144,6 +144,8 @@ def run_main(argv=None, services=real_services):
     s.add_argument("--allow-kind-downgrade", action="store_true", help="let a narrative course become an explainer")
     s.add_argument("--subject", help="home-index subject for the page; default is the author's choice, reusing an existing subject when one fits")
     s.add_argument("--model", help="the model answering the AI steps, kept in the run state")
+    s.add_argument("--providers", help="comma-separated provider/server filter for discovery surfaces, saved in run.yaml")
+    s.add_argument("--allow-model-change", action="store_true", help="allow resuming or answering with a different model than the pinned one")
     for flag in ("max-claims", "max-source-chunks", "max-asks"):
         s.add_argument(f"--{flag}", type=int, help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)")
     s.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
@@ -153,6 +155,7 @@ def run_main(argv=None, services=real_services):
     r = sub.add_parser("resume")
     r.add_argument("--topic", required=True, type=slug_type)
     r.add_argument("--model", help="the model answering the AI steps, kept in the run state")
+    r.add_argument("--allow-model-change", action="store_true", help="allow a different model than the pinned one")
     r.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
     d = sub.add_parser("remove")
     d.add_argument("--site-root", type=Path, required=True)
@@ -190,7 +193,8 @@ def run_main(argv=None, services=real_services):
             wipe_run(layout)
         main_root = args.site_root.resolve()
         run_id = driver.new_run_id()
-        cfg = workspace.Config(state_root=args.state_root, site_url=args.site_url)
+        providers = [p.strip() for p in args.providers.split(",") if p.strip()] if getattr(args, "providers", None) else None
+        cfg = workspace.Config(state_root=args.state_root, site_url=args.site_url, providers=providers)
         prompt = args.prompt
     else:
         if previous is None:
@@ -198,7 +202,7 @@ def run_main(argv=None, services=real_services):
             return 1
         main_root = Path(previous.context["site_root"])
         run_id = previous.run_id
-        cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"))
+        cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"), providers=previous.context.get("providers"))
         prompt = None
 
     try:
@@ -228,11 +232,26 @@ def run_main(argv=None, services=real_services):
         if args.allow_kind_downgrade:
             d.state.context["allow_kind_downgrade"] = True
         d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
+        if cfg.providers:
+            d.state.context["providers"] = list(cfg.providers)
+        if args.model:
+            d.state.context["model"] = args.model
         d.save()
     else:
         d = driver.Driver.resume(run_dir, handlers)
-    if args.model and args.model not in d.state.context.setdefault("answered_by", []):
-        d.state.context["answered_by"].append(args.model)
+    if args.model:
+        pinned = d.state.context.get("model")
+        answered = d.state.context.setdefault("answered_by", [])
+        if pinned and args.model != pinned and not getattr(args, "allow_model_change", False):
+            print(f"error: model {args.model} differs from pinned model {pinned}; resume with --allow-model-change to change it")
+            return 1
+        if answered and args.model not in answered and not getattr(args, "allow_model_change", False):
+            print(f"error: model {args.model} differs from answered_by {answered}; use --allow-model-change to change it")
+            return 1
+        if not pinned:
+            d.state.context["model"] = args.model
+        if args.model not in answered:
+            answered.append(args.model)
         d.save()
     code = d.run()
     finish_run(ctx, d)

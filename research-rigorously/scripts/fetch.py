@@ -354,6 +354,8 @@ class LadderFetcher:
         route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
         head = f"url: {url}\nsurface: {sid}\nthe key switched: retry only through these routes, a running MCP server keeps the old key:\n" if switched else f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n"
         payload = f"{head}{route_lines}\nsave the page text to: {dest}\n"
+        if surf.server == "exa":
+            payload += "Exa /contents policy: request text with maxCharacters 20000, livecrawl fallback; a 504 is blocked, not empty.\n"
         try:
             data = agents.call(ctx.runner, "discovery", "fetch", payload, step, required=("ok",))
         except agents.Unanswerable as exc:
@@ -368,6 +370,9 @@ class LadderFetcher:
             if reason:
                 self._log(ctx, sid, route, url, "error", "unknown", reason=reason)
                 return FetchResult(False, error=reason)
+            if surf.server == "exa" and 900 <= len(text.strip()) <= 1100:
+                self._log(ctx, sid, route, url, "error", "unknown", reason="exa stub fetch (~1000 chars) recorded failed")
+                return FetchResult(False, error="exa stub fetch (~1000 chars) recorded failed")
             # A usable agent fetch settles the URL however short the text is;
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():

@@ -11,9 +11,18 @@ ASPECTS_PER_PASS = 8
 MAX_MIS_TASKS = 3
 
 
+def _surfaces(ctx):
+    cfg = getattr(ctx, "cfg", None)
+    providers = getattr(cfg, "providers", None) or getattr(ctx, "providers", None)
+    found = registry.filtered_search_surfaces(ctx.reg, ctx.reg["paradigms"], providers)
+    if providers and not found:
+        raise driver.GateFailed("providers", [f"no discovery surface matches providers {','.join(providers)}"])
+    return found
+
+
 def discovery_surface_lines(ctx):
     rows = []
-    for s in registry.search_surfaces(ctx.reg, ctx.reg["paradigms"]):
+    for s in _surfaces(ctx):
         routes = "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items())
         rows.append(f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}{registry.key_note(ctx.reg, s)}")
     return "\n".join(rows)
@@ -31,7 +40,7 @@ def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
     step = f"discover.w{wave}.{name}"
     key = "discover-wave" if kind == "wave" else "discover-misconception"
     try:
-        surfaces = registry.search_surfaces(ctx.reg, ctx.reg["paradigms"])
+        surfaces = _surfaces(ctx)
         gens = common.pool_generations(ctx, surfaces)
         reply = {}
         rejected = []

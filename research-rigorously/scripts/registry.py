@@ -57,6 +57,17 @@ def search_surfaces(reg, paradigms):
     return sorted(found, key=lambda s: last_resort(reg, s))
 
 
+def provider_match(surf, providers):
+    if not providers:
+        return True
+    wanted = {str(p).strip().lower() for p in providers if str(p).strip()}
+    return surf.server.lower() in wanted or surf.id.lower() in wanted or surf.id.split(".", 1)[0].lower() in wanted
+
+
+def filtered_search_surfaces(reg, paradigms, providers=None):
+    return [s for s in search_surfaces(reg, paradigms) if provider_match(s, providers)]
+
+
 def domain_note(surf):
     return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
 

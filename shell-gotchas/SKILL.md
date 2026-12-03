@@ -84,6 +84,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Inline `powershell`/`pwsh -c` is guard-blocked: write a `.ps1` file and run `pwsh -File`.
 - `cmd //c` (any `cmd`) is guard-blocked: run the command directly, or as a `.bat` file.
 - Guard-safe forms: `curl -d @file`, `uv run file.py`, `tasklist //FI`; no inline powershell/cmd //c/tail.
+- Guard-compatible cheat-sheet (use these first): search `rg` not `grep`/`egrep`; list `fd -u <pattern> <path>` not `Get-ChildItem`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); log tail: `rg -m 20 <pattern> <file>` not `tail`/`head` pipes; FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
 - Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
 - `read` refuses binary/NUL files: fall back to a bounded PowerShell line-range dump; verify the end line.
 

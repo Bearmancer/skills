@@ -58,7 +58,12 @@ def ingest(ctx, d):
     _snapshot(ctx, d)
     common.guard_pools(ctx)
     wanted = common.find_inputs(d.state.prompt)
-    pasted = d.state.mode == "verify" and not wanted
+    lines = [ln for ln in d.state.prompt.splitlines() if ln.strip()]
+    pasted_list = d.state.mode == "verify" and len(lines) > 1
+    pasted = d.state.mode == "verify" and (not wanted or pasted_list)
+    if pasted_list:
+        wanted = []
+        d.state.context["pasted_candidate_urls"] = [{"url": u, "origin": "pasted"} for u in common.find_inputs(d.state.prompt)]
     if pasted:
         wanted = [pasted_url(d.state.prompt)]
     failed = []

@@ -76,13 +76,14 @@ class Layout:
 
 
 class Config:
-    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None):
+    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None, providers=None):
         self.state_root = _root(state_root)
         self.max_source_chunks = max_source_chunks
         self.max_claims = max_claims
         self.max_asks = ASKS_PER_CLAIM * max_claims if max_asks is None else max_asks
         self.gate_batch = gate_batch
         self.site_url = site_url
+        self.providers = list(providers) if providers else None
 
 
 BUDGET_KEYS = ("max_claims", "max_source_chunks", "max_asks")

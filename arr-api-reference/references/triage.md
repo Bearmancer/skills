@@ -25,6 +25,10 @@ Stale queue entries with `status: downloadClientUnavailable` stay after the clie
 
 **Paused jobs.** A Sonarr queue entry with `status: paused` mirrors the SABnzbd job, so resume it in SABnzbd: `mode=queue&name=resume&value=<nzo_id>&output=json&apikey=...` → `{"status":true}`, then re-query the queue for `Downloading`. Take each `nzo_id` from `mode=queue` (`.queue.slots[].nzo_id`). Several paused Sonarr entries for one release can map to one real SABnzbd job; the rest are stale references to an `nzo_id` lost in a restart and drop off on the next poll once the real job resumes.
 
+## Cloudflare-gated indexer sites
+
+Probe with `GET` only. Never login-POST a site that counts failed logins (RuTracker): dummy-credential probes feed its failed-login counter and worsen the lockout. A Cloudflare solve (FlareSolverr) clears the bot gate only; a per-session login captcha is a second gate Prowlarr cannot pass (`RuTrackerSettings` has no captcha or cookie field, and indexer save/test runs a live login).
+
 ## Indexers failing or missing after a sync
 
 Symptoms: Sonarr/Radarr health says "No indexers available with RSS sync enabled", an app has fewer indexers than Prowlarr offers, or the sync log shows `Validation failed`.

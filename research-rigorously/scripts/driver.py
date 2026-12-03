@@ -76,10 +76,13 @@ class AskBudgetExhausted(Exception):
     verified part run without the ceiling.
     """
 
-    def __init__(self, count, max_asks):
+    def __init__(self, count, max_asks, asks_by_role=None):
         self.count = count
         self.max_asks = max_asks
-        super().__init__(f"ask budget exhausted: {count} asks written, limit {max_asks}")
+        self.asks_by_role = dict(asks_by_role or {})
+        top = max(self.asks_by_role, key=self.asks_by_role.get) if self.asks_by_role else None
+        detail = f"; asks_by_role {self.asks_by_role}" + (f"; largest role {top}" if top else "")
+        super().__init__(f"ask budget exhausted: {count} asks written, limit {max_asks}{detail}")
 
 
 class PhaseResult:
@@ -296,7 +299,20 @@ class Driver:
         budget = self.state.context.get("budget") or {}
         agents_dir = Path(asks[0]).parent if asks else None
         ask_count = len(list(agents_dir.glob("*.ask.md"))) if agents_dir else 0
-        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {ask_count}/{budget.get('max_asks', 'default')}"
+        by_role = {}
+        if agents_dir:
+            for p in agents_dir.glob("*.ask.md"):
+                role = "default"
+                try:
+                    for line in p.read_text(encoding="utf-8").split("---", 1)[0].splitlines():
+                        if line.startswith("role:"):
+                            role = line.split(":", 1)[1].strip() or role
+                except OSError:
+                    pass
+                by_role[role] = by_role.get(role, 0) + 1
+        providers = self.state.context.get("providers")
+        prov = f" · providers {','.join(providers)}" if providers else ""
+        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {ask_count}/{budget.get('max_asks', 'default')} · asks_by_role {by_role}{prov}"
 
     def _claims_count(self):
         path = self.run_dir / "claims.yaml"
@@ -491,8 +507,32 @@ class HandRunner:
 
     def _ask_count(self):
         # The ceiling covers gathering asks only: a gate, write or conformance ask
-        # never uses up the gathering budget (ADR 0037).
-        return len(_gathering_asks(self.dir))
+        # never uses up the gathering budget (ADR 0037). Extraction is charged
+        # per source: many chunk asks for one source count once.
+        seen = set()
+        count = 0
+        for p in _gathering_asks(self.dir):
+            parts = p.name.split(".")
+            if parts[0] == "extract" and len(parts) > 1:
+                key = parts[1]
+                if key in seen:
+                    continue
+                seen.add(key)
+            count += 1
+        return count
+
+    def asks_by_role(self):
+        out = {}
+        for p in sorted(self.dir.glob("*.ask.md")):
+            role = "default"
+            try:
+                for line in p.read_text(encoding="utf-8").split("---", 1)[0].splitlines():
+                    if line.startswith("role:"):
+                        role = line.split(":", 1)[1].strip() or role
+            except OSError:
+                pass
+            out[role] = out.get(role, 0) + 1
+        return out
 
     @staticmethod
     def _answered(path):
@@ -528,7 +568,7 @@ class HandRunner:
                 if pending:
                     # Use the answers already asked for before declaring the budget spent.
                     raise NeedsAgent(pending)
-                raise AskBudgetExhausted(existing, self.max_asks)
+                raise AskBudgetExhausted(existing, self.max_asks, self.asks_by_role())
         self.dir.mkdir(parents=True, exist_ok=True)
         attached = "".join(f"- {f}\n" for f in files)
         ask.write_text(
