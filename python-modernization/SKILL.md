@@ -1,99 +1,146 @@
 ---
 name: python-modernization
-description: Use whenever writing, reviewing, refactoring, running or explaining any Python (.py, notebooks, one-liners, tests with pytest or unittest), when a run fails with ModuleNotFoundError or ImportError, or when choosing a `uv run`, `uv pip install` or `uv tool install` command, even when the code looks fine, because older Python habits are common and this host's guards block the usual commands. Also use when a task touches pyproject.toml, uv.lock, .venv, PEP 723 headers or type annotations, and for "is this deprecated" and Python upgrade questions. Enforces Python 3.13 only, pathlib, no typing, fewest lines.
+description: Use whenever writing, reviewing, refactoring, running or explaining any Python (.py, notebooks, one-liners, tests with pytest or unittest), when a run fails with ModuleNotFoundError or ImportError, or when choosing a `uv run`, `uv pip install` or `uv tool install` command, even when the code looks fine, because older Python habits are common and this host's guards block the usual commands. Also use when a task touches pyproject.toml, uv.lock, .venv, PEP 723 headers or type annotations, and for "is this deprecated" and Python upgrade questions. Shortest possible code: no comments, no docstrings, no typing, every syntax form that deletes lines. CPython 3.13 only.
 ---
 
-# Modern Python, enforced
+# Python, shortest
 
-This skill extends the Python rule in `~/.agents/AGENTS.md` ("Code and guards") with stricter bans of its own, such as typing and `uv run python`. The python-rules guard enforces only part of this, so follow the skill even where a command is let through.
+Fewest lines, fewest tokens. Runtime is CPython 3.13 only (3.14+ is installed and never used; no `--python`, no `py -V:`).
 
-**CPython 3.13 only.** 3.14+ is installed on this box (3.15.2, 3.16.0a2) and never used; a version switch (`--python`, `py -V:`) is never written, and a nearer `.python-version` overrides the 3.13 default. Why 3.13: `faster-whisper` needs `onnxruntime`, and the latest `onnxruntime` (1.32.0) lists no Windows cp315 wheel.
+Write short by default; do not narrate substitutions.
+
+## Never write
+
+- Comments, docstrings, banners, type annotations, `typing`, `__future__`, `@dataclass`, TypedDict, Protocol, PEP 695, mypy/pyright config.
+- Single-use helpers, wrapper classes, config objects, `main()` + `if __name__` guard in a one-shot script, argument parsing for one argument (`sys.argv`), try/except that only re-raises or prints.
+- Defensive checks for states that cannot occur; defaults nobody overrides.
+- `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, `shutil` file ops, bare `open()` (guard rejects them: use `Path`).
+- Third-party package when stdlib does it.
+
+Sole exception: first docstring line `Needs: uv pip install <pkg>` when a non-stdlib import exists.
 
 ## Commands
 
-| Job                        | Command                                                                                      |
-| -------------------------- | -------------------------------------------------------------------------------------------- |
-| Run a script               | `uv run <file.py> <args>` - no flags, never followed by `python` (no `-m`, no `-c`, no REPL) |
-| Library a script imports   | `uv pip install <pkg>`                                                                       |
-| Tool you type as a command | `uv tool install <pkg>`, then call it bare                                                   |
+- Run: `uv run <file.py> <args>`. No flags, no `python`, `-m`, `-c`, REPL, `py`, `pip`, `pipx`.
+- Library: `uv pip install <pkg>`. Tool: `uv tool install <pkg>`, call bare. Own script never goes through `uv tool`.
+- Banned: PEP 723 `# /// script`, `uv run --with|--no-project|--isolated|--script|--python|...`, `uvx`, `uv tool run`, `uv add|sync|lock|init|venv`, `pyproject.toml`, `uv.lock`, `.venv`.
+- Tests: `.py` entry with `unittest.main()`; run `uv run tests/test_x.py`.
+- Environment trouble (no interpreter, `externally-managed-environment`, package will not import, big cache, wrong version, after upgrade): read `references/host.md`.
+- Windows `zoneinfo` needs `uv pip install tzdata`.
 
-Test suites get a `.py` entry point (`uv run tests/test_stt.py` behind `unittest.main()`); a tool that exists only as `python -m <tool>` gets `uv tool install`. Never `uvx`/`uv tool run`.
+## Syntax
 
-`uv tool install` gives each tool a private environment; each console or script entry point becomes an executable in `~\.local\bin` (paper-search-mcp installs two: `paper-search` and `paper-search-mcp`). A package with no such entry point installs no command. **A script of your own never goes through `uv tool`.**
+### Files and paths
 
-## Banned
+- `os.path.join(a, b)` to `Path(a) / b`
+- `with open(p) as f: f.read()` to `Path(p).read_text(encoding="utf-8")`; write: `.write_text(s, encoding="utf-8")`; bytes: `.read_bytes()`, `.write_bytes(b)`
+- loop over lines: `for l in Path(p).read_text(encoding="utf-8").splitlines():`
+- `os.listdir`, `glob.glob`, `os.walk` to `.iterdir()`, `.glob("*.py")`, `.rglob("*.py")`, `.walk()`
+- `os.path.basename/splitext/dirname/abspath/expanduser` to `.name .stem .suffix .parent .resolve() .expanduser()`
+- `os.makedirs(p, exist_ok=True)` to `Path(p).mkdir(parents=True, exist_ok=True)`
+- `if p.exists(): p.unlink()` to `p.unlink(missing_ok=True)`
+- `p.with_name(p.stem + "_x" + p.suffix)` to `p.with_stem(f"{p.stem}_x")`
+- `try: p.relative_to(q) ... except ValueError` to `p.is_relative_to(q)`
+- sha256 of a file to `with p.open("rb") as f: hashlib.file_digest(f, "sha256").hexdigest()`
+- `os.chdir` + restore to `with contextlib.chdir(p):`
+- glob matching with `**` on a name to `p.full_match("**/*.py")`
 
-| Forbidden                                                                                                                                                                                                                                                          | Why                                                                                                                                                                                                              | Instead                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `# /// script` PEP 723 header                                                                                                                                                                                                                                      | uv builds that script's environment from the header's dependencies (uv scripts docs), one cache entry per script (uv storage docs); packages a run already used are reused, not downloaded again (uv cache docs) | bare `uv run file.py`; deps as a docstring `uv pip install` line                                                                                    |
-| `uv run --with <pkg>`                                                                                                                                                                                                                                              | per-invocation dependencies (uv scripts docs), not the shared interpreter                                                                                                                                        | `uv pip install <pkg>` once                                                                                                                         |
-| any `uv run` flag (`--no-project`, `--script`, `--isolated`, `--quiet`, `--python`, ...)                                                                                                                                                                           | flags work around a project or env that must not exist                                                                                                                                                           | `uv run file.py`; version comes from `.python-version`                                                                                              |
-| `uv run python ...` in every form (`-c`, `-m`, REPL, file)                                                                                                                                                                                                         | no interpreter appears on a command line on this host                                                                                                                                                            | `probe.py` + `uv run probe.py`; `.py` entry points                                                                                                  |
-| `pyproject.toml`, `uv.lock`, `uv add`, `uv sync`, `uv lock`, `uv init`                                                                                                                                                                                             | a pyproject makes `uv run` create a `.venv` (uv storage docs) and install the project first (uv scripts docs)                                                                                                    | a `.py` file plus a docstring install line                                                                                                          |
-| `uv venv`, `virtualenv`, `.venv`, `venv/`                                                                                                                                                                                                                          | a second library set to sync by hand                                                                                                                                                                             | `uv pip install` into the shared interpreter                                                                                                        |
-| `uvx <pkg>`, `uv tool run <pkg>`                                                                                                                                                                                                                                   | a temporary environment per call (uv tools docs)                                                                                                                                                                 | `uv tool install <pkg>`, bare command                                                                                                               |
-| `pip`, `pipx`, `python`, `python3`, `py`                                                                                                                                                                                                                           | resolve to interpreters `uv run` does not use; `python` first resolves to `WindowsApps\python.exe`                                                                                                               | the `uv ...` forms above                                                                                                                            |
-| typing: annotations, `import typing`, `from __future__ import annotations`, TypedDict, Protocol, `@dataclass`, `typing.NamedTuple`, PEP 695 `type X =`/`def f[T]`, `cast`, `@overload`, `Final`, `ClassVar`, `Self`, `@override`, `assert_type`, mypy/pyright/pyre | Python here is dynamic and brief; annotations cost maintenance and buy nothing                                                                                                                                   | plain code; runtime checks (`isinstance`, guards, `assert`); `collections.namedtuple`, plain class, or dict; strip checker configs when modernizing |
+### Strings
 
-The guard also rejects `.py` writes and edits that call bare `open()`, add a PEP 723 header, or use `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink` or `shutil` in a file that does not import `pathlib`.
+- `"%s"`, `.format`, `+ str(x)` to `f"{x}"`; debug `f"{x=}"`; `f"{n:,}"`; `f"{x!r}"`
+- nested or same-quote f-strings, backslashes and comments inside `{}` allowed: `f"{", ".join(xs)}"`
+- `s[len(p):] if s.startswith(p) else s` to `s.removeprefix(p)`; suffix: `.removesuffix(x)`
+- `s.startswith(a) or s.startswith(b)` to `s.startswith((a, b))`
+- `re` for fixed prefix/suffix/contains to `startswith`, `endswith`, `in`
+- `s.split(x, 1)` index games to `a, _, b = s.partition(x)`
+- loop `s += p` to `"".join(parts)`
+- `print("\n".join(xs))` to `print(*xs, sep="\n")`
 
-Environment trouble - `uv pip` finds no interpreter, `externally-managed-environment`, an installed package will not import, the uv cache is large, the Python version is not the expected one, or an upgrade ran: read `references/host.md`.
+### Collections
 
-## Catalog (everything here runs on 3.13)
+- `result = []; for x in xs: result.append(f(x))` to `[f(x) for x in xs]`; lazy: generator; filter inline: `[f(x) for x in xs if x]`
+- nested loops flatten to `[y for x in xs for y in x]` or `itertools.chain.from_iterable(xs)`
+- `{**a, **b}`, `a.copy(); a.update(b)` to `a | b`, `a |= b`
+- `if k in d: v = d[k] else: v = dflt` to `d.get(k, dflt)`; walrus `if m := pat.search(s):`
+- `d[k] = d.get(k, 0) + 1`, hand counts to `Counter(xs)`; total `.total()`; `d.setdefault(k, []).append(v)` or `defaultdict(list)`
+- dedupe keep order: `dict.fromkeys(xs)`; sort unique: `sorted(set(xs))`
+- `for i in range(len(xs))` to `enumerate(xs)`; parallel loops `zip(xs, ys, strict=True)`
+- `zip(xs, xs[1:])` to `itertools.pairwise(xs)`; manual chunking to `itertools.batched(xs, n)`
+- transpose: `zip(*rows)`; unpack: `first, *rest = xs`
+- `max(xs, key=f, default=None)`, `min` likewise; `sorted(xs, key=operator.itemgetter(1))`
+- `sum(1 for x in xs if p(x))` to `sum(map(p, xs))`; `any(...)`, `all(...)`
+- running totals: `itertools.accumulate`; combos: `itertools.product`, `combinations`; groups: `itertools.groupby`
+- `bisect.bisect(xs, v, key=f)`
+- lists as queues to `collections.deque`; membership tests on lists to `set`
+- dependency ordering to `graphlib.TopologicalSorter(deps).static_order()`
+- `isinstance(x, (int, str))` to `isinstance(x, int | str)`
 
-| Superseded                                                           | Modern                                                                                                                                                         |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `os.path.join(a, b)`                                                 | `Path(a) / b`                                                                                                                                                  |
-| `with open(p) as f: f.read()` / `open(p, "w")`                       | `Path(p).read_text(encoding="utf-8")` / `.write_text(s, encoding="utf-8")` / `.read_bytes()` / `.write_bytes(b)`                                               |
-| `os.path.exists/isfile/isdir(p)`                                     | `Path(p).exists()` / `.is_file()` / `.is_dir()`                                                                                                                |
-| `os.listdir(p)`, `glob.glob(p + "/*.py")`, `os.walk(p)`              | `Path(p).iterdir()`, `.glob("*.py")`, `.rglob("*.py")`, `.walk()`                                                                                              |
-| `os.path.basename/splitext/dirname(p)`                               | `Path(p).name` / `.stem` / `.suffix` / `.parent`                                                                                                               |
-| `os.makedirs(p, exist_ok=True)`, `os.path.abspath/expanduser(p)`     | `Path(p).mkdir(parents=True, exist_ok=True)`, `.resolve()`, `.expanduser()`                                                                                    |
-| `"%s" % x`, `"{}".format(x)`, `"a" + str(x)`                         | f-strings `f"{x}"`; self-documenting `f"{x=}"`                                                                                                                 |
-| Workarounds to reuse quotes / nest f-strings                         | direct nested quotes, multi-line expressions with comments, backslashes inside f-strings                                                                       |
-| `if k in d: v = d[k] else: v = default`                              | `d.get(k, default)`; walrus `if (m := pat.search(s)):` to avoid recompute                                                                                      |
-| `result = []; for x in xs: result.append(f(x))`                      | comprehension `[f(x) for x in xs]`; generator `(f(x) for x in xs)` when lazy                                                                                   |
-| `s = ""; for p in parts: s += p`                                     | `"".join(parts)` (quadratic vs linear)                                                                                                                         |
-| hand-rolled memo dict                                                | `@functools.cache` or `@functools.lru_cache(maxsize=...)`                                                                                                      |
-| `re` for simple prefix/suffix/contains tests                         | `str` methods: `startswith`, `endswith`, `in`, `removeprefix`                                                                                                  |
-| hand-counted dicts, lists as queues                                  | `collections.Counter`, `defaultdict`, `deque` for ends, `set` for membership                                                                                   |
-| Long `if/elif` chain dispatching on a value or shape                 | `match` / `case` with patterns and guards                                                                                                                      |
-| `{**a, **b}`, `a.copy(); a.update(b)`                                | `a \| b` (new dict), `a \|= b` (in place)                                                                                                                      |
-| `s[len(p):] if s.startswith(p) else s`, `s.rstrip("x")` hacks        | `s.removeprefix(p)`, `s.removesuffix(suf)`                                                                                                                     |
-| `for i in range(len(xs))`, parallel index loops                      | `enumerate(xs)`, `zip(xs, ys, strict=True)`                                                                                                                    |
-| `zip(xs, xs[1:])` for neighbors; manual chunking loop                | `itertools.pairwise(xs)`; `itertools.batched(xs, n)`                                                                                                           |
-| `try: ... except SomeError: pass`                                    | `with contextlib.suppress(SomeError): ...`                                                                                                                     |
-| manual `open()`/`close()`; nested `with` joined by backslashes       | `with Path(p).open(encoding="utf-8") as f:`; `with (a, b):`                                                                                                    |
-| `toml`/`tomli` for reading                                           | `tomllib.loads(Path(p).read_text(encoding="utf-8"))` (stdlib, read-only)                                                                                       |
-| `asyncio.gather` for fan-out; `wait_for`                             | `async with asyncio.TaskGroup() as tg:`; `async with asyncio.timeout(s):`                                                                                      |
-| `pytz`                                                               | `zoneinfo.ZoneInfo("Region/City")`; on Windows install `tzdata` first (`uv pip install tzdata`): without it ZoneInfo raised ZoneInfoNotFoundError on this host |
-| `datetime.utcnow()`, `datetime.utcfromtimestamp()` (deprecated 3.12) | `datetime.now(timezone.utc)`, `datetime.fromtimestamp(ts, timezone.utc)`                                                                                       |
-| `imp` (removed 3.12)                                                 | `importlib`                                                                                                                                                    |
-| `asyncore`, `asynchat` (removed 3.12)                                | `asyncio`                                                                                                                                                      |
-| `distutils` (removed 3.12)                                           | `shutil.which` for `find_executable`; `sysconfig` for `distutils.sysconfig`                                                                                    |
-| manual dot product / float stepping; manual dependency ordering      | `math.sumprod(a, b)`, `math.nextafter(x, y, steps=n)`; `graphlib.TopologicalSorter`                                                                            |
+### Control flow
 
-**Not on 3.13**, so do not write them: t-strings, `compression.zstd`, `uuid.uuid6/7/8`. For zstd, install the third-party package (`uv pip install zstandard`).
+- long `if/elif` on a value or shape to `match x: case ...:` with patterns and guards
+- two-step compute then test to walrus `if (n := len(xs)) > 3:`
+- `try: ... except E: pass` to `with contextlib.suppress(E): ...`
+- `try/finally` close to `with contextlib.closing(x):`; async: `contextlib.aclosing`
+- manual `open()`/`close()`, nested `with` to `with (a, b):`
+- several independent failures to `except* E:` and `ExceptionGroup`; `e.add_note(s)` instead of rewrapping
+- `sys.exc_info()[1]` to `sys.exception()`; `traceback.format_exception(e)` single argument
+- `x if x else y`, `if x is None: x = y` to `x or y` / `x = x or y` when falsy values are not meant
+- chained compare `a < b < c`
 
-Beyond the catalog: `array` or `memoryview` for numeric buffers (a `memoryview` slice shares its buffer; a `bytearray` slice copies); avoid needless copies; stdlib before a dependency; no abstraction nobody calls; fewest lines. Write modern by default and apply the catalog without narrating each substitution.
+### Types and numbers
 
-For a hot loop, profile first. `ctypes` is stdlib but bypasses Python's memory safety (ctypes docs); `cffi` is a third-party package (`uv pip install cffi`). In 3.13 the free-threaded build and the JIT are experimental (What's New 3.13), and this host runs the GIL build (`Py_GIL_DISABLED` is 0).
+- `int.bit_count()` instead of `bin(x).count("1")`
+- `math.gcd(*xs)`, `math.lcm(*xs)`; `math.sumprod(a, b)`; `math.cbrt`, `math.exp2`; `math.nextafter(x, y, steps=n)`; `math.fma`
+- `int.to_bytes()` and `int.from_bytes(b)` default big-endian, length 1
+- `random.randbytes(n)`; `secrets.token_hex(n)` for secrets
+- `enum.StrEnum`; `copy.replace(obj)` for namedtuple, datetime, anything with `__replace__`
+- `collections.namedtuple` instead of a class for plain records; dict if mutable
 
-## Script shape
+### Time
 
-A script is a `.py` file whose docstring names what a fresh machine needs, then the run line. No shebang: this host runs scripts with `uv run`.
+- `datetime.utcnow()`, `utcfromtimestamp()` to `datetime.now(UTC)`, `datetime.fromtimestamp(ts, UTC)`; `from datetime import UTC`
+- `datetime.fromisoformat(s)` parses most ISO 8601 including `Z`
+- `pytz` to `zoneinfo.ZoneInfo("Region/City")`
 
-```python
-"""Needs: uv pip install requests
-Usage: uv run fetch.py <url>"""
-```
+### Concurrency
+
+- blocking call in async to `await asyncio.to_thread(f, *a)`
+- `gather` fan-out to `async with asyncio.TaskGroup() as tg: tg.create_task(c)`
+- `wait_for` to `async with asyncio.timeout(s):`
+
+### Memoization and caching
+
+- hand-rolled memo dict to `@functools.cache`; bounded: `@functools.lru_cache(maxsize=n)`; per-instance: `@functools.cached_property`
+
+### Stdlib instead of packages
+
+- `toml`, `tomli` to `tomllib.loads(text)` (read-only)
+- `pytz` to `zoneinfo`
+- `requests` for a one-off GET to `urllib.request.urlopen(url).read()` only when no headers/retries are needed
+- `subprocess.run(cmd, capture_output=True, text=True, check=True)`; `.stdout`
+
+### Removed from the stdlib, do not use
+
+- `imp` to `importlib`; `asyncore`, `asynchat` to `asyncio`; `distutils` to `shutil.which`, `sysconfig`.
+
+### Not on 3.13
+
+- t-strings, `compression.zstd`, `uuid.uuid6/7/8`. For zstd: `uv pip install zstandard`.
+
+## Structure cuts
+
+- Inline a function called once. Delete a parameter every caller passes the same value for. Delete an `else` after `return`/`raise`/`continue`.
+- Return the expression: no temp variable assigned and immediately returned.
+- Loop over data, not copy-pasted statements; table-drive repeated branches with a dict.
+- One-liner `lambda` or `operator`/`functools.partial` instead of a named helper only when it is used once.
+- Stdlib before a dependency; no abstraction nobody calls.
 
 ## Review mode
 
-Report each substitution that matters as `path:line  old -> new`, then give the full modernized snippet:
+One line per change: `path:line  old -> new`. Then the full short snippet. No prose.
 
 ```
-- a.py:12  `def f(x: int) -> int:`     ->  `def f(x):`  (typing ban)
-- b.py:3   `uv run --with httpx s.py`  ->  `uv pip install httpx`, then `uv run s.py`
-- c.py:1   `# /// script` header       ->  delete it; deps move to a `uv pip install` docstring line
+a.py:12  `def f(x: int) -> int:`     ->  `def f(x):`
+b.py:3   `uv run --with httpx s.py` ->  `uv pip install httpx`, `uv run s.py`
+c.py:1   `# /// script` header      ->  delete; `Needs:` docstring line
 ```
