@@ -1,6 +1,6 @@
 ---
 name: language
-description: Synonyms, etymology and word origins, whether two words are related, archaic or anachronistic terms, and formal alternatives for words or verbal phrases/idioms. Use whenever the user asks for synonyms, "another word for", "terms for X", word origins, "where does X come from", "is X related to Y", "X == Y?", fancier/formal/older words, or a better way to say a phrase, even if they never say "thesaurus" or "etymology", and even when you think you know the answer, because popular word origins are often wrong. When nothing is specified, presume synonyms. Fetches dated etymologies for ~40 candidate terms per run; you pick the 20 and order them as lineages. Also use for literary attestation, meaning a published passage, quotation or example from a book that uses a word.
+description: 'Use for synonyms, etymology, word origins, whether two words are related, archaic or formal alternatives, and literary attestation. Triggers: "another word for", "terms for X", "where does X come from", "is X related to Y", "X == Y?", a better way to say a phrase.'
 ---
 
 # Language

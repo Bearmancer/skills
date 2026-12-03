@@ -1,6 +1,6 @@
 ---
 name: catalog-search
-description: "Use when finding works or series in a catalog of commercial releases (maker, label, series, tag fields; AVBASE, FANZA, IAFD) by a style or trope no tag names, or when building a studio roster, enriching performers with cup size or natural-versus-enhanced flags (FreeOnes, Babepedia, StashDB), or eliminating works by a performer rule."
+description: "Use when finding works or series in a catalog of commercial releases (AVBASE, FANZA, IAFD) by a style or trope no tag names, building a studio roster, enriching performers (FreeOnes, Babepedia, StashDB), or eliminating works by a performer rule."
 ---
 
 # catalog-search

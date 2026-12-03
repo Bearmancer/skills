@@ -1,6 +1,6 @@
 ---
 name: python-modernization
-description: 'Use whenever writing, reviewing, refactoring, running or explaining any Python (.py, notebooks, one-liners, tests with pytest or unittest), when a run fails with ModuleNotFoundError or ImportError, or when choosing a `uv run`, `uv pip install` or `uv tool install` command, even when the code looks fine, because older Python habits are common and this host''s guards block the usual commands. Also use when a task touches pyproject.toml, uv.lock, .venv, PEP 723 headers or type annotations, and for "is this deprecated" and Python upgrade questions. Shortest possible code: no comments, no docstrings, no typing, every syntax form that deletes lines. CPython 3.13 only.'
+description: 'Use when writing, reviewing, refactoring, running or explaining Python (.py, notebooks, pytest/unittest), on ModuleNotFoundError/ImportError, choosing uv commands, or touching pyproject.toml, uv.lock, .venv or type annotations. Shortest code, CPython 3.13 only.'
 ---
 
 # Python, shortest

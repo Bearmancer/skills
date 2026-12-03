@@ -1,6 +1,6 @@
 ---
 name: github-create
-description: "Use when filing an issue, PR or feature request on a third-party GitHub repo, after root-causing a bug in a dependency or CLI, or when auditing, sweeping, housekeeping or triaging your open PRs, review-requested changes, issues and fork branches account-wide. Runs unattended through latest-version gate, proven fix, PR, CI and cleanup; housekeeping mode is fully autonomous until no action is left and never rebases without an executed fix. Excludes personal non-fork repos, prints triage tables."
+description: "Use when filing an issue, PR or feature request on a third-party GitHub repo, after root-causing a dependency or CLI bug, or auditing and triaging your open PRs, review requests, issues and fork branches account-wide. Runs unattended to a proven fix, PR, CI and cleanup."
 ---
 
 Third-party repos only, two modes: **create** (file or adopt an issue, then a proven fix PR — `references/create-path.md`) and **housekeeping** (account-wide sweep of your open PRs, review requests and fork branches — Housekeeping mode below). The run is unattended and maximal: every step runs in full, and the stops are mechanical and fail closed (preflight, URL audit, loop limits). A post carries proof or is not filed: the reviewer checks every claim against source, diff or demo alone.

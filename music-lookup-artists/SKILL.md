@@ -1,6 +1,6 @@
 ---
 name: music-lookup-artists
-description: "Use for any music metadata lookup: recording date or venue, credits or a cast sheet (Composers/Orchestras/Soloists), release/MBID/Discogs/catalogue identification, track lists, cover images, artist extraction for a tracker request, and DVD concert tags.json research. Runs credential-free in Claude Chat on Desktop and Android (MusicBrainz open API + Exa/Tavily/Firecrawl for Discogs and AllMusic) and in OpenCode. Triggers on a MusicBrainz, Discogs or AllMusic URL/id. FLAC tag writes stay OpenCode-only via Toolbox."
+description: "Use for any music metadata lookup: recording date or venue, credits or cast sheet, release/MBID/Discogs/catalogue identification, track lists, covers, tracker-request artist extraction, or DVD tags.json research. Triggers on a MusicBrainz, Discogs or AllMusic URL or id."
 ---
 
 # music-lookup-artists

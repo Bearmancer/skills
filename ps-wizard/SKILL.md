@@ -1,6 +1,6 @@
 ---
 name: ps-wizard
-description: "Use for any step the agent cannot do itself (elevation, a click, a physical action, a go-ahead before an irreversible run), or when asked for a Windows setup, install or admin wizard, a .ps1 wizard, or a wizard run failed or froze. Builds short .ps1 wizards on the PsWizard module: unattended runs, hidden secrets, backup, goal checks, rollback."
+description: "Use for any step the agent cannot do itself (elevation, a click, a physical action, a go-ahead before an irreversible run), or when asked for a Windows setup, install or admin wizard, or a .ps1 wizard run failed or froze. Builds short .ps1 wizards on the PsWizard module."
 ---
 
 # PS-Wizard

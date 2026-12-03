@@ -1,6 +1,6 @@
 ---
 name: ledger
-description: Use for any non-trivial debugging, execution, migration or build, when Lance says "ledger it", when re-entering work after compaction, or when work retries a failed approach or re-argues a settled decision. Records every step, hypothesis, attempt, failure and user decision verbatim in LEDGER.md. Plans and backlogs belong to the concern's EPIC.
+description: Use for any non-trivial debugging, execution, migration or build, when Lance says "ledger it", when re-entering work after compaction, or when work retries a failed approach or re-argues a settled decision. Records steps, hypotheses, attempts, failures and decisions in LEDGER.md.
 ---
 
 # Ledger

@@ -1,6 +1,6 @@
 ---
 name: complaints-and-escalations
-description: Draft complaint letters to companies and government bodies in India and plan the escalation ladder after them. Cross-examines the user first, cites only current law (BNS, BNSS, BSA, Consumer Protection Act 2019, TRAI and RBI rules), reads the company's own grievance chain, then maps the external doors (regulator, CPGRAMS, Consumer Commission, ombudsman). Use for any complaint, refund or compensation demand, "write a letter to X", "they are not responding", "how do I escalate" or "can I sue" over a product, ISP, mobile, bank, wallet, airline, order, utility or government service.
+description: Use for drafting a complaint letter to a company or government body in India, a refund or compensation demand, "they are not responding", "how do I escalate" or "can I sue". Cross-examines first, cites current law, maps regulator, CPGRAMS, Consumer Commission, ombudsman.
 ---
 
 # Complaints and escalations
