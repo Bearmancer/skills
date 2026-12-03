@@ -53,3 +53,4 @@ Keep a running list of every source that failed this lookup, each with its route
 - `references/tagging.md`: Toolbox FLAC workflow (OpenCode only), the field contract, box MBIDs.
 - `references/dvd-tags-json.md`: tags.json schema, join rule, research method.
 - `scripts/mb_sweep.py`: bulk MusicBrainz query — lucene in, paced, one CSV row per track with performers, session dates and venue.
+- `scripts/mb_work.py`: one work across every recording — recording-index lucene in, one CSV row per recording with performers, session dates, venue and carrying releases.
