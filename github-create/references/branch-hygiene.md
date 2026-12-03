@@ -26,7 +26,7 @@ A remote branch is purged immediately if:
    gh api repos/<upstream-owner>/<upstream-repo>/compare/<default-branch>...<user>:<branch> --jq '{status: .status, ahead_by: .ahead_by}'
    ```
 
-A merged or closed PR alone never proves the branch is divergence-free: squash merges leave the branch ahead of upstream, so every candidate is compared first (criterion B3 wins over A1/A2).
+A merged or closed PR alone never proves the branch is divergence-free: squash merges leave the branch ahead of upstream, so every candidate is compared first (criterion B3 wins over A1/A2). Prove a merge by PR state plus the PR head SHA; `git cherry` and `merge-base --is-ancestor` read squash-merged commits as unmerged.
 
 ### B. Inviolable Preservation Criteria (Fail Closed)
 

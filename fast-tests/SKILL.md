@@ -46,4 +46,4 @@ Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `s
 
 ## Guardrails
 
-Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. A test gets faster by doing less setup, never by being deleted, skipped or weakened: its assertions stay whole. Run `python -W error` through `uv`.
+Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. A test gets faster by doing less setup, never by being deleted, skipped or weakened: its assertions stay whole. Tests that touch the host (scheduled tasks, services, temp dirs) isolate and clean up in teardown; a leaked task or 80 temp dirs is a test bug. Run `python -W error` through `uv`.

@@ -12,6 +12,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - **Stop your own background job by PID file.** A launcher started from the shell writes its PID plus its start time to a file; the stop path reads only that file, refuses the current shell's own `$PID`, and re-checks PID + start time + full command line immediately before `Stop-Process` (a stale PID may have been reused). Fallback only when no PID file exists: PID + start time + full command line, all three rechecked immediately before signalling. Name or command-line pattern matching is never the stop method — it matches the shell running the kill, and unrelated processes that share the substring.
 - **Judge a finished command by its artifact.** When a tool's exit code and its output disagree (a screenshot written with a non-zero exit, a file produced with an error line), check the artifact's presence, size, and timestamp before rerunning; rerunning a succeeded step is how duplicates happen.
 - **Long commands: run in the background.** The shell tool captures output and reports the exit, so no redirect, tee or tail (the guards block them) and no foreground polling. Only need it not to hang: explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`), never an un-timed foreground wait. Process listing is for proving a stop, not for status.
+- **Find the hardlink owners before deleting a uv venv.** Admin-owned files refuse deletion; never force through a denial — elevation is a human step.
 
 ## PowerShell
 
@@ -31,6 +32,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Building a string with literal double quotes (e.g. `-File "path with spaces"` as one flag value): double-quoted PS strings need escapes (`` `" `` or `""`). Wrap the outer string single-quoted instead — literal, no escaping needed: `'--params=-NoProfile -File "C:\path with spaces\script.ps1"'`. Use double-quote+escape only when the value needs interpolation.
 - Give `-replace` a string pattern: a bool (`$T.Contains(x)`) coerces to `"True"` and deletes every `true` in memory.
 - Native command output assigned to a variable is an ARRAY of lines, not a string: `$b = gh pr view --json body --jq .body` then `$b.Substring(0,300)` throws `Index and length must refer to a location within the string` because `$b` is `Object[]` and `.Length` is the line count. Join first (``$b = ($b -join "`n")``) or write to a file and process that.
+- Wrap pipeline output in `@(...)` before indexing or `.TrimEnd()`; call `.ToString('yyyy-MM-dd')` on parsed dates — PowerShell arrays and DateTime reject string methods.
 - Read `$LASTEXITCODE` after native CLIs — parse/count failures surface there, not stdout.
 - `try { ... } catch { ... }` catches nothing unless the cmdlet throws a _terminating_ error — most cmdlet failures (missing path, etc.) are non-terminating: the error prints, the catch block never runs, execution continues. Fix: `-ErrorAction Stop` on the guarded call (`try { Get-Item $p -ErrorAction Stop } catch { ... }`).
 - The reverse: under `$ErrorActionPreference = 'Stop'`, `Write-Error` is terminating. Inside a `catch` it ends the block on that line, so the cleanup, log line and `throw` after it never run (a wizard's fatal handler logged nothing and uninstalled nothing). Report with `Write-Warning` or a log function, then `throw`.
@@ -64,6 +66,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Bash tool cwd doesn't persist a `cd` across calls — each call may reset to the tool's default dir. Use `git -C <dir> <cmd>` or an absolute path per-command, not `cd dir && cmd`.
 - Bash `>` redirect of a command's stdout (git-bash) can add line-ending artifacts: `Invoke-Formatter` threw `Cannot determine line endings as the text probably contain mixed line endings` only on bash-redirected round-trips, never chained inside one `pwsh` session (`$text | Invoke-Formatter`). Reproduce in-process before blaming the tool.
 - `rg -c` on zero matches prints nothing, exit 1 — reads as crash, means success. Confirm via `Read`/`grep` tool.
+- Use `rg -F` for literal strings and paths — metacharacters in paths cause regex parse errors.
 - Double-quoted Windows path ending `\` (`ls "C:\dir\"`): trailing `\"` escapes the quote → `unexpected EOF while looking for matching '"'`. Drop trailing slash or use forward slashes.
 - A PowerShell command passed in bash double quotes (`pwsh -c "1..2 | ForEach-Object { $_ }"`) loses its pipeline variable: bash expands it first to the last argument of the previous command, so pwsh runs that word as a command (`The term 'marker' is not recognized`). Inline `pwsh -c` is guard-blocked: put the code in a `.ps1` file and run `pwsh -File`.
 - `/usr/bin/time` is absent and `time` is only the bash keyword. Take wall time from `date +%s%N` deltas: `a=$(date +%s%N); <cmd>; b=$(date +%s%N); echo $(( (b-a)/1000000 )) ms`.
@@ -80,6 +83,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - git-bash has no `pgrep`/`pkill`: list with `tasklist //FI "IMAGENAME eq <exe>.exe"`.
 - Inline `powershell`/`pwsh -c` is guard-blocked: write a `.ps1` file and run `pwsh -File`.
 - `cmd //c` (any `cmd`) is guard-blocked: run the command directly, or as a `.bat` file.
+- Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
 
 ## Bun eval kernel (Bun.$)
 
