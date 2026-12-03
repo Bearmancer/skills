@@ -18,7 +18,13 @@ metadata record beside every folder.
   outputs, never through a separate delete script or watcher.
 - **Coverage before deletion.** Every title and chapter of a source, and its full running
   time, lies in a verified output, or the owner approves the loss by name. A check that
-  cannot run is a stop, not a pass.
+  cannot run is a stop, not a pass. `firstcurate.py` has no approved-drop mechanism: every
+  chapter must sit in exactly one output or the source stays — fold master logos, fades and
+  other trivial tail into the adjacent credits output rather than planning to drop them.
+- **No sub-minute standalone cuts.** A stream-copy cut starts at the previous keyframe, so
+  a segment under ~60 s overshoots its byte expectation past the fixed ±2 % size gate
+  (measured +2.74 % on an 18 s card; 39 s passed). Fold short cards, bumps and credits into
+  the neighbouring work as an extra chapter instead of cutting them standalone.
 - **Stop, don't repair.** The first failure in a folder stops it and keeps every source.
   Re-running resumes: passing outputs are re-verified, never overwritten.
 - **Name early.** Every MKV, staged rips and unidentified clips included, gets a
