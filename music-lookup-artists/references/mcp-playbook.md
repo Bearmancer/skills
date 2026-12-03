@@ -7,38 +7,38 @@ Remedial guide. These three replace every credentialed client and are the **firs
 ### Exa — neural search: find the page when you do not have the URL
 
 - Describe the page you want in plain language; it returns URLs plus text excerpts. Best for discovery: "the Discogs release page for Mehta's Complete Warner Recordings", "a MusicWeb review of the Barbirolli Warner box with recording dates".
-- Call shape: **both `query` and `objective` are required** (measured 2026-11-25).
-- Scope with `includeDomains: ["discogs.com"]` (or the rank-1 site) and `excludeDomains` from `exclusions.md` — but the scope is not enforced server-side: a discogs.com-scoped search returned warnerclassics.com and prestomusic.com hits (measured 2026-11-25). **Check every hit's domain client-side; discard banned hits unread.** For strict scoping use Tavily search, which honors its domain filter. An unscoped long phrase returns MapQuest/LinkedIn noise (measured 2026-11-22).
+- Call shape: **both `query` and `objective` are required**.
+- Scope with `includeDomains: ["discogs.com"]` (or the rank-1 site) and `excludeDomains` from `exclusions.md` — but the scope is not enforced server-side: a discogs.com-scoped search returned warnerclassics.com and prestomusic.com hits. **Check every hit's domain client-side; discard banned hits unread.** For strict scoping use Tavily search, which honors its domain filter. An unscoped long phrase returns MapQuest/LinkedIn noise.
 - Ask for contents/highlights when the snippet may already answer (a `rec.` or `Recorded:` line). Fetch the full page only when the snippet is not enough.
 - Weakness: excerpts of JS-heavy pages can be stale or partial — verify on the scraped page before citing.
 
 ### Tavily — search + extract: snippets first, then full text of a known URL
 
-- `search`: ranked snippets. Often the answer is already in the snippet — Presto `Recorded:` lines and MusicWeb `rec.` lines read fine there. Scope with include/exclude domains — **Tavily honors `include_domains` server-side** (measured 2026-11-25, unlike Exa), so prefer Tavily search when strict scoping matters.
+- `search`: ranked snippets. Often the answer is already in the snippet — Presto `Recorded:` lines and MusicWeb `rec.` lines read fine there. Scope with include/exclude domains — **Tavily honors `include_domains` server-side** (unlike Exa), so prefer Tavily search when strict scoping matters.
 - `extract`: full text of a known URL. Good on static pages (Naxos distributed-label catalogues read cleanly).
-- Measured failures: on old table-layout pages (MusicWeb) extract returns only navigation menus and sidebars; on Discogs release pages it fails outright ("Failed to fetch url", 2026-11-25) — use Firecrawl there.
+- Measured failures: on old table-layout pages (MusicWeb) extract returns only navigation menus and sidebars; on Discogs release pages it fails outright ("Failed to fetch url") — use Firecrawl there.
 - Extract of a JS-only shop returns a shell → Firecrawl.
 
 ### Firecrawl — scrape that renders JavaScript and defeats light bot protection
 
 - `scrape`: renders the page (JS shops like orfeomusic.de, Cloudflare-challenged pages like Presto product pages, AllMusic's 403). The render slot of the ladder.
-- `search` / `map`: discovery and site-URL enumeration when Exa/Tavily miss. Search proven 2026-11-25 (found the target Discogs release at position 1); its URLs carry `srsltid` tracking parameters — strip them before fetching or citing.
+- `search` / `map`: discovery and site-URL enumeration when Exa/Tavily miss. Search is proven (found the target Discogs release at position 1); its URLs carry `srsltid` tracking parameters — strip them before fetching or citing.
 - Costs credits: try Tavily extract or the built-in fetch first; escalate to Firecrawl when they return a shell, a challenge, or nav-only text.
-- A cold scrape can return an empty shell once and the full page on retry (orfeomusic, measured 2026-11-18). Retry once before calling a page empty.
+- A cold scrape can return an empty shell once and the full page on retry (orfeomusic). Retry once before calling a page empty.
 - Host note: In Claude Chat, Firecrawl is the hosted connector.
 
 ## Decision ladder
 
-| Situation                           | Route                                                                                                           |
+| Situation | Route |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| MusicBrainz data                    | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
-| No URL yet                          | Exa or Tavily search, scoped to the rank-1 site — before any built-in search                                    |
-| Know the URL, static page           | Tavily extract first; built-in fetch only as fallback                                                           |
-| Discogs release page                | Firecrawl scrape first (Tavily extract measured dead)                                                           |
-| Know the URL, JS-only or challenged | Firecrawl scrape (retry once on a shell)                                                                        |
-| Old table-layout page (MusicWeb)    | Built-in fetch text mode or Firecrawl — never Tavily extract                                                    |
-| MCP not connected / route failed    | Built-in web search/fetch as fallback; append the failure to the ledger                                         |
-| Every route blocked                 | Next rank; append to the ledger; never retry a failed route                                                     |
+| MusicBrainz data | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
+| No URL yet | Exa or Tavily search, scoped to the rank-1 site — before any built-in search |
+| Know the URL, static page | Tavily extract first; built-in fetch only as fallback |
+| Discogs release page | Firecrawl scrape first (Tavily extract measured dead) |
+| Know the URL, JS-only or challenged | Firecrawl scrape (retry once on a shell) |
+| Old table-layout page (MusicWeb) | Built-in fetch text mode or Firecrawl — never Tavily extract |
+| MCP not connected / route failed | Built-in web search/fetch as fallback; append the failure to the ledger |
+| Every route blocked | Next rank; append to the ledger; never retry a failed route |
 
 ## The delegation briefing (mandatory on every call)
 
@@ -51,6 +51,7 @@ FAILED SO FAR (do not retry these routes):
 - <site> via <tool + route>: <reason>
 - ... (every failure this run, plus the relevant seed rows from failures.md)
 BANNED (never fetch, cite or link): streaming domains + banned label sites (exclusions.md)
+HOST GUARDS (OpenCode box): no grep/tail/shell redirects; python only as `uv run <file.py>` with no flags; a written file runs in a later command, never the same one.
 TRY NEXT (in rank order): <new sites/URLs — the ones this call is for>
 STOP: first source that answers <row stop condition>. Return the value, its URL, and a
 verbatim quote of the supporting line. If none answers, say so and list what you tried.
