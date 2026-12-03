@@ -70,6 +70,7 @@ def render(reg):
         "Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a",
         "challenge page or an empty body. A credit or auth failure rotates that server's key first, then the walk moves on.",
         "Every step exhausted: the URL is blocked; never guess its content.",
+        "Never script login POSTs to sites that count failed logins; a captcha is an owner step.",
         "",
     ]
     for i, sid in enumerate(reg["fetch_ladder"], 1):
