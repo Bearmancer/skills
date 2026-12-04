@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     tags(lib, "Classical/Flagged", {"disc": "Flagged", "titles": [
         {"title_file": "Svetlanov commentary - Evgeny Svetlanov (1985).mkv", "chapters": [{"kind": "talk", "seconds": 2300}]}],
-        "flags": [{"key": "nonMusicRelocated", "chapters": [5], "detail": "moved to Extras/Evgeny Svetlanov/Svetlanov commentary (1985).mkv"}]})
+        "flags": ["stringFlag", {"key": "nonMusicRelocated", "chapters": [5], "detail": "moved to Extras/Evgeny Svetlanov/Svetlanov commentary (1985).mkv"}]})
     (spo / "Extras" / "Evgeny Svetlanov").mkdir(parents=True)
     (spo / "Extras" / "Evgeny Svetlanov" / "Svetlanov commentary (1985).mkv").touch()
     filed, dupes, unrecorded, renamed, missing = audit(lib, spo, probe=probe)
