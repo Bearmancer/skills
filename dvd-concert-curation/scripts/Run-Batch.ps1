@@ -36,7 +36,6 @@ function Get-SourcesFreeGb {
 }
 
 $ErrorActionPreference = 'Continue'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Read-Manifest {
 	param([string]$Path)

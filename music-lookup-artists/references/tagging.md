@@ -34,9 +34,8 @@ A folder whose release rows are off by more than the ±12 s length tolerance pai
    _Done when:_ the release's media and track layout matches the files on disk.
 2. **Fresh exe.** Compare `git -C C:\Users\Lance\Dev\Toolbox log -1 --format=%ci -- src` with the LastWriteTime of `artifacts\publish\src\App\release\toolbox.exe`. If the source is newer, run `dotnet publish C:\Users\Lance\Dev\Toolbox\src\App -c Release`.
    _Done when:_ the exe is newer than the last `src` commit.
-3. **Dry run.** Set a UTF-8 console first, because pwsh defaults to cp1252:
+3. **Dry run.**
    ```powershell
-   [Console]::OutputEncoding = [Text.Encoding]::UTF8
    toolbox audio tag "<path>" --mbid <mbid> --dry-run 2>&1 | Tee-Object "$env:TEMP\opencode\dry_<name>.txt"
    ```
    _Done when:_ it exits 0 with a plan.

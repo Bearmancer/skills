@@ -59,8 +59,6 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - [This shell tool only] Any inline interpreter program handed to PowerShell gets parsed by PowerShell itself and dies before the interpreter starts. `python -c "..."` containing `??`, parentheses or f-strings → `Unexpected token '??' in expression or statement` / `An expression was expected after '('`, with the error pointing at `line:1 char:N` of the shell command, not at Python. Same trap for `node -e "..."` and for `gh --jq '{a: .x, b: .y}'` expressions containing spaces: gh then reports `accepts at most 1 arg(s), received 2`. Fix: write the program to a `.py`/`.mjs` file with the file tools and run the file; or pipe raw `--json` output to `ConvertFrom-Json` and handle it in PowerShell.
 - [This shell tool only] A PowerShell here-string (`Add-Content -Value @" ... "@`) passed through the shell tool is rejected before execution: `Portable shell scanner cannot analyze command: invalid-structure`. Fix: append or write file content with the file tools (edit/Write), never a here-string.
 
-- Python-based CLIs (tvly and friends) raise UnicodeEncodeError (cp1252) on non-ASCII output under PowerShell unless the same shell invocation first sets $env:PYTHONIOENCODING=utf-8 and [Console]::OutputEncoding=[Text.Encoding]::UTF8; fixed with exactly that preamble.
-
 ## Bash tool (git-bash on Windows)
 
 - Bash tool cwd doesn't persist a `cd` across calls — each call may reset to the tool's default dir. Use `git -C <dir> <cmd>` or an absolute path per-command, not `cd dir && cmd`.
