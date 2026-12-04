@@ -17,7 +17,7 @@ Every delegation to Exa, Tavily or Firecrawl enumerates **all sources that have 
 | worldcat.org | any fetch | JS-rendered + sign-in wall | Leave OCLC blank; never guess |
 | coverartarchive.org | `/release/<mbid>` | 404 for many new releases | Next cover rank |
 | discogs.com | API search | Needs a user token — none in this skill, ever | Exa/Tavily scoped search + page scrape |
-| discogs.com | release page via Tavily extract | basic depth: "Failed to fetch url" | Firecrawl scrape, else zenrows `scrape`; Tavily `advanced` gets metadata only |
+| discogs.com | release page via Tavily extract | basic depth: "Failed to fetch url" | zenrows `scrape` (proven), else Firecrawl scrape (last resort); Tavily `advanced` gets metadata only |
 | firecrawl | any scrape while out of credits | "Insufficient credits" until the daily reset (~10:43Z) | Next render slot: zenrows `scrape`, then built-in fetch |
 | Exa search | `includeDomains` scope | Returned out-of-scope and banned domains anyway | Check every hit's domain client-side; discard banned hits unread |
 | Unscoped long search phrases | Exa/Tavily without include-domains | MapQuest / LinkedIn noise | Scope to the rank-1 site |
