@@ -45,3 +45,11 @@ MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The 
 - The listed sites are the floor, never the boundary. A lookup does not end because a fixed site list is exhausted; it ends when a category of source is exhausted with its routes named. A measured zero names its routes.
 - Every discography sweep runs a scavenging pass beyond the listed sources: new domains, non-English sources, label catalogues, broadcast archives, marketplaces, national libraries, video-platform catalogues.
 - Japanese sources are first-class, not fallback: search in Japanese keywords (katakana artist and work names), treat Japanese catalogue numbers as first-rank carrier evidence, and run the numbering trap (D. 944 appears as Symphony No. 7 or No. 8 in German and Japanese catalogues). The `universalmusic.*` ban includes `universalmusic.co.jp`; Japanese Decca/London evidence comes from retailers and Japanese label pages (King Records, Nippon Columbia, Opus Kura, Exton), never from UMG storefronts.
+
+## Media-type coverage default (owner ruling 2026-12-05)
+
+- Every discography/performance sweep searches ALL source types by default: studio, live, radio broadcast, TV/platform broadcast, video media (DVD, Blu-ray, VHS, LaserDisc, VHD — all regions, Japan included), digital-only releases, bootlegs and unofficial issues.
+- The sweep is not done until each media type holds a row or an explicit measured zero naming its routes.
+- Digital-only releases are recorded through database/retailer metadata witnesses (Discogs digital-format rows, MusicBrainz digital releases). A fact whose only witness is a banned streaming page stays UNVERIFIED and flagged (`exclusions.md`).
+- Bootlegs: Discogs unofficial entries and marketplace witnesses count as evidence; forum-only sightings stay flagged leads.
+- Video: check database video-format entries and the video routes in `sites.md` (Japanese table included); a VHS/VHD/LaserDisc zero claim names its routes.

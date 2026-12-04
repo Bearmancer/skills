@@ -100,3 +100,16 @@ Scavenged live for Mehta/Schubert D. 944. The MCP-call column is the proven rout
 | kingrecords.co.jp, columbia.co.jp, Opus Kura, Exton/Fontec/Cryston/ALM | Japanese labels | Tavily `search` with `include_domains` | measured zero: no Mehta Schubert D. 944 on any of them |
 
 Katakana kit: ズービン・メータ; シューベルト交響曲第9番「ザ・グレート」 / 大交響曲 ハ長調 D944; numbering trap: 第7番 and 第8番 also denote D. 944; イスラエル・フィル = IPO; ウィーン・フィル = VPO; デッカ = Decca; ロンドン = London.
+
+### Japanese label roster (owner ruling 2026-12-05: assimilated; sweep all of these on every Japanese pass)
+
+Proven on the 2026-12-05 Mehta/Schubert run (carriers and distributors):
+| Label / agent | Verified evidence |
+|---|---|
+| Helicon Classics (JP agent Cadenza, HEL-029xxx) | 02-9614 / 02-9631 carriers, full tracklists |
+| King Records / King International | pressing + distribution: London SLA-1254 (Japan 1980, obi); Helicon JP distribution 2010; K38C… = King LP line (K38C70029 witness) |
+| Toshiba-EMI | CE33-5165 (1986 library card; conductor field unconfirmed) |
+| London/Decca Japan flow | SLA-… (LP), L25C-… (CD era), import flow 482 1836 / 478 4505 / 478 45027 via HMV JP and ml.naxos.jp |
+| Orfeo JP agent (Cadenza, ORFEOR-…) | ORFEOR-566012 |
+
+Roster to sweep by default (verify a label's imprint/prefix before citing it — never invent a catalogue prefix): King Records; Nippon Columbia (Denon); Toshiba-EMI; Sony Music Japan; Universal Music Japan (domain banned — witness through retailers); Pony Canyon; Victor Entertainment (JVC); Warner Music Japan; BMG Japan (historical); Nippon Grammophon / PolyGram Japan (historical); Naxos Japan; Exton / Octavia Records; Cryston; Fontec; ALM Records; Camerata Tokyo; Opus Kura; Meister Music; Altus; Triton; Apollon; Extreme (reissues); Seven Seas (historical).
