@@ -56,5 +56,15 @@ with tempfile.TemporaryDirectory() as tmp:
     expect("disc structure given as the root is a finding", census([disc]) == leftover)
     expect("leftover disc structure exits 1", main([tmp]) == 1)
 
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    names = ["1967 to 1970 - Backhaus", "1983-09 to 1984 - Gilels", "1977-12-05 - Kubelik", "1955 - Dvorak", "Mahler's Symphony No. 5", "1955 Dvorak", "1955 -"]
+    for n in names:
+        (root / n).mkdir()
+        (root / n / "tags.json").touch()
+    (root / "Loose").mkdir()
+    got = {p.name for p, why in census([root], lambda p: (p.stem, p.stem), lambda _: []) if why == "folder name lacks recording years"}
+    expect("folders without years found, others and untagged folders kept", got == set(names[4:]))
+
 print("FAIL: " + "; ".join(fails) if fails else "PASS")
 sys.exit(bool(fails))
