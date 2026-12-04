@@ -100,8 +100,9 @@ metadata record beside every folder.
 - **One writer per folder**, held by the folder lock.
 - **Watch every run to its end.** Starting a background or scheduled run does not finish
   a step. Read its final result and check the files on disk before reporting.
-- **Non-music leaves the library.** A standalone talk, interview, rehearsal film or
-  documentary is filed in the spoken-word library, never beside the works: whole
+- **Two classes only: music and spoken.** An intro or outro folds into its work as a
+  chapter. A standalone talk, interview, commentary, rehearsal film or documentary is
+  spoken and is filed in the spoken-word library, never beside the works: whole
   programmes to `<spoken>/Video/<person>/`, disc bonuses to `<spoken>/Extras/<person>/`,
   interviews to `<spoken>/Interviews/<person>/`, rehearsal films to
   `<spoken>/Rehearsals/`. Keep the filename; only the folder moves. Record each move as
