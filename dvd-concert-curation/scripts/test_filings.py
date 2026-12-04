@@ -61,6 +61,11 @@ with tempfile.TemporaryDirectory() as tmp:
     (lib / "Classical/Unrecorded").mkdir(parents=True)
     (lib / "Classical/Unrecorded" / "plain.mkv").touch()
 
+    tags(lib, "Classical/Flagged", {"disc": "Flagged", "titles": [
+        {"title_file": "Svetlanov commentary - Evgeny Svetlanov (1985).mkv", "chapters": [{"kind": "talk", "seconds": 2300}]}],
+        "flags": [{"key": "nonMusicRelocated", "chapters": [5], "detail": "moved to Extras/Evgeny Svetlanov/Svetlanov commentary (1985).mkv"}]})
+    (spo / "Extras" / "Evgeny Svetlanov").mkdir(parents=True)
+    (spo / "Extras" / "Evgeny Svetlanov" / "Svetlanov commentary (1985).mkv").touch()
     filed, dupes, unrecorded, renamed, missing = audit(lib, spo, probe=probe)
     expect("talk filed", [p.name for p, _ in filed] == ["talk.mkv"])
     expect("music not filed", all(p.name != "symphony.mkv" for p, _ in filed))
