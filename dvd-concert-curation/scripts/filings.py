@@ -97,6 +97,7 @@ def audit(library, spoken, probe=probe):
             continue
         tags, _ = read_tags(p.parent)
         disc = str(tags.get("disc") or "") if isinstance(tags, dict) else ""
+        moved = " ".join(str(x.get("detail", "")) for x in (tags.get("flags") or []) if isinstance(x, dict) and str(x.get("key", "")).startswith("nonMusic")) if isinstance(tags, dict) else ""
         for t in titles_of(tags):
             name = str(t.get("title_file") or "")
             stem = Path(name).stem
@@ -115,6 +116,8 @@ def audit(library, spoken, probe=probe):
                 r = len(key & s) / len(key)
                 if (r, -len(s - key)) > (score, -extra):
                     best, score, extra = f, r, len(s - key)
+            if best and score >= 0.6 and Path(best).name in moved:
+                continue
             (renamed if score >= 0.6 and best else missing).append((p, name, f"{best} [{score:.2f}]" if best else ""))
     return filed, dupes, sorted(set(unrecorded)), renamed, missing
 
