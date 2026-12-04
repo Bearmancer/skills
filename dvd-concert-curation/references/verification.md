@@ -127,12 +127,11 @@ global tags). Pick by job:
   both equal the new filename stem. ffprobe is reserved for merge duration/codec checks,
   never for title verification.
 
-**Encoding trap:** `mkvextract tags` emits a UTF-8 BOM, and
-the host console code page is ibm437 — capturing native stdout naively corrupts multibyte
-chars and the BOM breaks the `[xml]` cast ("specified node cannot be inserted... wrong
-type"). Capture MKVToolNix output via a Process with explicit UTF-8 decoding and exact
+**Encoding trap:** `mkvextract tags` emits a UTF-8 BOM, which breaks
+the `[xml]` cast ("specified node cannot be inserted... wrong type"). Capture MKVToolNix
+output via a Process with explicit UTF-8 decoding and exact
 ArgumentList, or strip the BOM (`TrimStart([char]0xFEFF)`) and parse with
-`XmlDocument.LoadXml`. Set `[Console]::OutputEncoding = UTF8` for any inline probe.
+`XmlDocument.LoadXml`.
 
 ## Delete-after-verify
 
