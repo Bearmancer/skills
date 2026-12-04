@@ -33,6 +33,8 @@ Remedial guide. These three replace every credentialed client and are the **firs
 
 ## Decision ladder
 
+Tier order and the full tool inventory live in `mcp-inventory.md` — route rulings patch that file; the rows below cite tiers.
+
 | Situation | Route |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | MusicBrainz data | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
