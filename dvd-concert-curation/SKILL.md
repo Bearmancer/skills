@@ -98,6 +98,7 @@ metadata record beside every folder.
   `uv run scripts/closecheck.py "<path>=<bytes>" ...` over every file its comment
   names. A Done ticket whose closecheck exits 1 is reopened, never trusted.
 - **One writer per folder**, held by the folder lock.
+- **Folder name is `<recording years> - <DVD title>`**: the years of recording (`1967 to 1970`, `1983-09 to 1984`), then the printed DVD title, so every disc folder sorts by when it was recorded.
 - **Watch every run to its end.** Starting a background or scheduled run does not finish
   a step. Read its final result and check the files on disk before reporting.
 - **Two classes only: music and spoken.** An intro or outro folds into its work as a
