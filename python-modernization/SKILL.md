@@ -17,7 +17,7 @@ Write short by default; do not narrate substitutions.
 - `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, `shutil` file ops, bare `open()` (guard rejects them: use `Path`).
 - Third-party package when stdlib does it.
 
-Sole exception: first docstring line `Needs: uv pip install <pkg>` when a non-stdlib import exists.
+Sole exception: when a non-stdlib import exists, the first line is the docstring `"""Needs: uv pip install <pkg>"""`, written literally.
 
 ## Commands
 
