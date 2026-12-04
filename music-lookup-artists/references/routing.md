@@ -39,3 +39,9 @@ MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The 
 - JS-rendered pages (orfeomusic.de and other label shops): Firecrawl scrape renders them; retry once before calling the page empty — a cold scrape returns a shell.
 - Bot-blocked (401/403/429/503, a challenge page, an empty body): walk the fetch ladder in `mcp-playbook.md` and stop at the first fetch that holds the content.
 - MusicBrainz: direct API fetch, paced at 1 request/s, retrying 503 with growing delay; a busy reply is never read as a result. When the API stays blocked, read the human release page (`musicbrainz.org/release/<mbid>`) through Firecrawl or Tavily extract instead. Endpoints and traps: `sites.md`.
+
+## Open radius (owner ruling 2026-12-05)
+
+- The listed sites are the floor, never the boundary. A lookup does not end because a fixed site list is exhausted; it ends when a category of source is exhausted with its routes named. A measured zero names its routes.
+- Every discography sweep runs a scavenging pass beyond the listed sources: new domains, non-English sources, label catalogues, broadcast archives, marketplaces, national libraries, video-platform catalogues.
+- Japanese sources are first-class, not fallback: search in Japanese keywords (katakana artist and work names), treat Japanese catalogue numbers as first-rank carrier evidence, and run the numbering trap (D. 944 appears as Symphony No. 7 or No. 8 in German and Japanese catalogues). The `universalmusic.*` ban includes `universalmusic.co.jp`; Japanese Decca/London evidence comes from retailers and Japanese label pages (King Records, Nippon Columbia, Opus Kura, Exton), never from UMG storefronts.
