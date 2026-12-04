@@ -48,3 +48,4 @@ Rules:
 - The ledger only grows within a lookup. Carry it whole into every subsequent MCP call.
 - A failed route is never re-delegated. The same URL through a different route is a new route, allowed once.
 - When every rank is exhausted, report `<field>: not found` with the full ledger. Never guess.
+- Escalation tally gate (owner 2026-12-05): Firecrawl, or declaring a site unreachable, requires a ledger line for every other fetch/scrape-capable MCP tool tried on that site first — one representative call each (tinyfish, Exa, Tavily, zenrows, brightdata, scrapegraph, apify, browse, plain fetch).

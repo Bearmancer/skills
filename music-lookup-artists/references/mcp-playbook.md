@@ -4,6 +4,8 @@ Remedial guide. These three replace every credentialed client and are the **firs
 
 **Cheapest fetch first, Firecrawl last (owner rulings 2026-12-05):** a page whose URL is known starts with the cheapest fetch — `tinyfish fetch_content` (free) or a plain fetch — and escalates only on failure: Tavily extract, then zenrows scrape. **Firecrawl scrape is the point of last resort**, tried only after every cheaper route has failed, appending each failed cheap route to the ledger. Measured dead routes in `failures.md` keep their skip-lists (Discogs page: plain fetch + Tavily extract dead → zenrows first; AllMusic plain fetch 403 → Tavily extract, then zenrows, then Firecrawl; MusicWeb table layout → never Tavily extract).
 
+**Escalation tally gate (owner ruling 2026-12-05):** before the first Firecrawl call on a site, or before a site is marked unreachable, the ledger must carry a tried-and-outcome line for every other fetch/scrape-capable MCP route against that site — tinyfish (search + fetch_content), Exa, Tavily (search + extract), zenrows (scrape + browser), brightdata (web_fetch / scrape_batch), scrapegraph, apify, the browse extension, plain fetch — one representative call each. Escalating with an untallied alternative violates the rule.
+
 ## What each one is for
 
 ### Exa — neural search: find the page when you do not have the URL
