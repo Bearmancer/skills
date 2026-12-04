@@ -93,9 +93,9 @@ Scavenged live for Mehta/Schubert D. 944. The MCP-call column is the proven rout
 | musicnews.lflc.jp | Record Geijutsu poll archive (negative witness: 名盤 rankings) | tinyfish `fetch_content` at 60 s | 30 s timeout |
 | hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp, den-gyu.biz | used-market witnesses with press/country/catalogue detail | cheapest fetch (tinyfish or plain) | static pages |
 | auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp | marketplace witnesses (JP pressing existence) | tinyfish `fetch_content` | listing pages return chrome; counts live in the meta description |
-| ml.naxos.jp | Japanese Naxos library album index | unreachable 2026-12-05 (403 ×3 routes) | render route untested |
-| lddb.com | LaserDisc Database | unreachable 2026-12-05 (Anubis ×2, robots, Tavily error) | Firecrawl untested; snippet searches gave a measured LD zero |
-| tower.jp | retailer | unreachable 2026-12-05 (503 ×2) | — |
+| ml.naxos.jp | Japanese Naxos library album index | open 2026-12-05 (403 across fetch-class routes) | browser + Firecrawl untried (Fibery #394) |
+| lddb.com | LaserDisc Database | open 2026-12-05 (Anubis ×2, robots, Tavily error) | browse quick-search "Mehta Schubert" ran once (premature per ruling): page loads in a real browser, "No direct match found" (tokenized "Meh ta"); Advanced-Search conductor field + Firecrawl deferred (Fibery #394). Browse is absolute last — after Firecrawl, only when FC is blocked |
+| tower.jp | retailer | open 2026-12-05 (503 ×2) | browser + Firecrawl untried (Fibery #394) |
 | billboard-japan.com | artist pages | zenrows `scrape` | tinyfish returns an empty shell |
 | kingrecords.co.jp, columbia.co.jp, Opus Kura, Exton/Fontec/Cryston/ALM | Japanese labels | Tavily `search` with `include_domains` | measured zero: no Mehta Schubert D. 944 on any of them |
 
