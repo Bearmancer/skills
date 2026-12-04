@@ -45,6 +45,7 @@ Keep a running list of every source that failed this lookup, each with its route
 ## Files
 
 - `references/routing.md`: the matrix (need, ranked sources, stop rule), the failure-ledger rule, discovery and fetch routes.
+- `references/mcp-inventory.md`: every connected web MCP with its capable tools and route tiers T0-T5; the tally-gate inventory — route rulings patch this file, not the ladder prose.
 - `references/exclusions.md`: the streaming ban, banned label sites, banned hosts.
 - `references/failures.md`: measured dead routes (the ledger seed) and the delegation briefing template.
 - `references/sites.md`: per-site facts, page patterns and traps; the MusicBrainz API endpoints; the bulk-query rule (`scripts/mb_sweep.py`).
