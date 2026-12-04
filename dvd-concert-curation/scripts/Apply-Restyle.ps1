@@ -9,15 +9,14 @@ kept files -> mkvpropedit segment+global TITLE -> tags.json sync (title_file las
 STOP-DON'T-REPAIR: first failure halts; apply-log.json records every action result.
 -PreflightOnly runs all read-only gates without touching the sources root.
 -VerifyOnly resumes step 6 after a halt (steps 1-5 must already be complete in apply-log.json).
-All MKVToolNix stdout is captured via Process with explicit UTF-8 decoding (a non-UTF-8
-console code page, e.g. ibm437, corrupts UTF-8 BOMs and accented titles if decoded natively).
+All MKVToolNix stdout is captured via Process with explicit UTF-8 decoding (native bytes
+are UTF-8 and must be decoded as such, never through the console's default).
 #>
 [CmdletBinding()]
 param([switch]$PreflightOnly, [switch]$VerifyOnly)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { Write-Verbose 'Console output encoding unchanged (display only; tool capture uses explicit UTF-8).' }
 
 . (Join-Path $PSScriptRoot 'Dvd-Paths.ps1')
 $WorkDir = Get-DvdRoot 'DVD_WORK'
