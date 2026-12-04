@@ -72,6 +72,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - `/usr/bin/time` is absent and `time` is only the bash keyword. Take wall time from `date +%s%N` deltas: `a=$(date +%s%N); <cmd>; b=$(date +%s%N); echo $(( (b-a)/1000000 )) ms`.
 - A `.bat` that counts lines with `for /f %%n in ('find /c /v ""') do ...` hangs when started from git-bash: GNU `find` comes before `find.exe` on the inherited PATH and walks `/c` instead of counting. Count with a `usebackq` loop over the file: `for /f "usebackq delims=" %%l in ("%~1") do set /a c+=1`.
 - Slash-prefixed flags of Windows-native CLIs get path-mangled by MSYS: `schtasks /query /tn X` becomes `Invalid argument/option - 'C:/Program Files/Git/query'`. Double the slashes (`schtasks //query //tn X //fo CSV`) or export `MSYS2_ARG_CONV_EXCL='*'` for the call.
+- `schtasks /query /tn X /xml` prints UTF-16 whose captured stdout is byte-misaligned (`decode("utf-16")` in python dies mid-stream). Export and transform with `Export-ScheduledTask` inside a `.ps1` run via `pwsh -File` (script files allowed, inline pwsh not), saving with `[System.Text.Encoding]::Unicode` for `schtasks /create /xml`.
 - No foreground `sleep N && cat <output>` polling: run the command in the background and use its exit notification.
 - Long or unknown-duration shell work carries an explicit timeout or runs in the background; an un-timed hang blocks everything queued behind it.
 - Repeated state checks (PR/issue checks, file watches) are one background watcher that prints only on change, never per-turn re-polls.
@@ -127,6 +128,10 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 
 - `gh pr view/merge` appends ~8 lines of `gh event listen` hints (preview-feature announcement) to stdout — not an error, not part of the asked output, and no env/config switch suppresses it (`gh help environment` and `gh config list` have no hint key). Filter when parsing (`| rg -v "event listen|^hint"`) or ignore.
 - `gh search issues` and `gh search prs` reject `--state all`: `invalid argument "all" for "--state" flag: valid values are {open|closed}` (hit while following a skill that prescribed `--state all`). Omit `--state` instead — the default already searches all states, and `gh search issues --include-prs` returns issues and PRs of every state (open, closed, merged) in one call; `--state` only narrows.
+
+## .NET CLI
+
+- A fresh worktree or clone restore fails NU1102 naming `TUnit.Engine >= X` with nearest one below, although the nupkg exists on nuget.org: the local NuGet HTTP cache holds a stale flat index. Run `dotnet restore --no-cache` once in that worktree; never pin the floating `*` versions in Directory.Packages.props.
 
 ## Reference
 

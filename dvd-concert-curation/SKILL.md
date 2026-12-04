@@ -98,10 +98,12 @@ metadata record beside every folder.
   `uv run scripts/closecheck.py "<path>=<bytes>" ...` over every file its comment
   names. A Done ticket whose closecheck exits 1 is reopened, never trusted.
 - **One writer per folder**, held by the folder lock.
+- **Folder name is `<recording years> - <DVD title>`**: the years of recording (`1967 to 1970`, `1983-09 to 1984`), then the printed DVD title, so every disc folder sorts by when it was recorded.
 - **Watch every run to its end.** Starting a background or scheduled run does not finish
   a step. Read its final result and check the files on disk before reporting.
-- **Non-music leaves the library.** A standalone talk, interview, rehearsal film or
-  documentary is filed in the spoken-word library, never beside the works: whole
+- **Two classes only: music and spoken.** An intro or outro folds into its work as a
+  chapter. A standalone talk, interview, commentary, rehearsal film or documentary is
+  spoken and is filed in the spoken-word library, never beside the works: whole
   programmes to `<spoken>/Video/<person>/`, disc bonuses to `<spoken>/Extras/<person>/`,
   interviews to `<spoken>/Interviews/<person>/`, rehearsal films to
   `<spoken>/Rehearsals/`. Keep the filename; only the folder moves. Record each move as
