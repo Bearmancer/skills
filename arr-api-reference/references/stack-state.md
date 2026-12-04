@@ -158,4 +158,4 @@ Identity: `lance` = 100.86.121.94 / `lance.tail2e6179.ts.net`; LAN 192.168.0.101
 - **Root folders:** Sonarr `C:\Media\Library\TV`, Radarr `C:\Media\Library\Movies`.
 - **Bazarr:** binds `100.86.121.94:6767` (`general.ip` in `C:\ProgramData\Bazarr\config\config.yaml`), so localhost is refused and a cold boot before `tailscaled` risks the `10049` failure.
 - **Log levels:** Sonarr `debug`, Radarr and Prowlarr `info`.
-- Servy (`C:\Program Files\Servy`) manages only `ClaudeRemoteControl` on this laptop. CLI-only install and verify: `api-reference.md` Servy bullet, `scripts/verify_service.py`.
+- Servy (`C:\Program Files\Servy`) is installed on this laptop but manages no service here. CLI-only install and verify: `api-reference.md` Servy bullet, `scripts/verify_service.py`.
