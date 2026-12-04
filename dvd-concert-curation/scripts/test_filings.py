@@ -66,6 +66,11 @@ with tempfile.TemporaryDirectory() as tmp:
         "flags": ["stringFlag", {"key": "nonMusicRelocated", "chapters": [5], "detail": "moved to Extras/Evgeny Svetlanov/Svetlanov commentary (1985).mkv"}]})
     (spo / "Extras" / "Evgeny Svetlanov").mkdir(parents=True)
     (spo / "Extras" / "Evgeny Svetlanov" / "Svetlanov commentary (1985).mkv").touch()
+    tags(lib, "Classical/Substring", {"disc": "Substring", "titles": [
+        {"title_file": "Pablo Talk - Cello (1990).mkv", "chapters": [{"kind": "talk", "seconds": 500}]}],
+        "flags": [{"key": "nonMusicRelocated", "chapters": [1], "detail": "moved to Extras/Pablo/Big Pablo Talk (1990).mkv"}]})
+    (spo / "Extras" / "Pablo").mkdir(parents=True)
+    (spo / "Extras" / "Pablo" / "Pablo Talk (1990).mkv").touch()
     filed, dupes, unrecorded, renamed, missing = audit(lib, spo, probe=probe)
     expect("talk filed", [p.name for p, _ in filed] == ["talk.mkv"])
     expect("music not filed", all(p.name != "symphony.mkv" for p, _ in filed))
@@ -73,7 +78,9 @@ with tempfile.TemporaryDirectory() as tmp:
     expect("unrecorded folder", [p.name for p in unrecorded] == ["plain.mkv"])
     expect("renamed elsewhere", {(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed} == {
         ("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"),
-        ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv")})
+        ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"),
+        ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")})
+    expect("short name not skipped by longer detail", any(n == "Pablo Talk - Cello (1990).mkv" for _, n, _ in renamed))
     expect("gone is missing", {n for _, n, _ in missing} == {"gone.mkv"})
     reported = {n for _, n, _ in missing} | {n for _, n, _ in renamed}
     expect("source names skipped", not {"title 03.mkv", "A1_t00.mkv"} & reported)
