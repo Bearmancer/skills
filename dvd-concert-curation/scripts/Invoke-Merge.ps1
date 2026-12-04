@@ -46,7 +46,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 . (Join-Path $PSScriptRoot 'Dvd-Paths.ps1')
 if (-not $DvdsRoot) { $DvdsRoot = Get-DvdRoot 'DVD_SOURCES' }
