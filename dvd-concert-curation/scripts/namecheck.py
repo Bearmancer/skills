@@ -15,6 +15,8 @@ from pathlib import Path
 from curate import global_title, probe_header, run, title_atoms
 
 DEFAULT_RX = re.compile(r"(?i)^(?:title[ _]?t?\d+|.+_t\d{1,3})$")
+DATE = r"\d{4}(?:-\d{2}(?:-\d{2})?)?"
+YEARS_RX = re.compile(rf"^{DATE}(?: to {DATE})? - \S")
 
 
 def titles(path):
@@ -60,6 +62,8 @@ def census(roots, read=titles, lengths=chapter_lengths):
     for p in (p for root in roots for p in sorted(root.rglob("*")) if p.suffix.lower() == ".mkv" and p.is_file()):
         folders.setdefault(p.parent, []).append(p)
     found = [(p, "disc structure left") for root in roots for p in (root, *root.rglob("*")) if p.name.upper() == "VIDEO_TS" and p.is_dir()]
+    found += [(d, "folder name lacks recording years") for root in roots for d in sorted(root.iterdir())
+              if d.is_dir() and (d / "tags.json").is_file() and not YEARS_RX.match(d.name)]
     for files in folders.values():
         sizes = {}
         for p in files:
