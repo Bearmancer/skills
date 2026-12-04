@@ -21,6 +21,13 @@ Every delegation to Exa, Tavily or Firecrawl enumerates **all sources that have 
 | firecrawl | any scrape while out of credits | "Insufficient credits" until the daily reset (~10:43Z) | Next render slot: zenrows `scrape`, then built-in fetch |
 | Exa search | `includeDomains` scope | Returned out-of-scope and banned domains anyway | Check every hit's domain client-side; discard banned hits unread |
 | Unscoped long search phrases | Exa/Tavily without include-domains | MapQuest / LinkedIn noise | Scope to the rank-1 site |
+| lddb.com | zenrows + tinyfish: Anubis bot wall; Exa: empty; Tavily: fetch error; plain fetch: robots | Unreachable as of 2026-12-05; Firecrawl untested (out of credits) — retry after reset |
+| ml.naxos.jp | Exa 403, tinyfish 403, plain fetch robots 403 | Needs a render route (untested) |
+| tower.jp | tinyfish 503, plain fetch 503 | Move on |
+| hmv.co.jp product pages | Exa: CRAWL_EMPTY_CONTENT | Tavily `extract` (Shift-JIS mojibake, readable) |
+| billboard-japan.com | tinyfish: empty shell (362 chars) | zenrows `scrape` |
+| auctions.yahoo.co.jp, jp.mercari.com | tinyfish: page chrome only (JS listings) | Read counts from the meta description; marketplace witness only |
+| diskunion.net, musicnews.lflc.jp via tinyfish at 30 s | timeout | Same call at 60 s succeeds |
 
 Banned domains (streaming + label sites) are not failures — they are never tried at all. List them separately in the briefing (`exclusions.md`).
 

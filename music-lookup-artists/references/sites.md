@@ -80,3 +80,23 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
 - A blog post's `Label :` line can be wrong. The Järvi Cincinnati Telarc box shows Decca on the blog but was issued on New Classical Adventure. Take the label from MB or a retailer.
 - Forum posts (TalkClassical, Reddit) are leads only. Back every value with a database, retailer or catalogue citation.
 - WorldCat is JS-rendered and sits behind a sign-in wall. Leave OCLC blank rather than guess.
+
+## Japanese sources (owner ruling 2026-12-05)
+
+Scavenged live for Mehta/Schubert D. 944. The MCP-call column is the proven route — every row carries one, never empty.
+
+| Site | Answers | MCP call | Notes |
+|---|---|---|---|
+| cadenza-cd.com | Japanese-agent catalogue numbers (HEL-…, ORFEOR-…) + full tracklists for Helicon/Orfeo/IPO | tinyfish `fetch_content` / plain fetch | warns Orfeo titles re-pressed as CD-R since 2021 |
+| hmv.co.jp | Japanese release dates, prices, distributors (King International) | Tavily `extract` | Shift-JIS mojibake but readable; article pages clean, product pages need it (Exa CRAWL_EMPTY_CONTENT) |
+| diskunion.net | used inventory, artist pages | tinyfish `fetch_content` at 60 s | 30 s timeout |
+| musicnews.lflc.jp | Record Geijutsu poll archive (negative witness: 名盤 rankings) | tinyfish `fetch_content` at 60 s | 30 s timeout |
+| hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp, den-gyu.biz | used-market witnesses with press/country/catalogue detail | cheapest fetch (tinyfish or plain) | static pages |
+| auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp | marketplace witnesses (JP pressing existence) | tinyfish `fetch_content` | listing pages return chrome; counts live in the meta description |
+| ml.naxos.jp | Japanese Naxos library album index | unreachable 2026-12-05 (403 ×3 routes) | render route untested |
+| lddb.com | LaserDisc Database | unreachable 2026-12-05 (Anubis ×2, robots, Tavily error) | Firecrawl untested; snippet searches gave a measured LD zero |
+| tower.jp | retailer | unreachable 2026-12-05 (503 ×2) | — |
+| billboard-japan.com | artist pages | zenrows `scrape` | tinyfish returns an empty shell |
+| kingrecords.co.jp, columbia.co.jp, Opus Kura, Exton/Fontec/Cryston/ALM | Japanese labels | Tavily `search` with `include_domains` | measured zero: no Mehta Schubert D. 944 on any of them |
+
+Katakana kit: ズービン・メータ; シューベルト交響曲第9番「ザ・グレート」 / 大交響曲 ハ長調 D944; numbering trap: 第7番 and 第8番 also denote D. 944; イスラエル・フィル = IPO; ウィーン・フィル = VPO; デッカ = Decca; ロンドン = London.
