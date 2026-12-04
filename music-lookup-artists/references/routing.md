@@ -35,10 +35,10 @@ A need not in the matrix: use the release-identification order and propose the n
 MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The built-ins are the fallback when an MCP is not connected or its route failed.
 
 - Discovery: Exa or Tavily search for `"<work> <performer> <label> <catalogue>"`, with the streaming and label domains in `exclusions.md` excluded. Scope to the rank-1 site with the tool's include-domains filter: a long unrestricted phrase returns MapQuest and LinkedIn noise. A MusicWeb hit's search snippet often already holds the `rec.` line; a Presto snippet often holds the `Recorded:` line. Read snippets before fetching.
-- Static pages: Tavily extract first; built-in fetch as fallback. Exceptions — Discogs release pages: Firecrawl first (Tavily extract measured dead, `failures.md`); old table-layout pages (MusicWeb): Tavily extract returns only the site's navigation menus and sidebars there, so use the built-in fetch in text mode or Firecrawl scrape.
-- JS-rendered pages (orfeomusic.de and other label shops): Firecrawl scrape renders them; retry once before calling the page empty — a cold scrape returns a shell.
+- Static pages: cheapest fetch first (tinyfish `fetch_content` free, or plain fetch), then Tavily extract, then zenrows scrape; **Firecrawl is the last resort**. Exceptions — Discogs release pages: zenrows first (plain fetch + Tavily extract measured dead, `failures.md`); old table-layout pages (MusicWeb): Tavily extract returns only the site's navigation menus and sidebars there, so use the cheapest fetch in text mode or zenrows.
+- JS-rendered pages (orfeomusic.de and other label shops): zenrows scrape first; Firecrawl renders as the last resort; retry once before calling the page empty — a cold scrape returns a shell.
 - Bot-blocked (401/403/429/503, a challenge page, an empty body): walk the fetch ladder in `mcp-playbook.md` and stop at the first fetch that holds the content.
-- MusicBrainz: direct API fetch, paced at 1 request/s, retrying 503 with growing delay; a busy reply is never read as a result. When the API stays blocked, read the human release page (`musicbrainz.org/release/<mbid>`) through Firecrawl or Tavily extract instead. Endpoints and traps: `sites.md`.
+- MusicBrainz: direct API fetch, paced at 1 request/s, retrying 503 with growing delay; a busy reply is never read as a result. When the API stays blocked, read the human release page (`musicbrainz.org/release/<mbid>`) through Tavily extract or zenrows, Firecrawl last. Endpoints and traps: `sites.md`.
 
 ## Open radius (owner ruling 2026-12-05)
 

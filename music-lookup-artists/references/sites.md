@@ -30,11 +30,11 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
 
 - Find the release: Exa or Tavily search scoped to `discogs.com` (`<artist> <title> <label> <catalogue>`), or a barcode/catno query. Read the returned titles before calling a hit or a miss: search never reports "no results" — an unmatched query returns fuzzy rows (a Végh box query returned Händel and DJ Smallcock).
 - Read the release `https://www.discogs.com/release/<id>` — ladder, stop at the first rung that holds the content:
- 1. **Firecrawl scrape** when connected and credited: full tracklist + credits.
- 2. **zenrows `scrape`**: full tracklist + Notes with per-concert dates (proven on five RCO Live boxes, one call each). Parse the returned markdown as the raw string, not a JSON dump (escaping breaks regexes over it). zenrows `extract` is domain-gated ("domain_not_prepared") — not a Discogs route.
- 3. **Tavily extract, `advanced`**: metadata only — title, artists, label/catno, release date; no tracklist. Enough for identification, not for contents.
- 4. **Exa content search** on the release id or exact title: snippet-level.
- 5. Plain/built-in fetch: "Failed to fetch url" — last resort.
+ 1. **zenrows `scrape`**: full tracklist + Notes with per-concert dates (proven on five RCO Live boxes, one call each). Parse the returned markdown as the raw string, not a JSON dump (escaping breaks regexes over it). zenrows `extract` is domain-gated ("domain_not_prepared") — not a Discogs route.
+ 2. **Tavily extract, `advanced`**: metadata only — title, artists, label/catno, release date; no tracklist. Enough for identification, not for contents.
+ 3. **Exa content search** on the release id or exact title: snippet-level.
+ 4. **Firecrawl scrape — last resort**: full tracklist + credits; retry once on a cold shell.
+ Plain/built-in fetch is measured dead ("Failed to fetch url"), as is Tavily basic extract.
 - Page anatomy: title and main artists; tracklist with per-track credits; a Credits section listing every credited name with free-text roles; label, catalogue, barcode, country, release date; `og:image` cover.
 - Credits are free-text roles ("Conductor", "Composed By", "Piano", "Orchestra"). Main artists carry no role, so ensembles are detected by name. Classification rules: `extract.md`.
 - Discogs under-credits box sets: the Bernstein Live box lists 12 of 19 soloists. Use it as the tracklist spine and the per-disc split, not as complete credits.
@@ -51,9 +51,9 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
  - Previn: Warner HMV/Teldec 20817913; RCA/Columbia 13658873
 - OPS rejects Discogs image URLs server-side. Rehost them.
 
-## AllMusic (via Firecrawl)
+## AllMusic
 
-- AllMusic has no API and blocks plain fetchers (403). Render the album page through Firecrawl.
+- AllMusic has no API and blocks plain fetchers (403). Ladder: Tavily extract, then zenrows `scrape`; Firecrawl render is the last resort.
 - The Credits tab HTML is in the page: each row is an artist anchor plus a credit-role span. Multi-role credits are comma-stacked ("Interviewee, Piano"), so judge every part.
 - AllMusic never lists composers, so fill Composers from the tracklist or another source. "Director" (conductor) rows are dropped, so a conductor who plays (Bernstein at the piano) lands in Soloists correctly.
 

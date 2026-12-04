@@ -2,7 +2,7 @@
 
 Remedial guide. These three replace every credentialed client and are the **first-choice routes** — built-in web search/fetch are fallbacks only. Discogs and AllMusic are read as public pages through them, and MusicBrainz stays a direct open-API fetch. Tool names vary slightly by host (`search` / `web_search_exa`, `tavily_search` / `tavily_extract`, `firecrawl_scrape` / `firecrawl_search`); match by shape, not by exact name. Use whichever are connected.
 
-**Cheapest fetch first (owner ruling 2026-12-05):** a page whose URL is known starts with the cheapest fetch — `tinyfish fetch_content` (free) or a plain fetch — and escalates only on failure: Tavily extract, then Firecrawl scrape, then zenrows, appending each failed cheap route to the ledger. Measured dead routes in `failures.md` keep their shortcuts (Discogs page → Firecrawl first; AllMusic plain fetch 403 → Firecrawl; MusicWeb table layout → never Tavily extract).
+**Cheapest fetch first, Firecrawl last (owner rulings 2026-12-05):** a page whose URL is known starts with the cheapest fetch — `tinyfish fetch_content` (free) or a plain fetch — and escalates only on failure: Tavily extract, then zenrows scrape. **Firecrawl scrape is the point of last resort**, tried only after every cheaper route has failed, appending each failed cheap route to the ledger. Measured dead routes in `failures.md` keep their skip-lists (Discogs page: plain fetch + Tavily extract dead → zenrows first; AllMusic plain fetch 403 → Tavily extract, then zenrows, then Firecrawl; MusicWeb table layout → never Tavily extract).
 
 ## What each one is for
 
@@ -35,9 +35,9 @@ Remedial guide. These three replace every credentialed client and are the **firs
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | MusicBrainz data | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
 | No URL yet | Exa or Tavily search, scoped to the rank-1 site — before any built-in search |
-| Know the URL, static page | Cheapest fetch first (tinyfish fetch_content free, or plain fetch); then Tavily extract, then Firecrawl scrape on failure |
-| Discogs release page | Firecrawl scrape first (Tavily extract measured dead) |
-| Know the URL, JS-only or challenged | Firecrawl scrape (retry once on a shell) |
+| Know the URL, static page | Cheapest fetch first (tinyfish fetch_content free, or plain fetch); then Tavily extract, then zenrows; Firecrawl last |
+| Discogs release page | zenrows scrape first (proven; plain fetch + Tavily extract measured dead); Firecrawl last |
+| Know the URL, JS-only or challenged | zenrows scrape, then Firecrawl scrape last (retry once on a shell) |
 | Old table-layout page (MusicWeb) | Built-in fetch text mode or Firecrawl — never Tavily extract |
 | MCP not connected / route failed | Built-in web search/fetch as fallback; append the failure to the ledger |
 | Every route blocked | Next rank; append to the ledger; never retry a failed route |
