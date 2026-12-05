@@ -10,8 +10,10 @@ Usage:
 The spec is one album object or a list of them (a batch). Album keys:
   title, label, catno, year, discs            required
   artists   [{"name": "...", "role": "conductor|composer|main|guest|..."}]
-  tags      ["classical", "Jonathan Nott", "austro-german romantic"] (any spelling;
-            normalized to classical, jonathan.nott, austro.german.romantic)
+  tags      ["classical"] — the default and normally the whole string. Never
+            artist or composer names as tags (people go in artists rows), and
+            never "live" (RED rewrites it to delete.this.tag, OPS drops it).
+            Any spelling is normalized to lowercase dot-joined tags.
   image     HTTPS cover URL; image_ops overrides it for OPS (Discogs is refused there)
   release   album | anthology | live            default album
   bounty_mb / bounty_gb                         default: disc-count tier
@@ -121,8 +123,8 @@ def check(album):
     text, tags = tag_string(album.get("tags") or [])
     if len(text) > TAG_MAX:
         errs.append(f"tags {len(text)} chars > {TAG_MAX}: {text}")
-    if len(tags) < 2:
-        errs.append("need at least one tag beyond classical")
+    if len(tags) < 1:
+        errs.append("no tags (classical at minimum)")
     return errs
 
 

@@ -45,11 +45,14 @@ Any other tracker: say these notes do not cover it.
   legitimate next steps. A JS-rendered label page that returns an empty shell is not
   "no catalogue" — render it through the browser or a scraping MCP and read it again.
   Only stop and ask the owner when every route is exhausted, and say which ones failed.
-- **Tags:** `classical` plus fitting tags, ≤ 200 chars, dots inside multi-word tags,
-  **commas between tags** — Gazelle splits only on commas, so `;` or space joins post
-  one merged tag (`jonathannottexton…`, 50 requests on 2026-11-24). `build_payload.py`
-  normalizes and joins them; never type the string by hand. Both sites accepted free
-  tags (`jonathan.nott`, `exton`) on 2026-11-24.
+- **Tags:** `classical` alone (owner ruling 2026-12-05). Never artist or composer
+  names as tags — people belong in the artist rows. Never `live` as a tag: RED
+  rewrites it to `delete.this.tag` and OPS silently drops it. ≤ 200 chars, dots
+  inside multi-word tags, **commas between tags** — Gazelle splits only on commas,
+  so `;` or space joins post one merged tag (`jonathannottexton…`, 50 requests on
+  2026-11-24). `build_payload.py` normalizes and joins them; never type the string
+  by hand. (Supersedes the 2026-11-24 note that free artist tags were accepted —
+  accepted is not wanted.)
 - **Image:** HTTPS, verified 200 + image content-type. OPS rejects Discogs URLs
   ("Please rehost images from discogs.com elsewhere") — rehost to catbox.moe
   (`curl.exe -F "reqtype=fileupload" -F "fileToUpload=@cover.jpg"
