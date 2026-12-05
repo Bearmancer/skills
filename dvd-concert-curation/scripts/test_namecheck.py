@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+from curate import plain
 from namecheck import census, main
 
 DEFAULTS = ["A1_t00", "B2_t01", "A10_t05", "title_t05", "title 07", "title12", "MAHLER5_t01", "Extras_t3"]
@@ -65,6 +66,47 @@ with tempfile.TemporaryDirectory() as tmp:
     (root / "Loose").mkdir()
     got = {p.name for p, why in census([root], lambda p: (p.stem, p.stem), lambda _: []) if why == "folder name lacks recording years"}
     expect("folders without years found, others and untagged folders kept", got == set(names[4:]))
+
+def verdict(stem, title):
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / f"{stem}.mkv").touch()
+        return [why for _, why in census([Path(tmp)], lambda p: (title, title), lambda _: [])]
+
+
+DIFFERS, CARRIES = ["title differs from filename"], ["filename carries a key or nickname"]
+MAHLER = "Mahler's Symphony No. 2 - X (2010)"
+for label, title, stem in [
+    ("key removed from title", "Mahler's Symphony No. 2 in C minor - X (2010)", MAHLER),
+    ("hyphen flat key removed", "Mahler's Symphony No. 2 in E-flat major - X (2010)", MAHLER),
+    ("hyphen sharp key removed", "Mahler's Symphony No. 2 in C-sharp minor - X (2010)", MAHLER),
+    ("straight quoted nickname removed", "Beethoven's Symphony No. 9 'Choral' - X (2010)", "Beethoven's Symphony No. 9 - X (2010)"),
+    ("curly quoted nickname removed", "Dvorak's Symphony No. 9 “From the New World” - X (2010)", "Dvorak's Symphony No. 9 - X (2010)"),
+    ("listed nickname removed from title", "Beethoven's Symphony No. 6, Op. 68 (Pastoral) - X (1995)", "Beethoven's Symphony No. 6, Op. 68 - X (1995)"),
+    ("version note in both is kept", "Bruckner's Symphony No. 8 (Dresden version) - X (1945)", "Bruckner's Symphony No. 8 (Dresden version) - X (1945)"),
+    ("orchestration note in both is kept", "Mussorgsky's Pictures (orch. Ravel) - X (1945)", "Mussorgsky's Pictures (orch. Ravel) - X (1945)"),
+    ("alternate-language title in both is kept", "Stravinsky's The Rite of Spring (Le Sacre du printemps) - X (1966)", "Stravinsky's The Rite of Spring (Le Sacre du printemps) - X (1966)"),
+]:
+    expect(label, verdict(stem, title) == [])
+for label, title, stem, want in [
+    ("stem carrying a key is flagged", MAHLER, "Mahler's Symphony No. 2 in C minor - X (2010)", CARRIES),
+    ("stem carrying a quoted nickname is flagged", MAHLER, "Mahler's Symphony No. 2 'Resurrection' - X (2010)", CARRIES),
+    ("stem carrying a listed nickname is flagged", "Beethoven's Symphony No. 6 - X (1995)", "Beethoven's Symphony No. 6 (Pastoral) - X (1995)", CARRIES),
+    ("other composer with a key still differs", "Brahms's Symphony No. 2 in D major - X (2010)", MAHLER, DIFFERS),
+    ("version note missing from title differs", "Bruckner's Symphony No. 8 - X (1945)", "Bruckner's Symphony No. 8 (Dresden version) - X (1945)", DIFFERS),
+    ("orchestration note missing from title differs", "Mussorgsky's Pictures - X (1945)", "Mussorgsky's Pictures (orch. Ravel) - X (1945)", DIFFERS),
+    ("alternate-language title missing from title differs", "Stravinsky's The Rite of Spring - X (1966)", "Stravinsky's The Rite of Spring (Le Sacre du printemps) - X (1966)", DIFFERS),
+    ("unlisted parenthetical in title only differs", "Rossini's Overtures (Overture) - X (1976)", "Rossini's Overtures - X (1976)", DIFFERS),
+]:
+    expect(label, verdict(stem, title) == want)
+
+for label, text in [
+    ("apostrophe after a letter is not a quote", "Mahler's Symphony No. 2"),
+    ("trailing possessive apostrophe is not a quote", "Strauss' Don Juan"),
+    ("key without a mode word is kept", "Symphony in C"),
+    ("closing quote followed by a letter is not a span", "Beethoven's Symphony No. 9 “Choral”s"),
+]:
+    expect(f"plain: {label}", plain(text) == text)
+expect("plain: None stays None", plain(None) is None)
 
 print("FAIL: " + "; ".join(fails) if fails else "PASS")
 sys.exit(bool(fails))

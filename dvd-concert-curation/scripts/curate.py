@@ -42,6 +42,10 @@ STANDALONE_KINDS = {"talk", "interview"}
 DROPPED_KINDS = {"trailer"}
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 OPUS_RX = re.compile(r"\s*,?\s*\b(?:Op\.|K\.|KV|D\.|BWV|Hob\.|WoO|TrV|AV|Anh\.|WAB)\s*\d+(?:\s*(?:No\.|Nr\.)\s*\d+)?")
+KEY_RX = re.compile(r" in [A-G](?:-flat|-sharp|♭|♯)? (?:major|minor)\b")
+QUOTED_RX = re.compile(r" (?:'[^']+'|\"[^\"]+\"|“[^”]+”|‘[^’]+’)(?![^\W\d_])")
+NICKNAMES = ("Pastoral",)
+NICKNAME_RX = re.compile(r" \((?:" + "|".join(map(re.escape, NICKNAMES)) + r")\)")
 
 
 def run(args, check=False):
@@ -100,6 +104,10 @@ def norm(text):
 
 def clean(value):
     return str(value or "").strip()
+
+
+def plain(title):
+    return None if title is None else NICKNAME_RX.sub("", QUOTED_RX.sub("", KEY_RX.sub("", title)))
 
 
 def cache_file(kind, path):

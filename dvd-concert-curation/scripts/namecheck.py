@@ -1,5 +1,6 @@
-"""List MKVs that keep a MakeMKV default name, whose titles differ from the filename, or
-that repeat what two or more sibling files already hold (a whole-disc file under any name),
+"""List MKVs that keep a MakeMKV default name, carry a modal key or nickname in the filename,
+whose titles differ from the filename once a key, quoted nickname or listed nickname is removed from
+the title, or that repeat what two or more sibling files already hold (a whole-disc file under any name),
 and VIDEO_TS folders left behind.
 
 uv run scripts/namecheck.py <folder> [<folder> ...]
@@ -12,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-from curate import global_title, probe_header, run, title_atoms
+from curate import KEY_RX, NICKNAME_RX, QUOTED_RX, global_title, plain, probe_header, run, title_atoms
 
 DEFAULT_RX = re.compile(r"(?i)^(?:title[ _]?t?\d+|.+_t\d{1,3})$")
 DATE = r"\d{4}(?:-\d{2}(?:-\d{2})?)?"
@@ -27,8 +28,10 @@ def titles(path):
 def reason(path, read):
     if DEFAULT_RX.match(path.stem):
         return "default name"
+    if KEY_RX.search(path.stem) or QUOTED_RX.search(path.stem) or NICKNAME_RX.search(path.stem):
+        return "filename carries a key or nickname"
     try:
-        return None if read(path) == (path.stem, path.stem) else "title differs from filename"
+        return None if tuple(plain(t) for t in read(path)) == (path.stem, path.stem) else "title differs from filename"
     except Exception as e:
         return f"unreadable: {e}"
 
