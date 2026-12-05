@@ -21,6 +21,6 @@ jobs:
               with:
                   python-version: "3.13"
             - name: Install dependencies
-              run: uv pip install --system pyyaml jsonschema
+              run: uv pip install pyyaml jsonschema
             - name: Run the full selfcheck
               run: uv run research-rigorously/rr.py selfcheck
