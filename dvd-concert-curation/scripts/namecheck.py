@@ -13,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-from curate import KEY_RX, NICKNAME_RX, QUOTED_RX, global_title, plain, probe_header, run, title_atoms
+from curate import KEY_RX, NICKNAME_RX, QUOTED_RX, global_title, plain, probe_header, run, run_out, title_atoms
 
 DEFAULT_RX = re.compile(r"(?i)^(?:title[ _]?t?\d+|.+_t\d{1,3})$")
 DATE = r"\d{4}(?:-\d{2}(?:-\d{2})?)?"
@@ -60,11 +60,15 @@ def repeats(folder, slack=2.0):
     return whole
 
 
+def fd(root, *args):
+    return sorted(Path(l) for l in run_out(["fd", "-u", "-a", "-i", *args, root])[1].splitlines() if l)
+
+
 def census(roots, read=titles, lengths=chapter_lengths):
     folders = {}
-    for p in (p for root in roots for p in sorted(root.rglob("*")) if p.suffix.lower() == ".mkv" and p.is_file()):
+    for p in (p for root in roots for p in fd(root, ".", "-t", "f", "-e", "mkv")):
         folders.setdefault(p.parent, []).append(p)
-    found = [(p, "disc structure left") for root in roots for p in (root, *root.rglob("*")) if p.name.upper() == "VIDEO_TS" and p.is_dir()]
+    found = [(p, "disc structure left") for root in roots for p in (root, *fd(root, "^video_ts$", "-t", "d")) if p.name.upper() == "VIDEO_TS" and p.is_dir()]
     found += [(d, "folder name lacks recording years") for root in roots for d in sorted(root.iterdir())
               if d.is_dir() and (d / "tags.json").is_file() and not YEARS_RX.match(d.name)]
     for files in folders.values():
