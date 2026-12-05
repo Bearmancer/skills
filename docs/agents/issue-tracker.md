@@ -5,8 +5,8 @@ Issues and specs for this repo live in Fibery, space `Dev`. This repo is the ini
 ## Model
 
 - **Initiative** (`Dev/Initiative`) = this repo. Field `Dev/GitHub URL` holds the repo URL.
-- **Project** (`Dev/Project`) = one goal, closed by one pull request. Link it to the initiative through `Dev/Initiatives`; put the closing PR URL in `Dev/PR`.
-- **Issue** (`Dev/Issue`) = one tickbox-sized task inside a project. Set `Dev/Project` and `Dev/Initiative`.
+- **Project** (`Dev/Project`) = a persistent topic, never one per issue. Link it to the initiative through `Dev/Initiatives`; put the PR URL in `Dev/PR`.
+- **Issue** (`Dev/Issue`) = one task inside a project; its sub-issues are the per-item steps. Set `Dev/Project` and `Dev/Initiative`.
 
 ## Conventions
 
@@ -20,7 +20,7 @@ Issues and specs for this repo live in Fibery, space `Dev`. This repo is the ini
 
 ## Closing work
 
-Close a project with its pull request, never issue by issue. Open one PR per project, set `Dev/PR` to its URL, and when it merges mark every issue of the project `Done`. Do not close issues from individual commits.
+A project is a persistent topic and stays open; close issues, not the project. Set `Dev/PR` to the PR URL, and when it merges mark the issues it resolves `Done`. Do not close issues from individual commits.
 
 ## Pull requests as a triage surface
 
