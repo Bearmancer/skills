@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-from curate import run_out
+from curate import plain, run_out
 
 MEDIA = (".mkv", ".mp4", ".m4v", ".m2ts", ".ts")
 NON = {"talk", "documentary", "interview", "rehearsal"}
@@ -66,7 +66,7 @@ def media(root):
 
 
 def toks(stem):
-    return {t for t in re.split(r"[^0-9a-zà-ÿ]+", stem.lower()) if len(t) > 1}
+    return {t for t in re.split(r"[^0-9a-zà-ÿ]+", plain(stem).lower()) if len(t) > 1}
 
 
 def audit(library, spoken, probe=probe):

@@ -93,7 +93,23 @@ expect("list shape", titles_of([{"title": "title 01.mkv", "kind": "music"}]) == 
 expect("majority talk", nonmusic({"chapters": [{"kind": "music", "seconds": 10}, {"kind": "talk", "seconds": 900}]}))
 expect("folded intro stays music", not nonmusic({"chapters": [{"kind": "music", "seconds": 2000}, {"kind": "intro", "seconds": 90}, {"kind": "applause", "seconds": 180}]}))
 expect("programme fallback", nonmusic({"chapters": [], "programme": "Documentary Confidence and Humility, 45:36"}))
+expect("tokens ignore key and nickname", toks("Mahler's Symphony No. 1 in D major - X (1977)") == toks("Mahler's Symphony No. 1 - X (1977)"))
 expect("tokens keep accents", toks("Järvi's No. 1 (2010)") == {"järvi", "no", "2010"})
+
+with tempfile.TemporaryDirectory() as tmp:
+    lib, spo = Path(tmp) / "Concerts", Path(tmp) / "Spoken Word"
+    spo.mkdir(parents=True)
+    k = tags(lib, "Classical/Keyed", {"disc": "Keyed", "titles": [
+        {"title_file": "Mahler's Symphony No. 1 in D major - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]},
+        {"title_file": "Dvorak's Symphony No. 9 in E minor “From the New World” - Kubelik (1972).mkv", "chapters": [{"kind": "music", "seconds": 2400}]},
+        {"title_file": "Bruckner's Symphony No. 9 in D minor - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
+    (k / "Mahler's Symphony No. 1 - Tennstedt (1977).mkv").touch()
+    (k / "Dvorak's Symphony No. 9 - Kubelik (1972).mkv").touch()
+    *_, renamed, missing = audit(lib, spo, probe=probe)
+    reported = [n for _, n, _ in renamed + missing]
+    expect("keyed title_file matches its key-less file", not any("Mahler's Symphony No. 1" in n for n in reported))
+    expect("quoted nickname title_file matches its plain file", not any("Dvorak" in n for n in reported))
+    expect("another work with a key is still reported", reported == ["Bruckner's Symphony No. 9 in D minor - Tennstedt (1977).mkv"])
 
 with tempfile.TemporaryDirectory() as tmp:
     expect("exit 2 on missing root", main([str(Path(tmp) / "nope"), str(Path(tmp) / "also")]) == 2)
