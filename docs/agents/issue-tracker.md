@@ -10,12 +10,11 @@ Issues and specs for this repo live in Fibery, space `Dev`. This repo is the ini
 
 ## Conventions
 
-- **Create an issue**: `create_entities` on `Dev/Issue` with `Dev/Name`, `Dev/Project`, `Dev/Labels`, optional `Dev/Description` (markdown) and `Dev/Priority`.
+- **Create an issue**: `create_entities` on `Dev/Issue` with `Dev/Name`, `Dev/Project`, `Dev/Kind`, `Dev/Labels`, optional `Dev/Description` (markdown) and `Dev/Priority`.
 - **Read an issue**: `query` `Dev/Issue` with `q/where` on `fibery/public-id` (compare as a string), or `fetch` by id.
 - **List issues**: `query` `Dev/Issue` with `q/where` on `["Dev/Project","Dev/Name"]` = the project name, plus label or state filters.
 - **Sub-issue**: set `Dev/Parent Issue`. **Blocking**: `Dev/Blocked By`.
-- **Comment**: edit the issue's `Dev/Description` with the document tools (`find_document_blocks`, `replace_document_blocks`). Unverified: whether the `Dev` space has comments off; check before relying on comments.
-- **Apply / remove labels**: `update_entities` with `"Dev/Labels": {"add": [...], "remove": [...]}`.
+- **Comment**: edit the issue's `Dev/Description` with the document tools (`find_document_blocks`, `replace_document_blocks`).- **Apply / remove labels**: `update_entities` with `"Dev/Labels": {"add": [...], "remove": [...]}`.
 - **State**: the `State` field; its values are listed in `fibery-mcp.md` § Writing.
 
 ## Closing work

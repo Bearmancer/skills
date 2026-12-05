@@ -8,7 +8,7 @@ Issues and specs are Fibery issues in space `Dev` (initiative `Skills`); a proje
 
 ### Triage labels
 
-Four labels in use; `wontfix` is not used. The mapping is in `docs/agents/triage-labels.md`.
+Skill roles map to `Dev/Labels` values; `wontfix` is not used. The mapping is in `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
