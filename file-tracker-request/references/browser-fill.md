@@ -62,6 +62,11 @@ for (let i = 0; i < 80; i++) {
    hidden `<pre id="__payload">`. `fill_request.js` reads that node.
 3. Never use synchronous XHR or a non-yielding loop on OPS: adding 100+ rows froze
    the tab past the 30 s eval limit ("tab is not responding" → reload it).
+4. `serve_payload.py` reads the bundle bytes at start only: after any payload
+   rebuild, kill every listener on the port (`netstat -ano | rg :<port>`, then
+   `taskkill //PID`) and restart it, and re-assert the served bytes before
+   trusting `verify_request.js` — a stale server reads as a false `ok:false`
+   (2026-12-05: old tag list verified against rebuilt payloads).
 
 ## One-call stage (tested live on both sites, 58-artist box)
 
