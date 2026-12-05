@@ -8,7 +8,7 @@ Issues and specs are Fibery issues in space `Dev` (initiative `Skills`); a proje
 
 ### Triage labels
 
-Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Four labels in use; `wontfix` is not used. The mapping is in `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
