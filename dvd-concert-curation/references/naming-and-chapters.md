@@ -29,8 +29,11 @@ Surname's Work - Performers (Year).mkv
 - Year is the performance year from tags.json, never the release year. When genuinely
   unknown, leave the year out and flag it (`missingYear`) rather than guess.
 - Accented names stay accented end-to-end (diacritics survive tags, filename and MKV
-  title). The MKV segment title and the
-  global TITLE tag must equal the filename minus extension, byte-for-byte.
+  title).
+- Filenames carry no key and no nickname: `Mahler's Symphony No. 2`, never `in C minor` or
+  `Resurrection`. Renaming a file to meet this is a plain rename: its MKV title and chapters
+  are not edited, so a renamed file's stored title may keep the key (owner 2026-12-05;
+  reverses the earlier rule that the segment title and TITLE tag equal the filename).
 
 ## Songs (pop/rock video)
 
@@ -68,8 +71,8 @@ Systematic assertions the manifest must pass (hard-fail on any residue):
 
 - no `<>:"/\|?*`, control characters, trailing dot/space, reserved device names
   (CON, PRN, AUX, NUL, COM1–9, LPT1–9) in any outputName, standalone name or mkvTitle;
-- name == mkvTitle + `.mkv` everywhere; names unique;
-- every full path ≤ 240 chars. When a name overflows, drop opus/catalogue detail first
+- name == mkvTitle + `.mkv` for every newly cut file (a later key/nickname rename may diverge, see above); names unique;
+- every full path ≤ 240 chars, everywhere (owner reaffirmed 2026-12-05; no raised budget). When a name overflows, drop opus/catalogue detail first
   (D3 shortening), record `nameShortened`, never truncate mid-word.
 
 ## Chapter naming

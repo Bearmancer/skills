@@ -28,8 +28,8 @@ metadata record beside every folder.
 - **Stop, don't repair.** The first failure in a folder stops it and keeps every source.
   Re-running resumes: passing outputs are re-verified, never overwritten.
 - **Name early.** Every MKV, staged rips and unidentified clips included, gets a
-  descriptive name as soon as it is ripped or sorted: filename == segment title == global
-  TITLE. Describe what is visible rather than guessing a work, performer or date.
+  descriptive name as soon as it is ripped or sorted: at naming and cut time filename == segment title == global
+  TITLE (a later plain rename leaves the stored title). Describe what is visible rather than guessing a work, performer or date.
 - **Census recursively.** Every count of discs or files recurses to `VIDEO_TS` folders
   and MKVs; a top-level listing is never evidence.
 - **Library only.** `<library>` is this machine's concert library (per-machine paths
@@ -99,6 +99,7 @@ metadata record beside every folder.
   names. A Done ticket whose closecheck exits 1 is reopened, never trusted.
 - **One writer per folder**, held by the folder lock.
 - **Folder name is `<recording years> - <DVD title>`**: the years of recording (`1967 to 1970`, `1983-09 to 1984`), then the printed DVD title, so every disc folder sorts by when it was recorded.
+- **Flat unless several DVDs.** A single DVD's works sit directly in its folder. Only a set of several DVD images gets one subfolder per disc, and the years go on the top-level folder only (owner 2026-12-05).
 - **Watch every run to its end.** Starting a background or scheduled run does not finish
   a step. Read its final result and check the files on disk before reporting.
 - **Two classes only: music and spoken.** An intro or outro folds into its work as a
