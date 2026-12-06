@@ -67,7 +67,7 @@ failed, and carry the failure ledger into every search-MCP delegation (`mcp-play
 Artist rows and the per-disc work list come from its tracker extract — schema and build
 rules in `music-lookup-artists/references/extract.md`:
 
-1. MusicBrainz search API (`sites.md` endpoints) → pick the release whose layout matches.
+1. `toolbox audio lookup --search "<lucene>"` or `--barcode` (`sites.md`) → pick the release whose layout matches; `--mbid` for its credits.
 2. Build `extract.json` from the release credits per `extract.md` (explicit conductor when soloists also conduct).
 3. No MB row → build the same JSON from the Discogs release page, scraped via Exa/Tavily/Firecrawl.
 
