@@ -1,0 +1,9 @@
+#!/bin/sh
+# Format all files with dprint, then re-stage only the files this commit already staged.
+set -e
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+dprint fmt
+printf "%s
+" "$staged" | while IFS= read -r f; do
+	[ -n "$f" ] && git add -- "$f"
+done

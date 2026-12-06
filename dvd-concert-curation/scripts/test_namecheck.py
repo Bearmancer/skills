@@ -67,6 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
     got = {p.name for p, why in census([root], lambda p: (p.stem, p.stem), lambda _: []) if why == "folder name lacks recording years"}
     expect("folders without years found, others and untagged folders kept", got == set(names[4:]))
 
+
 def verdict(stem, title):
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / f"{stem}.mkv").touch()

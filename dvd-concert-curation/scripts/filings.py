@@ -19,8 +19,10 @@ from curate import plain, run_out
 
 MEDIA = (".mkv", ".mp4", ".m4v", ".m2ts", ".ts")
 NON = {"talk", "documentary", "interview", "rehearsal"}
-SPOKEN_RX = re.compile(r"(?i)\b(interview|rehearsal|discussion|conversation|documentary|film|portrait|"
-                       r"talk|commentary|master ?class|behind the scenes|making of|dirigentenleven|mein traum)\b")
+SPOKEN_RX = re.compile(
+    r"(?i)\b(interview|rehearsal|discussion|conversation|documentary|film|portrait|"
+    r"talk|commentary|master ?class|behind the scenes|making of|dirigentenleven|mein traum)\b"
+)
 SOURCE_RX = re.compile(r"(?i)^(title[ _]\d+|[a-z]\d+_t\d+|.*_t\d{1,3}|vts_\d+_\d+)\.mkv$")
 SKIP = {"_rips", ".incomplete", "$RECYCLE.BIN", "Scans"}
 
@@ -55,8 +57,7 @@ def nonmusic(title):
     chapters = [c for c in title.get("chapters") or [] if isinstance(c, dict)]
     kinds = {str(c.get("kind") or "").lower() for c in chapters}
     if kinds:
-        secs = {k: sum(float(c.get("seconds") or c.get("duration_seconds") or 0) for c in chapters
-                       if str(c.get("kind") or "").lower() == k) for k in kinds}
+        secs = {k: sum(float(c.get("seconds") or c.get("duration_seconds") or 0) for c in chapters if str(c.get("kind") or "").lower() == k) for k in kinds}
         return max(secs, key=secs.get) in NON
     return bool(SPOKEN_RX.search(str(title.get("programme") or "")))
 
@@ -129,12 +130,7 @@ def main(argv):
         print(f"missing root: {library if not library.is_dir() else spoken}")
         return 2
     filed, dupes, unrecorded, renamed, missing = audit(library, spoken)
-    for label, items in (("non-music filed in library", [(a, b) for a, b in filed]),
-                         ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]),
-                         ("folder with media and no tags.json", [(p, "") for p in unrecorded]),
-                         ("tags.json title filed under another name (add a nonMusicRelocated flag)",
-                          [(p, f"{n} -> {hint}") for p, n, hint in renamed]),
-                         ("tags.json title with no file anywhere", [(p, n) for p, n, _ in missing])):
+    for label, items in (("non-music filed in library", [(a, b) for a, b in filed]), ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]), ("folder with media and no tags.json", [(p, "") for p in unrecorded]), ("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]), ("tags.json title with no file anywhere", [(p, n) for p, n, _ in missing])):
         print(f"\n{label}: {len(items)}")
         for a, b in items:
             print(f"  {a}" + (f"  {b}" if b else ""))

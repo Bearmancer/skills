@@ -1,6 +1,6 @@
 ---
 name: python-modernization
-description: 'Use when writing, reviewing, refactoring, running or explaining Python (.py, notebooks, pytest/unittest), on ModuleNotFoundError/ImportError, choosing uv commands, or touching pyproject.toml, uv.lock, .venv or type annotations. Shortest code, CPython 3.13 only.'
+description: "Use when writing, reviewing, refactoring, running or explaining Python (.py, notebooks, pytest/unittest), on ModuleNotFoundError/ImportError, choosing uv commands, or touching pyproject.toml, uv.lock, .venv or type annotations. Shortest code, CPython 3.13 only."
 ---
 
 # Python, shortest

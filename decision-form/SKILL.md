@@ -45,7 +45,13 @@ Every new round: agent reads live Fibery with the Fibery MCP (query `Dev/Project
 		}
 	],
 	"labels": [{ "group": "Type", "name": "Workstream" }],
-	"documents": [{ "title": "Failure reference", "url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Document/...", "project": null }]
+	"documents": [
+		{
+			"title": "Failure reference",
+			"url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Document/...",
+			"project": null
+		}
+	]
 }
 ```
 
