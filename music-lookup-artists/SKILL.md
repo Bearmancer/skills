@@ -36,7 +36,7 @@ Keep a running list of every source that failed this lookup, each with its route
    Build the JSON exactly per `references/extract.md`. Roles: 1 Main, 4 Composer, 5 Conductor. MusicBrainz first; when it has no row, Discogs. Check `dual_credit_review` and `conductor_review`, and cross-check composers against retailer contents. In OpenCode write `extract.json`; in chat, output the JSON block.
    _Done when:_ the JSON matches the schema and every review list is resolved.
 
-4. **Tag FLAC** (classical library) — **OpenCode only** (needs a shell and the local Toolbox exe). Follow `references/tagging.md`: fresh exe, dry run, backup, owner gate, apply, mutagen proof. In Claude Chat, stop at the lookup and hand the tag plan to the owner.
+4. **Tag FLAC** (classical library) — **OpenCode only** (needs a shell and the local Toolbox exe). Follow the `audio-tagging` skill and `references/tagging.md`: dry run, owner gate, apply, `audio verify`. In Claude Chat, stop at the lookup and hand the tag plan to the owner.
    _Done when:_ the tags on disk match the approved plan.
 
 5. **DVD tags.json research.** Follow `references/dvd-tags-json.md`. Merging and naming stay in `dvd-concert-curation`.
@@ -48,10 +48,9 @@ Keep a running list of every source that failed this lookup, each with its route
 - `references/mcp-inventory.md`: every connected web MCP with its capable tools and route tiers T0-T5; the tally-gate inventory — route rulings patch this file, not the ladder prose.
 - `references/exclusions.md`: the streaming ban, banned label sites, banned hosts.
 - `references/failures.md`: measured dead routes (the ledger seed) and the delegation briefing template.
-- `references/sites.md`: per-site facts, page patterns and traps; the MusicBrainz API endpoints; the bulk-query rule (`scripts/mb_sweep.py`).
+- `references/sites.md`: per-site facts, page patterns and traps; the `toolbox audio lookup` recipes; the bulk-query rule.
 - `references/mcp-playbook.md`: how to drive Exa, Tavily and Firecrawl; the decision ladder; the full delegation briefing.
 - `references/extract.md`: tracker-extract JSON schema, artist classification, work grouping, cast-sheet rules.
 - `references/tagging.md`: Toolbox FLAC workflow (OpenCode only), the field contract, box MBIDs.
 - `references/dvd-tags-json.md`: tags.json schema, join rule, research method.
-- `scripts/mb_sweep.py`: bulk MusicBrainz query — lucene in, paced, one CSV row per track with performers, session dates and venue.
-- `scripts/mb_work.py`: one work across every recording — recording-index lucene in, one CSV row per recording with performers, session dates, venue and carrying releases.
+- `scripts/mb_release.py`: release-level facts for a lucene query, one CSV row per recording.
