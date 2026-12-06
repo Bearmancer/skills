@@ -21,7 +21,7 @@ Every MusicBrainz lookup goes through `toolbox audio lookup` (the `audio-tagging
 - MB track-level composer credits contain real errors. Cross-check composers against a retailer contents listing before posting.
 - MB search through a plain web-fetch tool returns 503. Use `toolbox audio lookup`; when that stays blocked, read the human page `musicbrainz.org/release/<mbid>` through Firecrawl or Tavily extract.
 
-## Discogs (no token, ever)
+## Discogs (one token, box notes only)
 
 - Find the release: Exa or Tavily search scoped to `discogs.com` (`<artist> <title> <label> <catalogue>`), or a barcode/catno query. Read the returned titles before calling a hit or a miss: search never reports "no results" — an unmatched query returns fuzzy rows (a Végh box query returned Händel and DJ Smallcock).
 - **Bare catalogue number** (an ask that is only a number): one quoted-number Exa search (`"88985495052" box`) is the fast path — mirrors print the Discogs release id (musicbase.net `og:image` path `/i/r/<2-digit-splits>/<id>.jpg`, and the `i.discogs.com` image URL embed `R-<id>`), then one zenrows scrape of `release/<id>` returns the full tracklist and credits. A label prefix is not an identity: 88985 hits drag in other Sony boxes; read titles before believing. A `toolbox audio lookup --catno`/`--barcode` that prints no release is a measured "no MB row" — record it and move to Discogs, do not re-run variants.

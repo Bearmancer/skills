@@ -73,10 +73,7 @@ FAILED SO FAR (do not retry these routes):
 - discogs.com/release/21069511 via tavily extract: empty body (this run)
 - europadisc.co.uk: Cloudflare challenge, retry does not help (seed)
 - jpc.de: 451 (seed); gramophone.co.uk: Cloudflare (seed)
-BANNED: spotify.com, music.apple.com, music.amazon.*, tidal.com, deezer.com, qobuz.com,
-idagio.com, naxosmusiclibrary.com, soundcloud.com, pandora.com, youtube.com (facts);
-deccaclassics.com, deutschegrammophon.com, sonyclassical.com, warnerclassics.com,
-harmoniamundi.com, alpha-classics.com, outhere-music.com, eloquenceclassics.com
+BANNED: every domain in `exclusions.md` (streaming and label sites); this example bans warnerclassics.com.
 TRY NEXT:
 1. musicwebinternational.com — search "Mehta Warner box review", read rec. lines in snippets
 2. prestomusic.com — product page snippet, Recorded: / Recording Venue: lines
