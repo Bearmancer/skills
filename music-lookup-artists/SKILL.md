@@ -11,7 +11,7 @@ The decisive rule: **a lookup ends at the first source that answers it** (`refer
 
 ## Environment contract
 
-- **No user credentials, ever.** No Discogs token, no scraping API key, no local secret files, no shell assumed. MusicBrainz is an open API (fixed User-Agent `music-lookup-artists/1.0`, never a personal address). Discogs and AllMusic are read as public web pages through the search MCPs.
+- **One credential, for one call.** The only credential is the `DISCOGS_TOKEN` environment variable, read for `GET api.discogs.com/releases/<id>` to get a box's `notes` field (`references/tagging.md`). Send it in the Authorization header only; never write it to a file, log, URL, citation or briefing. No scraping API key, no local secret files, no shell assumed. MusicBrainz is an open API (fixed User-Agent `music-lookup-artists/1.0`, never a personal address). Discogs and AllMusic are read as public web pages through the search MCPs.
 - **Tools — MCPs first:** use the connected **Exa**, **Tavily** and **Firecrawl** MCPs before the environment's built-in web search and web fetch. The built-ins are the fallback only when an MCP is not connected or its route failed. How to drive each one, and the decision ladder between them: `references/mcp-playbook.md`.
 - **Host note:** In Claude Chat, Firecrawl is the hosted connector. No other environment difference matters.
 - **Every search excludes the streaming domains and the banned label sites** (`references/exclusions.md`). A result on a banned site is discarded unread.

@@ -33,14 +33,16 @@ Spec for tagging FLAC with `toolbox audio` (published exe on PATH). Every step i
 
 ## Steps
 
+Before step 1, **fresh exe**: compare `git -C C:\Users\Lance\Dev\Toolbox log -1 --format=%ci -- src` with the LastWriteTime of `artifacts\publish\src\App\release\toolbox.exe`. If the source is newer, run `dotnet publish C:\Users\Lance\Dev\Toolbox\src\App -c Release`. Check: the exe is newer than the last `src` commit.
+
 Each step ends in a check. A failed check stops the run.
 
 1. **Probe.** `toolbox audio probe <path>`. Check: exit 0, file count equals the FLAC count on disk (`fd -e flac . <path>`), no unparseable DISCNUMBER (report and stop). Missing DISCNUMBER is expected on first tagging.
 2. **Find the MBID.** `toolbox audio lookup --barcode|--catno|--search ...`, or `--mbid` to inspect one candidate. Check: one release whose disc and track layout matches the folder; with several editions, record which and why. A Discogs-only release uses `--discogs`. Never pass a release-group id.
 3. **Dry run.** `toolbox audio tag <path> --mbid <id> --dry-run --json > dry.json`. Check: exit 0 and `dry.json` is valid JSON.
-4. **Review.** Read the alarms and unpaired folders in `dry.json`. Check: both lists are empty. Otherwise report them to the owner and stop; never work around them.
+4. **Review.** Read the alarms and unpaired folders in `dry.json`. Check: both lists are empty. Otherwise report them to the owner and stop; never work around them. Also tally the changes by key, check LABEL values, check name fields for non-Latin residue (expect none), and confirm DATE changes (normally none). Explain any pairing error (duplicate track number, no matching row) before step 5.
 5. **Write.** Rerun step 3 without `--dry-run --json`. Check: exit 0 and a `Run ID:` line. The command refuses on alarms (nothing written) and exits 1 on unpaired folders (paired folders already written).
-6. **Verify.** `toolbox audio verify <path>`. Check: exit 0 and output is `[]`.
+6. **Verify.** `toolbox audio verify <path>`. Check: exit 0 and output is `[]`. Then delete the dry-run and write logs; ask keep-or-delete for anything ambiguous.
 7. **Roll back.** On a failed check or owner request: `toolbox audio tag --undo`. It pops one run per call. Then `toolbox audio probe <path>` and compare with step 1.
 
 Success: step 6 returns `[]`.
