@@ -409,7 +409,11 @@
 					hub(`${project.name}: ${counts(issues)}`),
 					[...grouped(issues, "initiative")].map(([initiative, rows]) =>
 						branch(
-							node(el("b", { textContent: initiative || "No initiative" }), chip(counts(rows)), bar(rows)),
+							node(
+								el("b", { textContent: initiative || "No initiative" }),
+								chip(counts(rows)),
+								bar(rows),
+							),
 							issueTree(rows),
 						)
 					),

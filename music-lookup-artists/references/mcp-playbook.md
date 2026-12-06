@@ -35,16 +35,16 @@ Remedial guide. These three replace every credentialed client and are the **firs
 
 Tier order and the full tool inventory live in `mcp-inventory.md` — route rulings patch that file; the rows below cite tiers.
 
-| Situation | Route |
-| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| MusicBrainz data | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page |
-| No URL yet | Exa or Tavily search, scoped to the rank-1 site — before any built-in search |
-| Know the URL, static page | Cheapest fetch first (tinyfish fetch_content free, or plain fetch); then Tavily extract, then zenrows; Firecrawl last |
-| Discogs release page | zenrows scrape first (proven; plain fetch + Tavily extract measured dead); Firecrawl last |
-| Know the URL, JS-only or challenged | zenrows scrape, then Firecrawl scrape last (retry once on a shell) |
-| Old table-layout page (MusicWeb) | Built-in fetch text mode or Firecrawl — never Tavily extract |
-| MCP not connected / route failed | Built-in web search/fetch as fallback; append the failure to the ledger |
-| Every route blocked | Next rank; append to the ledger; never retry a failed route |
+| Situation                           | Route                                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| MusicBrainz data                    | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page       |
+| No URL yet                          | Exa or Tavily search, scoped to the rank-1 site — before any built-in search                                          |
+| Know the URL, static page           | Cheapest fetch first (tinyfish fetch_content free, or plain fetch); then Tavily extract, then zenrows; Firecrawl last |
+| Discogs release page                | zenrows scrape first (proven; plain fetch + Tavily extract measured dead); Firecrawl last                             |
+| Know the URL, JS-only or challenged | zenrows scrape, then Firecrawl scrape last (retry once on a shell)                                                    |
+| Old table-layout page (MusicWeb)    | Built-in fetch text mode or Firecrawl — never Tavily extract                                                          |
+| MCP not connected / route failed    | Built-in web search/fetch as fallback; append the failure to the ledger                                               |
+| Every route blocked                 | Next rank; append to the ledger; never retry a failed route                                                           |
 
 ## The delegation briefing (mandatory on every call)
 

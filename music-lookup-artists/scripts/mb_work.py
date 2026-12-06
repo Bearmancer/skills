@@ -7,6 +7,7 @@ mb.set_rate_limit(1.0)
 
 BASE = "https://musicbrainz.org/ws/2"
 
+
 def raw(path, params):
     url = f"{BASE}/{path}?" + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
     for a in range(8):
@@ -19,6 +20,7 @@ def raw(path, params):
         except Exception:
             pass
     sys.exit(f"MusicBrainz stayed busy for {url}")
+
 
 query = sys.argv[1]
 if query.count("K.") == 1 and "K. " not in query:  # "K.425" tokenizes wrong — the spaced form is the one the index honors

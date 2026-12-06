@@ -8,13 +8,13 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
 
 **One work across every performer/ensemble:** `uv run <skill dir>/scripts/mb_work.py 'artist:"<performer>" AND "K. <n>"'` (Mozart) or `'artist:"<performer>" AND recording:"<title fragment>"'` — one CSV row per recording with every session date, venue and the releases carrying it. Recording-index shapes that work vs fail: `"K. 425"` with a space finds all four movements; `K.425` finds one; `work:"…"` loose-matches wrong works (a Cantata aria answered "Symphony No. 36"); `composer:` is not honored. The script normalizes the spaced form and the empty-result message lists the shapes. When the recording index returns nothing — titles often omit the work name (a Bruckner 9 session is titled by movement alone) — pass `work:"<work title>" AND artist:"<performer>"`: the script searches the work index, walks each matched work and its parts, browses recordings per work (`/recording?work=<mbid>&inc=artist-credits`, paged), filters by the artist credit, and prints one CSV row per recording with the same columns.
 
-| Need | Endpoint |
+| Need                                  | Endpoint                                                                                                                          |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Search releases | `/release?query=<lucene>&limit=25` |
-| Release, media, credits, labels | `/release/<mbid>?inc=recordings+artist-credits+labels` |
-| Recording dates and venues | `/release/<mbid>?inc=recordings+recording-level-rels+artist-rels+place-rels` |
+| Search releases                       | `/release?query=<lucene>&limit=25`                                                                                                |
+| Release, media, credits, labels       | `/release/<mbid>?inc=recordings+artist-credits+labels`                                                                            |
+| Recording dates and venues            | `/release/<mbid>?inc=recordings+recording-level-rels+artist-rels+place-rels`                                                      |
 | Huge boxes without embedded relations | `/recording?release=<mbid>&inc=artist-rels+place-rels&limit=100&offset=N` (browse; not position-ordered — join by recording MBID) |
-| Cover | `https://coverartarchive.org/release/<mbid>` (404 for many new releases) |
+| Cover                                 | `https://coverartarchive.org/release/<mbid>` (404 for many new releases)                                                          |
 
 - Lucene: `barcode:`, `catno:`, `release:` (title only, no wildcards), `artist:`. A disc titled `Symphony no. 5` is missed by `release:Mahler` — search `artist:"<conductor>" AND release:"<work title>"`. Quote handling varies by fetch tool; when a quoted query gets mangled, send the query string as a file or a request body, not through a shell.
 - JSON shape: `media[].tracks[]`; a track's `title` is omitted when it equals the recording title (106 of 152 tracks on the Végh box) — fall back to `recording.title`. Artist credits are arrays of `{name, artist, joinphrase}`; the credited name is `name` (it can differ from `artist.name`).
@@ -31,25 +31,27 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
 - Find the release: Exa or Tavily search scoped to `discogs.com` (`<artist> <title> <label> <catalogue>`), or a barcode/catno query. Read the returned titles before calling a hit or a miss: search never reports "no results" — an unmatched query returns fuzzy rows (a Végh box query returned Händel and DJ Smallcock).
 - **Bare catalogue number** (an ask that is only a number): one quoted-number Exa search (`"88985495052" box`) is the fast path — mirrors print the Discogs release id (musicbase.net `og:image` path `/i/r/<2-digit-splits>/<id>.jpg`, and the `i.discogs.com` image URL embed `R-<id>`), then one zenrows scrape of `release/<id>` returns the full tracklist and credits. A label prefix is not an identity: 88985 hits drag in other Sony boxes; read titles before believing. An `mb_release.py` run that prints only the CSV header for `catno:`/`barcode:` is a measured "no MB row" — record it and move to Discogs, do not re-run variants.
 - Read the release `https://www.discogs.com/release/<id>` — ladder, stop at the first rung that holds the content:
- 1. **zenrows `scrape`**: full tracklist + Notes with per-concert dates (proven on five RCO Live boxes, one call each). Parse the returned markdown as the raw string, not a JSON dump (escaping breaks regexes over it). zenrows `extract` is domain-gated ("domain_not_prepared") — not a Discogs route.
- 2. **Tavily extract, `advanced`**: metadata only — title, artists, label/catno, release date; no tracklist. Enough for identification, not for contents.
- 3. **Exa content search** on the release id or exact title: snippet-level.
- 4. **Firecrawl scrape — last resort**: full tracklist + credits; retry once on a cold shell.
- Plain/built-in fetch is measured dead ("Failed to fetch url"), as is Tavily basic extract.
+
+1. **zenrows `scrape`**: full tracklist + Notes with per-concert dates (proven on five RCO Live boxes, one call each). Parse the returned markdown as the raw string, not a JSON dump (escaping breaks regexes over it). zenrows `extract` is domain-gated ("domain_not_prepared") — not a Discogs route.
+2. **Tavily extract, `advanced`**: metadata only — title, artists, label/catno, release date; no tracklist. Enough for identification, not for contents.
+3. **Exa content search** on the release id or exact title: snippet-level.
+4. **Firecrawl scrape — last resort**: full tracklist + credits; retry once on a cold shell.
+   Plain/built-in fetch is measured dead ("Failed to fetch url"), as is Tavily basic extract.
+
 - Page anatomy: title and main artists; tracklist with per-track credits; a Credits section listing every credited name with free-text roles; label, catalogue, barcode, country, release date; `og:image` cover.
 - Credits are free-text roles ("Conductor", "Composed By", "Piano", "Orchestra"). Main artists carry no role, so ensembles are detected by name. Classification rules: `extract.md`.
 - Discogs under-credits box sets: the Bernstein Live box lists 12 of 19 soloists. Use it as the tracklist spine and the per-disc split, not as complete credits.
 - Brand-new boxes are often missing from Discogs search. Use Presto as the fallback for an absent row only.
 - Discogs has no recording dates beyond release notes / `Recorded At` credits.
 - Proven box releases (`discogs.com/release/<id>`):
- - Mehta: Complete Warner 21069511; NYP/IPO/VPO/BPO 14177922
- - Klemperer: Warner Remastered 27439110
- - Ormandy: RCA Minneapolis 24369059; Columbia Legacy 19270408; Columbia Stereo 1964-83 33440513 and 1958-63 29420596
- - Salonen: Complete Sony 13662886
- - van Beinum: Decca/Philips 27459036
- - Mitropoulos: RCA/Columbia 23211068
- - Bruno Walter: Columbia 15554753
- - Previn: Warner HMV/Teldec 20817913; RCA/Columbia 13658873
+- Mehta: Complete Warner 21069511; NYP/IPO/VPO/BPO 14177922
+- Klemperer: Warner Remastered 27439110
+- Ormandy: RCA Minneapolis 24369059; Columbia Legacy 19270408; Columbia Stereo 1964-83 33440513 and 1958-63 29420596
+- Salonen: Complete Sony 13662886
+- van Beinum: Decca/Philips 27459036
+- Mitropoulos: RCA/Columbia 23211068
+- Bruno Walter: Columbia 15554753
+- Previn: Warner HMV/Teldec 20817913; RCA/Columbia 13658873
 - OPS rejects Discogs image URLs server-side. Rehost them.
 
 ## AllMusic
@@ -86,31 +88,32 @@ Base `https://musicbrainz.org/ws/2`, `fmt=json`, User-Agent `music-lookup-artist
 
 Scavenged live for Mehta/Schubert D. 944. The MCP-call column is the proven route — every row carries one, never empty.
 
-| Site | Answers | MCP call | Notes |
-|---|---|---|---|
-| cadenza-cd.com | Japanese-agent catalogue numbers (HEL-…, ORFEOR-…) + full tracklists for Helicon/Orfeo/IPO | tinyfish `fetch_content` / plain fetch | warns Orfeo titles re-pressed as CD-R since 2021 |
-| hmv.co.jp | Japanese release dates, prices, distributors (King International) | Tavily `extract` | Shift-JIS mojibake but readable; article pages clean, product pages need it (Exa CRAWL_EMPTY_CONTENT) |
-| diskunion.net | used inventory, artist pages | tinyfish `fetch_content` at 60 s | 30 s timeout |
-| musicnews.lflc.jp | Record Geijutsu poll archive (negative witness: 名盤 rankings) | tinyfish `fetch_content` at 60 s | 30 s timeout |
-| hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp, den-gyu.biz | used-market witnesses with press/country/catalogue detail | cheapest fetch (tinyfish or plain) | static pages |
-| auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp | marketplace witnesses (JP pressing existence) | tinyfish `fetch_content` | listing pages return chrome; counts live in the meta description |
-| ml.naxos.jp | Japanese Naxos library album index | open 2026-12-05 (403 across fetch-class routes) | browser + Firecrawl untried (Fibery #394) |
-| lddb.com | LaserDisc Database | open 2026-12-05 (Anubis ×2, robots, Tavily error) | browse quick-search "Mehta Schubert" ran once (premature per ruling): page loads in a real browser, "No direct match found" (tokenized "Meh ta"); Advanced-Search conductor field + Firecrawl deferred (Fibery #394). Browse is absolute last — after Firecrawl, only when FC is blocked |
-| tower.jp | retailer | open 2026-12-05 (503 ×2) | browser + Firecrawl untried (Fibery #394) |
-| billboard-japan.com | artist pages | zenrows `scrape` | tinyfish returns an empty shell |
-| kingrecords.co.jp, columbia.co.jp, Opus Kura, Exton/Fontec/Cryston/ALM | Japanese labels | Tavily `search` with `include_domains` | measured zero: no Mehta Schubert D. 944 on any of them |
+| Site                                                                              | Answers                                                                                    | MCP call                                          | Notes                                                                                                                                                                                                                                                                                    |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| cadenza-cd.com                                                                    | Japanese-agent catalogue numbers (HEL-…, ORFEOR-…) + full tracklists for Helicon/Orfeo/IPO | tinyfish `fetch_content` / plain fetch            | warns Orfeo titles re-pressed as CD-R since 2021                                                                                                                                                                                                                                         |
+| hmv.co.jp                                                                         | Japanese release dates, prices, distributors (King International)                          | Tavily `extract`                                  | Shift-JIS mojibake but readable; article pages clean, product pages need it (Exa CRAWL_EMPTY_CONTENT)                                                                                                                                                                                    |
+| diskunion.net                                                                     | used inventory, artist pages                                                               | tinyfish `fetch_content` at 60 s                  | 30 s timeout                                                                                                                                                                                                                                                                             |
+| musicnews.lflc.jp                                                                 | Record Geijutsu poll archive (negative witness: 名盤 rankings)                             | tinyfish `fetch_content` at 60 s                  | 30 s timeout                                                                                                                                                                                                                                                                             |
+| hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp, den-gyu.biz | used-market witnesses with press/country/catalogue detail                                  | cheapest fetch (tinyfish or plain)                | static pages                                                                                                                                                                                                                                                                             |
+| auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp                | marketplace witnesses (JP pressing existence)                                              | tinyfish `fetch_content`                          | listing pages return chrome; counts live in the meta description                                                                                                                                                                                                                         |
+| ml.naxos.jp                                                                       | Japanese Naxos library album index                                                         | open 2026-12-05 (403 across fetch-class routes)   | browser + Firecrawl untried (Fibery #394)                                                                                                                                                                                                                                                |
+| lddb.com                                                                          | LaserDisc Database                                                                         | open 2026-12-05 (Anubis ×2, robots, Tavily error) | browse quick-search "Mehta Schubert" ran once (premature per ruling): page loads in a real browser, "No direct match found" (tokenized "Meh ta"); Advanced-Search conductor field + Firecrawl deferred (Fibery #394). Browse is absolute last — after Firecrawl, only when FC is blocked |
+| tower.jp                                                                          | retailer                                                                                   | open 2026-12-05 (503 ×2)                          | browser + Firecrawl untried (Fibery #394)                                                                                                                                                                                                                                                |
+| billboard-japan.com                                                               | artist pages                                                                               | zenrows `scrape`                                  | tinyfish returns an empty shell                                                                                                                                                                                                                                                          |
+| kingrecords.co.jp, columbia.co.jp, Opus Kura, Exton/Fontec/Cryston/ALM            | Japanese labels                                                                            | Tavily `search` with `include_domains`            | measured zero: no Mehta Schubert D. 944 on any of them                                                                                                                                                                                                                                   |
 
 Katakana kit: ズービン・メータ; シューベルト交響曲第9番「ザ・グレート」 / 大交響曲 ハ長調 D944; numbering trap: 第7番 and 第8番 also denote D. 944; イスラエル・フィル = IPO; ウィーン・フィル = VPO; デッカ = Decca; ロンドン = London.
 
 ### Japanese label roster (owner ruling 2026-12-05: assimilated; sweep all of these on every Japanese pass)
 
 Proven on the 2026-12-05 Mehta/Schubert run (carriers and distributors):
-| Label / agent | Verified evidence |
-|---|---|
-| Helicon Classics (JP agent Cadenza, HEL-029xxx) | 02-9614 / 02-9631 carriers, full tracklists |
-| King Records / King International | pressing + distribution: London SLA-1254 (Japan 1980, obi); Helicon JP distribution 2010; K38C… = King LP line (K38C70029 witness) |
-| Toshiba-EMI | CE33-5165 (1986 library card; conductor field unconfirmed) |
-| London/Decca Japan flow | SLA-… (LP), L25C-… (CD era), import flow 482 1836 / 478 4505 / 478 45027 via HMV JP and ml.naxos.jp |
-| Orfeo JP agent (Cadenza, ORFEOR-…) | ORFEOR-566012 |
+
+| Label / agent                                   | Verified evidence                                                                                                                  |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Helicon Classics (JP agent Cadenza, HEL-029xxx) | 02-9614 / 02-9631 carriers, full tracklists                                                                                        |
+| King Records / King International               | pressing + distribution: London SLA-1254 (Japan 1980, obi); Helicon JP distribution 2010; K38C… = King LP line (K38C70029 witness) |
+| Toshiba-EMI                                     | CE33-5165 (1986 library card; conductor field unconfirmed)                                                                         |
+| London/Decca Japan flow                         | SLA-… (LP), L25C-… (CD era), import flow 482 1836 / 478 4505 / 478 45027 via HMV JP and ml.naxos.jp                                |
+| Orfeo JP agent (Cadenza, ORFEOR-…)              | ORFEOR-566012                                                                                                                      |
 
 Roster to sweep by default (verify a label's imprint/prefix before citing it — never invent a catalogue prefix): King Records; Nippon Columbia (Denon); Toshiba-EMI; Sony Music Japan; Universal Music Japan (domain banned — witness through retailers); Pony Canyon; Victor Entertainment (JVC); Warner Music Japan; BMG Japan (historical); Nippon Grammophon / PolyGram Japan (historical); Naxos Japan; Exton / Octavia Records; Cryston; Fontec; ALM Records; Camerata Tokyo; Opus Kura; Meister Music; Altus; Triton; Apollon; Extreme (reissues); Seven Seas (historical).

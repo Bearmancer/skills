@@ -69,8 +69,7 @@ def census(roots, read=titles, lengths=chapter_lengths):
     for p in (p for root in roots for p in fd(root, ".", "-t", "f", "-e", "mkv")):
         folders.setdefault(p.parent, []).append(p)
     found = [(p, "disc structure left") for root in roots for p in (root, *fd(root, "^video_ts$", "-t", "d")) if p.name.upper() == "VIDEO_TS" and p.is_dir()]
-    found += [(d, "folder name lacks recording years") for root in roots for d in sorted(root.iterdir())
-              if d.is_dir() and (d / "tags.json").is_file() and not YEARS_RX.match(d.name)]
+    found += [(d, "folder name lacks recording years") for root in roots for d in sorted(root.iterdir()) if d.is_dir() and (d / "tags.json").is_file() and not YEARS_RX.match(d.name)]
     for files in folders.values():
         sizes = {}
         for p in files:

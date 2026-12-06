@@ -37,8 +37,16 @@ for hit in found:
                     begin = begin or rel.get("begin", "")
                     end = end or rel.get("end", "")
             performers.discard("")
-            out.writerow([
-                r["title"], r.get("date", ""), label, medium.get("position", ""),
-                rec.get("title", trk.get("title", "")),
-                " / ".join(sorted(performers)), begin, end, venue,
-            ])
+            out.writerow(
+                [
+                    r["title"],
+                    r.get("date", ""),
+                    label,
+                    medium.get("position", ""),
+                    rec.get("title", trk.get("title", "")),
+                    " / ".join(sorted(performers)),
+                    begin,
+                    end,
+                    venue,
+                ]
+            )
