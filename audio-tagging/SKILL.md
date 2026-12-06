@@ -17,17 +17,17 @@ Spec for tagging FLAC with `toolbox audio` (published exe on PATH). Every step i
 
 ## Commands
 
-| Command | Use |
-|---|---|
-| `toolbox audio probe <path>` | census of tag keys and DISCNUMBER forms |
-| `toolbox audio lookup --mbid <id\|url>` | tag mapping of one release |
-| `toolbox audio lookup --barcode <n>` / `--catno <n>` / `--search "<lucene>"` | matching releases |
-| `toolbox audio lookup --work <mbid\|title> [--artist <text>]` | a work's recordings, parts included |
-| `toolbox audio lookup --batch <file>` | one release lucene query per line; hits append to `<file>.jsonl`, finished rows skipped |
-| `toolbox audio tag <path> (--mbid <id>\|--discogs <id>) --dry-run --json` | plan, diffs, alarms, unpaired folders as JSON |
-| `toolbox audio tag <path> (--mbid\|--discogs) [--dates <map.json>] [--booklet <discogs>]` | write, journalled |
-| `toolbox audio tag --undo` | restore the newest run |
-| `toolbox audio verify <path>` | read back; prints `[]` when clean |
+| Command                                                                                   | Use                                                                                     |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `toolbox audio probe <path>`                                                              | census of tag keys and DISCNUMBER forms                                                 |
+| `toolbox audio lookup --mbid <id\|url>`                                                   | tag mapping of one release                                                              |
+| `toolbox audio lookup --barcode <n>` / `--catno <n>` / `--search "<lucene>"`              | matching releases                                                                       |
+| `toolbox audio lookup --work <mbid\|title> [--artist <text>]`                             | a work's recordings, parts included                                                     |
+| `toolbox audio lookup --batch <file>`                                                     | one release lucene query per line; hits append to `<file>.jsonl`, finished rows skipped |
+| `toolbox audio tag <path> (--mbid <id>\|--discogs <id>) --dry-run --json`                 | plan, diffs, alarms, unpaired folders as JSON                                           |
+| `toolbox audio tag <path> (--mbid\|--discogs) [--dates <map.json>] [--booklet <discogs>]` | write, journalled                                                                       |
+| `toolbox audio tag --undo`                                                                | restore the newest run                                                                  |
+| `toolbox audio verify <path>`                                                             | read back; prints `[]` when clean                                                       |
 
 `lookup` always prints JSON; add `--refresh` to bypass the cache. `tag` accepts an id or a full release URL. Exactly one of `--mbid`/`--discogs`.
 
