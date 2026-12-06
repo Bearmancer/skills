@@ -173,7 +173,7 @@ pipeline steps or diagnoses a failed gate.
 
 1. **Research.** Fill or refresh `tags.json`: composer, work, movements, performers,
    performance date, venue, kind, confidence, evidence URLs. Method and schema:
-   `music-lookup-artists/references/dvd-tags-json.md`.
+   `music-lookup-artists/references/dvd-tags-json.md`. MusicBrainz lookups: `audio-tagging` skill.
    _Done when_ every chapter of every title has an entry and gaps carry explicit flags.
 
 2. **Manifest.** Map every source chapter to exactly one output or an approved drop.

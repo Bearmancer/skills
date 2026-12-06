@@ -37,7 +37,7 @@ Tier order and the full tool inventory live in `mcp-inventory.md` — route ruli
 
 | Situation                           | Route                                                                                                                 |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| MusicBrainz data                    | Direct API fetch, 1 req/s, 503 retry (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page       |
+| MusicBrainz data                    | `toolbox audio lookup` (`sites.md`); if still blocked, Firecrawl/Tavily on the human release page                     |
 | No URL yet                          | Exa or Tavily search, scoped to the rank-1 site — before any built-in search                                          |
 | Know the URL, static page           | Cheapest fetch first (tinyfish fetch_content free, or plain fetch); then Tavily extract, then zenrows; Firecrawl last |
 | Discogs release page                | zenrows scrape first (proven; plain fetch + Tavily extract measured dead); Firecrawl last                             |

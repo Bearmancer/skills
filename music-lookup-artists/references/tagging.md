@@ -41,16 +41,13 @@ A folder whose release rows are off by more than the ±12 s length tolerance pai
    _Done when:_ it exits 0 with a plan.
 4. **Read the plan.** Tally the changes by key, check the LABEL values, check the name fields for non-Latin residue (expect none), and confirm the DATE changes (normally none). Explain any pairing error (a duplicate track number, no matching row) before going on.
    _Done when:_ every anomaly is explained or fixed.
-5. **Back up** every FLAC's tags (`uv pip install mutagen` once per machine):
-   ```powershell
-   uv run <skill dir>/scripts/backup_tags.py "<path>" "$env:TEMP\opencode\backup_<name>.json"
-   ```
-   _Done when:_ the JSON covers every FLAC.
-6. **Apply, owner-gated.** Show the plan and get approval, then run the same command without `--dry-run`.
+5. **Apply, owner-gated.** Show the plan and get approval, then run the same command without `--dry-run`. The run is journalled; `toolbox audio tag --undo` restores the newest run.
    _Done when:_ it exits 0 and reports a Run ID.
-7. **Prove it on disk** with mutagen (`FLAC(path).tags`) or `metaflac --export-tags-to=-`, never ffprobe (ffprobe renames Vorbis keys and collapses duplicates). Set-check the whole tree: each field's distinct values match the plan, there is one spelling per person, and the file count equals `fd -e flac`.
-   _Done when:_ the tags on disk match the approved plan.
-8. **Close out.** Delete the dry-run, write logs and backup once verified, and ask keep-or-delete for anything ambiguous.
+6. **Prove it on disk** with `toolbox audio verify "<path>"`.
+   _Done when:_ it prints `[]`.
+7. **Close out.** Delete the dry-run and write logs once verified, and ask keep-or-delete for anything ambiguous.
+
+The full workflow with checks is the `audio-tagging` skill.
 
 ## Traps
 
