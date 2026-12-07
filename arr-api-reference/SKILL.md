@@ -61,7 +61,7 @@ Add `.torrent` files with `add_qbt_torrents`: it targets this machine's WebUI by
 
 Gotchas (silent no-op on known hashes, login bypass): "qBittorrent" in `references/api-reference.md`. Done when the torrent count rose by the number added. The aliases and ports for this stack's remote hosts are in `stack-state.md`.
 
-Remote work for this stack goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which are blocked host-wide by the `python-rules` guard. One-off commands and file transfer: `paramiko-run <alias> ...` with the `~/.ssh/config` aliases.
+Remote work for this stack goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which are blocked host-wide by the `python-rules` guard. One-off commands and file transfer: `paramiko-run <alias> <command>`, `paramiko-run <alias> put <remote-dir> <file...>` or `get <remote-file> <local-dir>`, with the `~/.ssh/config` aliases. It exits 1 when remote output is not UTF-8: run remote Python with `-X utf8` and remote pwsh 7 with `[Console]::OutputEncoding=[Text.Encoding]::UTF8`.
 
 ## Verify, don't assume
 
@@ -75,6 +75,7 @@ To explain a download that landed somewhere unexpected, query the app's history/
 
 Import `scripts/arr_scripts.py` for everything except backup/verify, which run standalone. It already implements the schema-then-submit steps and the dedupe/mutation handling. Functions (read the docstrings): `secrets_env`, `add_arr_download_client`, `set_prowlarr_category_map`, `set_sab_category_dir`/`remove_sab_category`, `qbt_base`, `set_qbt_category_dir`, `add_qbt_torrents` (infohash-deduped upload; `qbt_info_hash`), `find_arr_job`, `add_emby_library_path`, `bazarr_base`, `wire_bazarr`.
 
+- `scripts/emby_log.py [hours] [--grep REGEX]`: standalone. Groups Emby Error/Warn/Fatal lines and HTTP >= 400 responses from the last N hours (default 96), or prints `--grep` matches with their stack lines. Exits 1 if any timestamped line fails its header parse, so a log-format change cannot silently drop lines. On another machine: `paramiko-run <alias> put` it, then run it there with `uv run python -X utf8 -I`.
 - `scripts/verify_category_wiring.py`: standalone, imports `arr_scripts`. Prints every category mismatch and exits 1 if any. Run after any category or download-client edit; prose can't enforce it.
 - `scripts/backup_arr_stack.py`: imports `arr_scripts` for key/base-URL helpers. `backup_arr_stack()` triggers a backup on Sonarr, Radarr, Prowlarr and SABnzbd, zips qBittorrent's config dir (no backup API exists), renames each `<name> - <yyyy-MM-dd>.zip` and drops all five in `Computer\Configs` on the Drive. That folder must already exist; create it by hand. Run by full path, no `$PROFILE` alias. A down app fails loudly per app while the others still write; check each zip's timestamp after the run, since the timestamps, not the absence of red text, are the proof.
 
