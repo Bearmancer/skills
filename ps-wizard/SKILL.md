@@ -76,14 +76,15 @@ Judgement rules the verifier cannot check:
 
 Run: `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` (no arguments). The agent launches it itself (`Start-Process <pwsh> -File <wizard> -Wait`) and reads the run's `wizard.log`; this rig has no UAC prompt, so wizards run unattended. Double-click runs it only where `.ps1` is associated with the PowerShell open verb; check `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ps1\UserChoice`. On a host where it is an editor (VS Code), double-click opens the file — run `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` from an elevated terminal, or ship a launcher. A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a non-elevated run shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1 — read the error there. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
 
-| Symptom                                               | Cause                                                                        |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Gate passed in the same second it opened              | Buffered ENTER (module clears the queue; report if seen)                     |
-| Output frozen until Esc                               | QuickEdit click (module disables it; report if seen)                         |
-| `Class not registered` on a DISM cmdlet               | Use the module's dism.exe helpers                                            |
-| Paths "removed" but present at verification           | Uninstall recreated them; rescan                                             |
-| Double-click opens the editor                         | `.ps1` UserChoice is an editor (e.g. `VSCodeInsiders.ps1`); use `pwsh -File` |
-| `... is not a valid application for this OS platform` | `Invoke-NativeProcess` got a `.ps1`/`.cmd` shim; resolve the `.exe`          |
-| Tool reports its state directory is not private       | Its ACL admits another principal; fix that directory only                    |
+| Symptom                                               | Cause                                                                                                     |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Gate passed in the same second it opened              | Buffered ENTER (module clears the queue; report if seen)                                                  |
+| Output frozen until Esc                               | QuickEdit click (module disables it; report if seen)                                                      |
+| `Class not registered` on a DISM cmdlet               | Use the module's dism.exe helpers                                                                         |
+| Paths "removed" but present at verification           | Uninstall recreated them; rescan                                                                          |
+| Double-click opens the editor                         | `.ps1` UserChoice is an editor (e.g. `VSCodeInsiders.ps1`); use `pwsh -File`                              |
+| `... is not a valid application for this OS platform` | `Invoke-NativeProcess` got a `.ps1` shim; resolve the `.exe`                                              |
+| Smoke keys never reach the wizard                     | `AppActivate` fails for elevated consoles; use `ShowWindow` + `SetForegroundWindow` on `MainWindowHandle` |
+| Tool reports its state directory is not private       | Its ACL admits another principal; fix that directory only                                                 |
 
 One wizard per procedure: edit the existing file, never a `-v2` or dated copy. Repeatable setup lives at `scripts\<name>-setup.ps1` in the owning repo (committed); ephemeral at `Desktop\ps-wizard\<name>\<name>.ps1`.
