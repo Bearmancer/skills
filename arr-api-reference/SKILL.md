@@ -5,15 +5,25 @@ description: "Use when configuring or locating Sonarr, Radarr, Prowlarr, SABnzbd
 
 Configure Sonarr/Radarr/Prowlarr/SABnzbd/qBittorrent/Emby (plus Bazarr) through HTTP APIs or on-disk locations, not UI clicks. PowerShell pitfalls go to `shell-gotchas`; web research goes to `research-rigorously`.
 
-## Core vs device
+## 1. Identify the machine
 
-This file and `references/api-reference.md` and `references/triage.md` are device-agnostic: request formats, call catalogs, auth patterns, quirks. Everything that belongs to one machine (hostnames, ports, binds, install and media paths, service names, firewall rules, logins, live state, SSH aliases) lives in `references/stack-state.md`, which also names every credential file. Read its section for your machine before touching service config; `hostname` says which one you are on.
+1. Use the Desktop doc, `references/devices/desktop.md`, by default. Do not ask which device. Switch only when the user names another device, such as the laptop, `references/devices/laptop.md`.
+2. Run `hostname` and `tailscale ip -4`. They must match the doc you chose: Desktop is hostname `Home`, tailnet IP 100.112.2.26; laptop is hostname `Lance-HP-3141KU`, tailnet IP 100.86.121.94. On a mismatch, tell the user in one line and change no config until they confirm which machine to use.
+3. If a value in the doc disagrees with live state, or the named device has no doc, fetch the values with `references/device-fetch.md` and write that device's doc.
 
-Each machine runs its own copy of the stack, so values never transfer between machines: copied `allowedHosts` 400 every tailnet request, and copied indexers silently route through the other machine's Prowlarr. A call aimed at the wrong machine can succeed and return, or change, the other machine's data; check the host in every URL you build. The scripts read keys on the machine they run on and call that machine's apps; reach another machine through `paramiko` (below).
+Done when: the device doc matches the machine the commands run on, and every value you act on comes from that doc or a fetch made in this session.
 
-## Credentials
+Why: each machine runs its own stack. A call aimed at the wrong machine can succeed and change that machine's data, and copied values break: a copied `allowedHosts` 400s every tailnet request, and copied indexers route through the other machine's Prowlarr.
 
-Every credential (X-Api-Key values, SABnzbd apikey, qBittorrent login, Bazarr key, Emby key, provider accounts) lives only in `~/.secrets`, one `.env` per service (`Sonarr.env`, `Radarr.env`, ...), never in this repo, a ledger or a log. Source them by enumerating the directory: `Get-ChildItem ~\.secrets\*.env`, read each `KEY=value` line into the process. File names and key names per service: `references/stack-state.md`. `scripts/arr_scripts.py` does this (`secrets_env()`; the key getters prefer it and fall back to the app's own config file). Never print a value; verify one by comparing in-process and printing a boolean.
+## 2. Pick the reference
+
+- `references/api-reference.md`: endpoints, auth, request bodies, quirks. Device-agnostic.
+- `references/triage.md`: an app is down, stuck or failing now. Read it before calling any app's API in that state.
+- `references/credentials.md`: the `~\.secrets` files and where each key's live value comes from.
+- `references/device-fetch.md`: how to read one machine's live values, and the design every machine must meet.
+- `references/devices/<device>.md`: one snapshot per device (ports, binds, paths, logins, firewall, indexers).
+
+Rule: a device value (hostname, IP, port, path, drive, login, service name, key) lives in a device doc and nowhere else. Why: a value kept in two places drifts apart, and an agent acts on whichever copy it read first.
 
 ## Core pattern: schema-then-submit
 
@@ -36,22 +46,19 @@ The apps work as a pipeline only if every app uses the same category **string** 
 
 A mismatch fails silently: the download lands in the wrong or default category/folder with no error. Verify end to end with a real (or old) job, not by re-reading config. `uv run scripts/verify_category_wiring.py` cross-checks the chain in one call (SAB category list vs Sonarr/Radarr download-client category vs Prowlarr mapping); run it after any category or download-client edit.
 
-Where each category's staging and library folders sit, and which categories skip staging, is per machine: `stack-state.md`.
+Where each category's staging and library folders sit, and which categories skip staging, is in the device doc.
 
 ## Indexers
 
-Sonarr and Radarr get every indexer from the local Prowlarr (`http://localhost:<prowlarr port>/<id>/`); add or fix indexers in Prowlarr, then run `ApplicationIndexerSync`. An app indexer whose `baseUrl` points at another machine's Prowlarr is outside sync: Prowlarr neither updates nor removes it. Before deleting such an entry, test it: it may be the only working copy of that indexer. Sync failures, the 429 that is Prowlarr's own backoff, and copying indexer keys between machines: `references/api-reference.md` Prowlarr section and `references/triage.md`.
+Sonarr and Radarr get every indexer from the local Prowlarr (`http://<prowlarr host>:<prowlarr port>/<id>/`); add or fix indexers in Prowlarr, then run `ApplicationIndexerSync`. An app indexer whose `baseUrl` points at another machine's Prowlarr is outside sync: Prowlarr neither updates nor removes it. Before deleting such an entry, test it: it may be the only working copy of that indexer. Sync failures, the 429 that is Prowlarr's own backoff, and copying indexer keys between machines: `references/api-reference.md` Prowlarr section and `references/triage.md`.
 
 ## Emby
 
 Outside the category pipeline. Sonarr and Radarr each tell Emby to rescan through an `Emby` connection (implementation `MediaBrowser`, its own Emby API key). Keys live in Emby's `authentication.db`; add-library-path needs the `Guid`, not `name` or `ItemId` (`name=` gives HTTP 500). Detail: `references/api-reference.md` Emby section.
 
-## Routing: stack-state vs triage vs backup
+## Backup before editing live config
 
-- Bind/firewall/login/autostart/paths/ports per machine (read before touching service config): `references/stack-state.md`.
-- Stack broken now (down/stuck/zombie/stale-queue/indexers failing): `references/triage.md`.
-- Logins: Servarr usernames are lowercase-only (normalized on save and lookup); qBittorrent keeps its case. Change procedure: Host config in `references/api-reference.md`.
-- Before editing live config, run `uv run scripts/backup_arr_stack.py`. It starts the newest installed `GoogleDriveFS.exe` if Drive is not running, then finds `<letter>:\My Drive\Computer\Configs` on whichever letter holds it. Drive's mirror folder on a local disk is always there, but zips reach the cloud only while Drive runs, so a present folder does not prove an upload. Where Drive never mounts, it fails with `FileNotFoundError` before any backup; fall back to each app's own backup (`Backups` folder or backup API).
+Run `uv run scripts/backup_arr_stack.py` first. It starts the newest installed `GoogleDriveFS.exe` if Drive is not running, then finds `<letter>:\My Drive\Computer\Configs` on whichever letter holds it. A mirrored Drive folder on a local disk is always present, but zips reach the cloud only while Drive runs, so a present folder does not prove an upload. Where Drive never mounts, it fails with `FileNotFoundError` before any backup; fall back to each app's own backup (`Backups` folder or backup API).
 
 ## qBittorrent and remote hosts
 
@@ -59,9 +66,13 @@ Add `.torrent` files with `add_qbt_torrents`: it targets this machine's WebUI by
 
 `uv run scripts/qbt_remote_add.py <ssh-alias> <dir> <webui-port>`
 
-Gotchas (silent no-op on known hashes, login bypass): "qBittorrent" in `references/api-reference.md`. Done when the torrent count rose by the number added. The aliases and ports for this stack's remote hosts are in `stack-state.md`.
+Gotchas (silent no-op on known hashes, login bypass): "qBittorrent" in `references/api-reference.md`. Done when the torrent count rose by the number added. The SSH aliases and remote WebUI ports are in the device doc.
 
-Remote work for this stack goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which are blocked host-wide by the `python-rules` guard. One-off commands and file transfer: `paramiko-run <alias> <command>`, `paramiko-run <alias> put <remote-dir> <file...>` or `get <remote-file> <local-dir>`, with the `~/.ssh/config` aliases. It exits 1 when remote output is not UTF-8: run remote Python with `-X utf8` and remote pwsh 7 with `[Console]::OutputEncoding=[Text.Encoding]::UTF8`.
+Remote work goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which a host-wide `python-rules` guard blocks where it is installed. One-off commands and file transfer: `paramiko-run <alias> <command>`, `paramiko-run <alias> put <remote-dir> <file...>` or `get <remote-file> <local-dir>`, with the `~/.ssh/config` aliases. It exits 1 when remote output is not UTF-8: run remote Python with `-X utf8` and remote pwsh 7 with `[Console]::OutputEncoding=[Text.Encoding]::UTF8`.
+
+## Bazarr
+
+Wire it to Sonarr and Radarr with `wire_bazarr()` (form-encoded POST, not JSON; key under `auth:` in `config.yaml`; it reads Bazarr's own bind from `general.ip`, since a bind to one address refuses localhost). It has run live. Quirks: `references/api-reference.md`. Install, service, bind, firewall and provider accounts: the device doc.
 
 ## Verify, don't assume
 
@@ -73,12 +84,8 @@ To explain a download that landed somewhere unexpected, query the app's history/
 
 ## Scripts: use these, not re-derived API calls
 
-Import `scripts/arr_scripts.py` for everything except backup/verify, which run standalone. It already implements the schema-then-submit steps and the dedupe/mutation handling. Functions (read the docstrings): `secrets_env`, `add_arr_download_client`, `set_prowlarr_category_map`, `set_sab_category_dir`/`remove_sab_category`, `qbt_base`, `set_qbt_category_dir`, `add_qbt_torrents` (infohash-deduped upload; `qbt_info_hash`), `find_arr_job`, `add_emby_library_path`, `bazarr_base`, `wire_bazarr`.
+Import `scripts/arr_scripts.py` for everything except backup/verify, which run standalone. It already implements the schema-then-submit steps and the dedupe/mutation handling, and it reads every port, bind and path from the machine's own config files. Functions (read the docstrings): `secrets_env`, `arr_port`, `arr_host`, `arr_base_and_headers`, `sab_base`, `sab_api`, `set_sab_category_dir`/`remove_sab_category`, `qbt_base`, `set_qbt_category_dir`, `add_qbt_torrents` (infohash-deduped upload; `qbt_info_hash`), `add_arr_download_client`, `set_prowlarr_category_map`, `find_arr_job`, `emby_url`, `add_emby_library_path`, `bazarr_base`, `wire_bazarr`.
 
 - `scripts/emby_log.py [hours] [--grep REGEX]`: standalone. Groups Emby Error/Warn/Fatal lines and HTTP >= 400 responses from the last N hours (default 96), or prints `--grep` matches with their stack lines. Exits 1 if any timestamped line fails its header parse, so a log-format change cannot silently drop lines. On another machine: `paramiko-run <alias> put` it, then run it there with `uv run python -X utf8 -I`.
 - `scripts/verify_category_wiring.py`: standalone, imports `arr_scripts`. Prints every category mismatch and exits 1 if any. Run after any category or download-client edit; prose can't enforce it.
-- `scripts/backup_arr_stack.py`: imports `arr_scripts` for key/base-URL helpers. `backup_arr_stack()` triggers a backup on Sonarr, Radarr, Prowlarr and SABnzbd, zips qBittorrent's config dir (no backup API exists), renames each `<name> - <yyyy-MM-dd>.zip` and drops all five in `Computer\Configs` on the Drive. That folder must already exist; create it by hand. Run by full path, no `$PROFILE` alias. A down app fails loudly per app while the others still write; check each zip's timestamp after the run, since the timestamps, not the absence of red text, are the proof.
-
-## Bazarr
-
-Wire it to Sonarr and Radarr with `wire_bazarr()` (form-encoded POST, not JSON; key under `auth:` in `config.yaml`; it reads Bazarr's own bind from `general.ip`, since a bind to one address refuses localhost). It has run live. Quirks: `references/api-reference.md`. Install, service, bind, firewall and provider accounts: `references/stack-state.md`.
+- `scripts/backup_arr_stack.py`: imports `arr_scripts`. `backup_arr_stack()` triggers a backup on Sonarr, Radarr, Prowlarr and SABnzbd, zips qBittorrent's config dir (no backup API exists), renames each `<name> - <yyyy-MM-dd>.zip` and drops all five in `Computer\Configs` on the Drive. That folder must already exist; create it by hand. Run by full path, no `$PROFILE` alias. A down app fails loudly per app while the others still write; check each zip's timestamp after the run, since the timestamps, not the absence of red text, are the proof.

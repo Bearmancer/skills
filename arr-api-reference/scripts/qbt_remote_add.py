@@ -12,7 +12,7 @@ every batch returned 200. Re-adding a known hash is a silent no-op in qBittorren
 dedupe is needed here. The file list travels as positional args of the single remote
 command, so names with spaces, commas or semicolons stay intact.
 
-Run it (no venvs on this box, uv only):
+Run it with uv (no venvs):
     uv run scripts/qbt_remote_add.py <alias> <dir> 8080
 """
 
@@ -29,7 +29,7 @@ import paramiko
 REMOTE_DIR = "/tmp/qbt_add"
 BATCH_SIZE = 25
 
-USAGE = "usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]\n  <ssh-host>                 alias from ~/.ssh/config (e.g. oci)\n  <dir-with-.torrent-files>  local folder holding the *.torrent files\n  [webui-port=8080]          qBittorrent WebUI port on the remote side\nrun: uv run <this file> <ssh-host> <dir> [port]"
+USAGE = "usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]\n  <ssh-host>                 alias from ~/.ssh/config\n  <dir-with-.torrent-files>  local folder holding the *.torrent files\n  [webui-port=8080]          qBittorrent WebUI port on the remote side\nrun: uv run <this file> <ssh-host> <dir> [port]"
 
 # Runs remotely in one bash, like the heredoc the shell version piped to `ssh "$host"
 # bash -s -- "$port"`. $3.. are the staged file paths.

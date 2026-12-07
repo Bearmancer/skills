@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import sys
@@ -9,9 +10,9 @@ from pathlib import Path
 import requests
 
 sys.dont_write_bytecode = True
-from arr_scripts import arr_base_and_headers, sab_api
+from arr_scripts import APPDATA, PROGRAMDATA, arr_base_and_headers, sab_api
 
-DRIVE_FS_DIR = Path(r"C:\Program Files\Google\Drive File Stream")
+DRIVE_FS_DIR = Path(os.environ["ProgramFiles"]) / "Google" / "Drive File Stream"
 CONFIGS_SUBPATH = Path("My Drive") / "Computer" / "Configs"
 
 
@@ -19,7 +20,7 @@ def find_configs_dir():
     """`<letter>:\\My Drive\\Computer\\Configs` on whichever letter holds it.
 
     Streamed Drive shows up as its own letter only while GoogleDriveFS runs; mirrored Drive
-    (home: G:\\My Drive on a local disk) is always present but uploads only while it runs.
+    (a local disk folder, such as G:\\My Drive) is always present but uploads only while it runs.
     """
     for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
         candidate = Path(f"{letter}:\\") / CONFIGS_SUBPATH
@@ -82,7 +83,7 @@ def backup_arr_stack():
         else:
             raise TimeoutError(f"{app} backup command {command_id} did not complete within 30s (last status: {status})")
 
-        backups_dir = Path(rf"C:\ProgramData\{app}\Backups\manual")
+        backups_dir = PROGRAMDATA / app / "Backups" / "manual"
         zips = sorted(backups_dir.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
         if not zips:
             raise FileNotFoundError(f"{app} backup command reported completed but no zip found in {backups_dir}")
@@ -95,7 +96,7 @@ def backup_arr_stack():
     sab_backup_path = Path(sab_resp["value"]["message"])
     shutil.copy2(sab_backup_path, configs / f"SABnzbd - {date}.zip")
 
-    qbt_dir = Path.home() / "AppData" / "Roaming" / "qBittorrent"
+    qbt_dir = APPDATA / "qBittorrent"
     qbt_zip = configs / f"qBittorrent - {date}.zip"
     with zipfile.ZipFile(qbt_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for item in qbt_dir.iterdir():

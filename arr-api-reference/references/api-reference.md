@@ -1,6 +1,6 @@
 # Arr-stack + Emby API reference
 
-Device-agnostic: request formats, call catalogs, auth patterns and quirks. Code lives in `scripts/` (`arr_scripts.py` functions named below; `qbt_remote_add.py`); read the function instead of re-deriving the call. Keys: `get_arr_api_key(app)`, `get_sab_api_key()`, `get_bazarr_api_key()` read `~/.secrets\<Service>.env` first and fall back to the app's own config file on this machine; Emby keys are in its `authentication.db` (Emby section). Per-machine values (ports, binds, logins, `allowedHosts`, paths, data dirs, SSH aliases, credential file names) live in `stack-state.md`; examples below use `<host>:<port>` for them.
+Device-agnostic: request formats, call catalogs, auth patterns and quirks. Code lives in `scripts/` (`arr_scripts.py` functions named below; `qbt_remote_add.py`); read the function instead of re-deriving the call. Keys: `get_arr_api_key(app)`, `get_sab_api_key()`, `get_bazarr_api_key()` read `~/.secrets\<Service>.env` first and fall back to the app's own config file on this machine; Emby keys are in its `authentication.db` (Emby section). Per-device values (ports, binds, logins, `allowedHosts`, paths, data dirs, SSH aliases) live in `devices/<device>.md`; credential file names live in `credentials.md`. Examples below use `<host>:<port>` for them.
 
 ## Host config (login, launch-browser)
 
@@ -9,8 +9,8 @@ Device-agnostic: request formats, call catalogs, auth patterns and quirks. Code 
 - **Usernames:** Sonarr/Radarr/Prowlarr lowercase `username` server-side (send `"Alice"`, stored `"alice"`). qBittorrent's `web_ui_username` keeps case (`POST /api/v2/app/setPreferences`, body `json={"web_ui_username":"<name>"}`, URL-encoded).
 - **Change a username without the password:** `GET`, change only `username`, `PUT` the whole object back with `password` as `GET` returned it (the backend compares the hash byte-for-byte). Sending plaintext double-hashes it and breaks login.
 - **SABnzbd** web login is `[misc] username/password` in `sabnzbd.ini`; `[[servers]]` blocks are Usenet provider accounts, not the app login. **Emby** auth is per user via `/Users`, nothing to rotate here.
-- **`allowedHosts`** (same resource) on all three holds the machine's own identity (values per machine in `stack-state.md`); a value copied from the other machine 400s every tailnet request. `PUT` the whole object, re-`GET`, probe `/health` over the Tailscale IP to prove no lockout. Host filtering reloads only at service restart: `/health` clears at once, but a foreign `Host` is still accepted until then.
-- **No login at all (`External`):** `disabledForLocalAddresses` does not count Tailscale's `100.64.0.0/10` as local (IPv6 ULA does), so tailnet IPv4 clients still get the login page. To drop the login, stop the service, set `<AuthenticationMethod>External</AuthenticationMethod>` in the app's `config.xml` (data dir per machine in `stack-state.md`), start it again; the firewall is then the only gate, and the API still requires the key.
+- **`allowedHosts`** (same resource) on all three holds the machine's own identity (values per device in `devices/<device>.md`); a value copied from the other machine 400s every tailnet request. `PUT` the whole object, re-`GET`, probe `/health` over the Tailscale IP to prove no lockout. Host filtering reloads only at service restart: `/health` clears at once, but a foreign `Host` is still accepted until then.
+- **No login at all (`External`):** `disabledForLocalAddresses` does not count Tailscale's `100.64.0.0/10` as local (IPv6 ULA does), so tailnet IPv4 clients still get the login page. To drop the login, stop the service, set `<AuthenticationMethod>External</AuthenticationMethod>` in the app's `config.xml` (the app's data dir; the device doc has the path), start it again; the firewall is then the only gate, and the API still requires the key.
 - Usenet provider accounts in `sabnzbd.ini` `[[servers]]` blocks and Bazarr subtitle-provider usernames (`opensubtitlescom.username` and the like) are external accounts, not app logins; leave them alone.
 
 ## Sonarr / Radarr (v3) and Prowlarr (v1)
@@ -64,10 +64,10 @@ Code: `add_arr_download_client`, `set_prowlarr_category_map`. `testall` / health
 
 Header `X-Emby-Token` or query `api_key`; base `http://<host>:<port>` (no `/api`, no version). `GET /Library/VirtualFolders` → per library `Name`, `Locations`, `CollectionType`, `ItemId`, `Guid`.
 
-- **Keys:** in Emby's `programdata\data\authentication.db` (location per machine in `stack-state.md`), table `Tokens_2` (`AccessToken`, `AppName`, `UserId`; rows with a `UserId` are user sessions). Mint a named key with an admin token: `POST /emby/Auth/Keys?App=<name>`, then `GET /emby/Auth/Keys` for its token. Sonarr and Radarr each get their own key.
+- **Keys:** in `<APPDATA>\Emby-Server\programdata\data\authentication.db`, table `Tokens_2` (`AccessToken`, `AppName`, `UserId`; rows with a `UserId` are user sessions). Mint a named key with an admin token: `POST /emby/Auth/Keys?App=<name>`, then `GET /emby/Auth/Keys` for its token. Sonarr and Radarr each get their own key.
 - **Arr → Emby rescan:** a Sonarr/Radarr notification with implementation `MediaBrowser` (name it `Emby`): fields `host` `localhost`, `port`, `apiKey`, `updateLibrary` true, `notify` false; events on download, upgrade, rename and deletes. `POST /notification/test` first. Emby does not log these API calls, so the proof is a test that returns 200 and a key that answers `GET /emby/System/Info`.
 - **The id gotcha:** `POST /Library/VirtualFolders/Paths` takes `id=<Guid>` (32-hex, no dashes). `name=` and the decimal `ItemId` both give HTTP 500 `System.FormatException: Unrecognized Guid format`, with no other hint. Resolve the library by `Name` first. Code: `add_emby_library_path`.
-- Config file `programdata\config\system.xml` (no secrets; location in `stack-state.md`). On any 500, tail the log before guessing again: the .NET stack trace names the failing call.
+- Config file `<APPDATA>\Emby-Server\programdata\config\system.xml` (no secrets; `HttpServerPortNumber` is the port). On any 500, tail the log before guessing again: the .NET stack trace names the failing call.
 
 ## SABnzbd
 
@@ -87,11 +87,11 @@ Code: `sab_api`, `set_sab_category_dir`, `remove_sab_category`, `find_arr_job`.
 - **`mode=set_cat` does not reliably update an existing category's dir**; use `set_config` on `categories`.
 - **Category ids are force-lowercased** (`keyword=TV` stores `tv`); `dir` keeps its casing. Keep every app's category string (Sonarr `tvCategory`, Radarr `movieCategory`, Prowlarr `clientCategory`) lowercase.
 - **Rename** a category = delete the old keyword, `set_config` the new one. The fallback category is literal `*`, URL-encoded `%2A` in a query string.
-- **Web exposure:** non-IP Host headers 403 unless listed in `[misc] host_whitelist` (lowercase; API-settable via `set_config`, applied live). `local_ranges` and `inet_exposure` are API-protected (`protect=True`) — disk edit with SAB stopped only. `host = ::` binds dual-stack on Windows (verified 2026-11-13: IPv4, IPv6 and localhost all pass); under `inet_exposure = 0` add the tailnet IPv6 range `fd7a:115c:a1e0::/48` to `local_ranges` so IPv6 tailnet peers count as local. `mode=shutdown`/`mode=restart` exist; relaunch a user-process SAB via `explorer.exe <exe>` to keep the interactive user's integrity level.
+- **Web exposure:** non-IP Host headers 403 unless listed in `[misc] host_whitelist` (lowercase; API-settable via `set_config`, applied live). `local_ranges` and `inet_exposure` are API-protected (`protect=True`) — disk edit with SAB stopped only. `host = ::` binds dual-stack on Windows (IPv4, IPv6 and localhost all pass); under `inet_exposure = 0` add the tailnet IPv6 range `fd7a:115c:a1e0::/48` to `local_ranges` so IPv6 tailnet peers count as local. `mode=shutdown`/`mode=restart` exist; relaunch a user-process SAB via `explorer.exe <exe>` to keep the interactive user's integrity level.
 
 ## qBittorrent (v2 WebUI)
 
-Each machine's WebUI address and port are in `stack-state.md`; `qbt_base()` reads them from this machine's `qBittorrent.ini` (older builds write `WebUI\Port=` under `[Preferences]`, newer ones `Port=` under `[WebUI]`). A remote box's qBittorrent is a separate instance with its own address. No API key: either the localhost bypass or a whitelisted subnet (`bypass_auth_subnet_whitelist` with `bypass_auth_subnet_whitelist_enabled`; an enabled but empty list bypasses nothing) lets you in, or log in with `POST /api/v2/auth/login` and reuse the `SID` cookie; otherwise 403.
+Each machine's WebUI address and port are in its device doc; `qbt_base()` reads them from this machine's `qBittorrent.ini` (older builds write `WebUI\Port=` under `[Preferences]`, newer ones `Port=` under `[WebUI]`). A remote box's qBittorrent is a separate instance with its own address. No API key: either the localhost bypass or a whitelisted subnet (`bypass_auth_subnet_whitelist` with `bypass_auth_subnet_whitelist_enabled`; an enabled but empty list bypasses nothing) lets you in, or log in with `POST /api/v2/auth/login` and reuse the `SID` cookie; otherwise 403.
 
 - **Add:** `POST /api/v2/torrents/add`, multipart, one `torrents` part per file, optional `savepath`, `category`, `paused`. A known hash is a silent no-op, so judge success by the torrent count (`GET /api/v2/torrents/info`), never by the HTTP code (`000` = transport failure, 405 = empty request).
 - **Local or tailnet WebUI:** `add_qbt_torrents(paths, base=None, save_path, category)` defaults to `qbt_base()`, dedupes by infohash (`qbt_info_hash`) and returns `(added, skipped, count_after)`.
@@ -104,7 +104,7 @@ Each machine's WebUI address and port are in `stack-state.md`; `qbt_base()` read
 
 The `ssh`, `scp`, `sftp` and `tar` command-line binaries are blocked host-wide by the `python-rules` guard; every remote call goes through Python `paramiko` (`SSHClient.exec_command` for commands, `open_sftp()` for files).
 
-- Read `~/.ssh/config` before guessing what an alias is (an alias is an SSH host, whatever its name suggests). Resolve it with `paramiko.SSHConfig().lookup(alias)` instead of re-implementing it. The aliases for this stack are in `stack-state.md`.
+- Read `~/.ssh/config` before guessing what an alias is (an alias is an SSH host, whatever its name suggests). Resolve it with `paramiko.SSHConfig().lookup(alias)` instead of re-implementing it. The aliases are in the device doc.
 - Host keys are strict: `RejectPolicy` plus `~/.ssh/known_hosts`, fail closed. Recording an unknown key is the user's step: they run `paramiko-run <alias> --trust` in a real terminal after checking the fingerprint. Keys come from the config's `identityfile`, then `~/.ssh/id_*`; use the alias that carries the `identityfile`, not a bare hostname alias.
 - `paramiko-run` covers most one-offs: `--command` (repeatable, one connection), `--script` (local file to remote `bash -s`), `--put local:remote`, `--get remote:local`. Remote paths must have no drive colon (the pair splits on `:`); on Windows targets, give them relative to the user's home (`AppData/Local/Temp/x.ps1`).
 - A Windows target's remote shell can be Windows PowerShell 5.1: `curl.exe -o NUL` inside `--command` gets parsed as a PowerShell parameter and fails. Ship a `.ps1` with `--put` and run `powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:USERPROFILE AppData\Local\Temp\x.ps1)`, then delete it.
@@ -116,15 +116,15 @@ The `ssh`, `scp`, `sftp` and `tar` command-line binaries are blocked host-wide b
 
 ## Logs, process, ports
 
-Per-app log files, process names and ports are per machine: `stack-state.md`.
+Per-app log files, process names and ports are in the device doc.
 
-- The arr logs roll as numbered files (`.0.txt`, `.1.txt`); the no-suffix or highest number is newest. `*.debug.*` is verbose and only written with `LogLevel` `debug` in `config.xml` (per-machine levels in `stack-state.md`). Validation failures (`Name: Should be unique`, `Unable to connect to indexer`) appear only in `*.debug.*`, as `--` lines under `Validation failed`.
+- The arr logs roll as numbered files (`.0.txt`, `.1.txt`); the no-suffix or highest number is newest. `*.debug.*` is verbose and only written with `LogLevel` `debug` in `config.xml` (per-device levels in `devices/<device>.md`). Validation failures (`Name: Should be unique`, `Unable to connect to indexer`) appear only in `*.debug.*`, as `--` lines under `Validation failed`.
 - Live queue: Sonarr/Radarr `GET /api/v3/queue` (`status`, `trackedDownloadStatus`, `errorMessage`); Prowlarr has none (check the arr app or SABnzbd).
 - Edits to `config.xml` / `sabnzbd.ini` made while the app runs are overwritten at the next write or exit: stop, edit, restart. API-driven changes need neither.
 
 ## Bazarr
 
-Default port `6767`, config `config\config.yaml` under Bazarr's data dir (paths per machine in `stack-state.md`). The API key is under `auth:` (not `general:`); header `X-API-KEY`, query `apikey`, or form field `apikey`. Code: `get_bazarr_api_key`, `bazarr_base` (reads `general.ip`/`general.port`), `wire_bazarr` (ran live).
+Default port `6767`, config `config\config.yaml` under Bazarr's data dir (the device doc has the path). The API key is under `auth:` (not `general:`); header `X-API-KEY`, query `apikey`, or form field `apikey`. Code: `get_bazarr_api_key`, `bazarr_base` (reads `general.ip`/`general.port`), `wire_bazarr` (ran live).
 
 - **Settings are validated:** an out-of-range value answers 406 naming the allowed set (e.g. `general.page_size must is_in [25, 50, 100, 250, 500, 1000]`), and nothing saves. `GET /api/system/settings` returns the whole tree; re-`GET` after every `POST`.
 
