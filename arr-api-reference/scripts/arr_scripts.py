@@ -1,21 +1,22 @@
+import os
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import requests
 
-# Keys are read from this machine's own config files, so every call targets this machine.
-HOST = "localhost"
-ARR_PORTS = {"Sonarr": 8989, "Radarr": 7878, "Prowlarr": 9696}
+# Ports, bind addresses and paths are read from this machine's own config files; nothing is hardcoded to a device.
+PROGRAMDATA = Path(os.environ["ProgramData"])
+APPDATA = Path(os.environ["APPDATA"])
+LOCALAPPDATA = Path(os.environ["LOCALAPPDATA"])
 ARR_API_VER = {"Sonarr": "v3", "Radarr": "v3", "Prowlarr": "v1"}
-SAB_URL = f"http://{HOST}:8080/api"
 
 
 def secrets_env():
     """Merge every `*.env` file in `~/.secrets` (one file per service) into one dict.
 
     Sourcing is by enumerating the directory; file and key names per service are in
-    references/stack-state.md. Nothing secret is ever stored in this repo.
+    references/credentials.md. Nothing secret is ever stored in this repo.
     """
     merged = {}
     for f in sorted((Path.home() / ".secrets").glob("*.env")):
@@ -31,27 +32,79 @@ def get_arr_api_key(app):
     secret = secrets_env().get(f"{app.upper()}_API_KEY")
     if secret:
         return secret
-    api_key = ET.parse(Path(rf"C:\ProgramData\{app}\config.xml")).getroot().find("ApiKey")
+    api_key = _arr_root(app).find("ApiKey")
     return api_key.text if api_key is not None and api_key.text is not None else ""
 
 
 def get_sab_api_key():
-    """`SABNZBD_API_KEY` from ~/.secrets, else `api_key` in sabnzbd.ini."""
+    """`SABNZBD_API_KEY` from ~/.secrets, else `api_key` in this machine's sabnzbd.ini."""
     secret = secrets_env().get("SABNZBD_API_KEY")
     if secret:
         return secret
-    ini_path = Path.home() / "AppData" / "Local" / "sabnzbd" / "sabnzbd.ini"
-    pattern = re.compile(r"^api_key\s*=\s*(.+)", re.IGNORECASE)
-    for line in ini_path.read_text().splitlines():
-        m = pattern.match(line)
-        if m:
-            return m.group(1).strip()
-    raise ValueError(f"api_key not found in {ini_path}")
+    key = _misc_value(sab_ini(), "api_key")
+    if not key:
+        raise ValueError(f"api_key not found in {sab_ini()}")
+    return key
 
 
 def _reachable_bind(addr):
     """Address to call for a bind value: a wildcard bind is reached on loopback."""
     return "127.0.0.1" if addr in ("", "*", "0.0.0.0", "::", "[::]") else addr
+
+
+def _arr_config(app):
+    return PROGRAMDATA / app / "config.xml"
+
+
+def _arr_root(app):
+    return ET.parse(_arr_config(app)).getroot()
+
+
+def arr_port(app):
+    """`<Port>` from the app's config.xml: the port this machine's instance listens on."""
+    port = _arr_root(app).findtext("Port")
+    if not port:
+        raise ValueError(f"<Port> not found in {_arr_config(app)}")
+    return int(port)
+
+
+def arr_host(app):
+    """Address to call this machine's instance on: its `<BindAddress>`, reached on loopback when wildcard."""
+    return _reachable_bind(_arr_root(app).findtext("BindAddress") or "")
+
+
+def sab_ini():
+    return LOCALAPPDATA / "sabnzbd" / "sabnzbd.ini"
+
+
+def _misc_value(path, key):
+    """Value of `key` inside the `[misc]` section of an ini file, or "" when absent."""
+    text = path.read_text(encoding="utf-8")
+    misc = re.search(r"^\[misc\]\n((?:(?!\[).*\n?)*)", text, re.MULTILINE)
+    m = re.search(rf"^{key}\s*=\s*(.*)$", misc.group(1) if misc else "", re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
+def sab_base():
+    """SABnzbd API base from `[misc] host` and `port` in this machine's sabnzbd.ini."""
+    ini = sab_ini()
+    port = _misc_value(ini, "port")
+    if not port:
+        raise ValueError(f"[misc] port not found in {ini}")
+    return f"http://{_reachable_bind(_misc_value(ini, 'host'))}:{port}/api"
+
+
+def emby_url():
+    """Emby base URL from `HttpServerPortNumber` in this machine's Emby system.xml."""
+    system = APPDATA / "Emby-Server" / "programdata" / "config" / "system.xml"
+    port = ET.parse(system).getroot().findtext("HttpServerPortNumber")
+    if not port:
+        raise ValueError(f"HttpServerPortNumber not found in {system}")
+    return f"http://localhost:{port}"
+
+
+def _bazarr_config():
+    return PROGRAMDATA / "Bazarr" / "config" / "config.yaml"
 
 
 def qbt_base():
@@ -61,7 +114,7 @@ def qbt_base():
     depending on version; the WebUI may be bound to one address (then localhost is
     refused and the bound address is the one to call).
     """
-    text = (Path.home() / "AppData" / "Roaming" / "qBittorrent" / "qBittorrent.ini").read_text()
+    text = (APPDATA / "qBittorrent" / "qBittorrent.ini").read_text()
     web = re.search(r"^\[WebUI\]\n((?:(?!\[).*\n?)*)", text, re.MULTILINE)
     section = web.group(1) if web else ""
 
@@ -74,7 +127,7 @@ def qbt_base():
 
 def bazarr_base():
     """Bazarr base URL from `general.ip`/`general.port` in its config.yaml."""
-    text = Path(r"C:\ProgramData\Bazarr\config\config.yaml").read_text()
+    text = _bazarr_config().read_text()
     general = re.search(r"^general:\n((?:  .*\n)*)", text, re.MULTILINE)
     block = general.group(1) if general else ""
     ip = re.search(r"^  ip: (\S+)", block, re.MULTILINE)
@@ -84,14 +137,14 @@ def bazarr_base():
 
 
 def arr_base_and_headers(app):
-    base = f"http://{HOST}:{ARR_PORTS[app]}/api/{ARR_API_VER[app]}"
+    base = f"http://{arr_host(app)}:{arr_port(app)}/api/{ARR_API_VER[app]}"
     return base, {"X-Api-Key": get_arr_api_key(app)}
 
 
 def sab_api(**params):
     params.setdefault("apikey", get_sab_api_key())
     params.setdefault("output", "json")
-    resp = requests.get(SAB_URL, params=params, timeout=10)
+    resp = requests.get(sab_base(), params=params, timeout=10)
     resp.raise_for_status()
     return resp.json()
 
@@ -266,7 +319,8 @@ def find_arr_job(name_match):
     ]
 
 
-def add_emby_library_path(library_name, path, api_key, emby_base="http://localhost:8096"):
+def add_emby_library_path(library_name, path, api_key, emby_base=None):
+    emby_base = emby_base or emby_url()
     headers = {"X-Emby-Token": api_key}
     resp = requests.get(f"{emby_base}/Library/VirtualFolders", headers=headers, timeout=10)
     resp.raise_for_status()
@@ -297,7 +351,7 @@ def get_bazarr_api_key():
     secret = secrets_env().get("BAZARR_API_KEY")
     if secret:
         return secret
-    text = Path(r"C:\ProgramData\Bazarr\config\config.yaml").read_text()
+    text = _bazarr_config().read_text()
     m = re.search(r"^auth:\n(?:  .*\n)*?  apikey: (\S+)", text, re.MULTILINE)
     if m is None:
         raise ValueError("auth.apikey not found in Bazarr config.yaml")
@@ -317,8 +371,8 @@ def wire_bazarr(bazarr=None):
         s = app.lower()
         form |= {
             f"settings-general-use_{s}": "true",
-            f"settings-{s}-ip": "127.0.0.1",
-            f"settings-{s}-port": str(ARR_PORTS[app]),
+            f"settings-{s}-ip": arr_host(app),
+            f"settings-{s}-port": str(arr_port(app)),
             f"settings-{s}-base_url": "/",
             f"settings-{s}-ssl": "false",
             f"settings-{s}-apikey": get_arr_api_key(app),
