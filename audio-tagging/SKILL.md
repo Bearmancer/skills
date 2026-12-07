@@ -1,6 +1,6 @@
 ---
 name: audio-tagging
-description: "Use when tagging or retagging classical FLAC, or looking up a MusicBrainz release, barcode, catalogue number or work's recordings for tagging: tag a box set, find the release MBID, fix DISCNUMBER or TOTALDISCS, retag a box, apply MusicBrainz/Discogs tags, remove stray keys, undo a tagging run. Triggers: tag, DISCNUMBER, retag a box, audio tag, audio lookup, find MBID, stray keys."
+description: "Classical FLAC tagging and MusicBrainz/Discogs release lookup: tag or retag a box, find an MBID, fix DISC/TOTAL fields, undo a run."
 ---
 
 # audio-tagging

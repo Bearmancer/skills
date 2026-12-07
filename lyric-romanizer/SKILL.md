@@ -1,6 +1,6 @@
 ---
 name: lyric-romanizer
-description: "Use when the user pastes non-English song lyrics (Urdu, Hindi, Punjabi, Persian, Arabic, Korean, Japanese, Chinese, Russian) or a ghazal, nazm, qawwali or film song, or asks to romanize, transliterate, translate or dedupe a song. Outputs a deduplicated study sheet."
+description: "Romanize, transliterate, translate and dedupe non-English song lyrics (Urdu, Hindi, Persian, Arabic, CJK, Russian) into a study sheet."
 ---
 
 # Lyric Romanizer

@@ -1,6 +1,6 @@
 ---
 name: complaints-and-escalations
-description: Use for drafting a complaint letter to a company or government body in India, a refund or compensation demand, "they are not responding", "how do I escalate" or "can I sue". Cross-examines first, cites current law, maps regulator, CPGRAMS, Consumer Commission, ombudsman.
+description: "Draft Indian complaint, refund or escalation letters: cite current law, map the regulator, CPGRAMS, Consumer Commission or ombudsman."
 ---
 
 # Complaints and escalations

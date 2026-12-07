@@ -1,6 +1,6 @@
 ---
 name: dvd-concert-curation
-description: "Use when processing ripped classical or concert DVD folders into a library of full works: classify works and extras, merge per-movement rips, cut whole-disc rips per work, name files and chapters, verify before deleting sources. Triggers: tags.json, title rip, A1_t00, concert video."
+description: "Turn ripped classical or concert DVDs into a library of full works: classify, merge movements, cut whole-disc rips, verify coverage."
 ---
 
 # dvd-concert-curation

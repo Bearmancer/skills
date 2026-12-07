@@ -1,6 +1,6 @@
 ---
 name: decision-form
-description: Use when the user asks for a decision form, questionnaire, interactive page or gist, tick boxes, or a web page to answer questions, dismisses the question tool, or many decisions wait on the user. Builds a clickable tick-box page; answers saved to a secret gist.
+description: "Build a clickable tick-box decision page saved to a secret gist when the question tool will not do."
 ---
 
 # Decision form

@@ -1,6 +1,6 @@
 ---
 name: language
-description: 'Use for synonyms, etymology, word origins, whether two words are related, archaic or formal alternatives, and literary attestation. Triggers: "another word for", "terms for X", "where does X come from", "is X related to Y", "X == Y?", a better way to say a phrase.'
+description: "Synonyms, etymology, word origins, related words, archaic alternatives, literary attestation."
 ---
 
 # Language

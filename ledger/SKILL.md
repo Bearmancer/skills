@@ -1,6 +1,6 @@
 ---
 name: ledger
-description: Use for any non-trivial debugging, execution, migration or build, when Lance says "ledger it", when re-entering work after compaction, or when work retries a failed approach or re-argues a settled decision. Records steps, hypotheses, attempts, failures and decisions in LEDGER.md.
+description: "Record non-trivial debugging, migrations and builds, or re-enter after compaction: steps, hypotheses, attempts, failures in LEDGER.md."
 ---
 
 # Ledger

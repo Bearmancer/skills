@@ -1,6 +1,6 @@
 ---
 name: fast-tests
-description: "Use when tests are slow (a suite over 10 s, a test over 5 s, flaky only under xdist) or new tests spawn processes, git repos or external tools. Measure the bottleneck first, then cut."
+description: "Speed up slow or flaky tests: measure the bottleneck first (suite over 10 s, test over 5 s), then cut."
 ---
 
 # Fast tests

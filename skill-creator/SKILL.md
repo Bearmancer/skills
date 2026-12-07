@@ -1,6 +1,6 @@
 ---
 name: skill-creator
-description: Create, modify and improve skills, and measure skill performance. Use when creating a skill from scratch, editing or optimizing an existing skill, running evals or benchmarks, or optimizing a skill's description for triggering accuracy.
+description: "Create, modify, evaluate and benchmark skills; optimize descriptions for triggering accuracy."
 ---
 
 # Skill Creator
