@@ -14,4 +14,8 @@ for (const m of html.matchAll(/data:text\/javascript;base64,([A-Za-z0-9+/=]+)/g)
 for (const marker of ["let pox", "data-mpu=", "jwplayer(", "play-button", "api/play/"]) {
 	if (html.includes(marker)) out.push("marker> " + marker);
 }
-console.log([...new Set(out)].join("\n") || "0 candidates");
+console.log(
+	[...new Set(out)].join("\n") || (/just a moment|challenge-platform/i.test(html)
+		? "BLOCKED: Cloudflare challenge page — use zenrows scrape for this site"
+		: "0 candidates"),
+);

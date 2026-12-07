@@ -25,6 +25,8 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 3. AES-256-CBC decrypt ct (base64). Plaintext = JSON string containing the m3u8 URL. Provided hex iv also works as iv.
 4. pitfall: a global `var CryptoJS=...` bypasses a `defineProperty` setter hook; to capture site crypto at runtime, inject the hook as a **defer script directly after the CryptoJS script tag** (defer order = DOM order), and never before the 50 ms-poll — ply decrypts on DOMContentLoaded.
 5. pitfall: `BAD_DECRYPT` = wrong variant, not corrupt data. If both KDF shapes fail, capture the real call: wrap `CryptoJS.AES.decrypt` in the page and read `arguments[1]` (may be a plain string passphrase, not a WordArray) + `arguments[2]` cfg + `.toString(enc.Utf8)` of the result.
+6. pitfall: stream segments are MPEG-TS wrapped in a 70-byte PNG stub (`89 50 4e 47` magic, content-type image/png) to defeat magic-byte scrapers — strip the first 70 bytes before demux or yt-dlp/ffmpeg produce garbage (`--download-sections` fails on it). `scripts/videplay-dl.mjs` handles decrypt + strip + concat + ffmpeg remux in one command and accepts either the embed URL or the javcc page URL.
+7. pitfall: the passphrase and pox/dp AND the manifest host rotate per embed fetch; tokens are host-bound — replaying a videplay-issued token on a streamplay host = 502. Re-extract instead of reusing.
 
 ## 3. Browser capture (when static fails) — browse CLI
 
@@ -54,8 +56,8 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 
 ## 7. Known site recipes (evidence 2026-12-07)
 
-- **javcc.me**: page → atob `data-rocketlazyloadscript` → `x.videplay.us/x/<id>` → §2 decrypt or plain regex → streamplay m3u8 (720p) → yt-dlp. Fully scriptable, no browser.
-- **bestjavporn.com**: §5 pattern (`data-mpu` + `/api/play/` + cast.js blob iframe); browser hop needed; content also on javcc route (same movie, different embed).
+- **javcc.me**: page → atob `data-rocketlazyloadscript` → `x.videplay.us/x/<id>` → §2 decrypt or plain regex → streamplay m3u8 (720p/1080p per title) → `videplay-dl.mjs` (stub-strip) → mp4. Fully scriptable, no browser: verified end-to-end 2026-12-07 (`bun scripts/videplay-dl.mjs https://javcc.me/sprd-1044-rm`).
+- **bestjavporn.com**: §5 pattern (`data-mpu` + `/api/play/` + cast.js blob iframe); browser hop needed; Cloudflare challenge blocks plain fetches (hunt script reports it). Content also on javcc route (same movie, different embed).
 
 ## 8. Report format
 
