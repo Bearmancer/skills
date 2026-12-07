@@ -13,7 +13,7 @@ Repeat passes (census → act → re-census) until one full pass has zero action
 - **In-turn only.** Poll CI and long commands in the same turn; never hand work to a later session.
 - **End condition:** every remaining item waits on someone else or is forbidden by an invariant. Print §5 and end.
 
-A command that may run 60 s or more: tee output to a log ending with a `DONE` line, run detached via `Start-Process pwsh -WindowStyle Hidden -PassThru`, read the log with `Get-Content`. `head` and `tail` are denied; discover by reading whole files or search tools.
+A command that may run 60 s or more: tee output to a log ending with a `DONE` line, run detached via `Start-Process pwsh -WindowStyle Hidden -PassThru`, read the log with `Get-Content`.
 
 ## Invariants (read before any mutation)
 

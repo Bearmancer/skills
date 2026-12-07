@@ -4,11 +4,11 @@
 
 The main loop judges; subagents work by tier, chosen by role, never pinned. Example names are illustrative, not a list to match.
 
-| tier   | examples                                    | use                                                                                    |
-| ------ | ------------------------------------------- | -------------------------------------------------------------------------------------- |
-| light  | Muse Spark Contributor 1.3, Mimo Flash v2.6 | gather and run                                                                         |
-| medium | GLM 5.3 Flash, Sonnet 5.5                   | bounded implementation                                                                 |
-| heavy  | Opus 5.5                                    | one whole-diff review of a PR before filing; at most once per filing, never for issues |
+| tier   | examples                  | use                                                                                    |
+| ------ | ------------------------- | -------------------------------------------------------------------------------------- |
+| light  | Mimo Flash v2.6           | gather and run                                                                         |
+| medium | GLM 5.3 Flash, Sonnet 5.5 | bounded implementation                                                                 |
+| heavy  | Opus 5.5                  | one whole-diff review of a PR before filing; at most once per filing, never for issues |
 
 | work                                                                                                                                                      | tier      |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |

@@ -65,8 +65,8 @@ It reads the key from User scope (the process environment when User scope has no
 `<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those routes only: that server's HTTP
 route uses no key.
 POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only
-when the host config reads the key as `{env:<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation
-reaches such an MCP route only after OpenCode restarts, because the server reads the variable at launch: until then the
+when the host config reads the key as `${<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation
+reaches such an MCP route only after Claude Code restarts, because the server reads the variable at launch: until then the
 rotated-out key keeps failing on that route and the ask falls back.
 
 | Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |

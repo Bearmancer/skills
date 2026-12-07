@@ -57,7 +57,7 @@ FAILED SO FAR (do not retry these routes):
 - <site> via <tool + route>: <reason>
 - ... (every failure this run, plus the relevant seed rows from failures.md)
 BANNED (never fetch, cite or link): streaming domains + banned label sites (exclusions.md)
-HOST GUARDS (OpenCode box): no grep/tail/shell redirects; python only as `uv run <file.py>` with no flags; a written file runs in a later command, never the same one.
+HOST GUARDS (this host): no grep; python only as `uv run <file.py>` with no flags; a written file runs in a later command, never the same one.
 TRY NEXT (in rank order): <new sites/URLs — the ones this call is for>
 STOP: first source that answers <row stop condition>. Return the value, its URL, and a
 verbatim quote of the supporting line. If none answers, say so and list what you tried.

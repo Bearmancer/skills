@@ -96,4 +96,4 @@ Soloists
 ...
 ```
 
-Empty group reads `(none found)`. Never a role suffix after a name. In OpenCode the sheet goes to `%USERPROFILE%\Desktop\md-library\<site>\<slug>.md` (slug: title lowercased, non-alphanumerics to `-`, cut at 60 chars); in chat, output it in the reply. Never hand-edit: fix the extraction and regenerate from the source. Sources disagree by design — Discogs under-credits, AllMusic omits composers, MusicBrainz carries the booklet data — so each source gets its own sheet and the second source is reconciled, not merged silently.
+Empty group reads `(none found)`. Never a role suffix after a name. In Claude Code the sheet goes to `%USERPROFILE%\Desktop\md-library\<site>\<slug>.md` (slug: title lowercased, non-alphanumerics to `-`, cut at 60 chars); in chat, output it in the reply. Never hand-edit: fix the extraction and regenerate from the source. Sources disagree by design — Discogs under-credits, AllMusic omits composers, MusicBrainz carries the booklet data — so each source gets its own sheet and the second source is reconciled, not merged silently.

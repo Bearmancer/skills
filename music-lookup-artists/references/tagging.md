@@ -1,6 +1,6 @@
 # Writing FLAC tags (Toolbox)
 
-**OpenCode-only branch:** it needs a shell and the local Toolbox exe. In Claude Chat (Desktop/Android), stop at the lookup and hand the tag plan to the owner.
+**Claude Code only:** it needs a shell and the local Toolbox exe. In Claude Chat (Desktop/Android), stop at the lookup and hand the tag plan to the owner.
 
 FLAC tags are written only by `toolbox audio tag` (repo `C:\Users\Lance\Dev\Toolbox`, used as is). It pairs files to the release's tracks by disc and track number and writes a journalled, undoable tag set (`state/toolbox.db`). Undo restores only the newest run. MKV video goes through mkvpropedit (`dvd-concert-curation`), and APE images are split to per-track FLAC first.
 

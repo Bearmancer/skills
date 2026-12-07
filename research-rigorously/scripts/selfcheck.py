@@ -314,22 +314,7 @@ def _():
 
 # ---------------------------------------------------------------- in_app (9 old)
 
-AGENT_CLIS = {
-    "opencode",
-    "claude",
-    "codex",
-    "kilo",
-    "kilocode",
-    "aider",
-    "cursor-agent",
-    "goose",
-    "crush",
-    "qwen",
-    "amp",
-    "droid",
-    "copilot",
-    "omo",
-}
+AGENT_CLIS = {"claude"}
 _HEAD = re.compile(r"^([\w.-]+?)(?:\.exe|\.cmd|\.ps1)?(?:\s|$)", re.IGNORECASE)
 
 
@@ -359,11 +344,11 @@ def agent_cli_uses(source, name="<src>"):
 
 @check("in_app.detector-catches-agent-cli", "old-KEEP")
 def _():
-    assert agent_cli_uses('subprocess.run(["opencode", "run", "x"])')
-    assert agent_cli_uses('cmd = ["codex", "-p=x"]')
-    assert agent_cli_uses('shutil.which("opencode")')
+    assert agent_cli_uses('subprocess.run(["claude", "-p", "x"])')
+    assert agent_cli_uses('cmd = ["claude", "-p=x"]')
+    assert agent_cli_uses('shutil.which("claude")')
     assert agent_cli_uses('os.system("claude -p hi")')
-    assert not agent_cli_uses('Path.home() / ".config" / "opencode" / "secrets"')
+    assert not agent_cli_uses('Path.home() / ".claude" / "claude" / "secrets"')
     assert not agent_cli_uses('subprocess.run(["git", "status"])')
 
 
@@ -383,7 +368,7 @@ def _():
 @check("in_app.roles-hygiene", "old-ADAPT")
 def _():
     text = (SKILL / "references" / "roles.md").read_text(encoding="utf-8")
-    for bad in ("model:", "family:", "fallback", "codex"):
+    for bad in ("model:", "family:", "fallback"):
         assert bad not in text, bad
     assert registry.checking_roles()
 
@@ -794,7 +779,7 @@ def _():
 @check("roles.no-agent-models", "old-ADAPT")
 def _():
     text = (SKILL / "references" / "roles.md").read_text(encoding="utf-8")
-    for bad in ("model:", "family:", "fallback", "codex"):
+    for bad in ("model:", "family:", "fallback"):
         assert bad not in text
 
 

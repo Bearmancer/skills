@@ -27,16 +27,16 @@ Keep a running list of every source that failed this lookup, each with its route
    _Done when:_ the row's stop condition holds and the answer carries its citation, or the field is reported as not found with the sources tried.
 
 2. **Cast sheet** (Composers / Orchestras / Soloists).
-   Build it from the source's credits per `references/extract.md` (Cast sheet). In OpenCode write `%USERPROFILE%\Desktop\md-library\<site>\<slug>.md` (`<site>` = literal `musicbrainz`, `discogs` or `allmusic`; `<slug>` = release title lowercased, non-alphanumerics to `-`, cut at 60 chars); in chat, output the same sheet in the reply.
+   Build it from the source's credits per `references/extract.md` (Cast sheet). In Claude Code write `%USERPROFILE%\Desktop\md-library\<site>\<slug>.md` (`<site>` = literal `musicbrainz`, `discogs` or `allmusic`; `<slug>` = release title lowercased, non-alphanumerics to `-`, cut at 60 chars); in chat, output the same sheet in the reply.
    Three headings, one bare name per line, alphabetized and deduplicated; the heading is the source's release title verbatim, errors included; never a role after a name (`Byron Janis piano` is wrong); an empty group reads `(none found)`.
    Review against the release page (leak directions in `references/sites.md`). Never hand-edit the sheet (owner rule): when a name is wrong, fix the extraction and regenerate from the source. Sources disagree by design: Discogs under-credits, AllMusic omits composers, MusicBrainz carries the booklet data.
    _Done when:_ every name traces to a credit line, every performer credit is either listed or consciously dropped, and a second source is reconciled.
 
 3. **Tracker extract** (artist rows and the per-disc work list for `file-tracker-request`).
-   Build the JSON exactly per `references/extract.md`. Roles: 1 Main, 4 Composer, 5 Conductor. MusicBrainz first; when it has no row, Discogs. Check `dual_credit_review` and `conductor_review`, and cross-check composers against retailer contents. In OpenCode write `extract.json`; in chat, output the JSON block.
+   Build the JSON exactly per `references/extract.md`. Roles: 1 Main, 4 Composer, 5 Conductor. MusicBrainz first; when it has no row, Discogs. Check `dual_credit_review` and `conductor_review`, and cross-check composers against retailer contents. In Claude Code write `extract.json`; in chat, output the JSON block.
    _Done when:_ the JSON matches the schema and every review list is resolved.
 
-4. **Tag FLAC** (classical library) — **OpenCode only** (needs a shell and the local Toolbox exe). Follow the `audio-tagging` skill and `references/tagging.md`: dry run, owner gate, apply, `audio verify`. In Claude Chat, stop at the lookup and hand the tag plan to the owner.
+4. **Tag FLAC** (classical library) — **Claude Code only** (needs a shell and the local Toolbox exe). Follow the `audio-tagging` skill and `references/tagging.md`: dry run, owner gate, apply, `audio verify`. In Claude Chat, stop at the lookup and hand the tag plan to the owner.
    _Done when:_ the tags on disk match the approved plan.
 
 5. **DVD tags.json research.** Follow `references/dvd-tags-json.md`. Merging and naming stay in `dvd-concert-curation`.
@@ -51,6 +51,6 @@ Keep a running list of every source that failed this lookup, each with its route
 - `references/sites.md`: per-site facts, page patterns and traps; the `toolbox audio lookup` recipes; the bulk-query rule.
 - `references/mcp-playbook.md`: how to drive Exa, Tavily and Firecrawl; the decision ladder; the full delegation briefing.
 - `references/extract.md`: tracker-extract JSON schema, artist classification, work grouping, cast-sheet rules.
-- `references/tagging.md`: Toolbox FLAC workflow (OpenCode only), the field contract, box MBIDs.
+- `references/tagging.md`: Toolbox FLAC workflow (Claude Code only), the field contract, box MBIDs.
 - `references/dvd-tags-json.md`: tags.json schema, join rule, research method.
 - `scripts/mb_release.py`: release-level facts for a lucene query, one CSV row per recording.

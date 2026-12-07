@@ -6,7 +6,7 @@
 
 $script:DvdDefaults = [ordered]@{
 	DVD_SOURCES = 'D:\DVDs'
-	DVD_WORK    = (Join-Path $env:TEMP 'opencode/dvd-titles')
+	DVD_WORK    = (Join-Path $env:TEMP 'dvd-titles')
 }
 
 function Get-DvdRoot {

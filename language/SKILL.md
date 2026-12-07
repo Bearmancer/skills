@@ -10,7 +10,7 @@ uv run "$HOME/.agents/skills/language/scripts/language.py" "<word or phrase>"
 uv run "$HOME/.agents/skills/language/scripts/language.py" "<word>, <word>, ..."
 ```
 
-Run the command bare: the output is already capped at ~41 lines, and piping it through `tail`/`grep` is guard-blocked.
+Run the command bare: the output is already capped at ~41 lines, and piping it through `grep` is guard-blocked.
 
 One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). With `EXA_API_KEY`, each line is the opening of the Etymonline page (all parts of speech run together); a word Etymonline does not serve falls back to Wiktionary and its line is prefixed `WIKTIONARY:`, and "no Etymonline entry" means the site has no page. Fetched lines are cached per word in `~/.cache/language-etym.json` — only uncached words are fetched, in chunks of 10 with one retry; delete the file to force a refetch. Without `EXA_API_KEY`, the output starts `Source: Wiktionary` and each line is that page's English etymology prose, which seldom dates first use. `READ FAILED (<tag>)` and `DATAMUSE FAILED` are failures, not missing entries: any of them exits 1; report what was not read and never call it "no entry". Needs `httpx` (`uv pip install httpx`); `EXA_API_KEY` is optional; never print the key.
 
