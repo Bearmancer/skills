@@ -47,12 +47,18 @@ Never read the module into context; `Get-Help <function> -Full` when a detail is
 - Work: `Invoke-QuickBackup`, `Invoke-NativeProcess` (timeout + exit code; absolute paths), `Close-BlockingProcess` (`-NoUnsavedWork` or prior-consent `-AllowUnsavedWorkLoss`), `Get-OptionalFeatureState` / `Disable-OptionalFeature` (dism.exe), `Register-InstalledSoftware`
 - Checks: `Assert-WizardPrerequisite`, `Test-WizardGoal`, `Add-ManualFollowUp`
 
+## Native targets and private state
+
+`Get-Command <tool>` resolves a `.ps1` shim before the real `.exe` when both are on PATH, and `Invoke-NativeProcess` cannot start a `.ps1` ("not a valid application for this OS platform"). Resolve the executable explicitly with `Get-Command <tool>.exe`, assert that path, and exercise the exact resolution and first native call in a scratch pwsh before delivery; the verifier checks shape, not startup.
+
+A tool that keeps private state may refuse to write because its directory's ACL admits another principal. Read the error, inspect with `icacls`, and fix only that directory: disable inheritance, grant the current user, SYSTEM and Administrators, then reset the children (`icacls "<dir>\*" /reset /T`). Never add `(OI)(CI)` grants with `/T`: `icacls` drops the flags on files and can leave them with an empty DACL. The Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example; `MuseSandboxUsers` and orphan SIDs fail its check.
+
 ## Authoring
 
-1. Scope: read the machine first (installed programs, registry, env vars, configs, tasks). Show the owner the ordered stages and each captured value's sink and secrecy; confirm before writing.
+1. Scope: read the machine first (installed programs, registry, env vars, configs, tasks, and any private-state directory the tool guards). Show the owner the ordered stages and each captured value's sink and secrecy; confirm before writing.
 2. Map each stage's journey: exact URL, exact action, where the value lands. Never invent UI steps; check docs or ask.
 3. Fill the skeleton. One backup of exactly the sinks written. Register every install right after it. A failed goal check does not uninstall; only a thrown error does.
-4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>` — fix every FAIL. Then `pwsh -File scripts/test-launch.ps1` — smoke: it launches a generated wizard through the .ps1 open verb, types a synthetic secret at the hidden prompt, and asserts completion plus the #348 no-trace checks (value absent from `wizard.log`, `transcript.log`, PSReadLine history; present only in the sink). Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
+4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>` — fix every FAIL. Then run `pwsh -File scripts/test-launch.ps1` from an elevated shell — smoke: it launches a generated wizard with `pwsh -File` (not the `.ps1` open verb), types a synthetic secret at the hidden prompt, and asserts completion plus the #348 no-trace checks (value absent from `wizard.log`, `transcript.log`, PSReadLine history; present only in the sink). Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
 
 Judgement rules the verifier cannot check:
 
@@ -62,18 +68,22 @@ Judgement rules the verifier cannot check:
 - Delete exact known paths only, never globs; print the resolved list first. A missing target is not grounds to prune a PATH entry or shortcut (offline share).
 - Run a downloaded installer only after a Valid Authenticode signature from the expected signer, or a SHA-256 published apart from the download.
 - Read existing config before writing it; never hardcode a source the machine already declares.
+- Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable. The analyzer and the hook reject it.
 - Mark a reboot only when a disable/install reports it. Scheduled tasks: read `references/windows-task-scheduler.md` first.
 - Never verify secret handling with a real secret; use a synthetic value of the same shape.
 
 ## Run and diagnose
 
-Run: `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` (no arguments). The agent launches it itself (`Start-Process <pwsh> -File <wizard> -Wait`) and reads the run's `wizard.log`; this rig has no UAC prompt, so wizards run unattended. The owner can double-click: the `.ps1` open verb runs it under pwsh 7 and the window stays open on any outcome (the verb self-elevates silently, so admin wizards run even where the double-clicked window would otherwise run non-elevated and be refused). A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a double-click shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1 — read the error there. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
+Run: `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` (no arguments). The agent launches it itself (`Start-Process <pwsh> -File <wizard> -Wait`) and reads the run's `wizard.log`; this rig has no UAC prompt, so wizards run unattended. Double-click runs it only where `.ps1` is associated with the PowerShell open verb; check `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ps1\UserChoice`. On a host where it is an editor (VS Code), double-click opens the file — run `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` from an elevated terminal, or ship a launcher. A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a non-elevated run shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1 — read the error there. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
 
-| Symptom                                     | Cause                                                    |
-| ------------------------------------------- | -------------------------------------------------------- |
-| Gate passed in the same second it opened    | Buffered ENTER (module clears the queue; report if seen) |
-| Output frozen until Esc                     | QuickEdit click (module disables it; report if seen)     |
-| `Class not registered` on a DISM cmdlet     | Use the module's dism.exe helpers                        |
-| Paths "removed" but present at verification | Uninstall recreated them; rescan                         |
+| Symptom                                               | Cause                                                                        |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Gate passed in the same second it opened              | Buffered ENTER (module clears the queue; report if seen)                     |
+| Output frozen until Esc                               | QuickEdit click (module disables it; report if seen)                         |
+| `Class not registered` on a DISM cmdlet               | Use the module's dism.exe helpers                                            |
+| Paths "removed" but present at verification           | Uninstall recreated them; rescan                                             |
+| Double-click opens the editor                         | `.ps1` UserChoice is an editor (e.g. `VSCodeInsiders.ps1`); use `pwsh -File` |
+| `... is not a valid application for this OS platform` | `Invoke-NativeProcess` got a `.ps1`/`.cmd` shim; resolve the `.exe`          |
+| Tool reports its state directory is not private       | Its ACL admits another principal; fix that directory only                    |
 
 One wizard per procedure: edit the existing file, never a `-v2` or dated copy. Repeatable setup lives at `scripts\<name>-setup.ps1` in the owning repo (committed); ephemeral at `Desktop\ps-wizard\<name>\<name>.ps1`.
