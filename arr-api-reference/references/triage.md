@@ -8,7 +8,7 @@ Confirm the app is really serving first. A down app gives a misleading "connecti
 
 **A stuck process looks running but serves nothing.** `Get-Process` showing the exe does not mean it listens. Sonarr/Radarr/Prowlarr's `SingleInstancePolicy` kills a fresh launch when another instance holds the lock, and that older instance can be a zombie (crashed past its HTTP listener, mutex still held). Symptom: the process exists, `Get-NetTCPConnection -State Listen -OwningProcess <pid>` returns nothing, `curl` gets connection refused. Fix: `Stop-Process -Id <pid> -Force`, relaunch.
 
-**Trust the listener, not the service state.** Service Control Manager state and the process table can disagree (seen: all four services `STOPPED` while orphan Sonarr/Prowlarr processes still served the API). Check `Get-NetTCPConnection -State Listen` for the app's port (per machine in `stack-state.md`).
+**Trust the listener, not the service state.** Service Control Manager state and the process table can disagree (seen: all four services `STOPPED` while orphan Sonarr/Prowlarr processes still served the API). Check `Get-NetTCPConnection -State Listen` for the app's port (the device doc lists it).
 
 **SABnzbd duplicate-process outage.** Two `SABnzbd.exe` at once (one boot-time, one manual launch), neither listening on SAB's port, log tail days old. Fix: `Stop-Process` both, start one (`sc.exe start SABnzbd` when it runs as a service; otherwise launch the exe through `explorer.exe` so it keeps the interactive user's integrity level), verify a single PID listens on SAB's port before touching anything else. Client config in Sonarr needs no change afterwards: the outage was the process, not a setting.
 
@@ -16,7 +16,7 @@ Confirm the app is really serving first. A down app gives a misleading "connecti
 
 This health error almost always means the client app is down, not misconfigured. In order:
 
-1. Confirm the listener (`Get-NetTCPConnection -State Listen` for SAB's port, or the qBittorrent port; ports in `stack-state.md`).
+1. Confirm the listener (`Get-NetTCPConnection -State Listen` for SAB's port, or the qBittorrent port; ports in the device doc).
 2. Read the Sonarr log tail for the cause. SABnzbd down looks like `DownloadClientUnavailableException: Unable to connect to SABnzbd, No connection could be made because the target machine actively refused it.` under `DownloadMonitoringService|Unable to retrieve queue and history items from SABnzbd`.
 3. Fix the process (zombie section above).
 4. `POST /api/v3/downloadclient/testall`: expect `[{id, isValid: true, validationFailures: []}]`, then re-`GET /api/v3/health` and confirm the error is gone with no config edit.
