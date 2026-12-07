@@ -154,14 +154,14 @@ nothing is archived or moved.
 ## Handoff pointer
 
 A Desktop handoff for this skill is the newest `DVD-curation-handoff-*.md` on the
-Desktop; its first line names the ticket. Read that ticket and the lane's Linear
+Desktop; its first line names the ticket. Read that ticket and the lane's
 handoff issue before any disc work, then re-read every sub-issue status and run
 `namecheck.py` over `<library>` and the spoken-word library: the handoff's state
 section ages, the disk does not. One subagent per disc, each bound to one disc folder end to end.
 
 ## Model tiering
 
-The supervising agent plans, rules on exceptions and writes Linear. A cheaper
+The supervising agent plans, rules on exceptions and writes the tracker. A cheaper
 tier may run script invocations and read heartbeats; it never hand-drives
 pipeline steps or diagnoses a failed gate.
 
