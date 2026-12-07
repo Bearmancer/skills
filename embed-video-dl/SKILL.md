@@ -58,6 +58,8 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 
 - **javcc.me**: page → atob `data-rocketlazyloadscript` → `x.videplay.us/x/<id>` → §2 decrypt or plain regex → streamplay m3u8 (720p/1080p per title) → `videplay-dl.mjs` (stub-strip) → mp4. Fully scriptable, no browser: verified end-to-end 2026-12-07 (`bun scripts/videplay-dl.mjs https://javcc.me/sprd-1044-rm`).
 - **bestjavporn.com**: §5 pattern (`data-mpu` + `/api/play/` + cast.js blob iframe); browser hop needed; Cloudflare challenge blocks plain fetches (hunt script reports it). Content also on javcc route (same movie, different embed).
+- **missav.ws**: surrit.com CDN behind Cloudflare — plain curl/yt-dlp get 403; `curl_cffi` with `impersonate="chrome"` passes BOTH missav page and c.surrit.com (verified; no cookies needed). Page HTML carries the surrit uuid (no plain m3u8; 2 Dean-Edwards eval packers); `scripts/missav-dl.py <page-url> [outdir] [maxSegs] [res]` probes `<uuid>/playlist.m3u8`, picks the res variant, downloads `.jpeg`-named segments — these are PLAIN MPEG-TS (0x47 at byte 0, extension-only disguise; NO stub) — concats and remuxes. Verified 2026-12-07 (VEC-786, 720p, 3 segs → 12.0 s mp4; 1438 segs ≈ 96 min full). yt-dlp works on the manifest only with `--impersonate chrome --referer <page-url>`, and `--download-sections` still fails (ffmpeg error on the stream) — use the script.
+- **Cloudflare bypass ranking** (verified order of success): `curl_cffi impersonate="chrome"` → zenrows scrape (js_render) → browse CLI real browser. Try in that order; report the failure level reached.
 
 ## 8. Report format
 
