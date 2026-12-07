@@ -1,6 +1,6 @@
 ---
 name: embed-video-dl
-description: CLI extraction and download of video from embed-based streaming/tube sites when yt-dlp fails on the page URL — WordPress retrotube JAV sites (javcc.me, bestjavporn.com), videplay/videplay.us + streamplay JWPlayer HLS embeds, WPS click-to-load players, blob iframes, encrypted /api/play flows, CryptoJS {pox,dp}/{ct,iv,s} payloads. Use for any "download from this site" request, m3u8/mp4 hunting, yt-dlp "unable to extract" on tube sites, or choosing and verifying the downloader once a manifest URL is known.
+description: CLI extraction and download of video from embed-based streaming/tube sites when yt-dlp fails on the page URL — WordPress retrotube JAV sites (javcc.me, bestjavporn.com), videplay/videplay.us + streamplay JWPlayer HLS embeds, WPS click-to-load players, blob iframes, encrypted /api/play flows, CryptoJS {pox,dp}/{ct,iv,s} payloads. Use for any "download from this site" request, m3u8/mp4 hunting, yt-dlp "unable to extract" on tube sites, AES-128 key-in-hand playlists, or choosing and verifying a downloader (yt-dlp / N_m3u8DL-RE / ffmpeg) once a manifest URL is known.
 ---
 
 # embed-video-dl
@@ -28,14 +28,14 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 6. pitfall: stream segments are MPEG-TS wrapped in a 70-byte PNG stub (`89 50 4e 47` magic, content-type image/png) to defeat magic-byte scrapers — strip the first 70 bytes before demux or yt-dlp/ffmpeg produce garbage (`--download-sections` fails on it). `scripts/videplay-dl.mjs` handles decrypt + strip + concat + ffmpeg remux in one command and accepts either the embed URL or the javcc page URL.
 7. pitfall: the passphrase and pox/dp AND the manifest host rotate per embed fetch; tokens are host-bound — replaying a videplay-issued token on a streamplay host = 502. Re-extract instead of reusing.
 
-## 3. Browser capture (when static fails) — browse CLI
+## 3. Browser capture (when static fails)
 
-- Start Vivaldi first; `browse status` must show `Relay: running http://127.0.0.1:19988` + `Extension: connected`.
-- `browse navigate <url>` → tab id; `browse execute --tab <id> --code '<js>'` runs Playwright-style `page`.
+- browse CLI (drives the real Vivaldi): `browse navigate <url>` → tab id; `browse execute --tab <id> --code '<js>'` runs Playwright-style `page`. Start Vivaldi first; `browse status` must show `Relay: running http://127.0.0.1:19988` + `Extension: connected`.
 - Click-to-load: overlay ads block real clicks ("X is on top of it") → click via JS: `page.evaluate(() => document.querySelector(".play-button").click())`.
 - Manifest discovery: wait ~8 s, then `performance.getEntriesByType("resource")` filtered to `m3u8|mp4|mpd` — top-level page resources are readable; JWPlayer with hlsjs fetches the manifest on init.
 - Sandboxed/cross-origin blob iframe (`contentDocument` null): open the embed URL as its OWN top-level tab and read there.
 - blob: URLs die after revoke and are dead cross-tab — read inside the creating page immediately, or skip.
+- No browse extension / needs automation or stealth → Playwright route: `addInitScript` hooks recover blob bytes even after revoke, and requests made from inside blob: docs are visible on the page session (verified). Stealth forks (patchright, nodriver, Camoufox) untested here. Matrix: `references/downloaders-and-transport.md`.
 
 ## 4. Isolated-world gotcha
 
@@ -43,7 +43,7 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 
 ## 5. Server-encrypted players (bestjavporn pattern)
 
-`#video-player` `data-mpu` + POST `/api/play/` (GET = 405) → `{status,data,ver,lo,reserve}` all encrypted; client decryptor is an obfuscated external script (cast.js, ~184 KB). Static extraction has no shortcut: either (a) browser hop — click play, read JWPlayer/video sources or performance entries in the player context, or (b) reverse the decryptor (runtime key capture per §2.5, applied to cast.js). Budget a browser hop first.
+`#video-player` `data-mpu` + POST `/api/play/` (GET = 405) → `{status,data,ver,lo,reserve}` all encrypted; client decryptor is an obfuscated external script (cast.js, ~184 KB). Static extraction has no shortcut: either (a) browser hop — click play, read JWPlayer/video sources or performance entries in the player context, or (b) reverse the decryptor (runtime key capture per §2.5, applied to cast.js). Budget a browser hop first. Blob bytes: hook `createObjectURL`/`SourceBuffer`/`fetch` via `addInitScript` before load (works after revoke); CDP `Network.getResponseBody` returns no bytes for binary or revoked blobs — URL discovery only.
 
 ## 6. Downloader choice + verification
 
@@ -53,10 +53,10 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 - Per-protocol downloader: `--downloader "m3u8:native"`, `-N 4` concurrent fragments, `--fragment-retries inf`.
 - mp4 → yt-dlp or aria2c. DASH/DRM → stop and report.
 - yt-dlp has NO page-decrypt option: JS-level payload decryption is extraction-stage work (§2/§5), never a yt-dlp flag.
-- **Key in hand, playlist local** (URI-less `EXT-X-KEY` or a key you already decrypted) → `N_m3u8DL-RE <playlist|url> --custom-hls-method AES_128 --custom-hls-key <32-hex> [--custom-hls-iv 0x...]` — the only mainstream CLI that takes a local playlist plus an external key (verified 2026-12-07, v0.6.0: local m3u8 + CLI key → clean 6 s TS). Also `-H`, `--auto-select`, `--custom-range`, single exe. No TLS impersonation.
-- ffmpeg decrypts only when the key is reachable from the playlist URI (`rc 183` otherwise); use it as muxer/fallback, not key injector.
-- No downloader (yt-dlp included) does page crypto; CF/TLS-gated sites → curl_cffi fetch first (§7 missav), then hand the manifest to a downloader. blob:-iframe bytes → in-page capture only (§3/§4); CDP `getResponseBody` fails on revoked/binary blobs.
-- Full capability matrices + test logs: `~/Dev/embed-video-dl-lab/docs/hls-alternatives-cli.md`, `docs/hls-alternatives-runtime.md`, `docs/alternatives-verdict.md`.
+- **Key in hand, playlist local** (URI-less `EXT-X-KEY` or a key you already decrypted) → `N_m3u8DL-RE <playlist|url> --custom-hls-method AES_128 --custom-hls-key <32-hex> [--custom-hls-iv 0x...]` — the only mainstream CLI that takes a local playlist plus an external key (verified 0.6.0: local m3u8 + CLI key → clean 6 s TS). Also `-H`, `--auto-select`, `--custom-range`, single exe; no TLS impersonation.
+- ffmpeg decrypts only when the key is reachable from the playlist URI (`rc 183` otherwise) — muxer/fallback, not key injector.
+- No downloader (yt-dlp included) does page crypto or TLS impersonation: CF/TLS-gated sites → `curl_cffi` fetch first (§7 missav), then hand the manifest to a downloader; blob:-iframe bytes → in-page capture only (§3/§5).
+- Decision tables, tested capability matrix, composition rule, unverified list: `references/downloaders-and-transport.md`.
 
 ## 7. Known site recipes (evidence 2026-12-07)
 
