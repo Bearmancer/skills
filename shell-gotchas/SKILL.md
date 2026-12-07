@@ -11,7 +11,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - **Measure the input before diagnosing the command.** When a command fails or produces near-nothing on a file, measure the file first with shell tools (byte size, record/packet/frame counts, one full read) before theorizing about flags, codecs, or permissions. A hollow input fails every correct command the same way.
 - **Stop your own background job by PID file.** A launcher started from the shell writes its PID plus its start time to a file; the stop path reads only that file, refuses the current shell's own `$PID`, and re-checks PID + start time + full command line immediately before `Stop-Process` (a stale PID may have been reused). Fallback only when no PID file exists: PID + start time + full command line, all three rechecked immediately before signalling. Name or command-line pattern matching is never the stop method — it matches the shell running the kill, and unrelated processes that share the substring.
 - **Judge a finished command by its artifact.** When a tool's exit code and its output disagree (a screenshot written with a non-zero exit, a file produced with an error line), check the artifact's presence, size, and timestamp before rerunning; rerunning a succeeded step is how duplicates happen.
-- **Long commands: run in the background.** The shell tool captures output and reports the exit, so no redirect, tee or tail (the guards block them) and no foreground polling. Only need it not to hang: explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`), never an un-timed foreground wait. Process listing is for proving a stop, not for status.
+- **Long commands: run in the background.** The shell tool captures output and reports the exit, so no redirect or tee (the guards block them) and no foreground polling. Only need it not to hang: explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`), never an un-timed foreground wait. Process listing is for proving a stop, not for status.
 - **Find the hardlink owners before deleting a uv venv.** Admin-owned files refuse deletion; never force through a denial — elevation is a human step.
 
 ## PowerShell
@@ -75,15 +75,15 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Long or unknown-duration shell work carries an explicit timeout or runs in the background; an un-timed hang blocks everything queued behind it.
 - Repeated state checks (PR/issue checks, file watches) are one background watcher that prints only on change, never per-turn re-polls.
 - Writing a file through the shell is blocked in every form: `>` and `>>` both answer "Writing a file with `>` is blocked. The shell tool already captures output." Use the write or edit tool — `edit` with a unique anchor line appends as reliably as a redirect would.
-- One guard-blocked word kills the whole pipeline before it starts, so `git rm ... ; uv run tests | tail -9` ran nothing, not just the `tail`: "Do not redirect output." Check the rejected word in the error, then re-run the earlier stages in their own call.
+- One guard-blocked word kills the whole pipeline before it starts, so `git rm ... ; uv run tests | grep FAIL` ran nothing, not just the `grep`: "grep is blocked." Check the rejected word in the error, then re-run the earlier stages in their own call.
 
 ## Process and shell blocks
 
 - git-bash has no `pgrep`/`pkill`: list with `tasklist //FI "IMAGENAME eq <exe>.exe"`.
 - Inline `powershell`/`pwsh -c` is guard-blocked: write a `.ps1` file and run `pwsh -File`.
 - `cmd //c` (any `cmd`) is guard-blocked: run the command directly, or as a `.bat` file.
-- Guard-safe forms: `curl -d @file`, `uv run file.py`, `tasklist //FI`; no inline powershell/cmd //c/tail.
-- Guard-compatible cheat-sheet (use these first): search `rg` not `grep`/`egrep`; list `fd -u <pattern> <path>` not `Get-ChildItem`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); log tail: `rg -m 20 <pattern> <file>` not `tail`/`head` pipes; FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
+- Guard-safe forms: `curl -d @file`, `uv run file.py`, `tasklist //FI`; no inline powershell or cmd //c.
+- Guard-compatible cheat-sheet (use these first): search `rg` not `grep`/`egrep`; list `fd -u <pattern> <path>` not `Get-ChildItem`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
 - Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
 - `read` refuses binary/NUL files: fall back to a bounded PowerShell line-range dump; verify the end line.
 
