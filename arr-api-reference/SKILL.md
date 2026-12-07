@@ -1,6 +1,6 @@
 ---
 name: arr-api-reference
-description: "Use when configuring or locating Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby or Bazarr through its HTTP APIs or on-disk paths: download clients, categories, indexers, root folders, ports, logins, logs and autostart."
+description: "Configure Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby or Bazarr via HTTP API or on-disk paths."
 ---
 
 Configure Sonarr/Radarr/Prowlarr/SABnzbd/qBittorrent/Emby (plus Bazarr) through HTTP APIs or on-disk locations, not UI clicks. PowerShell pitfalls go to `shell-gotchas`; web research goes to `research-rigorously`.

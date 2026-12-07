@@ -3,7 +3,7 @@ name: research-rigorously
 disable-model-invocation: true
 metadata:
     internal: true
-description: "Use when learning, understanding, researching, explaining or fact-checking a topic, or for board-game rules and classical-music picks (modes: learn, answer, verify, reference, rules, picks). Every claim is ledgered, verified and published."
+description: "Learn, answer, verify or reference a topic rigorously; board-game rules and classical-music picks; every claim ledgered and published."
 ---
 
 Retired: hidden from `npx skills` discovery (`metadata.internal`) and not model-invoked (`disable-model-invocation`). Design record: `references/design.md` (ADRs, numbered; code comments cite them). Agent-internal text: light caveman-style terse compression.

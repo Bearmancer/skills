@@ -1,6 +1,6 @@
 ---
 name: kotlin-modernization
-description: Use when writing, reviewing, refactoring, migrating or explaining Kotlin code or build config (.kt, .kts, build.gradle.kts, libs.versions.toml, Compose, KMP), when a build fails on a removed API or opt-in, or for deprecation and upgrade questions. Shortest possible code.
+description: "Write, review, refactor or migrate Kotlin and build config (.kt, .kts, Compose, KMP); shortest code, current APIs."
 ---
 
 # Kotlin, shortest

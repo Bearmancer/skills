@@ -1,6 +1,6 @@
 ---
 name: file-tracker-request
-description: Use when asked to post, fill, check or edit a request on Redacted (redacted.sh, RED) or Orpheus (orpheus.network, OPS), or to work out a request's fields and bounty. Fills artist rows and work list, rehosts OPS covers, confirms once before posting.
+description: "Post, fill, check or edit a Redacted (RED) or Orpheus (OPS) request, including artist rows and bounty."
 ---
 
 # Track requests — RED and OPS
