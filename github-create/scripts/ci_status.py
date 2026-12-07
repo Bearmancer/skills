@@ -21,7 +21,7 @@ def run_cmd(cmd):
 
 def main():
     parser = argparse.ArgumentParser(description="Inspect CI checks for a GitHub PR.")
-    parser.add_argument("repo", help="Target upstream repository (e.g. code-yeongyu/oh-my-openagent)")
+    parser.add_argument("repo", help="Target upstream repository (e.g. vercel-labs/skills)")
     parser.add_argument("pr", type=int, help="PR number")
     parser.add_argument("--json", action="store_true", help="Emit raw JSON")
     args = parser.parse_args()

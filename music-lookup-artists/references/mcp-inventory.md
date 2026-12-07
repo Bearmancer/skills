@@ -9,7 +9,7 @@ Every connected web-capable MCP with its fetch/scrape tools, grouped by route ti
 - **T2 extract**: tavily `extract`, zenrows `extract` (domain-gated), exa `web_fetch_exa`, brightdata `web_fetch`
 - **T3 render-scrape**: zenrows `scrape` (+ `batch_*`, `crawl_*`), scrapegraph `scrape` / `crawl_*`, brightdata `scrape_batch` / `run_scraper`, apify `call-actor` (e.g. rag-web-browser), **firecrawl_scrape — last of the automated routes**
 - **T4 browser automation — absolute last** (only after Firecrawl, only when FC is blocked): browse `*` (the user's real browser), zenrows `browser_*`, brightdata `scraping_browser_*`, tinyfish `run_web_automation` / `create_browser_session`
-- Non-web MCPs, never route targets: fibery, github, gh_grep, microsoft-learn, opencode
+- Non-web MCPs, never route targets: fibery, github, gh_grep, microsoft-learn
 
 ## Per-server capable tools
 

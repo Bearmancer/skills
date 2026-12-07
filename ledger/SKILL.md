@@ -33,7 +33,7 @@ The lock stops two sessions interleaving entries. One session holds it for the w
 3. At the end of the chat, release: remove the lock only when its `session` is your id, then verify it is gone. The release runs whether the last writes succeeded, failed, or were no-ops; a failed append still reports `LEDGER.md` state honestly.
 4. List `LEDGER.md.lock` in the repo's `.git/info/exclude` so it is never committed.
 
-Session id: `$env:OPENCODE_SESSION_ID` in OpenCode; elsewhere the harness's session id, or `<harness>-<ISO start>` when it exposes none.
+Session id: the Claude Code session id, or `claude-<ISO start>` when it is not exposed.
 
 ## Lock, cache, and temp
 
@@ -41,7 +41,7 @@ Session id: `$env:OPENCODE_SESSION_ID` in OpenCode; elsewhere the harness's sess
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `LEDGER.md.lock`                     | this session's ledger write lock, beside `LEDGER.md` | hold for the chat, release at the end, verify gone; never commit              |
 | uv cache (`AppData\Local\uv\cache`)  | uv's download and build cache                        | manage with `uv cache clean` / `prune` / `dir` / `size`; it rebuilds          |
-| `AppData\Local\Temp\opencode`        | harness scratch                                      | delete known scratch artifacts only; the rest belongs to other sessions       |
+| `AppData\Local\Temp\claude`          | Claude Code scratch                                  | delete known scratch artifacts only; the rest belongs to other sessions       |
 | `uv.lock`, `bun.lock`, package locks | a repo's dependency lockfiles                        | commit and keep them, like `LEDGER.md`                                        |
 | `.venv`                              | a local virtual environment                          | uv manages the interpreter; leave an existing one alone unless Lance confirms |
 

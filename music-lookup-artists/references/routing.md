@@ -7,7 +7,7 @@ Find the row for the metadata need. Query its sources in rank order, and move do
 - **Stop** when the row's stop condition holds. Report the value with its citation. Do not cross-check a lower rank unless the owner asks for a cross-check.
 - **Conflict**: if two sources at the same rank disagree, report both values with their citations in one line. Never pick one silently. A lower rank consulted anyway is reported the same way, in one line.
 - **Exhausted**: if every rank has been tried, report `<field>: not found` and list the sources tried. Never guess a value.
-- **Fact versus write**: a fact question ends at the stop condition. A tag write follows the `audio-tagging` skill (OpenCode only), and DATE stays as Toolbox writes it, even when a higher rank here disagrees.
+- **Fact versus write**: a fact question ends at the stop condition. A tag write follows the `audio-tagging` skill (Claude Code only), and DATE stays as Toolbox writes it, even when a higher rank here disagrees.
 
 ## Matrix
 

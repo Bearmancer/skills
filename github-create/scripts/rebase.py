@@ -33,7 +33,7 @@ def run_cmd(cmd, cwd=None, env=None, timeout=None):
 
 def main():
     parser = argparse.ArgumentParser(description="Rebase a PR branch in an isolated CodeGraph environment.")
-    parser.add_argument("repo", help="Target upstream repository (e.g. code-yeongyu/oh-my-openagent)")
+    parser.add_argument("repo", help="Target upstream repository (e.g. vercel-labs/skills)")
     parser.add_argument("pr", type=int, help="PR number")
     parser.add_argument(
         "--push",

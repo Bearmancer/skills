@@ -1,6 +1,6 @@
 # DVD research: tags.json
 
-In OpenCode the disc folders live on the owner's drives; in Claude Chat the owner uploads `tags.json` and the scans into the conversation. The research method is the same in both.
+In Claude Code the disc folders live on the owner's drives; in Claude Chat the owner uploads `tags.json` and the scans into the conversation. The research method is the same in both.
 
 Every concert-video disc folder (`D:\DVDs\<disc>\`) carries a `tags.json` sidecar (7-25 KB) with researched data for each chapter. It is the primary source: it supersedes filename parsing and web lookups. A library pass reads it first, and research fills what is missing or thin. Merging, naming and verification belong to `dvd-concert-curation`.
 

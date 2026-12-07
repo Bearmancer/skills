@@ -1,6 +1,6 @@
 # Body layouts
 
-The repo's template or issue form decides headings and fields, verbatim. These layouts apply only when it has none. Depth bar: https://github.com/code-yeongyu/oh-my-openagent/issues/6167 (prerequisites, mechanism, numbered repro, expected vs actual, doctor output, raw logs, config, root cause with suggested fix, OS and version).
+The repo's template or issue form decides headings and fields, verbatim. These layouts apply only when it has none. Depth bar: prerequisites, mechanism, numbered repro, expected vs actual, doctor output, raw logs, config, root cause with suggested fix, OS and version.
 
 Code is cited as a permalink pinned to the indexed SHA (`https://github.com/<o>/<r>/blob/<sha>/<path>#L<a>-L<b>`) with the quoted lines beside it; describe behavior by type, function and contract so the text survives renames.
 

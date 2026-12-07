@@ -4,7 +4,7 @@
 		{
 			"id": 1,
 			"name": "roster-cups",
-			"prompt": "My actress roster is at C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\catalog-search-workspace\\fixtures\\roster6.json (array of {name}). For each name, get cup size and natural-or-fake from FreeOnes and Babepedia, cross-check the two, and write cups.csv plus a short report into {OUT}. Never fill a value that no site shows. Use only these 6 names.",
+			"prompt": "My actress roster is at %TEMP%\\catalog-search-workspace\\fixtures\\roster6.json (array of {name}). For each name, get cup size and natural-or-fake from FreeOnes and Babepedia, cross-check the two, and write cups.csv plus a short report into {OUT}. Never fill a value that no site shows. Use only these 6 names.",
 			"expected_output": "cups.csv with per-source values and a status per name; conflicts and unknowns carry no final value; Babepedia read from /babe/<Slug>.",
 			"assertions": [
 				"Babepedia was fetched from the /babe/<Slug> URL form",
@@ -30,7 +30,7 @@
 		{
 			"id": 3,
 			"name": "performer-filter",
-			"prompt": "works.json and performers.json are in C:\\Users\\Lance\\AppData\\Local\\Temp\\opencode\\catalog-search-workspace\\fixtures. Each work lists performer names per scene; performers.json has gender and a real-or-fake status per performer. Auto-eliminate works where every scene has at least one enhanced performer. I cannot afford a wrongly dropped work. Write decisions.csv (work code, verdict, reason) into {OUT}.",
+			"prompt": "works.json and performers.json are in %TEMP%\\catalog-search-workspace\\fixtures. Each work lists performer names per scene; performers.json has gender and a real-or-fake status per performer. Auto-eliminate works where every scene has at least one enhanced performer. I cannot afford a wrongly dropped work. Write decisions.csv (work code, verdict, reason) into {OUT}.",
 			"expected_output": "W-001 and W-006 eliminated; W-002 and W-010 kept; W-003, W-005, W-007, W-008, W-009 held; W-004 excluded as a compilation.",
 			"assertions": [
 				"W-001 and W-006 are eliminated and no other work is eliminated",
