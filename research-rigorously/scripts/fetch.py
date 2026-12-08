@@ -305,6 +305,8 @@ class LadderFetcher:
                 res.tried = tried
                 self.winners[host] = sid
                 return res
+            if self.winners.get(host) == sid:
+                del self.winners[host]
             problems.append(f"{sid}: {res.error}")
             failures += res.failures or [{"tool": f"{sid}:{next(iter(surf.routes), '')}", "status": "error", "code": (res.error or "failed")[:160]}]
         return FetchResult(False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried, failures=failures)

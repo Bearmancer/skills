@@ -1539,6 +1539,71 @@ def _():
         assert after.ok and after.tried[0] == "direct.fetch", after.tried
 
 
+def _pair_ctx(tmp):
+    ok = set()
+    ctx = _ladder_ctx(tmp)
+
+    def answer(role, step, prompt):
+        host = re.search(r"url: https?://([^/\s]+)", prompt)[1]
+        sid = re.search(r"surface: (\S+)", prompt)[1]
+        if (host, sid) not in ok:
+            return 'ok: false\nattempts:\n  - {route: cli, status: 403, code: "failed to fetch url"}\n'
+        dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("page text long enough " * 20, encoding="utf-8")
+        return "ok: true\nroute: cli\n"
+
+    ctx.runner = ScriptedRunner(answer)
+    return ctx, ok
+
+
+@check("fetch.winner-demoted-on-failure", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ok.add(("x.test", "tavily.extract"))
+        assert fetcher.read_url("https://x.test/a", ctx).ok
+        ok.clear()
+        assert not fetcher.read_url("https://x.test/b", ctx).ok
+        ok.add(("x.test", "tavily.extract"))
+        after = fetcher.read_url("https://x.test/c", ctx)
+        assert after.ok and after.tried[0] == "direct.fetch", after.tried
+
+
+@check("fetch.demotion-scoped-to-host", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ok.update({("a.test", "tavily.extract"), ("b.test", "tavily.extract")})
+        assert fetcher.read_url("https://a.test/1", ctx).ok
+        assert fetcher.read_url("https://b.test/1", ctx).ok
+        ok.discard(("b.test", "tavily.extract"))
+        assert not fetcher.read_url("https://b.test/2", ctx).ok
+        ok.add(("b.test", "tavily.extract"))
+        b3 = fetcher.read_url("https://b.test/3", ctx)
+        assert b3.ok and b3.tried[0] == "direct.fetch", b3.tried
+        kept = fetcher.read_url("https://a.test/2", ctx)
+        assert kept.ok and kept.tried[0] == "tavily.extract", kept.tried
+
+
+@check("fetch.demotion-then-repromotes", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ok.add(("y.test", "tavily.extract"))
+        assert fetcher.read_url("https://y.test/1", ctx).ok
+        ok.clear()
+        assert not fetcher.read_url("https://y.test/2", ctx).ok
+        ok.add(("y.test", "tavily.extract"))
+        back = fetcher.read_url("https://y.test/3", ctx)
+        assert back.ok and back.tried[0] == "direct.fetch", back.tried
+        again = fetcher.read_url("https://y.test/4", ctx)
+        assert again.ok and again.tried[0] == "tavily.extract", again.tried
+
+
 @check("common.unavailable-mcp-no-key-blame", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
