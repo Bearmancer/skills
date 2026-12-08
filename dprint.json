@@ -39,8 +39,7 @@
 		"**/node_modules",
 		"**/__pycache__",
 		"**/.venv",
-		"research-rigorously/references/routing.md",
-		"LEDGER.md"
+		"research-rigorously/references/routing.md"
 	],
 	"plugins": [
 		"npm:@dprint/typescript@0.96.1",
