@@ -1637,6 +1637,60 @@ def _():
         assert problems == [] and seen["ids"] == ["c1"] and counts["checked"] == 1, (problems, seen, counts)
 
 
+@check("challenge.role-is-checking", "new")
+def _():
+    assert "challenger" in agents.checking_roles(), agents.checking_roles()
+
+
+def _challenge_ctx(tmp, status="interpretive"):
+    ctx = tmp_ledger_ctx(tmp)
+    claim = add_claim_with(ctx, "Contested claim", [("T1", "gov", "supports")])
+    claim["status"] = status
+    return ctx
+
+
+@check("challenge.proven-break-fails", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: '```yaml\nverdict: breaks\nobjection: "Position 1 is unsupported."\nquote: "quote 1"\n```')
+        problems, counts = ship.challenge_problems(ctx)
+        assert len(problems) == 1 and "c1" in problems[0] and counts == {"contested": 1, "holds": 0, "unproven": 0}, (problems, counts)
+
+
+@check("challenge.unproven-break-counted", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: '```yaml\nverdict: breaks\nobjection: "Unsupported."\nquote: "text absent from the rows"\n```')
+        problems, counts = ship.challenge_problems(ctx)
+        assert problems == [] and counts == {"contested": 1, "holds": 0, "unproven": 1}, (problems, counts)
+
+
+@check("challenge.holds-and-garbage", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\nverdict: holds\nobjection: none\n```")
+        problems, counts = ship.challenge_problems(ctx)
+        assert problems == [] and counts["holds"] == 1, (problems, counts)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\nverdict: maybe\n```")
+        problems, _ = ship.challenge_problems(ctx)
+        assert len(problems) == 1 and "no verdict" in problems[0], problems
+
+
+@check("challenge.skips-settled-claims", "new")
+def _():
+    def answer(role, step, prompt):
+        raise AssertionError(f"challenged {step}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp), status="true")
+        ctx.runner = ScriptedRunner(answer)
+        problems, counts = ship.challenge_problems(ctx)
+        assert problems == [] and counts["contested"] == 0 and ctx.runner.steps == [], (problems, counts, ctx.runner.steps)
+
+
 @check("ceiling.rounds-synced", "new")
 def _():
     from .phases import _settle_ask_budget

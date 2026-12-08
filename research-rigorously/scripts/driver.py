@@ -457,7 +457,7 @@ def _write_batch(batches_dir, role, batch, batch_lines):
     batch_lines.append(str(path))
 
 
-BATCH_LOAD_BYTES = {"default": 120000, "verifier": 60000}
+BATCH_LOAD_BYTES = {"default": 120000, "verifier": 60000, "challenger": 60000}
 SOLO_ROLES = frozenset({"media"})
 
 
