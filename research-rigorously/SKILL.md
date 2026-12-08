@@ -91,6 +91,34 @@ Trigger: a credit, quota, payment or auth failure (error classes in `references/
 
 Controls: `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--run <cli ...>` (a program name found on PATH, `.exe` only on Windows; the other controls are rejected with it), `--usage` (read calls only: used, limit, reset per key, `n/a` where the vendor reports none). Services and env vars: `references/routing.md` "Key policy".
 
+## Failure and drop levels: single home
+
+Each failed call is classified once (`registry.classify_error`, plus `unavailable` and `unknown`), and the class alone picks the action. `scripts/fetch.py`, `scripts/keys.py` and `scripts/log_attempt.py` follow this table.
+
+| Class                                                                                        | Action                                                                                                                                                                | Key effect           | Recorded                                       |
+| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
+| `unavailable` (`not available in session`: tool missing from your catalog)                   | next route, then next surface                                                                                                                                         | none                 | link-failure row, code as reported             |
+| `bad_key`, `out_of_credit`                                                                   | rotate the pool (`keys.py`) and retry once through the service's CLI or POST route, never its MCP route; no such route, or pool exhausted: surface skipped and listed | rotate               | link-failure row                               |
+| `rate_limit`                                                                                 | wait once, retry the same surface once, then next surface                                                                                                             | none                 | link-failure row                               |
+| `blocked` (the page blocks the fetch)                                                        | next surface, no retry                                                                                                                                                | none                 | link-failure row, status `blocked`             |
+| `unknown` with a status or code                                                              | retry the same surface once; rotate the pool only when two URLs fail with the same signature                                                                          | rotate on the second | link-failure row                               |
+| `unknown` with no status or code, a vendor-failure page, an exa stub, or an unanswerable ask | next surface, no retry                                                                                                                                                | none                 | link-failure row                               |
+| `empty` (route answered with no readable text)                                               | next surface                                                                                                                                                          | none                 | link-failure row, status `empty`               |
+| `unreported` (a route in the ladder the agent did not report)                                | recorded, never retried                                                                                                                                               | none                 | link-failure row, code `not reported by agent` |
+
+Drop the smallest thing that cannot succeed, in this order:
+
+| Level     | Dropped when                                                                                                                                                                                        | Recorded                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `route`   | the route fails; the next route of the same surface is tried                                                                                                                                        | link-failure row, `routes`                                 |
+| `surface` | every route of the surface failed, or its class skips it (table above)                                                                                                                              | one attempt row per call on the surface (`attempts.jsonl`) |
+| `URL`     | every surface failed, or three failed attempts on its last surface (`MAX_FAILED_TRIES`; a retry counts); later calls read `not tried`. The publish gate's URL audit may still recheck it (ADR 0042) | link-failure row; `fetch_failures` in the run record       |
+| `source`  | the URL yields no usable text: no evidence from it; other sources for the same claim still count                                                                                                    | `fetch_failures` in the run record                         |
+| `claim`   | no checked evidence by the round cap or the ask ceiling: `unchecked`, listed, never asserted; evidence against it: `not-found` or `untrue`                                                          | ledger                                                     |
+| `run`     | an exhausted key pool stops the run (`NEEDS_YOU.md`, exit 2), except inside a page read, which skips and lists it (ADR 0048); a failed gate fails it (exit 1)                                       | `REPORT.md`, `NEEDS_YOU.md`                                |
+
+Checking subagents: one per load-packed batch (AI steps 3). Gathering asks: stop at the ask ceiling (`Progress` line). A URL: stops after three failed attempts on its last surface (`MAX_FAILED_TRIES`).
+
 ## Rigor home
 
 Published pages stay in the `--site-root` clone; working state lives under the state root (`--state-root`). Path mapping is `workspace.Layout`; publishing, the live check and reverts are ADR 0034, 0039 and 0043.

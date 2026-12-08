@@ -404,6 +404,19 @@ def _():
     assert registry.checking_roles()
 
 
+@check("docs.failure-table-covers-classes-and-levels", "new")
+def _():
+    text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    head = "## Failure and drop levels: single home"
+    assert head in text, "SKILL.md has no failure and drop levels section"
+    section = text.split(head, 1)[1].split("\n## ", 1)[0]
+    needed = (*registry.ERROR_CLASSES, registry.UNAVAILABLE, "unknown", "empty", "unreported", "route", "surface", "URL", "source", "claim", "run")
+    missing = [word for word in needed if f"`{word}`" not in section]
+    assert not missing, missing
+    for step in ("fetch", "discover-round", "discover-wave"):
+        assert "not available in session" in agents.step_prompt(step), step
+
+
 @check("in_app.missing-reply-writes-ask", "old-KEEP")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1429,6 +1442,21 @@ def _():
         assert not res.ok and "not tried" in res.error and len(calls) == before, (res.error, len(calls) - before)
 
 
+@check("fetch.silent-route-returns-logged", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        url = "https://x.test/mcp-only"
+        surf = SimpleNamespace(routes={"mcp": ["x"]}, pool=None, server="exa")
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        res = fetcher._agent("exa.fetch", surf, url, ctx, False, allow_mcp=False)
+        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
+        assert not res.ok and rows and rows[-1]["status"] == "error" and "no non-MCP route" in rows[-1]["reason"], rows
+        res = fetcher._agent("exa.fetch", surf, url, ctx, True, switched=True)
+        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
+        assert not res.ok and rows[-1]["status"] == "error" and "key switched" in rows[-1]["reason"], rows
+
+
 @check("common.unavailable-mcp-no-key-blame", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1575,7 +1603,7 @@ def _():
         assert len(km.switches) == 2, km.switches
 
 
-@check("fetch.try-limit-counts-walks", "new")
+@check("fetch.try-limit-counts-last-surface", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

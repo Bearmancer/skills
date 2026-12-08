@@ -354,8 +354,10 @@ class LadderFetcher:
         if switched:
             routes = {k: v for k, v in routes.items() if k in ("cli", "post")}
             if not routes:
+                self._log(ctx, sid, next(iter(surf.routes)), url, "error", reason="key switched, no cli or script route to retry")
                 return FetchResult(False, error="key switched, no cli or script route to retry")
         elif not routes:
+            self._log(ctx, sid, next(iter(surf.routes)), url, "error", reason="no non-MCP route on this surface")
             return FetchResult(False, error="no non-MCP route on this surface")
         step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
