@@ -262,36 +262,16 @@ class Driver:
             grouped.setdefault(role, []).append((step, a, p))
             if role not in order:
                 order.append(role)
-        # caps
-        caps = {"extractor": 6, "verifier": 10, "media": 1}
         batch_lines = []
         for role in order:
-            items = sorted(grouped[role], key=lambda x: x[0])
-            cap = caps.get(role, 6)
-            # balanced split
-            n = len(items)
-            k = max(1, -(-n // cap))  # ceil
-            # size budget ~120k chars
-            # split into k balanced batches, but also split oversized
-            batches = [[] for _ in range(k)]
-            for i, it in enumerate(items):
-                batches[i % k].append(it)
-            for bi, batch in enumerate(batches):
-                if not batch:
-                    continue
-                # size budget check
-                total = sum(p.stat().st_size if p.exists() else 0 for _, _, p in batch)
-                if total > 120000 and len(batch) > 1:
-                    # split each oversized into own
-                    for it in batch:
-                        _write_batch(batches_dir, role, [it], batch_lines)
-                else:
-                    _write_batch(batches_dir, role, batch, batch_lines)
+            for batch in _pack_by_load(role, sorted(grouped[role], key=lambda x: x[0])):
+                _write_batch(batches_dir, role, batch, batch_lines)
         # A checking ask lives only in its batch file; the flat list stays non-checking.
         batched = {a for items in grouped.values() for _, a, _ in items}
         loose = [a for a in asks if a not in batched]
+        subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`)\n" if batch_lines else ""
         (self.run_dir / "ASKS.md").write_text(
-            f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n- Progress: {self._progress(asks)}\n\nAnswer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed here: it appears only in its batch file under `## batches`, one fresh subagent per batch file that sees only that batch.\n\n" + "".join(f"- {a}\n" for a in loose) + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
+            f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n- Progress: {self._progress(asks)}\n{subagents}\nAnswer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed here: it appears only in its batch file under `## batches`, one fresh subagent per batch file that sees only that batch.\n\n" + "".join(f"- {a}\n" for a in loose) + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
             encoding="utf-8",
         )
 
@@ -475,6 +455,27 @@ def _write_batch(batches_dir, role, batch, batch_lines):
     lines.append("\nWorker procedure: read each source before answering; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead.")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     batch_lines.append(str(path))
+
+
+BATCH_LOAD_BYTES = {"default": 120000, "verifier": 60000}
+SOLO_ROLES = frozenset({"media"})
+
+
+def _pack_by_load(role, items):
+    if role in SOLO_ROLES:
+        return [[it] for it in items]
+    budget = BATCH_LOAD_BYTES.get(role, BATCH_LOAD_BYTES["default"])
+    batches, current, load = [], [], 0
+    for it in items:
+        size = it[2].stat().st_size if it[2].exists() else 0
+        if current and load + size > budget:
+            batches.append(current)
+            current, load = [], 0
+        current.append(it)
+        load += size
+    if current:
+        batches.append(current)
+    return batches
 
 
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")

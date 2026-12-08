@@ -217,11 +217,11 @@ def _():
 # ---------------------------------------------------------------- batches (6 old)
 
 
-def _ask(tmp, name, role, step, fresh=True):
+def _ask(tmp, name, role, step, fresh=True, body="body\n"):
     p = tmp / "agent" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n---\nbody\n",
+        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n---\n{body}",
         encoding="utf-8",
     )
     return str(p)
@@ -238,14 +238,14 @@ def _batch_sizes(batches_dir, role):
     return [sum(1 for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip().startswith("- ask:")) for p in sorted(batches_dir.glob(f"{role}-*.batch.md"))]
 
 
-@check("batches.extractor-cap-6", "old-KEEP")
+@check("batches.extractor-packs-by-load", "old-KEEP")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}") for i in range(13)]
+        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}", body="x" * 50000) for i in range(13)]
         _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "extractor")
-        assert len(sizes) >= 2 and max(sizes) <= 6, sizes
+        assert sorted(sizes) == [1] + [2] * 6, sizes
 
 
 @check("batches.balanced-sizes", "old-KEEP")
@@ -258,14 +258,45 @@ def _():
         assert sizes and max(sizes) - min(sizes) <= 1, sizes
 
 
-@check("batches.verifier-cap-10", "old-KEEP")
+@check("batches.verifier-small-asks-share-one-agent", "old-KEEP")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         asks = [_ask(tmp, f"v{i}.ask.md", "verifier", f"verify.c{i}.r5.positions") for i in range(12)]
         _text, batches = _wait(tmp, asks)
+        assert _batch_sizes(batches, "verifier") == [12]
+
+
+@check("batches.count-follows-load-not-asks", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asks = [_ask(tmp, f"w{i}.ask.md", "verifier", f"verify.c{i}.r5.gate", body="w" * 550) for i in range(200)]
+        _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "verifier")
-        assert len(sizes) == 2 and max(sizes) <= 10, sizes
+        assert sum(sizes) == 200 and len(sizes) <= 3, sizes
+
+
+@check("batches.oversize-ask-alone", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asks = [
+            _ask(tmp, "big.ask.md", "extractor", "verify.c1.r1.evidence.s01", body="b" * 130000),
+            _ask(tmp, "s1.ask.md", "extractor", "verify.c1.r1.evidence.s02"),
+            _ask(tmp, "s2.ask.md", "extractor", "verify.c1.r1.evidence.s03"),
+        ]
+        _text, batches = _wait(tmp, asks)
+        assert sorted(_batch_sizes(batches, "extractor")) == [1, 2]
+
+
+@check("batches.asks-md-states-subagent-count", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asks = [_ask(tmp, f"q{i}.ask.md", "verifier", f"verify.c{i}.r5.gate", body="q" * 550) for i in range(200)]
+        text, batches = _wait(tmp, asks)
+        assert f"- Subagents: {len(list(batches.glob('verifier-*.batch.md')))} " in text, text
 
 
 @check("batches.media-cap-1", "old-KEEP")
