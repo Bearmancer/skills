@@ -1096,6 +1096,22 @@ def _():
         assert data["keys"]["exa"]["fp1"]["reset"] == "monthly", data
 
 
+@check("registry.unavailable-class", "new")
+def _():
+    reg = registry.load()
+    assert registry.classify_error(reg, "exa", None, "not available in session") == "unavailable"
+    assert registry.classify_error(reg, "exa", 500, "X") == "unknown"
+
+
+@check("keys.unavailable-route-no-key-effect", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
+        for i in range(5):
+            assert km.on_failure("exa", status=None, code="not available in session", url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+        assert km.generation("exa") == 0 and not km.switches
+
+
 @check("keys.mark-without-stamp-is-available", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1362,6 +1378,67 @@ def _():
         tav = next(r for r in url_rows if len(r["routes"]) == 2)
         assert tav["routes"][0]["code"] == "403 failed to fetch url", tav
         assert tav["routes"][1]["code"] == "not available in session", tav
+
+
+@check("fetch.unreported-route-logged", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        url = "https://x.test/quiet"
+
+        def answer(role, step, prompt):
+            dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text("page text long enough " * 20, encoding="utf-8")
+            return "ok: true\nroute: cli\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
+        assert res.ok and res.surface == "tavily.extract", (res.ok, res.surface)
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(r["url"] == url and any(x["route"] == "mcp" and x["code"] == "not reported by agent" for x in r["routes"]) for r in rows), rows
+
+
+@check("fetch.rejected-attempt-not-silent", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+        url = "https://x.test/bogus"
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
+        assert not res.ok
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(r["url"] == url and any(x["route"] == "bogus" for x in r["routes"]) for r in rows), rows
+
+
+@check("fetch.failed-walks-stop-asking", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        calls = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: calls.append(step) or 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        url = "https://x.test/loop"
+        for _ in range(log_attempt.MAX_FAILED_TRIES):
+            assert not fetcher.read_url(url, ctx).ok
+        before = len(calls)
+        res = fetcher.read_url(url, ctx)
+        assert not res.ok and "not tried" in res.error and len(calls) == before, (res.error, len(calls) - before)
+
+
+@check("common.unavailable-mcp-no-key-blame", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _agent_ctx(tmp)
+        ctx.keys = km
+        reply = {"errors": [{"surface": "exa.search", "route": "mcp", "status": None, "code": "not available in session", "url": "https://x.test/a"}]}
+        decisions = common._decide(ctx, reply, {"exa": 0})
+        assert decisions == [keys.NEXT_SURFACE] and km.generation("exa") == 0 and not km.switches, (decisions, km.switches)
 
 
 @check("fetch.account-switch-retries-cli", "new")

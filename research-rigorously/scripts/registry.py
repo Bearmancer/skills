@@ -9,6 +9,8 @@ REGISTRY_PATH = ROOT / "registry" / "registry.yaml"
 ROUTE_KINDS = ("mcp", "cli", "post", "http", "local")
 LADDERS = ("discovery", "fetch")
 ERROR_CLASSES = ("bad_key", "out_of_credit", "blocked", "rate_limit")
+UNAVAILABLE = "unavailable"
+UNAVAILABLE_MARKERS = ("not available in session",)
 
 
 class RegistryError(ValueError):
@@ -200,6 +202,8 @@ def classify_error(reg, server, status=None, code=None):
     if srv is None:
         raise RegistryError(f"unknown server {server}")
     needles = {str(x).lower() for x in (status, code) if x not in (None, "", "-")}
+    if any(marker in needle for marker in UNAVAILABLE_MARKERS for needle in needles):
+        return UNAVAILABLE
     for cls in ERROR_CLASSES:
         if cls in srv.get("unverified", []):
             continue

@@ -64,6 +64,7 @@ def build_record(
         raise AttemptError(f"round must be 1..{reg['max_rounds']}")
     if error_class is not None and error_class not in (
         *registry.ERROR_CLASSES,
+        registry.UNAVAILABLE,
         "unknown",
     ):
         raise AttemptError(f"unknown error_class {error_class}")

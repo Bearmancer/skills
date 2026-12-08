@@ -153,6 +153,18 @@ def is_local(source):
     return not re.match(r"https?://", source) and Path(source).expanduser().exists()
 
 
+def _unreported_rows(routes, data, upto=None):
+    reported = {str(a.get("route")) for a in data.get("attempts") or [] if isinstance(a, dict)}
+    kinds = list(routes) if upto is None else list(routes)[: list(routes).index(upto)]
+    return [{"route": kind, "status": "error", "code": "not reported by agent"} for kind in kinds if kind not in reported]
+
+
+def _record_routes(ctx, url, rows):
+    layout = getattr(ctx, "layout", None)
+    if rows and layout is not None and url.startswith(("http://", "https://")):
+        layout.record_link_failure({"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "fetch", "routes": rows})
+
+
 class LadderFetcher:
     def __init__(self, http_get=default_http_get, run_cmd=subprocess.run, min_chars=200, rate_limit_wait=5.0):
         self.http_get = http_get
@@ -168,15 +180,14 @@ class LadderFetcher:
         return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
     def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None, routes=None):
-        try:
-            rec = log_attempt.build_record(ctx.reg, claim="fetch", round_no=1, surface=surface, route=route, url=url, status=status, query_variant="fetch", error_class=error_class, content=content, reason=reason, now=ctx.clock() if ctx.clock else None)
-        except log_attempt.AttemptError:
-            return
+        surf = registry.surfaces(ctx.reg).get(surface)
+        if surf is not None and route not in surf.routes:
+            reason = f"reported route {route!r} is not a {surface} route; {reason or status}"
+            route = next(iter(surf.routes), route)
+        rec = log_attempt.build_record(ctx.reg, claim="fetch", round_no=1, surface=surface, route=route, url=url, status=status, query_variant="fetch", error_class=error_class, content=content, reason=reason, now=ctx.clock() if ctx.clock else None)
         ctx.ledger.append_attempt(rec)
-        layout = getattr(ctx, "layout", None)
-        if layout is not None and status in ("error", "blocked") and url.startswith(("http://", "https://")):
-            routes = routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}]
-            layout.record_link_failure({"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "fetch", "routes": routes})
+        if status in ("error", "blocked", "empty"):
+            _record_routes(ctx, url, routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}])
 
     def read(self, source, ctx):
         if is_local(source):
@@ -376,6 +387,7 @@ class LadderFetcher:
             # A usable agent fetch settles the URL however short the text is;
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():
+                _record_routes(ctx, url, _unreported_rows(routes, data, upto=route))
                 self._log(ctx, sid, route, url, "ok", content=text.encode("utf-8"))
                 return FetchResult(True, text, sid)
             self._log(ctx, sid, route, url, "empty", reason="no readable text")
@@ -392,6 +404,7 @@ class LadderFetcher:
             return registry.classify_error(ctx.reg, surf.server, a.get("status"), a.get("code"))
 
         rows = [{"route": str(a.get("route") or route), "status": "blocked" if cls_of(a) == "blocked" else "error", "code": code_of(a)} for a in ats]
+        rows += _unreported_rows(routes, data)
         pick = next((a for a in ats if cls_of(a) in keys.ROTATE_CLASSES), None) or next((a for a in ats if cls_of(a) == "rate_limit"), None) or ats[-1]
         status, code = pick.get("status"), pick.get("code")
         cls = cls_of(pick)
