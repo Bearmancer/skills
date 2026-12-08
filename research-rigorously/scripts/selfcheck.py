@@ -1432,7 +1432,12 @@ def _():
         tmp = Path(tmp)
         ctx = _ladder_ctx(tmp)
         calls = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: calls.append(step) or 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+
+        def answer(role, step, prompt):
+            calls.append(step)
+            return 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url %d"}\n' % len(calls)
+
+        ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         url = "https://x.test/loop"
         for _ in range(log_attempt.MAX_FAILED_TRIES):
@@ -1455,6 +1460,28 @@ def _():
         res = fetcher._agent("exa.fetch", surf, url, ctx, True, switched=True)
         rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
         assert not res.ok and rows[-1]["status"] == "error" and "key switched" in rows[-1]["reason"], rows
+
+
+@check("fetch.replay-logged-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = driver.HandRunner(tmp / "agent")
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        url = "https://x.test/replay"
+        surf = registry.surfaces(ctx.reg)["exa.fetch"]
+        try:
+            fetcher._agent("exa.fetch", surf, url, ctx, False)
+        except driver.NeedsAgent as exc:
+            ask = Path(exc.asks[0])
+        reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
+        reply.write_text('ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
+        fetcher._agent("exa.fetch", surf, url, ctx, False)
+        fetcher._agent("exa.fetch", surf, url, ctx, False)
+        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
+        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if url in x] if ctx.layout.link_failures.exists() else []
+        assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
 
 
 @check("common.unavailable-mcp-no-key-blame", "new")
@@ -1608,7 +1635,13 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ctx = _ladder_ctx(tmp)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n  - {route: cli, status: null, code: "not available in session"}\n')
+        walks = []
+
+        def answer(role, step, prompt):
+            walks.append(step)
+            return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url %d"}\n  - {route: cli, status: null, code: "not available in session"}\n' % len(walks)
+
+        ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         url = "https://x.test/limit"
         for _ in range(log_attempt.MAX_FAILED_TRIES):

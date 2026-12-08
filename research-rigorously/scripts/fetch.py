@@ -159,6 +159,15 @@ def _unreported_rows(routes, data, upto=None):
     return [{"route": kind, "status": "error", "code": "not reported by agent"} for kind in kinds if kind not in reported]
 
 
+def _first_sight(ctx, step, answer):
+    marker = ctx.ledger.dir / f"{step}-{keys.fingerprint(repr(answer))}.logged"
+    if marker.exists():
+        return False
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    return True
+
+
 def _record_routes(ctx, url, rows):
     layout = getattr(ctx, "layout", None)
     if rows and layout is not None and url.startswith(("http://", "https://")):
@@ -373,26 +382,32 @@ class LadderFetcher:
             data = agents.call(ctx.runner, "discovery", "fetch", payload, step, required=("ok",))
         except agents.Unanswerable as exc:
             dest.unlink(missing_ok=True)
-            self._log(ctx, sid, next(iter(routes)), url, "error", "unknown", reason=f"unanswerable: {exc.reason}")
+            if _first_sight(ctx, step, exc.reason):
+                self._log(ctx, sid, next(iter(routes)), url, "error", "unknown", reason=f"unanswerable: {exc.reason}")
             return FetchResult(False, error=f"fetch ask unanswerable: {exc.reason}")
         route = data.get("route") if data.get("route") in routes else next(iter(routes))
+        fresh = _first_sight(ctx, step, data)
         if data.get("ok") and dest.exists():
             text = dest.read_text(encoding="utf-8", errors="replace")
             dest.unlink(missing_ok=True)
             reason = vendor_failure(text, url)
             if reason:
-                self._log(ctx, sid, route, url, "error", "unknown", reason=reason)
+                if fresh:
+                    self._log(ctx, sid, route, url, "error", "unknown", reason=reason)
                 return FetchResult(False, error=reason)
             if surf.server == "exa" and 900 <= len(text.strip()) <= 1100:
-                self._log(ctx, sid, route, url, "error", "unknown", reason="exa stub fetch (~1000 chars) recorded failed")
+                if fresh:
+                    self._log(ctx, sid, route, url, "error", "unknown", reason="exa stub fetch (~1000 chars) recorded failed")
                 return FetchResult(False, error="exa stub fetch (~1000 chars) recorded failed")
             # A usable agent fetch settles the URL however short the text is;
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():
-                _record_routes(ctx, url, _unreported_rows(routes, data, upto=route))
-                self._log(ctx, sid, route, url, "ok", content=text.encode("utf-8"))
+                if fresh:
+                    _record_routes(ctx, url, _unreported_rows(routes, data, upto=route))
+                    self._log(ctx, sid, route, url, "ok", content=text.encode("utf-8"))
                 return FetchResult(True, text, sid)
-            self._log(ctx, sid, route, url, "empty", reason="no readable text")
+            if fresh:
+                self._log(ctx, sid, route, url, "empty", reason="no readable text")
             return FetchResult(False, error="surface returned no readable text")
         dest.unlink(missing_ok=True)
         err = data.get("error") or {}
@@ -411,7 +426,8 @@ class LadderFetcher:
         status, code = pick.get("status"), pick.get("code")
         cls = cls_of(pick)
         why = "; ".join(f"{r['route']} {r['code']}" for r in rows)[:300]
-        self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=why, routes=rows)
+        if fresh:
+            self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=why, routes=rows)
         if ctx.keys is None:
             decision = keys.NEXT_SURFACE
         else:
