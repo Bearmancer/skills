@@ -343,6 +343,8 @@ class KeyManager:
         if _no_evidence(status, code):
             return NEXT_SURFACE
         cls = registry.classify_error(self.reg, server, status, code)
+        if cls == registry.UNAVAILABLE:
+            return NEXT_SURFACE
         if cls == "blocked":
             return NEXT_SURFACE
         if cls == "rate_limit":

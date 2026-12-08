@@ -217,11 +217,11 @@ def _():
 # ---------------------------------------------------------------- batches (6 old)
 
 
-def _ask(tmp, name, role, step, fresh=True):
+def _ask(tmp, name, role, step, fresh=True, body="body\n"):
     p = tmp / "agent" / name
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(
-        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n---\nbody\n",
+        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n---\n{body}",
         encoding="utf-8",
     )
     return str(p)
@@ -238,14 +238,14 @@ def _batch_sizes(batches_dir, role):
     return [sum(1 for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip().startswith("- ask:")) for p in sorted(batches_dir.glob(f"{role}-*.batch.md"))]
 
 
-@check("batches.extractor-cap-6", "old-KEEP")
+@check("batches.extractor-packs-by-load", "old-KEEP")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}") for i in range(13)]
+        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}", body="x" * 50000) for i in range(13)]
         _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "extractor")
-        assert len(sizes) >= 2 and max(sizes) <= 6, sizes
+        assert sorted(sizes) == [1] + [2] * 6, sizes
 
 
 @check("batches.balanced-sizes", "old-KEEP")
@@ -258,14 +258,45 @@ def _():
         assert sizes and max(sizes) - min(sizes) <= 1, sizes
 
 
-@check("batches.verifier-cap-10", "old-KEEP")
+@check("batches.verifier-small-asks-share-one-agent", "old-KEEP")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         asks = [_ask(tmp, f"v{i}.ask.md", "verifier", f"verify.c{i}.r5.positions") for i in range(12)]
         _text, batches = _wait(tmp, asks)
+        assert _batch_sizes(batches, "verifier") == [12]
+
+
+@check("batches.count-follows-load-not-asks", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asks = [_ask(tmp, f"w{i}.ask.md", "verifier", f"verify.c{i}.r5.gate", body="w" * 550) for i in range(200)]
+        _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "verifier")
-        assert len(sizes) == 2 and max(sizes) <= 10, sizes
+        assert sum(sizes) == 200 and len(sizes) <= 3, sizes
+
+
+@check("batches.oversize-ask-alone", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asks = [
+            _ask(tmp, "big.ask.md", "extractor", "verify.c1.r1.evidence.s01", body="b" * 130000),
+            _ask(tmp, "s1.ask.md", "extractor", "verify.c1.r1.evidence.s02"),
+            _ask(tmp, "s2.ask.md", "extractor", "verify.c1.r1.evidence.s03"),
+        ]
+        _text, batches = _wait(tmp, asks)
+        assert sorted(_batch_sizes(batches, "extractor")) == [1, 2]
+
+
+@check("batches.asks-md-states-subagent-count", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        asks = [_ask(tmp, f"q{i}.ask.md", "verifier", f"verify.c{i}.r5.gate", body="q" * 550) for i in range(200)]
+        text, batches = _wait(tmp, asks)
+        assert f"- Subagents: {len(list(batches.glob('verifier-*.batch.md')))} " in text, text
 
 
 @check("batches.media-cap-1", "old-KEEP")
@@ -371,6 +402,19 @@ def _():
     for bad in ("model:", "family:", "fallback"):
         assert bad not in text, bad
     assert registry.checking_roles()
+
+
+@check("docs.failure-table-covers-classes-and-levels", "new")
+def _():
+    text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    head = "## Failure and drop levels: single home"
+    assert head in text, "SKILL.md has no failure and drop levels section"
+    section = text.split(head, 1)[1].split("\n## ", 1)[0]
+    needed = (*registry.ERROR_CLASSES, registry.UNAVAILABLE, "unknown", "empty", "unreported", "route", "surface", "URL", "source", "claim", "run")
+    missing = [word for word in needed if f"`{word}`" not in section]
+    assert not missing, missing
+    for step in ("fetch", "discover-round", "discover-wave"):
+        assert "not available in session" in agents.step_prompt(step), step
 
 
 @check("in_app.missing-reply-writes-ask", "old-KEEP")
@@ -1065,6 +1109,22 @@ def _():
         assert data["keys"]["exa"]["fp1"]["reset"] == "monthly", data
 
 
+@check("registry.unavailable-class", "new")
+def _():
+    reg = registry.load()
+    assert registry.classify_error(reg, "exa", None, "not available in session") == "unavailable"
+    assert registry.classify_error(reg, "exa", 500, "X") == "unknown"
+
+
+@check("keys.unavailable-route-no-key-effect", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
+        for i in range(5):
+            assert km.on_failure("exa", status=None, code="not available in session", url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+        assert km.generation("exa") == 0 and not km.switches
+
+
 @check("keys.mark-without-stamp-is-available", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1333,6 +1393,82 @@ def _():
         assert tav["routes"][1]["code"] == "not available in session", tav
 
 
+@check("fetch.unreported-route-logged", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        url = "https://x.test/quiet"
+
+        def answer(role, step, prompt):
+            dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text("page text long enough " * 20, encoding="utf-8")
+            return "ok: true\nroute: cli\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
+        assert res.ok and res.surface == "tavily.extract", (res.ok, res.surface)
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(r["url"] == url and any(x["route"] == "mcp" and x["code"] == "not reported by agent" for x in r["routes"]) for r in rows), rows
+
+
+@check("fetch.rejected-attempt-not-silent", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+        url = "https://x.test/bogus"
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
+        assert not res.ok
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(r["url"] == url and any(x["route"] == "bogus" for x in r["routes"]) for r in rows), rows
+
+
+@check("fetch.failed-walks-stop-asking", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        calls = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: calls.append(step) or 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        url = "https://x.test/loop"
+        for _ in range(log_attempt.MAX_FAILED_TRIES):
+            assert not fetcher.read_url(url, ctx).ok
+        before = len(calls)
+        res = fetcher.read_url(url, ctx)
+        assert not res.ok and "not tried" in res.error and len(calls) == before, (res.error, len(calls) - before)
+
+
+@check("fetch.silent-route-returns-logged", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        url = "https://x.test/mcp-only"
+        surf = SimpleNamespace(routes={"mcp": ["x"]}, pool=None, server="exa")
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        res = fetcher._agent("exa.fetch", surf, url, ctx, False, allow_mcp=False)
+        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
+        assert not res.ok and rows and rows[-1]["status"] == "error" and "no non-MCP route" in rows[-1]["reason"], rows
+        res = fetcher._agent("exa.fetch", surf, url, ctx, True, switched=True)
+        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
+        assert not res.ok and rows[-1]["status"] == "error" and "key switched" in rows[-1]["reason"], rows
+
+
+@check("common.unavailable-mcp-no-key-blame", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _agent_ctx(tmp)
+        ctx.keys = km
+        reply = {"errors": [{"surface": "exa.search", "route": "mcp", "status": None, "code": "not available in session", "url": "https://x.test/a"}]}
+        decisions = common._decide(ctx, reply, {"exa": 0})
+        assert decisions == [keys.NEXT_SURFACE] and km.generation("exa") == 0 and not km.switches, (decisions, km.switches)
+
+
 @check("fetch.account-switch-retries-cli", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1467,7 +1603,7 @@ def _():
         assert len(km.switches) == 2, km.switches
 
 
-@check("fetch.try-limit-counts-walks", "new")
+@check("fetch.try-limit-counts-last-surface", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -1604,6 +1740,60 @@ def _():
         ctx.runner = ScriptedRunner(answer)
         problems, counts = ship.verifier_problems(ctx)
         assert problems == [] and seen["ids"] == ["c1"] and counts["checked"] == 1, (problems, seen, counts)
+
+
+@check("challenge.role-is-checking", "new")
+def _():
+    assert "challenger" in agents.checking_roles(), agents.checking_roles()
+
+
+def _challenge_ctx(tmp, status="interpretive"):
+    ctx = tmp_ledger_ctx(tmp)
+    claim = add_claim_with(ctx, "Contested claim", [("T1", "gov", "supports")])
+    claim["status"] = status
+    return ctx
+
+
+@check("challenge.proven-break-fails", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: '```yaml\nverdict: breaks\nobjection: "Position 1 is unsupported."\nquote: "quote 1"\n```')
+        problems, counts = ship.challenge_problems(ctx)
+        assert len(problems) == 1 and "c1" in problems[0] and counts == {"contested": 1, "holds": 0, "unproven": 0}, (problems, counts)
+
+
+@check("challenge.unproven-break-counted", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: '```yaml\nverdict: breaks\nobjection: "Unsupported."\nquote: "text absent from the rows"\n```')
+        problems, counts = ship.challenge_problems(ctx)
+        assert problems == [] and counts == {"contested": 1, "holds": 0, "unproven": 1}, (problems, counts)
+
+
+@check("challenge.holds-and-garbage", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\nverdict: holds\nobjection: none\n```")
+        problems, counts = ship.challenge_problems(ctx)
+        assert problems == [] and counts["holds"] == 1, (problems, counts)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\nverdict: maybe\n```")
+        problems, _ = ship.challenge_problems(ctx)
+        assert len(problems) == 1 and "no verdict" in problems[0], problems
+
+
+@check("challenge.skips-settled-claims", "new")
+def _():
+    def answer(role, step, prompt):
+        raise AssertionError(f"challenged {step}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _challenge_ctx(Path(tmp), status="true")
+        ctx.runner = ScriptedRunner(answer)
+        problems, counts = ship.challenge_problems(ctx)
+        assert problems == [] and counts["contested"] == 0 and ctx.runner.steps == [], (problems, counts, ctx.runner.steps)
 
 
 @check("ceiling.rounds-synced", "new")

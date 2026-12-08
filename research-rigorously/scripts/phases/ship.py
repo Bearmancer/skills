@@ -147,6 +147,45 @@ def verifier_problems(ctx):
     return problems, {"checked": len(claims), "agree": agree, "rechecked": len(disputed)}
 
 
+def _normalised(text):
+    return " ".join(str(text).split())
+
+
+def _challenge_call(ctx, claim):
+    rows = _verifier_rows(ctx, [claim]) + "\n"
+    data = agents.call(ctx.runner, "challenger", "challenge", rows, f"challenge.{claim['id']}", required=("verdict",))
+    return data, rows
+
+
+def _proven(data, rows):
+    quote = _normalised(data.get("quote") or "")
+    return bool(quote) and len(quote.split()) <= ledger.MAX_QUOTE_WORDS and quote in _normalised(rows)
+
+
+def challenge_problems(ctx):
+    contested = [c for c in ctx.ledger.claims if c["status"] == "interpretive"]
+    problems, asks = [], []
+    holds = unproven = 0
+    for c in contested:
+        try:
+            data, rows = _challenge_call(ctx, c)
+        except NeedsAgent as exc:
+            asks.extend(exc.asks)
+            continue
+        verdict = data.get("verdict")
+        if verdict == "holds":
+            holds += 1
+        elif verdict == "breaks" and _proven(data, rows):
+            problems.append(f"challenge against {c['id']}: {data.get('objection') or 'no objection'}")
+        elif verdict == "breaks":
+            unproven += 1
+        else:
+            problems.append(f"challenge gave no verdict for {c['id']}")
+    if asks:
+        raise NeedsAgent(asks)
+    return problems, {"contested": len(contested), "holds": holds, "unproven": unproven}
+
+
 def page_problems(ctx, d):
     problems = []
     verify = d.state.mode == "verify"
@@ -342,6 +381,9 @@ def gates(ctx, d):
     v_problems, v_counts = verifier_problems(ctx)
     verdicts["verifier"] = {**v_counts, "disagreements": len(v_problems)}
     problems += v_problems
+    ch_problems, ch_counts = challenge_problems(ctx)
+    verdicts["challenge"] = {**ch_counts, "breaks": len(ch_problems)}
+    problems += ch_problems
     l_problems = lesson_problems(ctx, d)
     verdicts["lessons"] = {"problems": len(l_problems)}
     problems += l_problems

@@ -28,7 +28,7 @@ def discovery_surface_lines(ctx):
     return "\n".join(rows)
 
 
-ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driver logs them): {surface: <surface id>, route: <mcp|cli|post|http|local>, url: <url>, status: <ok|error|blocked|empty>, error_class: <bad_key|out_of_credit|blocked|rate_limit|unknown, only with error or blocked>, query_variant: <supporting|opposing|primary|other-language>}"
+ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driver logs them): {surface: <surface id>, route: <mcp|cli|post|http|local>, url: <url>, status: <ok|error|blocked|empty>, error_class: <bad_key|out_of_credit|blocked|rate_limit|unavailable|unknown, only with error or blocked; a tool missing from your catalog is reported with code `not available in session` and error_class unavailable>, query_variant: <supporting|opposing|primary|other-language>}"
 
 
 def _wave_payload(ctx, d, wave, kind, text):
