@@ -1604,6 +1604,43 @@ def _():
         assert again.ok and again.tried[0] == "tavily.extract", again.tried
 
 
+@check("fetch.winners-persist-across-resume", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        ok.add(("p.test", "tavily.extract"))
+        assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://p.test/a", ctx).ok
+        resumed = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://p.test/b", ctx)
+        assert resumed.ok and resumed.tried[0] == "tavily.extract", resumed.tried
+
+
+@check("fetch.demotion-persists-across-resume", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        ok.add(("q.test", "tavily.extract"))
+        assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://q.test/a", ctx).ok
+        ok.clear()
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url("https://q.test/b", ctx).ok
+        ok.add(("q.test", "tavily.extract"))
+        resumed = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://q.test/c", ctx)
+        assert resumed.ok and resumed.tried[0] == "direct.fetch", resumed.tried
+
+
+@check("fetch.winners-scoped-to-run", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        ok.add(("r.test", "tavily.extract"))
+        assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://r.test/a", ctx).ok
+        other_dir = Path(tmp) / "other-run"
+        other_dir.mkdir()
+        other, other_ok = _pair_ctx(other_dir)
+        other_ok.add(("r.test", "tavily.extract"))
+        fresh = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://r.test/b", other)
+        assert fresh.ok and fresh.tried[0] == "direct.fetch", fresh.tried
+
+
 @check("common.unavailable-mcp-no-key-blame", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

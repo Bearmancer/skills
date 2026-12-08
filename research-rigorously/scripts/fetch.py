@@ -159,6 +159,17 @@ def _unreported_rows(routes, data, upto=None):
     return [{"route": kind, "status": "error", "code": "not reported by agent"} for kind in kinds if kind not in reported]
 
 
+def _load_winners(ctx):
+    path = ctx.ledger.dir / "winners.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _save_winners(ctx, winners):
+    path = ctx.ledger.dir / "winners.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(winners, sort_keys=True), encoding="utf-8")
+
+
 def _first_sight(ctx, step, answer):
     marker = ctx.ledger.dir / f"{step}-{keys.fingerprint(repr(answer))}.logged"
     if marker.exists():
@@ -179,7 +190,6 @@ class LadderFetcher:
         self.http_get = http_get
         self.run_cmd = run_cmd
         self.min_chars = min_chars
-        self.winners = {}
         self.rate_limit_wait = rate_limit_wait
 
     def _step_id(self, ctx, label, url):
@@ -285,7 +295,8 @@ class LadderFetcher:
         if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
             return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
         host = urlparse(url).netloc
-        winner = self.winners.get(host)
+        winners = _load_winners(ctx)
+        winner = winners.get(host)
         if winner in rungs:
             rungs = [winner] + [sid for sid in rungs if sid != winner]
         for sid in rungs:
@@ -303,10 +314,12 @@ class LadderFetcher:
             tried.append(sid)
             if res.ok:
                 res.tried = tried
-                self.winners[host] = sid
+                winners[host] = sid
+                _save_winners(ctx, winners)
                 return res
-            if self.winners.get(host) == sid:
-                del self.winners[host]
+            if winners.get(host) == sid:
+                del winners[host]
+                _save_winners(ctx, winners)
             problems.append(f"{sid}: {res.error}")
             failures += res.failures or [{"tool": f"{sid}:{next(iter(surf.routes), '')}", "status": "error", "code": (res.error or "failed")[:160]}]
         return FetchResult(False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried, failures=failures)
