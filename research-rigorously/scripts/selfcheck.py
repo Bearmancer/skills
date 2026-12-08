@@ -1432,7 +1432,12 @@ def _():
         tmp = Path(tmp)
         ctx = _ladder_ctx(tmp)
         calls = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: calls.append(step) or 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+
+        def answer(role, step, prompt):
+            calls.append(step)
+            return 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url %d"}\n' % len(calls)
+
+        ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         url = "https://x.test/loop"
         for _ in range(log_attempt.MAX_FAILED_TRIES):
@@ -1455,6 +1460,148 @@ def _():
         res = fetcher._agent("exa.fetch", surf, url, ctx, True, switched=True)
         rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
         assert not res.ok and rows[-1]["status"] == "error" and "key switched" in rows[-1]["reason"], rows
+
+
+@check("fetch.replay-logged-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = driver.HandRunner(tmp / "agent")
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        url = "https://x.test/replay"
+        surf = registry.surfaces(ctx.reg)["exa.fetch"]
+        try:
+            fetcher._agent("exa.fetch", surf, url, ctx, False)
+        except driver.NeedsAgent as exc:
+            ask = Path(exc.asks[0])
+        reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
+        reply.write_text('ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
+        fetcher._agent("exa.fetch", surf, url, ctx, False)
+        fetcher._agent("exa.fetch", surf, url, ctx, False)
+        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
+        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if url in x] if ctx.layout.link_failures.exists() else []
+        assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
+
+
+@check("registry.transport-errors-unavailable", "new")
+def _():
+    reg = registry.load()
+    for code in ("Connection closed", "MCP error -32000: Connection closed", "ECONNRESET", "socket hang up", "request timed out"):
+        assert registry.classify_error(reg, "exa", None, code) == registry.UNAVAILABLE, code
+    assert registry.classify_error(reg, "exa", 401, "401") == "bad_key"
+
+
+@check("keys.transport-failure-no-rotation", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
+        for i in range(4):
+            assert km.on_failure("exa", status=None, code="Connection closed", url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+        assert km.generation("exa") == 0 and not km.switches
+
+
+def _winner_ctx(tmp, winner_text=True):
+    ctx = _ladder_ctx(tmp)
+
+    def answer(role, step, prompt):
+        dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("page text long enough " * 20, encoding="utf-8")
+        return "ok: true\nroute: cli\n"
+
+    ctx.runner = ScriptedRunner(answer)
+    return ctx
+
+
+@check("fetch.host-memory-prefers-last-winner", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _winner_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        first = fetcher.read_url("https://x.test/a", ctx)
+        assert first.ok and first.surface == "tavily.extract", (first.surface, first.tried)
+        second = fetcher.read_url("https://x.test/b", ctx)
+        assert second.ok and second.tried[0] == "tavily.extract", second.tried
+
+
+@check("fetch.host-memory-ignores-failures", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
+        assert not fetcher.read_url("https://x.test/c", ctx).ok
+        after_dir = Path(tmp) / "after"
+        after_dir.mkdir()
+        ctx = _winner_ctx(after_dir)
+        after = fetcher.read_url("https://x.test/d", ctx)
+        assert after.ok and after.tried[0] == "direct.fetch", after.tried
+
+
+def _pair_ctx(tmp):
+    ok = set()
+    ctx = _ladder_ctx(tmp)
+
+    def answer(role, step, prompt):
+        host = re.search(r"url: https?://([^/\s]+)", prompt)[1]
+        sid = re.search(r"surface: (\S+)", prompt)[1]
+        if (host, sid) not in ok:
+            return 'ok: false\nattempts:\n  - {route: cli, status: 403, code: "failed to fetch url"}\n'
+        dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("page text long enough " * 20, encoding="utf-8")
+        return "ok: true\nroute: cli\n"
+
+    ctx.runner = ScriptedRunner(answer)
+    return ctx, ok
+
+
+@check("fetch.winner-demoted-on-failure", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ok.add(("x.test", "tavily.extract"))
+        assert fetcher.read_url("https://x.test/a", ctx).ok
+        ok.clear()
+        assert not fetcher.read_url("https://x.test/b", ctx).ok
+        ok.add(("x.test", "tavily.extract"))
+        after = fetcher.read_url("https://x.test/c", ctx)
+        assert after.ok and after.tried[0] == "direct.fetch", after.tried
+
+
+@check("fetch.demotion-scoped-to-host", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ok.update({("a.test", "tavily.extract"), ("b.test", "tavily.extract")})
+        assert fetcher.read_url("https://a.test/1", ctx).ok
+        assert fetcher.read_url("https://b.test/1", ctx).ok
+        ok.discard(("b.test", "tavily.extract"))
+        assert not fetcher.read_url("https://b.test/2", ctx).ok
+        ok.add(("b.test", "tavily.extract"))
+        b3 = fetcher.read_url("https://b.test/3", ctx)
+        assert b3.ok and b3.tried[0] == "direct.fetch", b3.tried
+        kept = fetcher.read_url("https://a.test/2", ctx)
+        assert kept.ok and kept.tried[0] == "tavily.extract", kept.tried
+
+
+@check("fetch.demotion-then-repromotes", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ok.add(("y.test", "tavily.extract"))
+        assert fetcher.read_url("https://y.test/1", ctx).ok
+        ok.clear()
+        assert not fetcher.read_url("https://y.test/2", ctx).ok
+        ok.add(("y.test", "tavily.extract"))
+        back = fetcher.read_url("https://y.test/3", ctx)
+        assert back.ok and back.tried[0] == "direct.fetch", back.tried
+        again = fetcher.read_url("https://y.test/4", ctx)
+        assert again.ok and again.tried[0] == "tavily.extract", again.tried
 
 
 @check("common.unavailable-mcp-no-key-blame", "new")
@@ -1608,7 +1755,13 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ctx = _ladder_ctx(tmp)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n  - {route: cli, status: null, code: "not available in session"}\n')
+        walks = []
+
+        def answer(role, step, prompt):
+            walks.append(step)
+            return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url %d"}\n  - {route: cli, status: null, code: "not available in session"}\n' % len(walks)
+
+        ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         url = "https://x.test/limit"
         for _ in range(log_attempt.MAX_FAILED_TRIES):
