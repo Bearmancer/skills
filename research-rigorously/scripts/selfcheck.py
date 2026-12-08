@@ -1484,6 +1484,61 @@ def _():
         assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
 
 
+@check("registry.transport-errors-unavailable", "new")
+def _():
+    reg = registry.load()
+    for code in ("Connection closed", "MCP error -32000: Connection closed", "ECONNRESET", "socket hang up", "request timed out"):
+        assert registry.classify_error(reg, "exa", None, code) == registry.UNAVAILABLE, code
+    assert registry.classify_error(reg, "exa", 401, "401") == "bad_key"
+
+
+@check("keys.transport-failure-no-rotation", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
+        for i in range(4):
+            assert km.on_failure("exa", status=None, code="Connection closed", url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+        assert km.generation("exa") == 0 and not km.switches
+
+
+def _winner_ctx(tmp, winner_text=True):
+    ctx = _ladder_ctx(tmp)
+
+    def answer(role, step, prompt):
+        dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text("page text long enough " * 20, encoding="utf-8")
+        return "ok: true\nroute: cli\n"
+
+    ctx.runner = ScriptedRunner(answer)
+    return ctx
+
+
+@check("fetch.host-memory-prefers-last-winner", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _winner_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        first = fetcher.read_url("https://x.test/a", ctx)
+        assert first.ok and first.surface == "tavily.extract", (first.surface, first.tried)
+        second = fetcher.read_url("https://x.test/b", ctx)
+        assert second.ok and second.tried[0] == "tavily.extract", second.tried
+
+
+@check("fetch.host-memory-ignores-failures", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
+        assert not fetcher.read_url("https://x.test/c", ctx).ok
+        after_dir = Path(tmp) / "after"
+        after_dir.mkdir()
+        ctx = _winner_ctx(after_dir)
+        after = fetcher.read_url("https://x.test/d", ctx)
+        assert after.ok and after.tried[0] == "direct.fetch", after.tried
+
+
 @check("common.unavailable-mcp-no-key-blame", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

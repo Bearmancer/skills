@@ -10,7 +10,7 @@ ROUTE_KINDS = ("mcp", "cli", "post", "http", "local")
 LADDERS = ("discovery", "fetch")
 ERROR_CLASSES = ("bad_key", "out_of_credit", "blocked", "rate_limit")
 UNAVAILABLE = "unavailable"
-UNAVAILABLE_MARKERS = ("not available in session",)
+UNAVAILABLE_MARKERS = ("not available in session", "connection closed", "transport closed", "socket hang up", "econnreset", "econnrefused", "timed out")
 
 
 class RegistryError(ValueError):

@@ -179,6 +179,7 @@ class LadderFetcher:
         self.http_get = http_get
         self.run_cmd = run_cmd
         self.min_chars = min_chars
+        self.winners = {}
         self.rate_limit_wait = rate_limit_wait
 
     def _step_id(self, ctx, label, url):
@@ -283,6 +284,10 @@ class LadderFetcher:
         rungs = [sid for sid in reg["fetch_ladder"] if (surf := surfaces.get(sid)) and surf.wired and not surf.id.startswith(("ytdlp.", "ocr."))]
         if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
             return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
+        host = urlparse(url).netloc
+        winner = self.winners.get(host)
+        if winner in rungs:
+            rungs = [winner] + [sid for sid in rungs if sid != winner]
         for sid in rungs:
             surf = surfaces[sid]
             if surf.pool and ctx.keys is not None:
@@ -298,6 +303,7 @@ class LadderFetcher:
             tried.append(sid)
             if res.ok:
                 res.tried = tried
+                self.winners[host] = sid
                 return res
             problems.append(f"{sid}: {res.error}")
             failures += res.failures or [{"tool": f"{sid}:{next(iter(surf.routes), '')}", "status": "error", "code": (res.error or "failed")[:160]}]
