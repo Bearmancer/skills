@@ -1641,6 +1641,21 @@ def _():
         assert fresh.ok and fresh.tried[0] == "direct.fetch", fresh.tried
 
 
+@check("fetch.winners-file-unreadable-tolerated", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        ok.add(("s.test", "tavily.extract"))
+        assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://s.test/a", ctx).ok
+        path = ctx.ledger.dir / "winners.json"
+        path.write_text('{"s.test": "tav', encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://s.test/b", ctx)
+        assert res.ok and "winners.json" in err.getvalue(), (res.ok, err.getvalue())
+        assert json.loads(path.read_text(encoding="utf-8")) == {"s.test": "tavily.extract"}
+
+
 @check("common.unavailable-mcp-no-key-blame", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
