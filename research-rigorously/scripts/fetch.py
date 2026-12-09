@@ -1,9 +1,11 @@
 import hashlib
 import http.client
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -161,13 +163,24 @@ def _unreported_rows(routes, data, upto=None):
 
 def _load_winners(ctx):
     path = ctx.ledger.dir / "winners.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+        return data
+    except (OSError, ValueError) as exc:
+        print(f"winners.json unreadable, starting with no winners: {path}: {exc}", file=sys.stderr)
+        return {}
 
 
 def _save_winners(ctx, winners):
     path = ctx.ledger.dir / "winners.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(winners, sort_keys=True), encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(winners, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _first_sight(ctx, step, answer):
