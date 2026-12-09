@@ -2909,6 +2909,26 @@ def _():
         assert state.is_available("firecrawl", keys.fingerprint("fcfreshvalue000000"), now), "fresh key marked"
 
 
+@check("keys.usage-mark-zero-balance", "new")
+def _():
+    bodies = {"bdemptyvalue000000": b'{"balance": 0, "credit": 0}', "bdfundedvalue000000": b'{"balance": 2, "credit": 0}'}
+
+    def get(url, headers):
+        return 200, bodies[headers["Authorization"].removeprefix("Bearer ")]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "Brightdata.env").write_text("EMPTY=bdemptyvalue000000\nFUNDED=bdfundedvalue000000\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                keys.main(["--service", "brightdata", "--usage", "--mark", "--env-path", str(tmp), "--state-root", str(tmp)], get=get)
+            except SystemExit:
+                pass
+        state, now = keys.KeyState(tmp / "keystate.json"), datetime.now(UTC)
+        assert not state.is_available("brightdata", keys.fingerprint("bdemptyvalue000000"), now), "zero-balance key not marked"
+        assert state.is_available("brightdata", keys.fingerprint("bdfundedvalue000000"), now), "funded key marked"
+
+
 @check("keys.usage-without-mark-writes-nothing", "new")
 def _():
     left = {"fcspentvalue000000": 0}

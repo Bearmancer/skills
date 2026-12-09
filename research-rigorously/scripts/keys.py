@@ -506,25 +506,27 @@ def _json(body):
     return data if isinstance(data, dict) else {}
 
 
-def usage_fields(service, key, get=default_get, run=run_on_path):
+def _usage_read(service, key, get=default_get, run=run_on_path):
     used = limit = reset = None
     note = ""
+    drained = False
     if service == "tinyfish":
         try:
             proc = run(["tinyfish", "wallet", "status"], env={**os.environ, "TINYFISH_API_KEY": key}, capture_output=True, timeout=30, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
-            return used, limit, reset, type(exc).__name__
+            return used, limit, reset, type(exc).__name__, drained
         if proc.returncode:
-            return used, limit, reset, f"exit {proc.returncode}"
+            return used, limit, reset, f"exit {proc.returncode}", drained
         data = _json(proc.stdout)
         if data.get("available_balance") is not None:
             note = f"wallet balance {data['available_balance']} {data.get('currency', '')}".rstrip()
-        return used, limit, reset, note
+        return used, limit, reset, note, drained
     url, header, prefix = USAGE_URLS[service]
     code, body = get(url, {header: prefix + key})
     if code != 200:
         denied = service == "brightdata" and code == 403
-        return used, limit, reset, "403: token lacks account-read permission" if denied else f"HTTP {code}"
+        note = "403: token lacks account-read permission" if denied else f"HTTP {code}"
+        return used, limit, reset, note, drained
     data = _json(body)
     if service == "tavily":
         account = data.get("account") or {}
@@ -553,7 +555,12 @@ def usage_fields(service, key, get=default_get, run=run_on_path):
         note = f"balance ${data['balance']}"
         if data.get("credit") is not None:
             note += f", credit ${data['credit']}"
-    return used, limit, reset, note
+        drained = data["balance"] == 0 and (data.get("credit") or 0) == 0
+    return used, limit, reset, note, drained
+
+
+def usage_fields(service, key, get=default_get, run=run_on_path):
+    return _usage_read(service, key, get, run)[:4]
 
 
 def usage_cells(used=None, limit=None, reset=None, note=""):
@@ -584,8 +591,8 @@ def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_pa
             continue
         for n in sorted(pool):
             fp = fingerprint(pool[n])
-            used, limit, reset, note = usage_fields(svc, pool[n], get, run)
-            if mark and state_path and _spent(used, limit):
+            used, limit, reset, note, drained = _usage_read(svc, pool[n], get, run)
+            if mark and state_path and (_spent(used, limit) or drained):
                 KeyState(state_path).mark_exhausted(svc, fp, reset=reset or registry.key_info(reg, svc)["reset"])
             state_mark = keystate_mark(state_path, svc, fp) if state_path else "none"
             rows.append(f"{svc:<12} {n}({fp})  {usage_cells(used, limit, reset, note)}  state: {state_mark}")
