@@ -80,16 +80,16 @@ Audit every URL emitted to the user or written to a file: citations, links, issu
 
 ## Key rotation: single home
 
-Account pools live in `~/.secrets/<Service>.env`, one file per service, one line per account: `<ACCT>_<SERVICE>_API_KEY=<key>`. Never read them by any means, not even for variable names. `rr keys` (`scripts/keys.py`) is their only reader and prints account names and fingerprints only. Inside a run the driver rotates through `scripts/keys.py`; outside a run, use the steps below.
+Account pools live in `~/.secrets/<Service>.env`, one file per service, one line per account: `<ACCOUNT>=<key>` (a prefixed `<ACCT>_<SERVICE>_API_KEY=<key>` also reads). Never read them by any means, not even for variable names. `rr keys` (`scripts/keys.py`) is their only reader and prints account names and fingerprints only. Inside a run the driver rotates through `scripts/keys.py`; outside a run, use the steps below.
 
 Trigger: a credit, quota, payment or auth failure (error classes in `references/routing.md`). A plain 429: retry once first.
 
 1. Run `uv run <skill dir>/rr.py keys --service <name> --next` from anywhere. It writes the active key to the service's User-scope env var (the variable in `references/routing.md` "Key policy") and nothing else on the machine: one `HKCU\Environment` value, never a service or a machine-wide setting. A running shell keeps the old value: retry a CLI route through `rr keys --service <name> --run <cli ...>`, which reports the variable set or unset (routing.md "Key policy"); POST scripts read HKCU themselves. A running MCP server keeps its old key until the app restarts, and an app relaunched from a terminal opened before the switch re-reads the old key: close that terminal, open a new one, then start the app. So after a switch the retry goes through the service's CLI or script — a service with neither is listed failed (ADR 0048).
 2. Relay its output line verbatim (already masked).
-3. Retry the failed call on the same server. Repeat `--next` per failure until output returns to the first account: pool exhausted, go to the next chain step. `pool empty for <svc>` means the same; tell the user in one line.
+3. Retry the failed call on the same server. Repeat `--next` per failure until output returns to the first account: pool exhausted, go to the next chain step. `--next` skips accounts marked spent; `pool empty for <svc>` or `every <svc> account is spent until its reset` means the same; tell the user in one line.
 4. A pool exhausted inside a run stops it with `NEEDS_YOU.md` (ADR 0012, 0025), except inside a page read, where the service is skipped and listed (ADR 0048).
 
-Controls: `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--run <cli ...>` (a program name found on PATH, `.exe` only on Windows; the other controls are rejected with it), `--usage` (read calls only: used, limit, reset per key, `n/a` where the vendor reports none). Services and env vars: `references/routing.md` "Key policy".
+Controls: `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--run <cli ...>` (a program name found on PATH, `.exe` only on Windows; the other controls are rejected with it), `--usage` (read calls only: used, limit, reset per key, `n/a` where the vendor reports none; add `--mark` to write a spent mark on each key the vendor reports used up, which `--next` and rotation then skip until its reset). Services and env vars: `references/routing.md` "Key policy".
 
 ## Failure and drop levels: single home
 

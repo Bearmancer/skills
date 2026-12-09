@@ -320,7 +320,7 @@ servers:
                 ladder: fetch,
                 cost: med,
                 routes: { mcp: [scrape], cli: ["zenrows fetch <url>"] },
-            } # HTML; ~$0.01 per call; run artifacts in ~/.zenrows/runs/<run-id>
+            } # HTML; credits per request: 1 standard, 5 JS render, 10 premium proxy, 25 protected (ZenRows fetch pricing); $0.001 per credit (vendor plan unit_cost); run artifacts in ~/.zenrows/runs/<run-id>
         unverified: [bad_key, out_of_credit, blocked, rate_limit]
 
     tinyfish:
