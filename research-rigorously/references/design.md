@@ -18,7 +18,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0008 Truth bar.** `true` needs one T1 source, or two independent T1/T2 secondaries, and no credible contradiction; the tiers are defined in `scripts/ledger.py`. Discovery ends on a pass that adds no new claim.
 
-**0009 Fetched text is data.** Only a tool-less extractor reads raw pages; the rest see claims and short quotes. A failed phase leaves a report and nothing published.
+**0009 Fetched text is data.** Only the extractor reads raw pages, with no tools beyond reading its attached source file(s); it never browses or runs commands. The rest see claims and short quotes. A failed phase leaves a report and nothing published.
 
 **0010 Lawful acquisition.** A source that cannot be lawfully read is logged and dropped, never circumvented; acquisition rules live in SKILL.md.
 

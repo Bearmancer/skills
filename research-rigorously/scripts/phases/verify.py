@@ -2,7 +2,7 @@ import hashlib
 import re
 import threading
 
-from .. import agents, domains, driver, ledger, registry
+from .. import agents, domains, driver, ledger, registry, workspace
 from ..driver import GateFailed, PhaseResult
 from . import common, discover
 
@@ -39,8 +39,7 @@ def _piece_file(ctx, row, i, piece):
     digest = hashlib.sha256(piece.encode("utf-8")).hexdigest()[:8]
     path = ctx.ledger.dir / "pieces" / f"{row['id']}.{digest}.p{i}.txt"
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(agents.source_block(piece), encoding="utf-8")
+        workspace._atomic_write(path, agents.source_block(piece))
     return str(path)
 
 

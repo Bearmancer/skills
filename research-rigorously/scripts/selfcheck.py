@@ -65,9 +65,11 @@ class ScriptedRunner:
     def __init__(self, answer):
         self.answer = answer
         self.steps = []
+        self.contexts = []
 
     def run(self, role, prompt, step="", context=None):
         self.steps.append(step)
+        self.contexts.append(context)
         return self.answer(role, step, prompt)
 
 
@@ -250,7 +252,7 @@ def _():
         assert sorted(sizes) == [1] + [2] * 6, sizes
 
 
-@check("batches.shared-source-counts-once", "new")
+@check("batches.shared-source-capped-at-20", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -263,10 +265,22 @@ def _():
         asks = [_ask(tmp, f"x{n}_{c}.ask.md", "extractor", f"verify.c{c}.r1.evidence.s{n}.k1", attached=[sources[n]]) for n in range(4) for c in range(20)]
         text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "extractor")
-        assert sum(sizes) == 80 and len(sizes) == 2, sizes
-        assert "Subagents: 2 " in text, text
+        assert sum(sizes) == 80 and max(sizes) <= 20 and len(sizes) == 4, sizes
+        assert "Subagents: 4 " in text, text
         listing = "".join(p.read_text(encoding="utf-8") for p in batches.glob("extractor-*.batch.md"))
         assert listing.count("source file:") == 80, listing[:400]
+
+
+@check("batches.cap-20-asks-per-batch", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        shared = tmp / "shared.txt"
+        shared.write_text("abc", encoding="utf-8")
+        asks = [_ask(tmp, f"k{i}.ask.md", "extractor", f"verify.c{i}.r1.evidence.s1.k1", attached=[shared]) for i in range(45)]
+        _text, batches = _wait(tmp, asks)
+        sizes = _batch_sizes(batches, "extractor")
+        assert sum(sizes) == 45 and max(sizes) <= 20 and len(sizes) == 3, sizes
 
 
 @check("batches.balanced-sizes", "old-KEEP")
@@ -288,14 +302,14 @@ def _():
         assert _batch_sizes(batches, "verifier") == [12]
 
 
-@check("batches.count-follows-load-not-asks", "new")
+@check("batches.count-follows-load-and-cap", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         asks = [_ask(tmp, f"w{i}.ask.md", "verifier", f"verify.c{i}.r5.gate", body="w" * 550) for i in range(200)]
         _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "verifier")
-        assert sum(sizes) == 200 and len(sizes) <= 3, sizes
+        assert sum(sizes) == 200 and max(sizes) <= driver.MAX_ASKS_PER_BATCH and len(sizes) == 10, sizes
 
 
 @check("batches.oversize-ask-alone", "new")
@@ -986,6 +1000,24 @@ def _():
             assert [ctx.ledger.claim(c)["status"] for c in ids] == ["open"] * 3
         finally:
             _restore(saved)
+
+
+@check("verify.evidence-ask-carries-piece-file", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = tmp_ledger_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        row = ctx.ledger.add_source("https://example.org/physics/1", kind="web", tier="T1", publisher="gov")
+        text = "At sea level, water boils at 100 C under standard pressure."
+        ctx.raw = SimpleNamespace(contains=lambda piece, quote: quote in piece)
+        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nevidence:\n  - { stance: supports, locator: p1, quote: "water boils at 100 C" }\nignored_instructions: []\n```')
+        added = verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        assert added == 1, added
+        files = ctx.runner.contexts[0]["files"]
+        assert len(files) == 1, files
+        piece = Path(files[0])
+        assert piece.exists() and text in piece.read_text(encoding="utf-8"), files
 
 
 # ---------------------------------------------------------------- mechanical (5 new)
@@ -2534,6 +2566,25 @@ def _():
         for i in range(400):
             (tmp / f"verify.c{i}.r1.evidence.s1-{i}.ask.md").write_text("x", encoding="utf-8")
         assert runner._ask_count() == 401
+
+
+@check("ceiling.counts-steps-not-files", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        step = "verify.c1.r1.evidence.s1.k1"
+        paths = []
+        for digest in ("aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"):
+            ask = tmp / f"{step}-{digest}.ask.md"
+            ask.write_text(f"role: extractor\nstep: {step}\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+            paths.append(ask)
+        count = driver.HandRunner(tmp)._ask_count()
+        assert count == 1, count
+        d = driver.Driver(tmp, driver.RunState(run_id="r1", topic="t", prompt="p"), {})
+        progress = d._progress([str(paths[0])])
+        assert "asks 1/" in progress and "asks_by_role {'extractor': 1}" in progress, progress
+        by_role = driver.HandRunner(tmp).asks_by_role()
+        assert by_role == {"extractor": 1}, by_role
 
 
 @check("ceiling.reentry-writes", "new")

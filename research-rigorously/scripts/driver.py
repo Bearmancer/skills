@@ -278,21 +278,11 @@ class Driver:
     def _progress(self, asks):
         budget = self.state.context.get("budget") or {}
         agents_dir = Path(asks[0]).parent if asks else None
-        ask_count = len(list(agents_dir.glob("*.ask.md"))) if agents_dir else 0
-        by_role = {}
-        if agents_dir:
-            for p in agents_dir.glob("*.ask.md"):
-                role = "default"
-                try:
-                    for line in p.read_text(encoding="utf-8").split("---", 1)[0].splitlines():
-                        if line.startswith("role:"):
-                            role = line.split(":", 1)[1].strip() or role
-                except OSError:
-                    pass
-                by_role[role] = by_role.get(role, 0) + 1
+        steps_asked = ask_count(agents_dir) if agents_dir else 0
+        by_role = asks_by_role(agents_dir) if agents_dir else {}
         providers = self.state.context.get("providers")
         prov = f" · providers {','.join(providers)}" if providers else ""
-        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {ask_count}/{budget.get('max_asks', 'default')} · asks_by_role {by_role}{prov}"
+        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {steps_asked}/{budget.get('max_asks', 'default')} · asks_by_role {by_role}{prov}"
 
     def _claims_count(self):
         path = self.run_dir / "claims.yaml"
@@ -466,7 +456,8 @@ SOLO_ROLES = frozenset({"media"})
 def _attached(ask):
     try:
         head = Path(ask).read_text(encoding="utf-8").split("---", 1)[0]
-    except OSError:
+    except OSError as err:
+        print(f"warning: unreadable ask {ask}: {err}", file=sys.stderr)
         return []
     out, inside = [], False
     for line in head.splitlines():
@@ -480,7 +471,16 @@ def _attached(ask):
 
 
 def _file_bytes(paths):
-    return sum(Path(f).stat().st_size for f in paths if Path(f).exists())
+    total = 0
+    for f in paths:
+        try:
+            total += Path(f).stat().st_size
+        except OSError as err:
+            print(f"warning: attached file unreadable {f}: {err}", file=sys.stderr)
+    return total
+
+
+MAX_ASKS_PER_BATCH = 20
 
 
 def _pack_by_load(role, items):
@@ -494,7 +494,7 @@ def _pack_by_load(role, items):
         listed = _attached(it[1])
         files = [f for f in listed if f not in seen]
         size = own + _file_bytes(files)
-        if current and not (listed and not files) and load + size > budget:
+        if current and (len(current) >= MAX_ASKS_PER_BATCH or load + size > budget):
             batches.append(current)
             current, load, seen = [], 0, set()
             files = _attached(it[1])
@@ -514,6 +514,36 @@ def _gathering_asks(directory):
     return [p for p in directory.glob("*.ask.md") if p.name.startswith(GATHERING_STEPS)]
 
 
+_DIGEST_TAIL = re.compile(r"-[0-9a-f]{10}$")
+
+
+def _step_key(path):
+    stem = _DIGEST_TAIL.sub("", Path(path).name.removesuffix(".ask.md"))
+    parts = stem.split(".")
+    if parts[0] == "extract" and len(parts) > 1:
+        return f"extract.{parts[1]}"
+    return stem
+
+
+def ask_count(directory):
+    """Distinct gathering steps asked: a re-ask of one step under a new digest counts once (ADR 0037)."""
+    return len({_step_key(p) for p in _gathering_asks(Path(directory))})
+
+
+def asks_by_role(directory):
+    steps = {}
+    for p in sorted(Path(directory).glob("*.ask.md")):
+        role = "default"
+        try:
+            for line in p.read_text(encoding="utf-8").split("---", 1)[0].splitlines():
+                if line.startswith("role:"):
+                    role = line.split(":", 1)[1].strip() or role
+        except OSError as err:
+            print(f"warning: unreadable ask head {p}: {err}", file=sys.stderr)
+        steps.setdefault(role, set()).add(_step_key(p))
+    return {role: len(keys) for role, keys in steps.items()}
+
+
 class HandRunner:
     """Hands every AI step to the agent that loaded the skill; the skill never calls a model.
 
@@ -521,10 +551,11 @@ class HandRunner:
     `.reply.md` and resumes the run. The hash covers role, prompt and attached files, so a changed
     payload asks again instead of reusing a stale reply. Checking roles are marked for a fresh subagent.
 
-    `max_asks` caps asks raised by the gathering phases: the files themselves are
+    `max_asks` caps steps asked by the gathering phases: the files themselves are
     the counter (a file counts when its name starts with `ingest.`, `discover.`,
-    `extract.`, `verify.`, `aspects.` or `fetch.`), so nothing else persists it. An ask that
-    already exists is not new and does not count again. At the limit a run with
+    `extract.`, `verify.`, `aspects.` or `fetch.`), so nothing else persists it. Files
+    of one step under different digests count once, and an ask that already exists
+    is not new. At the limit a run with
     unanswered gathering asks waits for those replies and writes no new ask; once
     every gathering ask has its reply it raises `AskBudgetExhausted`. The phase
     layer clears `max_asks` for every other phase.
@@ -536,33 +567,10 @@ class HandRunner:
         self.max_asks = max_asks
 
     def _ask_count(self):
-        # The ceiling covers gathering asks only: a gate, write or conformance ask
-        # never uses up the gathering budget (ADR 0037). Extraction is charged
-        # per source: many chunk asks for one source count once.
-        seen = set()
-        count = 0
-        for p in _gathering_asks(self.dir):
-            parts = p.name.split(".")
-            if parts[0] == "extract" and len(parts) > 1:
-                key = parts[1]
-                if key in seen:
-                    continue
-                seen.add(key)
-            count += 1
-        return count
+        return ask_count(self.dir)
 
     def asks_by_role(self):
-        out = {}
-        for p in sorted(self.dir.glob("*.ask.md")):
-            role = "default"
-            try:
-                for line in p.read_text(encoding="utf-8").split("---", 1)[0].splitlines():
-                    if line.startswith("role:"):
-                        role = line.split(":", 1)[1].strip() or role
-            except OSError:
-                pass
-            out[role] = out.get(role, 0) + 1
-        return out
+        return asks_by_role(self.dir)
 
     @staticmethod
     def _answered(path):
