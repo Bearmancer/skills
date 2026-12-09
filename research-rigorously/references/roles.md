@@ -53,7 +53,7 @@ With `split: false` leave `chapters` out.
 
 ## step: evidence
 
-Role extractor. Input: one claim and one source text. Find passages that support or contradict the claim as worded. A passage about a different claim is not evidence. Quote verbatim, 25 words or fewer; give the locator (page, section, paragraph or timestamp). If the source says nothing relevant, return an empty list.
+Role extractor. Input: one claim and its source text (the attached file; one file serves every claim asked about that source). Find passages that support or contradict the claim as worded. A passage about a different claim is not evidence. Quote verbatim, 25 words or fewer; give the locator (page, section, paragraph or timestamp). If the source says nothing relevant, return an empty list.
 Reply:
 
 ```yaml

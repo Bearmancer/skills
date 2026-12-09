@@ -1,3 +1,4 @@
+import hashlib
 import re
 import threading
 
@@ -34,12 +35,21 @@ def _numeric_tokens(text):
     return [m.replace(",", "").rstrip(".") for m in _NUM_RE.findall(text)]
 
 
+def _piece_file(ctx, row, i, piece):
+    digest = hashlib.sha256(piece.encode("utf-8")).hexdigest()[:8]
+    path = ctx.ledger.dir / "pieces" / f"{row['id']}.{digest}.p{i}.txt"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(agents.source_block(piece), encoding="utf-8")
+    return str(path)
+
+
 def _add_evidence(ctx, claim, row, text, step):
     added = 0
     for i, piece in enumerate(common.pieces(ctx, row, text), 1):
-        payload = f"claim: {claim['text']}\nsource: {row['url']}\n{agents.source_block(piece)}"
+        payload = f"claim: {claim['text']}\nsource: {row['url']}\nsource text: the attached file, one copy for every claim asked about this source\n"
         try:
-            data = agents.call(ctx.runner, "extractor", "evidence", payload, f"{step}.k{i}", required=("evidence",), strict=True, check=_check_quotes)
+            data = agents.call(ctx.runner, "extractor", "evidence", payload, f"{step}.k{i}", {"files": [_piece_file(ctx, row, i, piece)]}, required=("evidence",), strict=True, check=_check_quotes)
         except agents.Unanswerable:
             break  # no evidence from this source
         if data.get("_flags"):

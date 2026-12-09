@@ -217,11 +217,12 @@ def _():
 # ---------------------------------------------------------------- batches (6 old)
 
 
-def _ask(tmp, name, role, step, fresh=True, body="body\n"):
+def _ask(tmp, name, role, step, fresh=True, body="body\n", attached=()):
     p = tmp / "agent" / name
     p.parent.mkdir(parents=True, exist_ok=True)
+    files = "attached files:\n" + "".join(f"- {f}\n" for f in attached) if attached else ""
     p.write_text(
-        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n---\n{body}",
+        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n{files}---\n{body}",
         encoding="utf-8",
     )
     return str(p)
@@ -242,10 +243,30 @@ def _batch_sizes(batches_dir, role):
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}", body="x" * 50000) for i in range(13)]
+        each = driver.BATCH_LOAD_BYTES["default"] // 2 - 1000
+        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}", body="x" * each) for i in range(13)]
         _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "extractor")
         assert sorted(sizes) == [1] + [2] * 6, sizes
+
+
+@check("batches.shared-source-counts-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        budget = driver.BATCH_LOAD_BYTES["default"]
+        sources = []
+        for n in range(4):
+            f = tmp / f"s{n}.txt"
+            f.write_text("y" * (budget // 2 - 20000), encoding="utf-8")
+            sources.append(f)
+        asks = [_ask(tmp, f"x{n}_{c}.ask.md", "extractor", f"verify.c{c}.r1.evidence.s{n}.k1", attached=[sources[n]]) for n in range(4) for c in range(20)]
+        text, batches = _wait(tmp, asks)
+        sizes = _batch_sizes(batches, "extractor")
+        assert sum(sizes) == 80 and len(sizes) == 2, sizes
+        assert "Subagents: 2 " in text, text
+        listing = "".join(p.read_text(encoding="utf-8") for p in batches.glob("extractor-*.batch.md"))
+        assert listing.count("source file:") == 80, listing[:400]
 
 
 @check("batches.balanced-sizes", "old-KEEP")
@@ -282,7 +303,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         asks = [
-            _ask(tmp, "big.ask.md", "extractor", "verify.c1.r1.evidence.s01", body="b" * 130000),
+            _ask(tmp, "big.ask.md", "extractor", "verify.c1.r1.evidence.s01", body="b" * (driver.BATCH_LOAD_BYTES["default"] + 10000)),
             _ask(tmp, "s1.ask.md", "extractor", "verify.c1.r1.evidence.s02"),
             _ask(tmp, "s2.ask.md", "extractor", "verify.c1.r1.evidence.s03"),
         ]

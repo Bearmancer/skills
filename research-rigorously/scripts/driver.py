@@ -452,27 +452,56 @@ def _write_batch(batches_dir, role, batch, batch_lines):
         reply = str(ask).replace(".ask.md", ".reply.md")
         lines.append(f"- ask: {ask}")
         lines.append(f"  reply: {reply}")
-    lines.append("\nWorker procedure: read each source before answering; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead.")
+        for f in _attached(ask):
+            lines.append(f"  source file: {f}")
+    lines.append("\nWorker procedure: read each source before answering; a source file listed under several asks is read once and answers each of them; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead.")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     batch_lines.append(str(path))
 
 
-BATCH_LOAD_BYTES = {"default": 120000, "verifier": 60000, "challenger": 60000}
+BATCH_LOAD_BYTES = {"default": 250000, "verifier": 60000, "challenger": 60000}
 SOLO_ROLES = frozenset({"media"})
+
+
+def _attached(ask):
+    try:
+        head = Path(ask).read_text(encoding="utf-8").split("---", 1)[0]
+    except OSError:
+        return []
+    out, inside = [], False
+    for line in head.splitlines():
+        if line.startswith("attached files:"):
+            inside = True
+        elif inside and line.startswith("- "):
+            out.append(line[2:].strip())
+        else:
+            inside = False
+    return out
+
+
+def _file_bytes(paths):
+    return sum(Path(f).stat().st_size for f in paths if Path(f).exists())
 
 
 def _pack_by_load(role, items):
     if role in SOLO_ROLES:
         return [[it] for it in items]
     budget = BATCH_LOAD_BYTES.get(role, BATCH_LOAD_BYTES["default"])
-    batches, current, load = [], [], 0
+    items = sorted(items, key=lambda it: (_attached(it[1]), it[0]))
+    batches, current, load, seen = [], [], 0, set()
     for it in items:
-        size = it[2].stat().st_size if it[2].exists() else 0
-        if current and load + size > budget:
+        own = it[2].stat().st_size if it[2].exists() else 0
+        listed = _attached(it[1])
+        files = [f for f in listed if f not in seen]
+        size = own + _file_bytes(files)
+        if current and not (listed and not files) and load + size > budget:
             batches.append(current)
-            current, load = [], 0
+            current, load, seen = [], 0, set()
+            files = _attached(it[1])
+            size = own + _file_bytes(files)
         current.append(it)
         load += size
+        seen.update(files)
     if current:
         batches.append(current)
     return batches
