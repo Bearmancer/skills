@@ -37,7 +37,7 @@ Before step 1, **fresh exe**: compare `git -C C:\Users\Lance\Dev\Toolbox log -1 
 Each step ends in a check. A failed check stops the run.
 
 1. **Probe.** `toolbox audio probe <path>`. Check: exit 0, file count equals the FLAC count on disk (`fd -e flac . <path>`), no unparseable DISCNUMBER (report and stop).
-2. **Find the MBID.** `toolbox audio search` or `lookup --barcode|--catno|--search`, or `lookup --mbid` to inspect one candidate. Check: one CD release whose disc and track layout matches the folder; with several editions, record which and why. A Discogs-only release uses the Discogs id.
+2. **Find the MBID.** `toolbox audio search` or `lookup --barcode|--catno|--search`, or `lookup --mbid` to inspect one candidate. Check: one CD release that holds every disc and track the folder has, at the same positions; the release may hold more. With several editions, record which and why. A Discogs-only release uses the Discogs id.
 3. **Dry run.** `toolbox audio tag <path> <release> > dry.txt`. Check: the last line is `Paired N, Errors 0` with N equal to the FLAC count.
 4. **Review.** Read `dry.txt`. Check: no `ERROR` lines. Any Error blocks the whole write: report it to the owner and stop, never work around it. Also tally the changes by key, check LABEL values, check name fields for non-Latin residue (expect none) and confirm DATE changes (normally none).
 5. **Write.** Rerun step 3 with `--write`. Check: exit 0 and a `Run ID:` line.
@@ -53,7 +53,7 @@ Success: step 6 returns `[]`.
 - Pictures and every `REPLAYGAIN_*` key survive; all other keys outside the allowed set are removed (ADR 0010).
 - Discogs runs are fill-only for the metadata keys; MusicBrainz runs write empty for a missing field, except `ARTIST` and an undated `DATE` (ADR 0012).
 - `TITLE` is the Track title (ADR 0011). `GENRE` is never written (ADR 0010).
-- TOTALTRACKS is the number of FLACs paired on that disc, not the release's track count.
+- Disc and track counts need not match the release. `TOTALDISCS` is the release's CD count; `TOTALTRACKS` is the number of FLACs paired on that disc. Never ask to reconcile a short folder (a folder with no `CD n` names is the exception: it needs every disc).
 
 ## Laptop
 
