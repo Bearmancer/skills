@@ -25,7 +25,7 @@ Spec for tagging FLAC with `toolbox audio` (published exe on PATH). Every step i
 | `toolbox audio lookup --batch <file>`                                        | one release lucene query per line; hits append to `<file>.jsonl`, finished rows skipped |
 | `toolbox audio tag <folder> <release>`                                       | dry run: Reports, Errors, per-file diff, last line `Paired N, Errors N`                 |
 | `toolbox audio tag <folder> <release> --write`                               | write, journalled; prints `Run ID: <id>`                                                |
-| `toolbox audio untag`                                                        | restore the newest run                                                                  |
+| `toolbox audio untag`                                                        | restore every run since the last untag                                                  |
 | `toolbox audio verify <path>`                                                | read back; prints `[]` when clean                                                       |
 
 `<release>` is a MusicBrainz UUID or `musicbrainz.org` URL, or a Discogs integer or `discogs.com` URL. `lookup` always prints JSON; add `--refresh` to bypass the cache. Never pass a release-group id.
@@ -42,7 +42,7 @@ Each step ends in a check. A failed check stops the run.
 4. **Review.** Read `dry.txt`. Check: no `ERROR` lines. Any Error blocks the whole write: report it to the owner and stop, never work around it. Also tally the changes by key, check LABEL values, check name fields for non-Latin residue (expect none) and confirm DATE changes (normally none).
 5. **Write.** Rerun step 3 with `--write`. Check: exit 0 and a `Run ID:` line.
 6. **Verify.** `toolbox audio verify <path>`. Check: exit 0 and output is `[]`. Then delete the dry-run and write logs; ask keep-or-delete for anything ambiguous.
-7. **Roll back.** On a failed check or owner request: `toolbox audio untag`. It pops one run per call. Then `toolbox audio probe <path>` and compare with step 1.
+7. **Roll back.** On a failed check or owner request: `toolbox audio untag`. It reverts every run since the last untag in one call, so boxes written in the same stretch revert together. Then `toolbox audio probe <path>` and compare with step 1.
 
 Success: step 6 returns `[]`.
 
