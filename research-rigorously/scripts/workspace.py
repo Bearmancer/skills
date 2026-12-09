@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 import threading
 import time
@@ -127,16 +128,21 @@ def source_kinds(reg):
     return [k for kinds in reg["tiers"].values() for k in kinds]
 
 
+_REPLACE_LOCK = threading.Lock()
+
+
 def _atomic_write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(text, encoding="utf-8", newline="\n")
-    for i in range(5):
+    for i in range(8):
         try:
-            tmp.replace(path)
+            with _REPLACE_LOCK:
+                tmp.replace(path)
             return
         except PermissionError:
-            if i == 4:
+            if i == 7:
+                tmp.unlink(missing_ok=True)
                 raise
             time.sleep(0.02 * (i + 1))
 
