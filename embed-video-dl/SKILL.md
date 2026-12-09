@@ -55,7 +55,7 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 - yt-dlp has NO page-decrypt option: JS-level payload decryption is extraction-stage work (§2/§5), never a yt-dlp flag.
 - **Key in hand, playlist local** (URI-less `EXT-X-KEY` or a key you already decrypted) → `N_m3u8DL-RE <playlist|url> --custom-hls-method AES_128 --custom-hls-key <32-hex> [--custom-hls-iv 0x...]` — the only mainstream CLI that takes a local playlist plus an external key (verified 0.6.0: local m3u8 + CLI key → clean 6 s TS). Also `-H`, `--auto-select`, `--custom-range`, single exe; no TLS impersonation.
 - ffmpeg decrypts only when the key is reachable from the playlist URI (`rc 183` otherwise) — muxer/fallback, not key injector.
-- No downloader (yt-dlp included) does page crypto or TLS impersonation: CF/TLS-gated sites → `curl_cffi` fetch first (§7 missav), then hand the manifest to a downloader; blob:-iframe bytes → in-page capture only (§3/§5).
+- No downloader does page crypto, and only yt-dlp impersonates TLS (`--impersonate chrome`): CF/TLS-gated sites → `curl_cffi` fetch first (§7 missav), then hand the manifest to a downloader; blob:-iframe bytes → in-page capture only (§3/§5).
 - Decision tables, tested capability matrix, composition rule, unverified list: `references/downloaders-and-transport.md`.
 
 ## 7. Known site recipes (evidence 2026-12-07)

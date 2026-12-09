@@ -14,9 +14,10 @@ Holds the recipe and helper scripts for finding and downloading HLS video from e
 
 ## Subdirectories
 
-| Directory  | Purpose                                                                                                                                                                                                                                                          |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scripts/` | `m3u8-hunt.mjs` lists manifest candidates and markers for a page; `videplay-decrypt.mjs` prints the decrypted manifest URL; `videplay-dl.mjs` decrypts, strips the PNG stub, concatenates and remuxes; `missav-dl.py` downloads missav pages through `curl_cffi` |
+| Directory     | Purpose                                                                                                                                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts/`    | `m3u8-hunt.mjs` lists manifest candidates and markers for a page; `videplay-decrypt.mjs` prints the decrypted manifest URL; `videplay-dl.mjs` decrypts, strips the PNG stub, concatenates and remuxes; `missav-dl.py` downloads missav pages through `curl_cffi` |
+| `references/` | `downloaders-and-transport.md` holds the decision table, downloader matrix and transport/capture matrix for routes other than yt-dlp; `SKILL.md` section 6 points to it                                                                                          |
 
 ## For AI Agents
 
