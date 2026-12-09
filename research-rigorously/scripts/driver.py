@@ -82,7 +82,7 @@ class AskBudgetExhausted(Exception):
         self.asks_by_role = dict(asks_by_role or {})
         top = max(self.asks_by_role, key=self.asks_by_role.get) if self.asks_by_role else None
         detail = f"; asks_by_role {self.asks_by_role}" + (f"; largest role {top}" if top else "")
-        super().__init__(f"ask budget exhausted: {count} asks written, limit {max_asks}{detail}")
+        super().__init__(f"ask budget exhausted: {count} steps asked, limit {max_asks}{detail}")
 
 
 class PhaseResult:
@@ -525,9 +525,13 @@ def _step_key(path):
     return stem
 
 
+def gathering_steps(directory):
+    return {_step_key(p) for p in _gathering_asks(Path(directory))}
+
+
 def ask_count(directory):
     """Distinct gathering steps asked: a re-ask of one step under a new digest counts once (ADR 0037)."""
-    return len({_step_key(p) for p in _gathering_asks(Path(directory))})
+    return len(gathering_steps(directory))
 
 
 def asks_by_role(directory):
@@ -600,8 +604,9 @@ class HandRunner:
             twins = sorted(self.dir.glob(f"*-{digest}.ask.md"))
             if twins:
                 raise NeedsAgent([twins[0]])
-            existing = self._ask_count()
-            if self.max_asks is not None and existing >= self.max_asks:
+            steps = gathering_steps(self.dir)
+            existing = len(steps)
+            if self.max_asks is not None and existing >= self.max_asks and _step_key(ask) not in steps:
                 pending = [str(p) for p in sorted(_gathering_asks(self.dir)) if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
                 if pending:
                     # Use the answers already asked for before declaring the budget spent.

@@ -34,7 +34,7 @@ You do every AI step yourself (ADR 0033). When a phase needs AI output the run e
 4. Write each reply as one fenced YAML block with nothing after the closing fence; media replies are plain text. Generate no reply by script, loop or template: write each reply from the page you just read, and quote only that page in `evidence` and `sources`. When an ask is impossible (missing attachment, dead source, out of scope) — only then — write `UNANSWERABLE: <reason>` as the first non-blank line of its reply: the driver turns it into that role's failure (a failed source, no evidence, or a failed phase) instead of waiting for an answer that cannot come.
 5. Resume: `rr resume --topic <slug> --model <your model id>`. Repeat until the exit code is 0, 1 or 2. Stop when the `Progress` line and the pending set are unchanged for 3 resumes in a row.
 
-An ask's file name carries a hash of its prompt, so a changed payload asks again and a stale reply is never reused. The driver packs checking asks into batches by their reading load (ADR 0033), so the subagent count follows the volume of sources and claims, not the number of asks.
+An ask's file name carries a hash of its prompt, so a changed payload asks again and a stale reply is never reused. The driver packs checking asks into batches by their reading load (ADR 0033), so the subagent count follows the volume of sources and claims, with at most 20 asks per subagent.
 
 Gate verdicts follow the evidence, never agree by default; a not-found or unchecked claim with evidence against it is a disagreement.
 

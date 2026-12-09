@@ -2599,6 +2599,45 @@ def _():
         assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "page", step="verify.c9.r1.evidence.s1"))
 
 
+@check("ceiling.reask-of-counted-step-passes-limit", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for i in range(3):
+            ask = tmp / f"verify.c{i}.r1.evidence.s1.k1-aaaaaaaaaa.ask.md"
+            ask.write_text("role: extractor\nstep: x\nfresh subagent: no\n---\nold", encoding="utf-8")
+            ask.with_name(ask.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        runner = driver.HandRunner(tmp, max_asks=3)
+        assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "edited prompt", step="verify.c1.r1.evidence.s1.k1"))
+        assert runner._ask_count() == 3
+        for fresh in tmp.glob("*.ask.md"):
+            fresh.with_name(fresh.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        assert raises(driver.AskBudgetExhausted, lambda: runner.run("extractor", "another prompt", step="verify.c9.r1.evidence.s1.k1"))
+
+
+@check("pieces.concurrent-atomic-writes", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "pieces" / "s1.abcd.p1.txt"
+        errors = []
+
+        def write():
+            try:
+                for _ in range(40):
+                    workspace._atomic_write(target, "piece text")
+            except Exception as err:
+                errors.append(repr(err))
+
+        threads = [threading.Thread(target=write) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert not errors, errors[:2]
+        assert target.read_text(encoding="utf-8") == "piece text"
+        assert not list(target.parent.glob("*.tmp"))
+
+
 @check("independence.always-asks-t2-with-t1", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
