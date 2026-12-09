@@ -2884,6 +2884,71 @@ def _():
             assert str(status) in fields[3] and key not in keys.usage_cells(*fields), (service, status)
 
 
+def _usage_get(left):
+    def get(url, headers, timeout=15.0):
+        value = next(k for k in left if k in json.dumps(headers))
+        reply = {"remainingCredits": left[value], "planCredits": 1000, "billingPeriodEnd": "2099-01-01T00:00:00Z"}
+        return 200, json.dumps({"data": reply}).encode()
+
+    return get
+
+
+@check("keys.usage-mark-spent", "new")
+def _():
+    left = {"fcspentvalue000000": 0, "fcfreshvalue000000": 500}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "Firecrawl.env").write_text("SPENT=fcspentvalue000000\nFRESH=fcfreshvalue000000\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                keys.main(["--service", "firecrawl", "--usage", "--mark", "--env-path", str(tmp), "--state-root", str(tmp)], get=_usage_get(left))
+            except SystemExit:
+                pass
+        state, now = keys.KeyState(tmp / "keystate.json"), datetime.now(UTC)
+        assert not state.is_available("firecrawl", keys.fingerprint("fcspentvalue000000"), now), "spent key not marked"
+        assert state.is_available("firecrawl", keys.fingerprint("fcfreshvalue000000"), now), "fresh key marked"
+
+
+@check("keys.usage-without-mark-writes-nothing", "new")
+def _():
+    left = {"fcspentvalue000000": 0}
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "Firecrawl.env").write_text("SPENT=fcspentvalue000000\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            try:
+                keys.main(["--service", "firecrawl", "--usage", "--env-path", str(tmp), "--state-root", str(tmp)], get=_usage_get(left))
+            except SystemExit:
+                pass
+        assert not (tmp / "keystate.json").exists(), "read-only --usage wrote keystate"
+
+
+@check("keys.next-skips-marked", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "Firecrawl.env").write_text("ALPHA=fcalphavalue000000\nBETA=fcbetavalue0000000\nGAMMA=fcgammavalue000000\n", encoding="utf-8")
+        keys.KeyState(tmp / "keystate.json").mark_exhausted("firecrawl", keys.fingerprint("fcbetavalue0000000"), reset="monthly")
+        real = keys.get_active_value
+        keys.get_active_value = lambda name: "fcalphavalue000000"
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    keys.main(["--service", "firecrawl", "--next", "--dry-run", "--env-path", str(tmp), "--state-root", str(tmp)])
+                except SystemExit:
+                    pass
+        finally:
+            keys.get_active_value = real
+        assert "-> GAMMA(" in out.getvalue(), out.getvalue()
+
+
+@check("keys.reset-uses-vendor-timestamp", "new")
+def _():
+    start = datetime(2026, 12, 9, 7, 0, 0, tzinfo=UTC)
+    assert keys.reset_at(start, "2027-01-02T10:43:14.745Z") == datetime(2027, 1, 2, 10, 43, 14, 745000, tzinfo=UTC), keys.reset_at(start, "2027-01-02T10:43:14.745Z")
+
+
 @check("keys.firecrawl", "new")
 def _():
     reg = registry.load()

@@ -84,11 +84,23 @@ def _stamp(dt):
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _vendor_reset(reset):
+    try:
+        return datetime.fromisoformat(reset.replace("Z", "+00:00")).astimezone(UTC)
+    except (AttributeError, ValueError):
+        return None
+
+
 def reset_at(exhausted_at, reset):
     if reset == "monthly":
         year, month = (exhausted_at.year + 1, 1) if exhausted_at.month == 12 else (exhausted_at.year, exhausted_at.month + 1)
         return exhausted_at.replace(year=year, month=month, day=1, hour=0, minute=0, second=0, microsecond=0)
-    return exhausted_at + UNKNOWN_WINDOW
+    return _vendor_reset(reset) or exhausted_at + UNKNOWN_WINDOW
+
+
+def _spent(used, limit):
+    numeric = (int, float)
+    return isinstance(used, numeric) and isinstance(limit, numeric) and limit > 0 and used >= limit
 
 
 class LockTimeout(TimeoutError):
@@ -558,8 +570,9 @@ def keystate_mark(state_path, pool, fp):
     return f"exhausted_at={entry.get('exhausted_at')} reset={entry.get('reset')}"
 
 
-def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_path):
+def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_path, mark=False):
     rows = []
+    reg = registry.load()
     for svc in services:
         if svc == "exa":
             continue
@@ -569,9 +582,11 @@ def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_pa
             continue
         for n in sorted(pool):
             fp = fingerprint(pool[n])
-            mark = keystate_mark(state_path, svc, fp) if state_path else "none"
-            cells = usage_cells(*usage_fields(svc, pool[n], get, run))
-            rows.append(f"{svc:<12} {n}({fp})  {cells}  state: {mark}")
+            used, limit, reset, note = usage_fields(svc, pool[n], get, run)
+            if mark and state_path and _spent(used, limit):
+                KeyState(state_path).mark_exhausted(svc, fp, reset=reset or registry.key_info(reg, svc)["reset"])
+            state_mark = keystate_mark(state_path, svc, fp) if state_path else "none"
+            rows.append(f"{svc:<12} {n}({fp})  {usage_cells(used, limit, reset, note)}  state: {state_mark}")
     return rows
 
 
@@ -592,6 +607,7 @@ def main(argv=None, get=default_get, run=run_on_path):
     parser.add_argument("--service", choices=[*sorted(services), "all"])
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--usage", action="store_true", help="show each key's vendor-reported used, limit and reset (n/a when not reported) and keystate mark; exa is left out")
+    parser.add_argument("--mark", action="store_true", help="with --usage: mark each key the vendor reports spent, until its reset, so --next and rotation skip it")
     parser.add_argument("--state-root", type=Path, default=workspace.keystate_file().parent, help="where keystate.json lives (default: ~/.rigor)")
     parser.add_argument("--fingerprints", action="store_true", help="print pool, fingerprint, account, active flag per key")
     parser.add_argument("--set", dest="set_account", default=None)
@@ -639,7 +655,7 @@ def main(argv=None, get=default_get, run=run_on_path):
 
         if args.usage:
             targets = sorted(services) if args.service == "all" else [args.service]
-            for row in usage_rows(dotenv, targets, get=get, state_path=workspace.keystate_file(args.state_root), run=run):
+            for row in usage_rows(dotenv, targets, get=get, state_path=workspace.keystate_file(args.state_root), run=run, mark=args.mark):
                 print(row)
             sys.exit(0)
 
@@ -670,7 +686,13 @@ def main(argv=None, get=default_get, run=run_on_path):
 
         target_acct = args.set_account
         if not target_acct:
-            target_acct = names[(names.index(active_acct) + 1) % len(names)] if active_acct else names[0]
+            state = KeyState(workspace.keystate_file(args.state_root))
+            start = names.index(active_acct) if active_acct else -1
+            order = [names[(start + offset) % len(names)] for offset in range(1, len(names) + 1)]
+            usable = [n for n in order if state.is_available(args.service, fingerprint(pool[n]))]
+            if not usable:
+                raise ValueError(f"every {args.service} account is spent until its reset")
+            target_acct = usable[0]
         if target_acct not in pool:
             raise ValueError(f"account '{target_acct}' not in {args.service} pool: {', '.join(names)}")
 
