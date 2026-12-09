@@ -9,7 +9,7 @@ from urllib.parse import urldefrag, urlparse
 
 import yaml
 
-from . import ledger, log_attempt
+from . import asks, ledger, log_attempt
 
 DEFAULT_STATE_ROOT = Path.home() / ".rigor"
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -59,6 +59,7 @@ class Layout:
         self.claims = self.run / "claims.yaml"
         self.sources_yaml = self.run / "sources.yaml"
         self.attempts = self.run / "attempts.jsonl"
+        self.ask_state = self.run / asks.STORE
         self.batches = self.run / "batches"
         self.drafts = self.run / "drafts"
         self.lessons = self.run / "lessons"
