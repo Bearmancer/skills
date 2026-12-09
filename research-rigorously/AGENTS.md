@@ -1,5 +1,7 @@
 # research-rigorously
 
+**Parent context:** `../AGENTS.md`
+
 Claim-ledger research skill: fetch, verify, then publish pages to `bearmancer.github.io`. Agents load `SKILL.md` (rules and run commands); decisions are in `references/design.md`.
 
 ## Structure
