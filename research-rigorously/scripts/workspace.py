@@ -27,7 +27,7 @@ def _root(state_root=None):
 
 
 def keystate_file(state_root=None):
-    """The one key-state file, shared by every run (ADR 0025)."""
+    """The one key-state file, shared by every run (ADR 0038, 0050)."""
     return _root(state_root) / "keystate.json"
 
 
