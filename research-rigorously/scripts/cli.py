@@ -6,7 +6,7 @@ Runs:
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
 Tools:
-  rr urlaudit    rr keys
+  rr urlaudit    rr keys    rr asks
   rr gen-routing     rr vendor (request|exa-agent-run|exa-batches)
   rr selfcheck
 
@@ -21,7 +21,7 @@ A run renders into the run's own `site/` dir, laid out with the site-relative pa
 `--ff-only`, copies the rendered files in, and commits exactly those paths. The site root must be a git clone on
 `main`; publishing fails clearly otherwise.
 No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<hash>.ask.md` for the agent that
-loaded the skill, which writes the reply file and resumes. `--model` records which model answered. `--max-asks`
+loaded the skill, which writes the reply file and resumes; `run/asks.jsonl` records each ask's status, times and batch (`rr asks`). `--model` records which model answered. `--max-asks`
 caps the ask files a non-ship phase may write; at the ceiling the run keeps the open claims that meet the true
 rule as `true`, marks the rest `unchecked`, and goes on to the gates.
 Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md).
@@ -217,7 +217,7 @@ def run_main(argv=None, services=real_services):
         budget = previous.context.get("budget") or {}
     workspace.apply_budget(ctx.cfg, budget)
     if ctx.runner is None:
-        ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks)
+        ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks, model=args.model or (previous.context.get("model") if args.cmd != "start" else None))
     handlers = make_handlers(ctx)
     if args.cmd == "start":
         d = driver.Driver.start(run_dir, args.topic, prompt, handlers, run_id=run_id)
@@ -266,6 +266,7 @@ RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
     "urlaudit": "scripts.urlaudit",
     "keys": "scripts.keys",
+    "asks": "scripts.asks",
     "gen-routing": "scripts.gen_routing_table",
     "selfcheck": "scripts.selfcheck",
 }
@@ -282,6 +283,7 @@ HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <com
   rr remove ...      delete a topic's pages and state
   rr urlaudit        audit URLs (200 only passes)
   rr keys            rotate or list the masked API key pools
+  rr asks            status of a run's asks: answered, pending, superseded (read-only)
   rr gen-routing     regenerate references/routing.md (--check to verify)
   rr selfcheck       run the skill's own checks (--list, -k <substr>)
   rr vendor          call a vendor REST API or a folded POST script

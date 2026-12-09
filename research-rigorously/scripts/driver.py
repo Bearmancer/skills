@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from . import asks as askstore
+
 _LEARN_PHASES = [
     "infer_mode",
     "ingest",
@@ -237,38 +239,40 @@ class Driver:
         # group fresh-subagent asks into batch files
         batches_dir = self.run_dir / "batches"
         batches_dir.mkdir(parents=True, exist_ok=True)
+        for stale in batches_dir.glob("*.batch.md"):
+            try:
+                stale.unlink()
+            except OSError as err:
+                print(f"warning: stale batch file kept {stale}: {err}", file=sys.stderr)
+        store = askstore.AskStore(Path(asks[0]).parent if asks else self.run_dir, self.state.context.get("model"))
+        view = store.sync()
         # parse ask heads
         grouped = {}
         order = []
+        not_pending = set()
         for a in asks:
             p = Path(a)
-            role = "default"
-            step = ""
-            fresh = False
-            try:
-                head = p.read_text(encoding="utf-8").split("---", 1)[0]
-                for line in head.splitlines():
-                    if line.startswith("role:"):
-                        role = _safe_role(line.split(":", 1)[1].strip())
-                    elif line.startswith("step:"):
-                        step = line.split(":", 1)[1].strip()
-                    elif line.startswith("fresh subagent:"):
-                        fresh = "yes" in line
-            except (OSError, ValueError) as err:
-                print(f"warning: unreadable ask head {p}: {err}", file=sys.stderr)
+            head = askstore.read_head(p)
+            if head is None or not head["fresh"]:
                 continue
-            if not fresh:
+            role, step = _safe_role(head["role"]), head["step"]
+            rec = view.get(askstore.ask_name(p))
+            if rec is not None and rec["status"] == askstore.ANSWERED:
+                not_pending.add(a)
                 continue
             grouped.setdefault(role, []).append((step, a, p))
             if role not in order:
                 order.append(role)
         batch_lines = []
+        assignment = {}
         for role in order:
             for batch in _pack_by_load(role, sorted(grouped[role], key=lambda x: x[0])):
-                _write_batch(batches_dir, role, batch, batch_lines)
+                batch_id = _write_batch(batches_dir, role, batch, batch_lines)
+                assignment.update({askstore.ask_name(p): batch_id for _s, _a, p in batch})
+        store.batched(assignment)
         # A checking ask lives only in its batch file; the flat list stays non-checking.
         batched = {a for items in grouped.values() for _, a, _ in items}
-        loose = [a for a in asks if a not in batched]
+        loose = [a for a in asks if a not in batched and a not in not_pending]
         subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`)\n" if batch_lines else ""
         (self.run_dir / "ASKS.md").write_text(
             f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n- Progress: {self._progress(asks)}\n{subagents}\nAnswer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed here: it appears only in its batch file under `## batches`, one fresh subagent per batch file that sees only that batch.\n\n" + "".join(f"- {a}\n" for a in loose) + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
@@ -278,11 +282,11 @@ class Driver:
     def _progress(self, asks):
         budget = self.state.context.get("budget") or {}
         agents_dir = Path(asks[0]).parent if asks else None
-        steps_asked = ask_count(agents_dir) if agents_dir else 0
-        by_role = asks_by_role(agents_dir) if agents_dir else {}
+        view = askstore.AskStore(agents_dir, write=False).sync() if agents_dir else {}
+        steps_asked = len(askstore.gathering_steps(view))
         providers = self.state.context.get("providers")
         prov = f" · providers {','.join(providers)}" if providers else ""
-        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {steps_asked}/{budget.get('max_asks', 'default')} · asks_by_role {by_role}{prov}"
+        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {steps_asked}/{budget.get('max_asks', 'default')} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{prov}"
 
     def _claims_count(self):
         path = self.run_dir / "claims.yaml"
@@ -447,6 +451,7 @@ def _write_batch(batches_dir, role, batch, batch_lines):
     lines.append("\nWorker procedure: read each source before answering; a source file listed under several asks is read once and answers each of them; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead.")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     batch_lines.append(str(path))
+    return path.name.removesuffix(".batch.md")
 
 
 BATCH_LOAD_BYTES = {"default": 250000, "verifier": 60000, "challenger": 60000}
@@ -454,20 +459,8 @@ SOLO_ROLES = frozenset({"media"})
 
 
 def _attached(ask):
-    try:
-        head = Path(ask).read_text(encoding="utf-8").split("---", 1)[0]
-    except OSError as err:
-        print(f"warning: unreadable ask {ask}: {err}", file=sys.stderr)
-        return []
-    out, inside = [], False
-    for line in head.splitlines():
-        if line.startswith("attached files:"):
-            inside = True
-        elif inside and line.startswith("- "):
-            out.append(line[2:].strip())
-        else:
-            inside = False
-    return out
+    head = askstore.read_head(ask)
+    return head["files"] if head else []
 
 
 def _file_bytes(paths):
@@ -507,47 +500,6 @@ def _pack_by_load(role, items):
     return batches
 
 
-GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
-
-
-def _gathering_asks(directory):
-    return [p for p in directory.glob("*.ask.md") if p.name.startswith(GATHERING_STEPS)]
-
-
-_DIGEST_TAIL = re.compile(r"-[0-9a-f]{10}$")
-
-
-def _step_key(path):
-    stem = _DIGEST_TAIL.sub("", Path(path).name.removesuffix(".ask.md"))
-    parts = stem.split(".")
-    if parts[0] == "extract" and len(parts) > 1:
-        return f"extract.{parts[1]}"
-    return stem
-
-
-def gathering_steps(directory):
-    return {_step_key(p) for p in _gathering_asks(Path(directory))}
-
-
-def ask_count(directory):
-    """Distinct gathering steps asked: a re-ask of one step under a new digest counts once (ADR 0037)."""
-    return len(gathering_steps(directory))
-
-
-def asks_by_role(directory):
-    steps = {}
-    for p in sorted(Path(directory).glob("*.ask.md")):
-        role = "default"
-        try:
-            for line in p.read_text(encoding="utf-8").split("---", 1)[0].splitlines():
-                if line.startswith("role:"):
-                    role = line.split(":", 1)[1].strip() or role
-        except OSError as err:
-            print(f"warning: unreadable ask head {p}: {err}", file=sys.stderr)
-        steps.setdefault(role, set()).add(_step_key(p))
-    return {role: len(keys) for role, keys in steps.items()}
-
-
 class HandRunner:
     """Hands every AI step to the agent that loaded the skill; the skill never calls a model.
 
@@ -555,26 +507,27 @@ class HandRunner:
     `.reply.md` and resumes the run. The hash covers role, prompt and attached files, so a changed
     payload asks again instead of reusing a stale reply. Checking roles are marked for a fresh subagent.
 
-    `max_asks` caps steps asked by the gathering phases: the files themselves are
-    the counter (a file counts when its name starts with `ingest.`, `discover.`,
-    `extract.`, `verify.`, `aspects.` or `fetch.`), so nothing else persists it. Files
-    of one step under different digests count once, and an ask that already exists
-    is not new. At the limit a run with
+    `max_asks` caps steps asked by the gathering phases, counted from `asks.jsonl`
+    (`scripts/asks.py`, synced from the ask and reply files before every count): a
+    step counts when its name starts with `ingest.`, `discover.`, `extract.`,
+    `verify.`, `aspects.` or `fetch.`. Rows of one step under different digests
+    count once, and an ask that already exists is not new. At the limit a run with
     unanswered gathering asks waits for those replies and writes no new ask; once
     every gathering ask has its reply it raises `AskBudgetExhausted`. The phase
     layer clears `max_asks` for every other phase.
     """
 
-    def __init__(self, dir, checking=(), max_asks=None):
+    def __init__(self, dir, checking=(), max_asks=None, model=None):
         self.dir = Path(dir)
         self.checking = set(checking)
         self.max_asks = max_asks
+        self.store = askstore.AskStore(self.dir, model)
 
     def _ask_count(self):
-        return ask_count(self.dir)
+        return len(askstore.gathering_steps(self.store.sync()))
 
     def asks_by_role(self):
-        return asks_by_role(self.dir)
+        return askstore.by_role(self.store.sync())
 
     @staticmethod
     def _answered(path):
@@ -592,6 +545,7 @@ class HandRunner:
         name = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', step) or 'step'}-{digest}"
         reply = self.dir / f"{name}.reply.md"
         if reply.exists():
+            self.store.answered(name, reply)
             return self._answered(reply)
         # The digest covers role, prompt and files, so an identical ask under a
         # different step name reuses this reply instead of asking twice (ADR 0037).
@@ -603,19 +557,21 @@ class HandRunner:
             # Same content already asked under another step name: wait for that ask.
             twins = sorted(self.dir.glob(f"*-{digest}.ask.md"))
             if twins:
+                self.store.asked(askstore.ask_name(twins[0]), role, bump=False)
                 raise NeedsAgent([twins[0]])
-            steps = gathering_steps(self.dir)
+            view = self.store.sync()
+            steps = askstore.gathering_steps(view)
             existing = len(steps)
-            if self.max_asks is not None and existing >= self.max_asks and _step_key(ask) not in steps:
-                pending = [str(p) for p in sorted(_gathering_asks(self.dir)) if not p.with_name(p.name.replace(".ask.md", ".reply.md")).exists()]
+            if self.max_asks is not None and existing >= self.max_asks and askstore.ceiling_key(askstore.step_name(ask)) not in steps:
+                pending = [str(self.dir / f"{n}.ask.md") for n in askstore.pending(view, gathering=True)]
                 if pending:
                     # Use the answers already asked for before declaring the budget spent.
                     raise NeedsAgent(pending)
                 raise AskBudgetExhausted(existing, self.max_asks, self.asks_by_role())
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.store.asked(name, role)
         attached = "".join(f"- {f}\n" for f in files)
-        ask.write_text(
-            f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if role in self.checking else 'no'}\nreply file: {reply}\n" + (f"attached files:\n{attached}" if files else "") + f"\n---\n\n{prompt}\n",
-            encoding="utf-8",
-        )
+        text = f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if role in self.checking else 'no'}\nreply file: {reply}\n" + (f"attached files:\n{attached}" if files else "") + f"\n---\n\n{prompt}\n"
+        if not ask.exists() or ask.read_text(encoding="utf-8") != text:
+            ask.write_text(text, encoding="utf-8")
         raise NeedsAgent([ask])

@@ -28,6 +28,7 @@ import yaml
 
 from . import (
     agents,
+    asks,
     cli,
     domains,
     driver,
@@ -2613,6 +2614,233 @@ def _():
         for fresh in tmp.glob("*.ask.md"):
             fresh.with_name(fresh.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
         assert raises(driver.AskBudgetExhausted, lambda: runner.run("extractor", "another prompt", step="verify.c9.r1.evidence.s1.k1"))
+
+
+def _rows(directory):
+    path = Path(directory) / "asks.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def _final(directory):
+    last = {}
+    for row in _rows(directory):
+        last[row["ask"]] = row
+    return last
+
+
+@check("asks.rows-follow-ask-and-answer", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        runner = driver.HandRunner(tmp, checking=("extractor",), model="m-1")
+        assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "page", step="verify.c1.r1.evidence.s1.k1"))
+        (row,) = _rows(tmp)
+        assert row["status"] == "asked" and row["role"] == "extractor", row
+        assert row["step"] == row["key"] == "verify.c1.r1.evidence.s1.k1" and re.fullmatch(r"[0-9a-f]{10}", row["digest"]), row
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["ts"]) and row["batch"] is None and row["answered_by"] is None, row
+        ask = next(tmp.glob("*.ask.md"))
+        ask.with_name(ask.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        assert runner.run("extractor", "page", step="verify.c1.r1.evidence.s1.k1") == "ok"
+        assert runner.run("extractor", "page", step="verify.c1.r1.evidence.s1.k1") == "ok"
+        rows = _rows(tmp)
+        assert [r["status"] for r in rows] == ["asked", "answered"], rows
+        assert rows[1]["answered_by"] == "m-1" and rows[1]["answered_at"] and rows[1]["asked_at"], rows[1]
+
+
+@check("asks.backfill-from-files-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for i in range(4):
+            ask = tmp / f"verify.c{i}.r1.discover-{i:010x}.ask.md"
+            ask.write_text(f"role: discoverer\nstep: verify.c{i}.r1.discover\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+        for i in range(2):
+            (tmp / f"verify.c{i}.r1.discover-{i:010x}.reply.md").write_text("ok", encoding="utf-8")
+        assert not (tmp / "asks.jsonl").exists()
+        assert len(asks.gathering_steps(asks.AskStore(tmp, write=False).sync())) == 4 and not (tmp / "asks.jsonl").exists()
+        assert len(asks.gathering_steps(asks.AskStore(tmp, model="m-2").sync())) == 4
+        final = _final(tmp)
+        assert sorted(r["status"] for r in final.values()) == ["answered", "answered", "asked", "asked"], final
+        assert all(r["role"] == "discoverer" and r["ts"] and r["asked_at"] and r["backfill"] for r in final.values()), final
+        assert all(r["answered_by"] is None for r in final.values()), final
+        before = (tmp / "asks.jsonl").read_text(encoding="utf-8")
+        view = asks.AskStore(tmp, model="m-2").sync()
+        assert len(asks.gathering_steps(view)) == 4 and asks.by_role(view) == {"discoverer": 4}
+        assert (tmp / "asks.jsonl").read_text(encoding="utf-8") == before
+
+
+@check("asks.newer-digest-supersedes-older", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        step = "verify.c1.r1.evidence.s1.k1"
+        for digest in ("aaaaaaaaaa", "bbbbbbbbbb"):
+            (tmp / f"{step}-{digest}.ask.md").write_text(f"role: extractor\nstep: {step}\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+            asks.AskStore(tmp).sync()
+        (tmp / f"{step}-aaaaaaaaaa.reply.md").write_text("ok", encoding="utf-8")
+        view = asks.AskStore(tmp).sync()
+        status = {name: rec["status"] for name, rec in view.items()}
+        assert status == {f"{step}-aaaaaaaaaa": "superseded", f"{step}-bbbbbbbbbb": "asked"}, status
+        assert len(asks.gathering_steps(view)) == 1
+
+
+@check("asks.deleted-reply-reopens-ask", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        runner = driver.HandRunner(tmp)
+        assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "page", step="verify.c1.r1.evidence.s1.k1"))
+        ask = next(tmp.glob("*.ask.md"))
+        reply = ask.with_name(ask.name.replace(".ask.md", ".reply.md"))
+        reply.write_text("ok", encoding="utf-8")
+        assert {r["status"] for r in asks.AskStore(tmp).sync().values()} == {"answered"}
+        reply.unlink()
+        assert {r["status"] for r in asks.AskStore(tmp).sync().values()} == {"asked"}
+        assert [r["status"] for r in _rows(tmp)] == ["asked", "answered", "asked"]
+
+
+@check("asks.batch-files-list-only-pending-asks", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        names = [f"verify.c{i}.r1.evidence.s{i}.k1-{i:010x}.ask.md" for i in range(6)]
+        first = [_ask(tmp, n, "extractor", n.split("-")[0]) for n in names]
+        _wait(tmp, first)
+        for n in names[:4]:
+            (tmp / "agent" / n.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        _text, batches = _wait(tmp, first[4:])
+        listed = [ln for p in batches.glob("*.batch.md") for ln in p.read_text(encoding="utf-8").splitlines() if ln.startswith("- ask:")]
+        assert sorted(listed) == sorted(f"- ask: {a}" for a in first[4:]), listed
+        final = _final(tmp / "agent")
+        batch_ids = {r["batch"] for r in final.values() if r["status"] == "asked"}
+        assert batch_ids == {p.name.removesuffix(".batch.md") for p in batches.glob("*.batch.md")} and len(batch_ids) == 1, batch_ids
+
+
+@check("asks.concurrent-threads-append-whole-rows", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        runner = driver.HandRunner(tmp)
+        tasks = {f"c{i}": i for i in range(40)}
+        results, _size = driver.run_wave(tasks, lambda i: runner.run("extractor", f"page {i}", step=f"verify.c{i}.r1.evidence.s1.k1"), size=8)
+        assert all(r.waiting for r in results.values()), results
+        rows = _rows(tmp)
+        assert len(rows) == 40 and len({r["ask"] for r in rows}) == 40, len(rows)
+        assert len(asks.gathering_steps(asks.AskStore(tmp).sync())) == 40
+
+
+@check("asks.status-view-lists-pending-and-counts", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        runner = driver.HandRunner(tmp, model="m-1")
+        for i in range(3):
+            assert raises(driver.NeedsAgent, lambda i=i: runner.run("extractor", f"page {i}", step=f"verify.c{i}.r1.evidence.s1.k1"))
+        done = sorted(tmp.glob("*.ask.md"))[0]
+        done.with_name(done.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        before = (tmp / "asks.jsonl").read_bytes()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert asks.main(["--dir", str(tmp), "--status", "asked"]) == 0
+        text = out.getvalue()
+        assert "answered 1" in text and "asked 2" in text and "superseded 0" in text, text
+        assert text.count("verify.c") == 2 and done.name.removesuffix(".ask.md") not in text, text
+        assert (tmp / "asks.jsonl").read_bytes() == before
+        d = driver.Driver(tmp, driver.RunState(run_id="r1", topic="t", prompt="p"), {})
+        assert "asks_status {'asked': 2, 'answered': 1, 'superseded': 0}" in d._progress([str(done)])
+
+
+@check("asks.two-live-extract-asks-on-one-source", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        names = [f"extract.s1.c{i}-{i:010x}.ask.md" for i in range(2)]
+        listed = [_ask(tmp, n, "extractor", n.split("-")[0]) for n in names]
+        view = asks.AskStore(tmp / "agent").sync()
+        assert {r["status"] for r in view.values()} == {"asked"} and {r["key"] for r in view.values()} == {"extract.s1"}, view
+        assert len(asks.gathering_steps(view)) == 1
+        _text, batches = _wait(tmp, listed)
+        assert sum(_batch_sizes(batches, "extractor")) == 2
+
+
+@check("asks.ask-file-written-only-when-changed", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        runner = driver.HandRunner(tmp)
+        assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "page", step="verify.c1.r1.evidence.s1.k1"))
+        ask = next(tmp.glob("*.ask.md"))
+        os.utime(ask, (1_000_000_000, 1_000_000_000))
+        assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "page", step="verify.c1.r1.evidence.s1.k1"))
+        assert ask.stat().st_mtime == 1_000_000_000
+        assert len(_rows(tmp)) == 1
+
+
+@check("asks.torn-last-row-skipped-then-repaired", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        good = {"ts": "t", "ask": "gate.a-0000000001", "step": "gate.a", "key": "gate.a", "digest": "0000000001", "role": "default", "status": "asked", "batch": None, "answered_by": None, "asked_at": "t", "answered_at": None, "seq": 0, "backfill": False}
+        (tmp / "asks.jsonl").write_text(json.dumps(good) + '\n{"ask": "gate.b', encoding="utf-8")
+        store = asks.AskStore(tmp)
+        store.asked("gate.c-0000000002", "default")
+        lines = (tmp / "asks.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 3 and json.loads(lines[2])["ask"] == "gate.c-0000000002", lines
+        fresh = asks.AskStore(tmp)
+        fresh._load()
+        assert set(fresh._last) == {"gate.a-0000000001", "gate.c-0000000002"}, fresh._last
+
+
+@check("asks.row-missing-fields-is-skipped", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "gate.a-0000000001.ask.md").write_text("role: default\n---\nx", encoding="utf-8")
+        (tmp / "asks.jsonl").write_text(json.dumps({"ask": "gate.a-0000000001", "status": "asked"}) + "\n[1]\n", encoding="utf-8")
+        view = asks.AskStore(tmp).sync()
+        assert view["gate.a-0000000001"]["status"] == "asked" and view["gate.a-0000000001"]["backfill"], view
+
+
+@check("asks.reopened-old-digest-does-not-outrank-newer", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        step = "verify.c1.r1.evidence.s1.k1"
+        for digest in ("aaaaaaaaaa", "bbbbbbbbbb"):
+            (tmp / f"{step}-{digest}.ask.md").write_text(f"role: extractor\nstep: {step}\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+            asks.AskStore(tmp).sync()
+        old = tmp / f"{step}-aaaaaaaaaa.reply.md"
+        old.write_text("ok", encoding="utf-8")
+        assert asks.AskStore(tmp).sync()[f"{step}-bbbbbbbbbb"]["status"] == "asked"
+        old.unlink()
+        status = {n: r["status"] for n, r in asks.AskStore(tmp).sync().items()}
+        assert status == {f"{step}-aaaaaaaaaa": "superseded", f"{step}-bbbbbbbbbb": "asked"}, status
+        assert asks.pending(asks.AskStore(tmp).sync()) == [f"{step}-bbbbbbbbbb"]
+
+
+@check("asks.superseded-ask-raised-by-twin-is-batched-without-flipping-newer", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        agent = tmp / "agent"
+        runner = driver.HandRunner(agent, checking=("verifier",))
+        assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "old", step="verify.c1.r5.gate"))
+        assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "new", step="verify.c1.r5.gate"))
+        old = next(p for p in agent.glob("*.ask.md") if "old" in p.read_text(encoding="utf-8"))
+        assert asks.AskStore(agent).sync()[asks.ask_name(old)]["status"] == "superseded"
+        assert raises(driver.NeedsAgent, lambda: runner.run("verifier", "old", step="verify.c2.r5.gate"))
+        text, batches = _wait(tmp, [str(old)])
+        assert str(old) not in text.split("## batches")[0], text
+        view = asks.AskStore(agent).sync()
+        assert view[asks.ask_name(old)]["status"] == "superseded" and sum(_batch_sizes(batches, "verifier")) == 1
+        assert sum(1 for r in view.values() if r["status"] == "asked") == 1
+
+
+@check("asks.layout-owns-the-store-path", "new")
+def _():
+    layout = workspace.Layout("state", "topic")
+    assert layout.ask_state == layout.run / asks.STORE
+    assert "asks" in cli.TOOLS and "rr asks" in cli.HELP
 
 
 @check("pieces.concurrent-atomic-writes", "new")
