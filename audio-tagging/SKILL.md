@@ -51,7 +51,8 @@ Success: step 6 returns `[]`.
 - Pairing is by position only: the folder's `CD n` and the file's track number give the slot; tags on disk and lengths never decide it (ADR 0019).
 - Only CD media count as discs; DVD, BD and Digital Media releases give no rows.
 - Pictures and every `REPLAYGAIN_*` key survive; all other keys outside the allowed set are removed (ADR 0010).
-- Discogs runs are fill-only for the metadata keys; MusicBrainz runs write empty for a missing field, except `ARTIST`, `GENRE` and an undated `DATE` (ADR 0012).
+- Discogs runs are fill-only for the metadata keys; MusicBrainz runs write empty for a missing field, except `ARTIST` and an undated `DATE` (ADR 0012).
+- `TITLE` is the Track title (ADR 0011). `GENRE` is never written (ADR 0010).
 - TOTALTRACKS is the number of FLACs paired on that disc, not the release's track count.
 
 ## Laptop
