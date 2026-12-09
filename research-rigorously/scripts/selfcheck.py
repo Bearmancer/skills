@@ -65,9 +65,11 @@ class ScriptedRunner:
     def __init__(self, answer):
         self.answer = answer
         self.steps = []
+        self.contexts = []
 
     def run(self, role, prompt, step="", context=None):
         self.steps.append(step)
+        self.contexts.append(context)
         return self.answer(role, step, prompt)
 
 
@@ -217,11 +219,12 @@ def _():
 # ---------------------------------------------------------------- batches (6 old)
 
 
-def _ask(tmp, name, role, step, fresh=True, body="body\n"):
+def _ask(tmp, name, role, step, fresh=True, body="body\n", attached=()):
     p = tmp / "agent" / name
     p.parent.mkdir(parents=True, exist_ok=True)
+    files = "attached files:\n" + "".join(f"- {f}\n" for f in attached) if attached else ""
     p.write_text(
-        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n---\n{body}",
+        f"role: {role}\nstep: {step}\nfresh subagent: {'yes' if fresh else 'no'}\n{files}---\n{body}",
         encoding="utf-8",
     )
     return str(p)
@@ -242,10 +245,42 @@ def _batch_sizes(batches_dir, role):
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}", body="x" * 50000) for i in range(13)]
+        each = driver.BATCH_LOAD_BYTES["default"] // 2 - 1000
+        asks = [_ask(tmp, f"x{i}.ask.md", "extractor", f"verify.c1.r1.evidence.s{i:03d}", body="x" * each) for i in range(13)]
         _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "extractor")
         assert sorted(sizes) == [1] + [2] * 6, sizes
+
+
+@check("batches.shared-source-capped-at-20", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        budget = driver.BATCH_LOAD_BYTES["default"]
+        sources = []
+        for n in range(4):
+            f = tmp / f"s{n}.txt"
+            f.write_text("y" * (budget // 2 - 20000), encoding="utf-8")
+            sources.append(f)
+        asks = [_ask(tmp, f"x{n}_{c}.ask.md", "extractor", f"verify.c{c}.r1.evidence.s{n}.k1", attached=[sources[n]]) for n in range(4) for c in range(20)]
+        text, batches = _wait(tmp, asks)
+        sizes = _batch_sizes(batches, "extractor")
+        assert sum(sizes) == 80 and max(sizes) <= 20 and len(sizes) == 4, sizes
+        assert "Subagents: 4 " in text, text
+        listing = "".join(p.read_text(encoding="utf-8") for p in batches.glob("extractor-*.batch.md"))
+        assert listing.count("source file:") == 80, listing[:400]
+
+
+@check("batches.cap-20-asks-per-batch", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        shared = tmp / "shared.txt"
+        shared.write_text("abc", encoding="utf-8")
+        asks = [_ask(tmp, f"k{i}.ask.md", "extractor", f"verify.c{i}.r1.evidence.s1.k1", attached=[shared]) for i in range(45)]
+        _text, batches = _wait(tmp, asks)
+        sizes = _batch_sizes(batches, "extractor")
+        assert sum(sizes) == 45 and max(sizes) <= 20 and len(sizes) == 3, sizes
 
 
 @check("batches.balanced-sizes", "old-KEEP")
@@ -267,14 +302,14 @@ def _():
         assert _batch_sizes(batches, "verifier") == [12]
 
 
-@check("batches.count-follows-load-not-asks", "new")
+@check("batches.count-follows-load-and-cap", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         asks = [_ask(tmp, f"w{i}.ask.md", "verifier", f"verify.c{i}.r5.gate", body="w" * 550) for i in range(200)]
         _text, batches = _wait(tmp, asks)
         sizes = _batch_sizes(batches, "verifier")
-        assert sum(sizes) == 200 and len(sizes) <= 3, sizes
+        assert sum(sizes) == 200 and max(sizes) <= driver.MAX_ASKS_PER_BATCH and len(sizes) == 10, sizes
 
 
 @check("batches.oversize-ask-alone", "new")
@@ -282,7 +317,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         asks = [
-            _ask(tmp, "big.ask.md", "extractor", "verify.c1.r1.evidence.s01", body="b" * 130000),
+            _ask(tmp, "big.ask.md", "extractor", "verify.c1.r1.evidence.s01", body="b" * (driver.BATCH_LOAD_BYTES["default"] + 10000)),
             _ask(tmp, "s1.ask.md", "extractor", "verify.c1.r1.evidence.s02"),
             _ask(tmp, "s2.ask.md", "extractor", "verify.c1.r1.evidence.s03"),
         ]
@@ -965,6 +1000,24 @@ def _():
             assert [ctx.ledger.claim(c)["status"] for c in ids] == ["open"] * 3
         finally:
             _restore(saved)
+
+
+@check("verify.evidence-ask-carries-piece-file", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = tmp_ledger_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        row = ctx.ledger.add_source("https://example.org/physics/1", kind="web", tier="T1", publisher="gov")
+        text = "At sea level, water boils at 100 C under standard pressure."
+        ctx.raw = SimpleNamespace(contains=lambda piece, quote: quote in piece)
+        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nevidence:\n  - { stance: supports, locator: p1, quote: "water boils at 100 C" }\nignored_instructions: []\n```')
+        added = verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        assert added == 1, added
+        files = ctx.runner.contexts[0]["files"]
+        assert len(files) == 1, files
+        piece = Path(files[0])
+        assert piece.exists() and text in piece.read_text(encoding="utf-8"), files
 
 
 # ---------------------------------------------------------------- mechanical (5 new)
@@ -2515,6 +2568,25 @@ def _():
         assert runner._ask_count() == 401
 
 
+@check("ceiling.counts-steps-not-files", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        step = "verify.c1.r1.evidence.s1.k1"
+        paths = []
+        for digest in ("aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"):
+            ask = tmp / f"{step}-{digest}.ask.md"
+            ask.write_text(f"role: extractor\nstep: {step}\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+            paths.append(ask)
+        count = driver.HandRunner(tmp)._ask_count()
+        assert count == 1, count
+        d = driver.Driver(tmp, driver.RunState(run_id="r1", topic="t", prompt="p"), {})
+        progress = d._progress([str(paths[0])])
+        assert "asks 1/" in progress and "asks_by_role {'extractor': 1}" in progress, progress
+        by_role = driver.HandRunner(tmp).asks_by_role()
+        assert by_role == {"extractor": 1}, by_role
+
+
 @check("ceiling.reentry-writes", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -2525,6 +2597,45 @@ def _():
             (tmp / f"gate.b{i}.reply.md").write_text("ok", encoding="utf-8")
         runner = driver.HandRunner(tmp, max_asks=400)
         assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "page", step="verify.c9.r1.evidence.s1"))
+
+
+@check("ceiling.reask-of-counted-step-passes-limit", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for i in range(3):
+            ask = tmp / f"verify.c{i}.r1.evidence.s1.k1-aaaaaaaaaa.ask.md"
+            ask.write_text("role: extractor\nstep: x\nfresh subagent: no\n---\nold", encoding="utf-8")
+            ask.with_name(ask.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        runner = driver.HandRunner(tmp, max_asks=3)
+        assert raises(driver.NeedsAgent, lambda: runner.run("extractor", "edited prompt", step="verify.c1.r1.evidence.s1.k1"))
+        assert runner._ask_count() == 3
+        for fresh in tmp.glob("*.ask.md"):
+            fresh.with_name(fresh.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+        assert raises(driver.AskBudgetExhausted, lambda: runner.run("extractor", "another prompt", step="verify.c9.r1.evidence.s1.k1"))
+
+
+@check("pieces.concurrent-atomic-writes", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "pieces" / "s1.abcd.p1.txt"
+        errors = []
+
+        def write():
+            try:
+                for _ in range(40):
+                    workspace._atomic_write(target, "piece text")
+            except Exception as err:
+                errors.append(repr(err))
+
+        threads = [threading.Thread(target=write) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert not errors, errors[:2]
+        assert target.read_text(encoding="utf-8") == "piece text"
+        assert not list(target.parent.glob("*.tmp"))
 
 
 @check("independence.always-asks-t2-with-t1", "new")
