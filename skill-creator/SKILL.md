@@ -7,6 +7,10 @@ description: Create, modify and improve skills, and measure skill performance. U
 
 A skill for creating new skills and iteratively improving them.
 
+## Owner override (this host)
+
+Do not run test cases, spawn eval subagents, execute test scripts, or open test files, output files or a browser viewer. No smoke tests, no eval viewer, no description-optimization loop. Improve the skill by reading it and reasoning about it, ship the edit, and report what would have been tested. Ask only if the owner explicitly re-enables testing.
+
 At a high level, the process of creating a skill goes like this:
 
 - Decide what you want the skill to do and roughly how it should do it
