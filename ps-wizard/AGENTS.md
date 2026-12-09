@@ -15,11 +15,11 @@ Holds the PsWizard PowerShell module that generated `.ps1` wizards import, plus 
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents/`     | `openai.yaml`: display name and short description for an OpenAI-style agent listing                                                     |
-| `references/` | `windows-task-scheduler.md`: measured Task Scheduler shapes and traps, read before a wizard registers a task                            |
-| `scripts/`    | `verify-wizard.ps1` checks a wizard file against the skill's bar; `test-launch.ps1` smoke-tests the module through the `.ps1` open verb |
+| Directory     | Purpose                                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents/`     | `openai.yaml`: display name and short description for an OpenAI-style agent listing                                                                                       |
+| `references/` | `windows-task-scheduler.md`: measured Task Scheduler shapes and traps, read before a wizard registers a task                                                              |
+| `scripts/`    | `verify-wizard.ps1` checks a wizard file against the skill's bar; `test-launch.ps1` smoke-tests the module by launching a wizard with `pwsh -File` from an elevated shell |
 
 ## For AI Agents
 
@@ -35,5 +35,5 @@ Holds the PsWizard PowerShell module that generated `.ps1` wizards import, plus 
 - PowerShell 7 (`#Requires -Version 7.0`).
 - `PSScriptAnalyzer`, used by `verify-wizard.ps1`.
 - `dism.exe` and `reg.exe`, called by the module's feature and backup helpers.
-- `WScript.Shell` COM object (`AppActivate`, `SendKeys`), used by `test-launch.ps1`.
+- `WScript.Shell` COM object (`SendKeys`) and `user32.dll` (`ShowWindow`, `SetForegroundWindow`), used by `test-launch.ps1`; `AppActivate` fails for elevated consoles.
 - `PSReadLine` history option, read by `test-launch.ps1`.
