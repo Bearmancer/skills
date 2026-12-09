@@ -533,6 +533,8 @@ def usage_fields(service, key, get=default_get, run=run_on_path):
         used = data.get("used")
         if data.get("remaining") is not None:
             note = f"{data['remaining']} credits left"
+            if isinstance(used, int) and isinstance(data["remaining"], int):
+                limit = used + data["remaining"]
     elif service == "zenrows":
         used, limit, reset = (data.get(f) for f in ("usage_credits", "credit_limit", "period_ends_at"))
     elif service == "apify":

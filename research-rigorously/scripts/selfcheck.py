@@ -2842,7 +2842,7 @@ def _():
         raise FileNotFoundError(command[0])
 
     assert keys.usage_fields("tavily", "k", get) == (12, 1000, None, "")
-    assert keys.usage_fields("scrapegraph", "k", get) == (20, None, None, "480 credits left")
+    assert keys.usage_fields("scrapegraph", "k", get) == (20, 500, None, "480 credits left")
     assert keys.usage_fields("zenrows", "k", get) == (1649, 5000, "2026-12-14T23:01:31Z", "")
     assert keys.usage_fields("apify", "k", get) == ("$0.00", "$5.00", "2026-12-01T23:59:59.999Z", "")
     assert "token lacks" in keys.usage_fields("brightdata", "k", get)[3]
