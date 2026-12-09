@@ -17,8 +17,6 @@ Write short by default; do not narrate substitutions.
 - `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, `shutil` file ops, bare `open()` (guard rejects them: use `Path`).
 - Third-party package when stdlib does it.
 
-Sole exception: when a non-stdlib import exists, the first line is the docstring `"""Needs: uv pip install <pkg>"""`, written literally.
-
 ## Commands
 
 - Run: `uv run <file.py> <args>`. No flags, no `python`, `-m`, `-c`, REPL, `py`, `pip`, `pipx`.
@@ -48,7 +46,7 @@ Sole exception: when a non-stdlib import exists, the first line is the docstring
 ### Strings
 
 - `"%s"`, `.format`, `+ str(x)` to `f"{x}"`; debug `f"{x=}"`; `f"{n:,}"`; `f"{x!r}"`
-- nested or same-quote f-strings, backslashes and comments inside `{}` allowed: `f"{", ".join(xs)}"`
+- nested or same-quote f-strings and backslashes inside `{}` allowed: `f"{", ".join(xs)}"`
 - `s[len(p):] if s.startswith(p) else s` to `s.removeprefix(p)`; suffix: `.removesuffix(x)`
 - `s.startswith(a) or s.startswith(b)` to `s.startswith((a, b))`
 - `re` for fixed prefix/suffix/contains to `startswith`, `endswith`, `in`
@@ -142,5 +140,5 @@ One line per change: `path:line  old -> new`. Then the full short snippet. No pr
 ```
 a.py:12  `def f(x: int) -> int:`     ->  `def f(x):`
 b.py:3   `uv run --with httpx s.py` ->  `uv pip install httpx`, `uv run s.py`
-c.py:1   `# /// script` header      ->  delete; `Needs:` docstring line
+c.py:1   `# /// script` header      ->  delete
 ```
