@@ -10,26 +10,25 @@ Spec for tagging FLAC with `toolbox audio` (published exe on PATH). Every step i
 ## Invariants
 
 - Every tag value is derived by toolbox code, never by model judgment. Never edit a tag by hand, never guess a disc layout, never "fix" a value toolbox wrote.
-- Only `toolbox audio tag` writes tags. `probe`, `verify`, `lookup` and `tag --dry-run` write nothing.
-- `--fields` is slated for removal: never use it.
-- `--accept-alarms` only when the owner names it.
+- Only `toolbox audio tag <folder> <release> --write` writes tags. `probe`, `verify`, `lookup`, `search` and `tag` without `--write` write nothing.
 - After any Toolbox `.cs` edit, `dotnet publish src/App -c Release` first, or the old exe runs silently.
 
 ## Commands
 
-| Command                                                                                   | Use                                                                                     |
-| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `toolbox audio probe <path>`                                                              | census of tag keys and DISCNUMBER forms                                                 |
-| `toolbox audio lookup --mbid <id\|url>`                                                   | tag mapping of one release                                                              |
-| `toolbox audio lookup --barcode <n>` / `--catno <n>` / `--search "<lucene>"`              | matching releases                                                                       |
-| `toolbox audio lookup --work <mbid\|title> [--artist <text>]`                             | a work's recordings, parts included                                                     |
-| `toolbox audio lookup --batch <file>`                                                     | one release lucene query per line; hits append to `<file>.jsonl`, finished rows skipped |
-| `toolbox audio tag <path> (--mbid <id>\|--discogs <id>) --dry-run --json`                 | plan, diffs, alarms, unpaired folders as JSON                                           |
-| `toolbox audio tag <path> (--mbid\|--discogs) [--dates <map.json>] [--booklet <discogs>]` | write, journalled                                                                       |
-| `toolbox audio tag --undo`                                                                | restore the newest run                                                                  |
-| `toolbox audio verify <path>`                                                             | read back; prints `[]` when clean                                                       |
+| Command                                                                      | Use                                                                                     |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `toolbox audio probe <path>`                                                 | census of tag keys and DISCNUMBER forms                                                 |
+| `toolbox audio search "<lucene query>"`                                      | release MBIDs matching a query                                                          |
+| `toolbox audio lookup --mbid <id\|url>`                                      | tag mapping of one release                                                              |
+| `toolbox audio lookup --barcode <n>` / `--catno <n>` / `--search "<lucene>"` | matching releases                                                                       |
+| `toolbox audio lookup --work <mbid\|title> [--artist <text>]`                | a work's recordings, parts included                                                     |
+| `toolbox audio lookup --batch <file>`                                        | one release lucene query per line; hits append to `<file>.jsonl`, finished rows skipped |
+| `toolbox audio tag <folder> <release>`                                       | dry run: Reports, Errors, per-file diff, last line `Paired N, Errors N`                 |
+| `toolbox audio tag <folder> <release> --write`                               | write, journalled; prints `Run ID: <id>`                                                |
+| `toolbox audio untag`                                                        | restore the newest run                                                                  |
+| `toolbox audio verify <path>`                                                | read back; prints `[]` when clean                                                       |
 
-`lookup` always prints JSON; add `--refresh` to bypass the cache. `tag` accepts an id or a full release URL. Exactly one of `--mbid`/`--discogs`.
+`<release>` is a MusicBrainz UUID or `musicbrainz.org` URL, or a Discogs integer or `discogs.com` URL. `lookup` always prints JSON; add `--refresh` to bypass the cache. Never pass a release-group id.
 
 ## Steps
 
@@ -37,23 +36,24 @@ Before step 1, **fresh exe**: compare `git -C C:\Users\Lance\Dev\Toolbox log -1 
 
 Each step ends in a check. A failed check stops the run.
 
-1. **Probe.** `toolbox audio probe <path>`. Check: exit 0, file count equals the FLAC count on disk (`fd -e flac . <path>`), no unparseable DISCNUMBER (report and stop). Missing DISCNUMBER is expected on first tagging.
-2. **Find the MBID.** `toolbox audio lookup --barcode|--catno|--search ...`, or `--mbid` to inspect one candidate. Check: one release whose disc and track layout matches the folder; with several editions, record which and why. A Discogs-only release uses `--discogs`. Never pass a release-group id.
-3. **Dry run.** `toolbox audio tag <path> --mbid <id> --dry-run --json > dry.json`. Check: exit 0 and `dry.json` is valid JSON.
-4. **Review.** Read the alarms and unpaired folders in `dry.json`. Check: both lists are empty. Otherwise report them to the owner and stop; never work around them. Also tally the changes by key, check LABEL values, check name fields for non-Latin residue (expect none), and confirm DATE changes (normally none). Explain any pairing error (duplicate track number, no matching row) before step 5.
-5. **Write.** Rerun step 3 without `--dry-run --json`. Check: exit 0 and a `Run ID:` line. The command refuses on alarms (nothing written) and exits 1 on unpaired folders (paired folders already written).
+1. **Probe.** `toolbox audio probe <path>`. Check: exit 0, file count equals the FLAC count on disk (`fd -e flac . <path>`), no unparseable DISCNUMBER (report and stop).
+2. **Find the MBID.** `toolbox audio search` or `lookup --barcode|--catno|--search`, or `lookup --mbid` to inspect one candidate. Check: one CD release that holds every disc and track the folder has, at the same positions; the release may hold more. With several editions, record which and why. A Discogs-only release uses the Discogs id.
+3. **Dry run.** `toolbox audio tag <path> <release> > dry.txt`. Check: the last line is `Paired N, Errors 0` with N equal to the FLAC count.
+4. **Review.** Read `dry.txt`. Check: no `ERROR` lines. Any Error blocks the whole write: report it to the owner and stop, never work around it. Also tally the changes by key, check LABEL values, check name fields for non-Latin residue (expect none) and confirm DATE changes (normally none).
+5. **Write.** Rerun step 3 with `--write`. Check: exit 0 and a `Run ID:` line.
 6. **Verify.** `toolbox audio verify <path>`. Check: exit 0 and output is `[]`. Then delete the dry-run and write logs; ask keep-or-delete for anything ambiguous.
-7. **Roll back.** On a failed check or owner request: `toolbox audio tag --undo`. It pops one run per call. Then `toolbox audio probe <path>` and compare with step 1.
+7. **Roll back.** On a failed check or owner request: `toolbox audio untag`. It pops one run per call. Then `toolbox audio probe <path>` and compare with step 1.
 
 Success: step 6 returns `[]`.
 
 ## Owner rulings
 
-- Missing DISCNUMBER: skip tier 1, fall through, report at tier 4 if none pair (ADR 0009).
-- Unparseable DISCNUMBER (e.g. `8/x`): report it, never coerce.
+- Pairing is by position only: the folder's `CD n` and the file's track number give the slot; tags on disk and lengths never decide it (ADR 0019).
+- Only CD media count as discs; DVD, BD and Digital Media releases give no rows.
 - Pictures and every `REPLAYGAIN_*` key survive; all other keys outside the allowed set are removed (ADR 0010).
-- Discogs runs are fill-only for the metadata keys; MusicBrainz runs write empty for a missing field.
-- A folder whose lengths pair at no tier is left unwritten: the fix is the source lengths, not the tool.
+- Discogs runs are fill-only for the metadata keys; MusicBrainz runs write empty for a missing field, except `ARTIST` and an undated `DATE` (ADR 0012).
+- `TITLE` is the Track title (ADR 0011). `GENRE` is never written (ADR 0010).
+- Disc and track counts need not match the release. `TOTALDISCS` is the release's CD count; `TOTALTRACKS` is the number of FLACs paired on that disc. Never ask to reconcile a short folder (a folder with no `CD n` names is the exception: it needs every disc).
 
 ## Laptop
 
