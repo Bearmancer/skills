@@ -51,3 +51,15 @@ MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The 
 - Digital-only releases are recorded through database/retailer metadata witnesses (Discogs digital-format rows, MusicBrainz digital releases). A fact whose only witness is a banned streaming page stays UNVERIFIED and flagged (`exclusions.md`).
 - Bootlegs: Discogs unofficial entries and marketplace witnesses count as evidence; forum-only sightings stay flagged leads.
 - Video: check database video-format entries and the video routes in `sites.md` (Japanese table included); a VHS/VHD/LaserDisc zero claim names its routes.
+
+## Alexandria library providers (classical)
+
+- discogs-com `/library/shopping/discogs-com/releases/release.md`: `extra_artists` with role (Conductor, Orchestra, Engineer), tracklist durations, labels, catno. Credits with role are checkable. `releases/search.md` and `master_versions.md`: release ID, title, year, label, catno. Discogs `released` is a release year, not a recording date.
+- archive-org `/library/entertainment/archive-org/audio-assets/search_text.md` and `get_text.md`: OCR of Gramophone magazine (subject "classical music reviews"). `get_text` returns matched paragraphs with OCR errors. Terms: "scholarship and research purposes only".
+- sverigesradio-se `/library/music/sverigesradio-se/radio-broadcasts/channel_playlist.md`, channel 163 is P2: `artist` holds the composer; fields are composer, album_name, record_label, timings. No conductor or soloist field.
+- wikipedia `/library/knowledge/wikipedia/articles/structured-contents.md`: abstract, infobox, sections. Reception only. CC BY-SA 4.0.
+- tickpick-com `/library/places/tickpick-com/events/performer_events.md`: concert date, venue, price stats. No reviews.
+- cylinders-library-ucsb-edu `/library/entertainment/cylinders-library-ucsb-edu/audio-recordings/search_cylinders.md`: performers, label, year (1890s to 1920s). CC BY-NC 2.5; public domain pre-1923. Terms from contract, not probed.
+- particle `/library/podcasts/particle/podcasts/segment/transcript.md`: speaker-labelled transcript. Terms from contract, not probed.
+- No provider observed with a soloist role; a concerto release is needed to test one.
+- Rate limits are not stated in any contract and were not tested.

@@ -29,3 +29,8 @@ Music streaming services are banned on every music task: never a source, mention
 7. Forum posts (TalkClassical, Reddit) = leads only; back every forum number with publisher or label citation.
 8. Length-bounded request (e.g. 45-60 min): drop works whose verified maximum < minimum (Glass 5 max 41:37, out of 45+).
 9. No finale/chorus claim without movement-track evidence. Unverifiable: `[unverified — dropped]`, omitted from length-filtered answers.
+
+## Reviews: checkable versus opinion
+
+- Checkable against a second source: credits with role, work, composer, year, label, catalogue number, movement durations. A release year is not a recording date.
+- Opinion, never a fact: interpretation, tempo, balance, sound, star ratings. A rating with too few votes gives no verdict.
