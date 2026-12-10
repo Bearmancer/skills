@@ -167,6 +167,30 @@ no error message beyond the source's, after masking numbers and decoder addresse
 exit status is 0 or the source's), title (name == segment title == global TITLE). Cuts are stream-copied, so
 they land on the keyframe at or before each chapter mark (at most one GOP, ~0.5 s early).
 
+**Keyframe-at-zero precondition.** The first output starts at 0.000 s, so the source needs a
+keyframe at or before 0.000 s; otherwise `firstcurate.py` stops with
+`no keyframe at/before 0.000s`. Broadcast captures (`.ts`, no chapter marks) often start
+mid-GOP. Probe the source before writing the manifest:
+
+- first keyframe: `ffprobe -v error -select_streams v:0 -skip_frame nokey -show_entries frame=pts_time -read_intervals "%+2" -of csv=p=0 <src.ts>`
+- per-stream start: `ffprobe -v error -show_entries stream=index,codec_type,start_time -of csv=p=0 <src.ts>`
+
+If the first keyframe is later than 0.000 s, the head before it is an approved loss: record the
+owner's ruling and the seconds dropped in `tags.json` evidence, then trim with mkvmerge, which
+keeps the cut on the keyframe and shifts timestamps to zero:
+
+    mkvmerge -o <trimmed.mkv> --split parts:<t>- --sync <track>:-<ms> [--sync ...] <src.ts>
+
+Set `<t>` just before the first keyframe, `<ms>` to the keyframe time in milliseconds, and one
+`--sync` per track. Verified on a 3sat broadcast: this remux gave a first keyframe at 0.000 s and
+`firstcurate.py` passed; a plain `ffmpeg -ss` copy remux left the first keyframe at 0.66–0.82 s.
+Re-run the first-keyframe probe on the trimmed file before writing the manifest.
+
+Chapter marks: a `--split` remux shifts chapter times (one run placed a mark about 1 s early).
+Write owner-supplied chapter times last with `mkvpropedit --chapters <xml>`, then read them back
+with `mkvextract chapters -`. mkvmerge `invalid data skipped` warnings are recorded in the
+`tags.json` evidence; no gate checks them.
+
 Contract identical to the base seam: existing outputs are re-verified, never
 overwritten, first failure stops the folder, locked folders untouched, sources kept until proven,
 one lane per folder (`.firstcurate.lock`), runlog beside the manifest as

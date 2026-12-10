@@ -21,12 +21,15 @@ metadata record beside every folder.
   cannot run is a stop, not a pass. `firstcurate.py` has no approved-drop mechanism: every
   chapter must sit in exactly one output or the source stays — fold master logos, fades and
   other trivial tail into the adjacent credits output rather than planning to drop them.
+  An owner-approved loss is applied to the source first, as a named trim (see
+  `references/verification.md`, keyframe-at-zero precondition), so the manifest covers what remains.
 - **No sub-minute standalone cuts.** A stream-copy cut starts at the previous keyframe, so
   a segment under ~60 s overshoots its byte expectation past the fixed ±2 % size gate
   (measured +2.74 % on an 18 s card; 39 s passed). Fold short cards, bumps and credits into
   the neighbouring work as an extra chapter instead of cutting them standalone.
 - **Stop, don't repair.** The first failure in a folder stops it and keeps every source.
   Re-running resumes: passing outputs are re-verified, never overwritten.
+  A keyframe-at-zero failure is fixed by an owner-approved source trim made by hand, never by the script.
 - **Name early.** Every MKV, staged rips and unidentified clips included, gets a
   descriptive name as soon as it is ripped or sorted: at naming and cut time filename == segment title == global
   TITLE (a later plain rename leaves the stored title). Describe what is visible rather than guessing a work, performer or date.
