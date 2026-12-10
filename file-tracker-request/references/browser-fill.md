@@ -104,6 +104,7 @@ python-pathlib-guard. Run every script as `uv run <file.py> <args>`; the host's 
   idempotent on a fresh form.
 - Code Mode source is parsed as JS: regex literals with `/` inside template strings
   broke parsing — build selectors/URLs with plain strings.
+- Code Mode has no `setTimeout`: sleep by busy-waiting on an awaited `fetch`.
 - `browse.upload({tab, selector, files})` fills `input[type=file]` on any page.
 
 ## Site switches

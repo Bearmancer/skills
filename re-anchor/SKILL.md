@@ -41,6 +41,8 @@ Every haiku agent runs with `effort: xhigh`. Why: a full read at low effort drif
 
 Delegation starts at the per-repo steps (phase 3.4 onward). Inventory, gate and git listing stay in the main loop as scripts. Why: per-repo work is where docs multiply past what the main loop can hold. A per-repo step that cannot settle a question from the docs and git (which handoff is right, where a doc belongs, whether a branch is finished) adds it to `$W/ambiguities.json` with its evidence and moves on. Before each phase's user question, spawn one sonnet agent with `effort: medium` on the whole list. It settles what the evidence supports; only the rest goes to the user. Why: one batched agent costs less than one per question, and the user is asked once. Do not use `oh-my-claudecode:ask`: it starts a separate CLI with no model flag, so it can run Opus.
 
+Before dispatching agents in parallel, check that no two own the same files or the same step, and that each brief names one owner. Why: overlapping ownership merged three briefs into one.
+
 OMC skills that launch Opus by default (`plan`, `ralplan`, `autopilot`, `drydock`) run with every agent they launch set by this table. If a skill cannot take the override, use the next lighter skill: `ralplan` falls back to `plan`.
 
 ## Reading rules

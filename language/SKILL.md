@@ -22,6 +22,7 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 - **Mistaking age for obscurity.** `like`, `want` and `hope` are Old English and common. For "obscure" or "archaic", drop high-frequency words (the `f:` tag) and prefer entries marked archaic or obsolete.
 - **Padding to 20.** Datamuse returns loose associates (`strongly`, `demanding` for "urge"). Drop them; return fewer.
 - **Wrong part of speech.** Entries run all senses together. Use the tags to keep verbs with verbs, and cite the matching section.
+- **Phrase noise.** Candidates include multiword phrases. Drop them unless a phrase was asked, and keep only entries whose part-of-speech tag (`md=p`) matches the sense.
 - **Stating relatedness from sound or spelling.** `salary`/`salt` needs both entries showing the shared root. `perpend` is not `prepend`. Answer for the exact word typed.
 - **Filling gaps from memory.** "no Etymonline entry" is not proof of absence; a `WIKTIONARY:` line is that fallback's prose. Report disagreements between sources.
 - **Dumping raw text.** Condense each entry to one lineage, oldest stage first, with no `{{...}}` markup, cross-references or "Related:" tails.

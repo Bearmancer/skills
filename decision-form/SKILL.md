@@ -121,6 +121,7 @@ Never pre-tick. `rec` only prints "recommended". Page adds note field per questi
 - Needs pwsh 7, uv, `gh` logged in, tailscale.
 - Secret gist is unlisted, not private: anyone with link can read it. Keep keys, passwords and personal data out of questions.
 - Form link works only on user's tailnet devices.
+- Probe the server at `http://127.0.0.1:<port>/`, not `localhost`. `form.py` accepts only Host `127.0.0.1:<port>` and the tailnet name, so `localhost` returns 404.
 
 Give user both links. Stop. Wait.
 
@@ -129,6 +130,8 @@ Give user both links. Stop. Wait.
 Never press Submit on user's form: it writes answers user never gave.
 
 Test copy: put only `questions.json` plus `fibery.json` in temp folder (never copy `gist-id.txt`: refused), `up -Form <temp> -Port 8766`, click, Submit, `read`, `down -Port 8766`, delete that temp gist with `gh gist delete <id> --yes`.
+
+A test page that opens a confirm dialog (the clear-all button) blocks script evaluation until it is answered: handle the dialog with the browser tool's dialog handler, never ignore it.
 
 Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped.
 

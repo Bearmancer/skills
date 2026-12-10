@@ -40,6 +40,7 @@ MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The 
 ## Open radius (owner ruling 2026-12-05)
 
 - The listed sites are the floor, never the boundary. A lookup does not end because a fixed site list is exhausted; it ends when a category of source is exhausted with its routes named. A measured zero names its routes.
+- An enumeration ends only when every matched row is read; stopping at page one leaves rows the count already promised unread.
 - Every discography sweep runs a scavenging pass beyond the listed sources: new domains, non-English sources, label catalogues, broadcast archives, marketplaces, national libraries, video-platform catalogues.
 - Japanese sources are first-class, not fallback: search in Japanese keywords (katakana artist and work names), treat Japanese catalogue numbers as first-rank carrier evidence, and run the numbering trap (D. 944 appears as Symphony No. 7 or No. 8 in German and Japanese catalogues). The `universalmusic.*` ban includes `universalmusic.co.jp`; Japanese Decca/London evidence comes from retailers and Japanese label pages (King Records, Nippon Columbia, Opus Kura, Exton), never from UMG storefronts.
 
@@ -50,3 +51,17 @@ MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The 
 - Digital-only releases are recorded through database/retailer metadata witnesses (Discogs digital-format rows, MusicBrainz digital releases). A fact whose only witness is a banned streaming page stays UNVERIFIED and flagged (`exclusions.md`).
 - Bootlegs: Discogs unofficial entries and marketplace witnesses count as evidence; forum-only sightings stay flagged leads.
 - Video: check database video-format entries and the video routes in `sites.md` (Japanese table included); a VHS/VHD/LaserDisc zero claim names its routes.
+
+## Alexandria library providers (classical)
+
+Probed 2026-12-10. Re-probe a field before relying on it.
+
+- discogs-com `/library/shopping/discogs-com/releases/release.md`: `extra_artists` with role (Conductor, Orchestra, Engineer), tracklist durations, labels, catno. `releases/search.md` and `master_versions.md`: release ID, title, year, label, catno. Discogs `released` is a release year, not a recording date.
+- archive-org `/library/entertainment/archive-org/audio-assets/search_text.md` and `get_text.md`: OCR of Gramophone magazine reviews. `get_text` returns matched paragraphs with OCR errors. Use this route for reviews; gramophone.co.uk is Cloudflare-blocked (`failures.md`).
+- sverigesradio-se `/library/music/sverigesradio-se/radio-broadcasts/channel_playlist.md`, P2 channel: `artist` holds the composer; fields are composer, album_name, record_label, timings. No conductor or soloist field.
+- wikipedia `/library/knowledge/wikipedia/articles/structured-contents.md`: use for reception only.
+- tickpick-com `/library/places/tickpick-com/events/performer_events.md`: concert date, venue, price. No reviews.
+- cylinders-library-ucsb-edu `/library/entertainment/cylinders-library-ucsb-edu/audio-recordings/search_cylinders.md`: performers, label, year. Licence CC BY-NC; terms from contract, not probed.
+- particle `/library/podcasts/particle/podcasts/segment/transcript.md`: speaker-labelled transcript. Terms from contract, not probed.
+- No soloist role in the probed providers above. A concerto release is needed to test one.
+- Rate limits: not stated in any contract; not tested.

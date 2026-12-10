@@ -36,6 +36,7 @@ Traps that produced wrong verdicts before:
 
 - **Nearest-cue deltas are worthless on dense subs.** With ~600 cues every ~2.4 s, any time is within ~1.5 s of a cue, so a sub 15 s late still looks "±400 ms". Only content anchors or the cosine settle it.
 - **The sub can belong to a different video altogether.** A 22-minute file subtitled only from 0:00 to 2:52, whose words are a trailer's, is not a sync failure: measure **coverage** (merged cue span / runtime) and **anchor ratio** (share of cues whose words appear in the reference near their own timestamp). Cosine at the best offset and nearest-cue deltas both hide it, and a 93.61% provider score bought exactly this file - because score compares release-name metadata, never content.
+- **A transcript is not ground truth.** Pairwise WER between engines measures disagreement, never accuracy; label it so, and claim a winner only against a reference. A consensus matcher accepted choral and noisy text as reference words, so score against an independently verified reference with unique labels.
 - `silencedetect` coverage is too blunt: audio here is ~88% non-silent, and time past the audio end scores as covered.
 - Frame checks settle on-screen text: `ffmpeg -v error -y -ss <t> -i <mkv> -frames:v 1 -vf scale=560:-1 f.png`, then view the image. That is how "the card at 3.0 s says 11:30 AM" is known, not assumed.
 

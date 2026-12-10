@@ -16,7 +16,9 @@ Exact commands and the tolerances that matter:
    not an error.
 4. **Codecs** — video and audio codec names unchanged vs the first input.
 5. **Size** — output vs Σinput bytes; a small negative delta (≈ −0.02%) is normal
-   container overhead removal; a large delta is a red flag.
+   container overhead removal; a large delta is a red flag. A size ratio alone never
+   proves a defect: a local bitrate above the disc mean inflates it, so confirm with
+   the decode and duration checks before calling the file bad.
 6. **Full decode** — `ffmpeg -v error -xerror -i OUT -map 0:v -map 0:a -f null -`
    exit 0. Never map subtitle streams (dvd_subtitle has no null encoder). Non-monotonic
    DTS notices at append joins are accepted; anything else fails.
@@ -36,6 +38,13 @@ mkvpropedit (TargetTypeValue 50 tags XML), then verify with mkvextract, never ff
 - mkvpropedit: `--edit info --set title=<t> --tags all:<xml>`; Matroska tags XML lists
   TargetTypeValue 50 (album) before 30 (track).
 - Keep output paths ≤ 240 chars; UTF-8 without BOM for tags/chapters XML.
+- Read the ffprobe return code and stderr before parsing its JSON: a bad path returns JSON
+  without `chapters` or `format`, and indexing it raises `KeyError`.
+- Look ffprobe tags up case-insensitively: the key can arrive as `TITLE` or `title`, and a
+  case-sensitive validator reports a title that is there as missing.
+- Capture subprocess stderr on every ffmpeg/ffprobe call: an exit code such as 255 names no
+  cause. A staging directory left by an interrupted run is resumed or purged by name, never
+  hit with a bare `mkdir` (`FileExistsError`).
 - Chapter cuts with `-c copy` start on keyframes: allow max(2 s, 5%) length tolerance;
   MakeMKV remux drift needs max(10 s, 1%).
 
@@ -185,6 +194,9 @@ Set `<t>` just before the first keyframe, `<ms>` to the keyframe time in millise
 `--sync` per track. Verified on a 3sat broadcast: this remux gave a first keyframe at 0.000 s and
 `firstcurate.py` passed; a plain `ffmpeg -ss` copy remux left the first keyframe at 0.66–0.82 s.
 Re-run the first-keyframe probe on the trimmed file before writing the manifest.
+
+A cut can keep a trailing boundary chapter beyond the declared chapters: validate the output's
+chapter list against the manifest's declared chapters and the covers/empty declarations, and re-test.
 
 Chapter marks: a `--split` remux shifts chapter times (one run placed a mark about 1 s early).
 Write owner-supplied chapter times last with `mkvpropedit --chapters <xml>`, then read them back

@@ -40,6 +40,18 @@ references/design.md   skill-local decision record
 - A new Python dependency is installed with `uv pip install <pkg>` and named in `SKILL.md`; no PEP 723 header anywhere (ADR 0040). Modules under `scripts/` import as the `scripts` package (`from scripts import registry`).
 - Run state lives under the state root (ADR 0038), never here or in the site clone; `scratch/` is ignored in this folder (`workspace.Layout` owns every path).
 - A phase that needs AI writes asks to `ASKS.md` and exits; the agent answers and resumes (ADR 0033).
+- A diff that removes an assert from a `@check` in `scripts/selfcheck.py` names its replacement. The dependency check compares the `rr.py` docstring (`uv pip install ...`) with the imports under `scripts/`.
+- A filter that drops input reports each rejection and its count. Quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
+- `rr --help` and `rr <command> --help` write nothing. Test: list the state root and site clone before and after; expect no diff.
+- Every flag or command named in `SKILL.md`, a docstring or a hint must exist in `rr <command> --help`. On rename, search docs and hints for the old name in the same change.
+- Publish rebuilds the home index from the full site clone, not the current run's pages. After a publish, every previously listed topic must still be listed.
+- A renderer check asserts the visible output, not metadata. Why: a metadata-only test passed while the renderer omitted the unchecked section.
+- A phase validates the required fields of an answer before using it. Why: a reply without `evidence` failed a round three times with `KeyError`.
+- An ask's hash never includes a temp-directory path; media asks use stable `run/` storage. Why: the path changed every run and the ask regenerated forever.
+- The verifier normalizes quote and source text before judging containment. Why: a real quote was marked BAD (`contains=True`) on a normalization mismatch.
+- A before/after comparison asserts the imported module's path. Why: a script with a hardcoded worktree path imported the same code on both sides.
+- A test of a removed command asserts the exit code, not only the message. Why: removed commands printed `unknown command` and exited 0.
+- A check removes the host state it creates (temp folder, scheduled task, env value) in its own teardown, on failure too. After a full selfcheck, list `rr-selfcheck-*` for leftovers.
 
 ## Anti-patterns
 

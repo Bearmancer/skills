@@ -25,6 +25,7 @@ Write short by default; do not narrate substitutions.
 - Tests: `.py` entry with `unittest.main()`; run `uv run tests/test_x.py`.
 - Environment trouble (no interpreter, `externally-managed-environment`, package will not import, big cache, wrong version, after upgrade): read `references/host.md`.
 - Windows `zoneinfo` needs `uv pip install tzdata`.
+- Chat instructions to use system Python conflict with this skill: follow `uv run` and flag the conflict to the owner.
 
 ## Syntax
 
