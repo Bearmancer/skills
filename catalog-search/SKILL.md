@@ -5,52 +5,30 @@ description: "Find catalog works, series, studios or performers (AVBASE, FANZA, 
 
 # catalog-search
 
-Style is a region in facet space, not a tag. Search the traces a style leaves, walk strong edges, prove the query on seeds it was not given. Worked sources and measured failures are in `references/`.
+Style is a region in facet space, not a tag. Search the traces a style leaves, walk strong edges, prove the query on seeds it was not given.
 
-## 1. Deanchor first
+## Method
 
-Seeds are evidence of intent, not templates. Before querying, list 5 to 10 seeds and mark each facet:
+1. **Deanchor first** — seeds are evidence of intent, not templates. List 5–10 seeds; mark each facet **necessary** (survives a change of cast, year, title, language) or **incidental** (wording, cast, era, format, one maker's house style). Query only the necessary. A query naming a seed's title or code is a precision lookup only.
+2. **Resolve the layers** — maker, then label, then series, then tag. A code numbers release order across all genres: it tells you the era, not the category. A maker page lists other labels' pickups; filter to the label. Confirm every layer on a work page before trusting a list.
+3. **Search the rarest clause** — a trope is setting + surprise + reluctance + pacing; tags only carry the setting. Query the rarest clause plus the setting, then read the rest off the title and blurb. Adding common clauses kills recall. Vocabulary you do not know comes from the seeds: tokenize 100 titles from the region, keep modifiers present in ≥60%, mine review adjectives, translate the clause list into the catalog's own language. A clause family scoring zero in title text must be hunted in genre-tagged or scene-level sources — treat that switch as inference until a genre-tagged source confirms it (measured example in `references/playbook.md`).
+4. **Match and calibrate** — match = at least two necessary facets and zero negatives; negatives always include repackaging (compilations, best-of, long-runtime boxes, VR). Hold out two seeds — the query must retrieve them unnamed, plus at least one series and several one-offs. All hits from one maker = too narrow; setting-only hits = too broad. Sample and rate 20 new results; keep a negative-control series that matches setting but not the arc.
+5. **Crawl, then save a card** — walk work → series → label → maker → personnel one hop at a time, strong edges (series, label, personnel) before weak ones (tags, co-cast). A series with one entry is a one-off: keep the title pattern, not the series. End with a style card so the search repeats: intent, necessary/optional/negative, vocabulary (canonical, synonyms, translations), edges, sources with query syntax, precision/recall/discovery queries, exemplars, held-out seeds, calibration date.
 
-- **Necessary:** survives a change of cast, year, title and language.
-- **Incidental:** exact wording, cast, era, format, one maker's house style.
+## Sources and routes
 
-Query the necessary facets. A query that names a seed's title or code is a precision lookup only.
+`references/sources.md` holds per-site routes, slug forms and measured rate limits. `references/playbook.md` holds the source stack by question type (scene-level, freshness, filmography, aliases, body facts, clause hunting), the clause baselines, the count spread, conflict discipline, session gotchas and a worked example. Pick routes there before fetching.
 
-## 2. Resolve the layers
+## Fetching
 
-Maker, then label, then series, then tag. Codes number release order across all genres, so a code tells you the era, not the category. A maker page lists other labels' pickups; filter to the label. Confirm every layer on a work page before trusting a list.
+- One-off pages (about 20 or fewer, and never a performer roster): fetch MCPs — in this host the owner's 2026-12-09 instruction for this skill sets **tavily → exa → firecrawl → apify** (tinyfish connected separately — used for search plus one IAFD extract; other hosts record their own orders, e.g. music-lookup-artists) — one URL per call. They spend credits; `references/sources.md` records which route worked on which site.
+- Performer rosters (FreeOnes/Babepedia bios): `scripts/fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>` — concurrency 1 at 1.5 s by default (env-overridable), shared 429 backoff, resumable merge. A new site is one new `SITES` entry in the script plus a `cups.mjs` change before its data reaches the report.
+- One writer per output file. Before consuming a result file, check its row count, schema keys and modified time; `cups.mjs` enforces the keys and prints both, and the mtime-vs-fetch check is part of `references/performer-filter.md`'s pipeline.
 
-## 3. Search the rarest clause
+## Performer rules
 
-A trope is a sequence of clauses: setting, surprise, reluctance, pacing. Tags only carry the setting. Query the rarest clause plus the setting, then read the rest off the title and blurb. Adding common clauses kills recall.
+Eliminating a work by who is in it is fail-open: read `references/performer-filter.md` before writing any elimination logic or running its roster pipeline — eliminate only on proof, unknown is HOLD, never infer from cup size, title or a generic tag. Cup and real-or-fake values come from `scripts/cups.mjs` over FreeOnes + Babepedia (`/babe/<Slug>`).
 
-Vocabulary you do not know comes from the seeds: tokenize 100 titles from the region and keep modifiers present in at least 60 percent; mine review adjectives. Translate the clause list into the catalog's own language before querying.
-
-## 4. Match rule and calibration
-
-- Match = at least two necessary facets and zero negatives. One facet is noise; all facets returns duplicates.
-- Negatives always include repackaging: compilations, best-of, long-runtime boxes, VR.
-- Hold out two seeds. The query must retrieve them unnamed, plus at least one series and several one-offs.
-- All hits from one maker means too narrow. Setting-only hits means too broad. Pacing-only hits means one clause matched.
-- Sample 20 new results and rate them before reporting.
-- Keep negative controls: a series that matches setting but not the arc proves the query is not setting-only.
-
-## 5. Crawl, then save a card
-
-Walk work, series, label, maker, personnel, works, one hop at a time. Strong edges (series, label, personnel) before weak ones (tags, co-cast). A series with one entry is a one-off: keep the title pattern, not the series.
-
-End with a style card so the search repeats instead of being re-derived: intent, necessary, optional, negative, vocabulary (canonical, synonyms, translations), strong and weak edges, sources with query syntax, precision/recall/discovery queries, exemplars, held-out seeds, calibration date.
-
-## 6. Performer rules (eliminate a work by who is in it)
-
-Read `references/performer-filter.md` before writing any elimination logic. The rule is fail-open: eliminate only on proof, unknown is HOLD, never infer from cup size, title or a generic tag. Compilations are separated first because scene reuse breaks any all-scenes rule. Cup and real-or-fake values come from `scripts/cups.mjs` over two fetched sources.
-
-## 7. Fetching
-
-- One-off pages (about 20 or fewer): fetch MCPs (`brightdata.web_fetch`, then zenrows, firecrawl, exa); they spend credits, and `references/sources.md` records which route worked on which site.
-- Bulk (a roster, a series walk): `scripts/fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>`. It runs concurrency 1 at 1.5 s, shares one backoff deadline across 429s, merges into the existing file keeping only ok rows (a rerun fetches only what is missing), saves every 10 rows, prints one line per row to stderr and lists failures by name at the end. A new site is one new entry in its `SITES` map, not a new script. Run it in the background and read its output file.
-- One writer per output file. Before consuming a result file, check its row count, schema keys and modified time; `cups.mjs` does this for its inputs.
-
-## 8. Reporting
+## Reporting
 
 Report codes and series names, not titles alone. Say what was verified (work page opened, count read) and what was inferred. The material is staged commercial content; real non-consent is a crime, not a genre, and the search is for staged scenarios only.

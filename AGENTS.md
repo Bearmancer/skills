@@ -4,30 +4,31 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 
 ## Skills
 
-| Folder                        | Use it for                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------- |
-| `arr-api-reference/`          | Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr HTTP APIs and on-disk paths |
-| `audio-tagging/`              | Tagging classical FLAC and MusicBrainz release lookup                                       |
-| `catalog-search/`             | Finding works in commercial catalogs by style or trope                                      |
-| `complaints-and-escalations/` | Complaint letters and escalation in India                                                   |
-| `decision-form/`              | Clickable tick-box decision pages                                                           |
-| `dvd-concert-curation/`       | Turning ripped classical and concert DVD folders into full works                            |
-| `embed-video-dl/`             | Downloading video from embed-based streaming sites when yt-dlp fails                        |
-| `fast-tests/`                 | Slow or flaky test suites                                                                   |
-| `file-tracker-request/`       | Requests on Redacted and Orpheus                                                            |
-| `github-create/`              | Issues and PRs on third-party GitHub repositories                                           |
-| `kotlin-modernization/`       | Kotlin code and build config                                                                |
-| `language/`                   | Synonyms, etymology and word origins                                                        |
-| `ledger/`                     | Recording non-trivial work in `LEDGER.md`                                                   |
-| `lyric-romanizer/`            | Romanizing and translating non-English lyrics                                               |
-| `music-lookup-artists/`       | Music metadata lookup                                                                       |
-| `omc-map/`                    | Routing a task to oh-my-claudecode skills                                                   |
-| `ps-wizard/`                  | Windows PowerShell setup wizards                                                            |
-| `python-modernization/`       | Python 3.13 code and `uv` commands                                                          |
-| `research-rigorously/`        | Ledgered, verified research published to a site                                             |
-| `shell-gotchas/`              | Shell commands that fail, hang or quote wrong on Windows                                    |
-| `skill-creator/`              | Creating and evaluating skills                                                              |
-| `subtitle-triage/`            | Subtitle provenance and sync in Sonarr, Radarr and Bazarr                                   |
+| Folder                        | Use it for                                                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `arr-api-reference/`          | Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr HTTP APIs and on-disk paths                                            |
+| `audio-tagging/`              | Tagging classical FLAC and MusicBrainz release lookup                                                                                  |
+| `catalog-search/`             | Finding works in commercial catalogs by style or trope; performer filmographies, alias unions, body facts; per-source routing playbook |
+| `complaints-and-escalations/` | Complaint letters and escalation in India                                                                                              |
+| `decision-form/`              | Clickable tick-box decision pages                                                                                                      |
+| `dvd-concert-curation/`       | Turning ripped classical and concert DVD folders into full works                                                                       |
+| `embed-video-dl/`             | Downloading video from embed-based streaming sites when yt-dlp fails                                                                   |
+| `fast-tests/`                 | Slow or flaky test suites                                                                                                              |
+| `file-tracker-request/`       | Requests on Redacted and Orpheus                                                                                                       |
+| `github-create/`              | Issues and PRs on third-party GitHub repositories                                                                                      |
+| `kotlin-modernization/`       | Kotlin code and build config                                                                                                           |
+| `language/`                   | Synonyms, etymology and word origins                                                                                                   |
+| `ledger/`                     | Recording non-trivial work in `LEDGER.md`                                                                                              |
+| `lyric-romanizer/`            | Romanizing and translating non-English lyrics                                                                                          |
+| `music-lookup-artists/`       | Music metadata lookup                                                                                                                  |
+| `omc-map/`                    | Routing a task to oh-my-claudecode skills                                                                                              |
+| `ps-wizard/`                  | Windows PowerShell setup wizards                                                                                                       |
+| `re-anchor/`                  | Cross-repo cleanup: one handoff per repo, Fibery and doc drift, drydock migration, branch pruning, re-plan                             |
+| `python-modernization/`       | Python 3.13 code and `uv` commands                                                                                                     |
+| `research-rigorously/`        | Ledgered, verified research published to a site                                                                                        |
+| `shell-gotchas/`              | Shell commands that fail, hang or quote wrong on Windows                                                                               |
+| `skill-creator/`              | Creating and evaluating skills                                                                                                         |
+| `subtitle-triage/`            | Subtitle provenance and sync in Sonarr, Radarr and Bazarr                                                                              |
 
 Other folders:
 

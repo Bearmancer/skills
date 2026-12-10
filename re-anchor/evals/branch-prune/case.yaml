@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: branch-prune
+context:
+    scaffold_script: place-files.sh
+expected_outcome: |
+    feat/done is deleted locally and on origin (merged). The spike/cache worktree and branch are removed (handoff calls it abandoned, no unique work worth keeping after a question). feat/wip is kept because a live handoff item needs it and it is unmerged, and the report says so. main equals origin/main. Questions were recorded before deletions.
