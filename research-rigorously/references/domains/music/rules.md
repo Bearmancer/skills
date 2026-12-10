@@ -33,4 +33,4 @@ Music streaming services are banned on every music task: never a source, mention
 ## Reviews: checkable versus opinion
 
 - Checkable against a second source: credits with role, work, composer, year, label, catalogue number, movement durations. A release year is not a recording date.
-- Opinion, never a fact: interpretation, tempo, balance, sound, star ratings. A rating with too few votes gives no verdict.
+- Opinion, never a fact: interpretation, tempo, balance, sound, star ratings. Quote an opinion with its source.
