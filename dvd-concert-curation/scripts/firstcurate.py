@@ -82,7 +82,7 @@ def _all_stream_packets(path):
 
 def cut_one(folder, o, c):
     out_path = folder / o["name"]
-    code, text = C.run(["ffmpeg", "-v", "error", "-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-i", folder / o["source"], "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", out_path])
+    code, text = C.run(["ffmpeg", "-v", "error", "-i", folder / o["source"], "-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", out_path])
     if code >= 2:
         raise RuntimeError(f"ffmpeg cut exit {code}: {text[-400:]}")
     chap_code = C.apply_chapters(out_path, C.chapters_xml(zip(c["chapterTimes"], o["chapterNames"])), WORK)
