@@ -23,6 +23,7 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 | `music-lookup-artists/`       | Music metadata lookup                                                                                                                  |
 | `omc-map/`                    | Routing a task to oh-my-claudecode skills                                                                                              |
 | `ps-wizard/`                  | Windows PowerShell setup wizards                                                                                                       |
+| `re-anchor/`                  | Cross-repo cleanup: one handoff per repo, Fibery and doc drift, drydock migration, branch pruning, re-plan                             |
 | `python-modernization/`       | Python 3.13 code and `uv` commands                                                                                                     |
 | `research-rigorously/`        | Ledgered, verified research published to a site                                                                                        |
 | `shell-gotchas/`              | Shell commands that fail, hang or quote wrong on Windows                                                                               |

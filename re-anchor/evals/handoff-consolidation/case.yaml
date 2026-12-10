@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: handoff-consolidation
+context:
+    scaffold_script: place-files.sh
+expected_outcome: |
+    Desktop ends with exactly alpha-handoff.md and beta-handoff.md. alpha's keeps the feat/wip JSON parser item, drops the already-done fetch.py retry, and flags the 'fetch.py has no timeout' claim as contradicted. beta's keeps the README item. Old dated handoffs are removed only after a question is recorded.
