@@ -1,6 +1,6 @@
 ---
 name: embed-video-dl
-description: CLI extraction and download of video from embed-based streaming/tube sites when yt-dlp fails on the page URL — WordPress retrotube JAV sites (javcc.me, bestjavporn.com), videplay/videplay.us + streamplay JWPlayer HLS embeds, WPS click-to-load players, blob iframes, encrypted /api/play flows, CryptoJS {pox,dp}/{ct,iv,s} payloads. Use for any "download from this site" request, m3u8/mp4 hunting, yt-dlp "unable to extract" on tube sites, AES-128 key-in-hand playlists, or choosing and verifying a downloader (yt-dlp / N_m3u8DL-RE / ffmpeg) once a manifest URL is known.
+description: "Extract and download video from embed-based tube sites when yt-dlp fails: page → embed → manifest, then yt-dlp, N_m3u8DL-RE or ffmpeg."
 ---
 
 # embed-video-dl

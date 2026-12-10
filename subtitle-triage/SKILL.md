@@ -1,6 +1,6 @@
 ---
 name: subtitle-triage
-description: "Use when subtitles are the problem in a Sonarr, Radarr or Bazarr library: provenance, sync fit, a better replacement, resync or cleanup. Measure the fit first."
+description: "Fix subtitle provenance, sync, replacement or cleanup in a Sonarr, Radarr or Bazarr library; measure fit first."
 ---
 
 # Subtitle triage
