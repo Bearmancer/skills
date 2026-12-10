@@ -1,10 +1,6 @@
 ---
 name: catalog-search
-<<<<<<< HEAD
 description: "Find catalog works, series, studios or performers (AVBASE, FANZA, IAFD, FreeOnes, Babepedia, StashDB) by style, trope or roster rule."
-=======
-description: "Use when finding works or series in a catalog of commercial releases (AVBASE, FANZA, IAFD, Scenedex) by a style or trope no tag names, hunting scene-level clauses (blindfolded, oiled, unwitting, from behind), resolving a JAV performer's full filmography or alias union, enriching performers with cup size and natural-or-fake body facts (FreeOnes, Babepedia, StashDB, Boobpedia), building a studio roster, picking the right source site for any adult-catalog data question, or eliminating works by a performer rule."
->>>>>>> cb59579 (docs(catalog-search): add retrieval playbook; split sources by concern)
 ---
 
 # catalog-search
