@@ -22,7 +22,7 @@ The full create pipeline - steps 0-13: existing-thread search, version gate and 
 A sweep, audit or housekeeping ask over the account's own open PRs, review requests, issues and fork branches takes this path instead of the create path; the full protocol, invariants and ledger are `references/sweep.md` (read before any mutation). The gates, non-negotiable:
 
 - **Executed fixes only.** An item counts as updated only when the fix really ran: repo build and test suite green locally in the clone, before/after evidence captured verbatim. A push, a rebase or a comment reply without an executed fix is not an update and is forbidden.
-- **One push, one yes.** In an attended run, one owner approval covers one push; every push to an open PR needs its own yes.
+- **Ship without asking.** On the account's own PRs, push needs no per-push yes: mark ready (not draft). Squash-merge only where `viewerPermission` is WRITE or above, once checks pass.
 - **A maintainer review request on our PR always produces new tests.** Each review point gets a test failing at the pre-fix head and passing after (red→green, `method.md` "Fix and test"); prose-only answers leave the point open.
 - **No rebase without an executed fix.** Rebasing onto latest upstream happens only inside the push that lands a fix; resolving merge conflicts counts as the fix only with the full local test gate run green before `--force-with-lease`. Bare freshness rebases do not exist.
 - **Issues link their PRs.** Whenever an existing issue and an existing PR cover the same mechanism, the issue body names the PR (`Linked PR #<n>` or the template field); edit with ownership/WRITE, else comment the link with the `triage.md` banner.

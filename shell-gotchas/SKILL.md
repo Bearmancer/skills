@@ -13,6 +13,13 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - **Judge a finished command by its artifact.** When a tool's exit code and its output disagree (a screenshot written with a non-zero exit, a file produced with an error line), check the artifact's presence, size, and timestamp before rerunning; rerunning a succeeded step is how duplicates happen.
 - **Long commands: run in the background.** The shell tool captures output and reports the exit, so no foreground polling. Only need it not to hang: explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`), never an un-timed foreground wait. Process listing is for proving a stop, not for status.
 - **Find the hardlink owners before deleting a uv venv.** Admin-owned files refuse deletion; never force through a denial — elevation is a human step.
+- **After an interrupted shell, stop the parent, then its children.** An interrupted run left a Python script and its `ffmpeg` child running. Stop the parent first, then the children, and read the process list before relaunching.
+- **Check `git status` in every worktree before a bulk revert.** `git checkout -- .` run across five worktrees without a per-worktree dirty check destroyed uncommitted work. List edit targets with `git ls-files` and never recurse into `.slim\worktrees`.
+- **`Test-Path` a repo or worktree before `git -C <path>`.** A path assumed from an earlier turn may be gone (a merge removed the lane; a repo vanished between turns). Re-derive lanes after a restart and report an unexplained deletion as an incident.
+- **Partition drive-wide scans and make them resumable.** A full-drive scan outran the 600 s tool timeout and kept running in the background.
+- **Estimate a job's runtime from a full run, not a short probe;** a probe underestimates it.
+- **Re-read live state before a global task.** Another lane may have resumed work after the brief was written; a global task would overwrite that lane's output.
+- **Run heavy I/O jobs in the order the plan sets;** concurrent launches load the drive.
 
 ## PowerShell
 
@@ -34,6 +41,15 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Native command output assigned to a variable is an ARRAY of lines, not a string: `$b = gh pr view --json body --jq .body` then `$b.Substring(0,300)` throws `Index and length must refer to a location within the string` because `$b` is `Object[]` and `.Length` is the line count. Join first (``$b = ($b -join "`n")``) or write to a file and process that.
 - Wrap pipeline output in `@(...)` before indexing or `.TrimEnd()`; call `.ToString('yyyy-MM-dd')` on parsed dates — PowerShell arrays and DateTime reject string methods.
 - Read `$LASTEXITCODE` after native CLIs — parse/count failures surface there, not stdout.
+- A probe on data that may be missing fails with `Cannot index into a null array` or `Cannot find an overload for "Tokenize"`: test for `$null` before indexing or calling a method, and treat the null as the finding.
+- `<<<` is not PowerShell (`Missing file specification after redirection operator`). Write the commit message to a temp file and use `git commit -F <file> -- <paths>`.
+- A curly apostrophe (U+2019) inside a quoted PowerShell literal ends the string (`Unexpected token ... string is missing the terminator`). Build it with `[char]0x2019` and parse-check before running.
+- Check a rebuilt commit line by line. Never match backtick text with `-like` or `-clike`: the backtick is the escape character, so the match silently fails. Use `.StartsWith()` instead.
+- A single nested pair array is flattened by PowerShell, so a POST sent its fields as single characters, returned 204 and left the setting unchanged. Use the unary comma `@( ,@('k','v') )` and re-GET to confirm.
+- A pipe hides the native exit code: run `$out = cmd; $code = $LASTEXITCODE`, filter `$out` after, and assert the output text as well as the code.
+- Exit code 1 can be an answer (`git merge-base --is-ancestor` on a squash-merged branch). With `$PSNativeCommandUseErrorActionPreference` true under `Stop`, it throws `NativeCommandExitException` even with `2>$null`: set it `$false` around the probe, restore after, branch on `$LASTEXITCODE`.
+- Parenthesize `-f` arguments that are expressions (`'{0}/{1}' -f ($a.Count + 1), ($b -join ',')`), and the whole `-f` expression when it is a parameter value. `-Filter` takes one string; use `fd` or one call per pattern.
+- Don't `2>&1` into `ConvertFrom-Json`: gh's `hint:` text breaks the JSON (`Unexpected character 'h'`). Use `--jq`, or `2>$null`.
 - `try { ... } catch { ... }` catches nothing unless the cmdlet throws a _terminating_ error — most cmdlet failures (missing path, etc.) are non-terminating: the error prints, the catch block never runs, execution continues. Fix: `-ErrorAction Stop` on the guarded call (`try { Get-Item $p -ErrorAction Stop } catch { ... }`).
 - The reverse: under `$ErrorActionPreference = 'Stop'`, `Write-Error` is terminating. Inside a `catch` it ends the block on that line, so the cleanup, log line and `throw` after it never run (a wizard's fatal handler logged nothing and uninstalled nothing). Report with `Write-Warning` or a log function, then `throw`.
 - `-ErrorAction SilentlyContinue` on a query (`Get-AppxPackage`, `Get-WindowsOptionalFeature`) returns nothing when the query itself fails, which reads as "not installed". Use `-ErrorAction Stop` in `try`/`catch` and treat the catch as unknown, never as absent.
@@ -65,8 +81,13 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Bash `>` redirect of a command's stdout (git-bash) can add line-ending artifacts: `Invoke-Formatter` threw `Cannot determine line endings as the text probably contain mixed line endings` only on bash-redirected round-trips, never chained inside one `pwsh` session (`$text | Invoke-Formatter`). Reproduce in-process before blaming the tool.
 - `rg -c` on zero matches prints nothing, exit 1 — reads as crash, means success. Confirm via `Read`/`grep` tool.
 - Use `rg -F` for literal strings and paths — metacharacters in paths cause regex parse errors.
+- `git ls-files` scopes to the current directory: run from `Dev\stt` it returned an empty tracked-guard list. Run it from the repo root or pass explicit `--git-dir`/`--work-tree`.
+- `fd -x` runs once per result: never chain an untested `-x pwsh -File <missing.ps1>` onto a listing command (the pwsh usage banner printed once per match).
+- `fd -u <pattern> <directory>`: swapped arguments search the wrong tree. Read exit status and match count; empty output alone does not prove absence.
 - Double-quoted Windows path ending `\` (`ls "C:\dir\"`): trailing `\"` escapes the quote → `unexpected EOF while looking for matching '"'`. Drop trailing slash or use forward slashes.
 - A PowerShell command passed in bash double quotes (`pwsh -c "1..2 | ForEach-Object { $_ }"`) loses its pipeline variable: bash expands it first to the last argument of the previous command, so pwsh runs that word as a command (`The term 'marker' is not recognized`). Inline `pwsh -c` is guard-blocked: put the code in a `.ps1` file and run `pwsh -File`.
+- `py_compile` on a directory fails with `[Errno 13] Permission denied`: pass expanded files and compile per file.
+- Compile-check a Python script before running it (`SyntaxError: closing bracket does not match opener`). Nested regex quoting in an f-string broke one; compute the list outside the f-string.
 - `/usr/bin/time` is absent and `time` is only the bash keyword. Take wall time from `date +%s%N` deltas: `a=$(date +%s%N); <cmd>; b=$(date +%s%N); echo $(( (b-a)/1000000 )) ms`.
 - A `.bat` that counts lines with `for /f %%n in ('find /c /v ""') do ...` hangs when started from git-bash: GNU `find` comes before `find.exe` on the inherited PATH and walks `/c` instead of counting. Count with a `usebackq` loop over the file: `for /f "usebackq delims=" %%l in ("%~1") do set /a c+=1`.
 - Slash-prefixed flags of Windows-native CLIs get path-mangled by MSYS: `schtasks /query /tn X` becomes `Invalid argument/option - 'C:/Program Files/Git/query'`. Double the slashes (`schtasks //query //tn X //fo CSV`) or export `MSYS2_ARG_CONV_EXCL='*'` for the call.
@@ -81,6 +102,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - git-bash has no `pgrep`/`pkill`: list with `tasklist //FI "IMAGENAME eq <exe>.exe"`.
 - Inline `powershell`/`pwsh -c` is guard-blocked: write a `.ps1` file and run `pwsh -File`.
 - `cmd //c` (any `cmd`) is guard-blocked: run the command directly, or as a `.bat` file.
+- Guard-blocked, so never recommend `grep` (including `grep -v`). Use `rg` or the Grep tool.
 - Guard-safe forms: `curl -d @file`, `uv run file.py`, `tasklist //FI`; no inline powershell or cmd //c.
 - Guard-compatible cheat-sheet (use these first): search `rg` not `grep`/`egrep`; list `fd -u <pattern> <path>` not `Get-ChildItem`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
 - Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
@@ -104,6 +126,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 ## JSON tools
 
 - JSON that may carry a BOM or UTF-16 (e.g. from `Out-File`): read with an explicit encoding, or strip the BOM before parsing; parsers reject a BOM-prefixed document.
+- `az --query` with a quoted JMESPath filter (`value[0].timeseries[0].data[?total,total]`) failed with `invalid jmespath_type value` six times. Parse the returned JSON in a script, or use `Get-AzCost`.
 - `jq` and `jaq` are both installed. Do not assume `yq`/`dasel` work (a broken `yq.exe` shim exists).
 - `jq`, `jaq` and `ConvertFrom-Json` all reject trailing commas. Tolerant path: pwsh + dotnet `[System.Text.Json]` with `AllowTrailingCommas`+`JsonCommentHandling.Skip`, mutate via `JsonNode` — no regex surgery.
 - `jaq` can't sit mid-PowerShell-pipeline: `... | jaq .id` throws `InvalidOperation: Cannot run a document in the middle of a pipeline` — native stdin executables only work at pipeline end or standalone. For anything nontrivial write the JSON to a file and run `jaq -f filter.txt file.json`.
@@ -128,6 +151,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 
 ## .NET CLI
 
+- A file-based .NET app defaults to AOT-style settings, so `System.Text.Json` reflection fails with `JsonSerializerIsReflectionDisabled`. Set `JsonSerializerIsReflectionEnabledByDefault=true` in the harness.
 - A fresh worktree or clone restore fails NU1102 naming `TUnit.Engine >= X` with nearest one below, although the nupkg exists on nuget.org: the local NuGet HTTP cache holds a stale flat index. Run `dotnet restore --no-cache` once in that worktree; never pin the floating `*` versions in Directory.Packages.props.
 
 ## Reference

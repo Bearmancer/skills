@@ -8,6 +8,7 @@ Every MusicBrainz lookup goes through `toolbox audio lookup` (the `audio-tagging
 - Identify a release: `--barcode <n>`, `--catno <n>` or `--search "<lucene>"`.
 - Bulk sweep (more than ~3 queries): one lucene release query per line in a file, `toolbox audio lookup --batch <file>`; hits append to `<file>.jsonl`, finished rows are skipped.
 - One work across every performer: `toolbox audio lookup --work <mbid|title> [--artist <text>]` lists the work's recordings, parts included, filtered by artist credit. Titles often omit the work name (a Bruckner 9 session is titled by movement alone), so pass the work, not a recording-title fragment.
+- Bruckner 9 trap: a title `Symphony no. 9 in D minor` also matches Beethoven's Ninth (both D minor). Attribute through the release's work credit, never the recording or movement title.
 - `--refresh` refetches instead of using the cache.
 - Cover: `https://coverartarchive.org/release/<mbid>` (404 for many new releases).
 
@@ -63,6 +64,7 @@ Every MusicBrainz lookup goes through `toolbox audio lookup` (the `audio-tagging
 - **Horizons Music** (`horizonsmusic.co.uk/products/<slug>`): lists every disc as `CD n <timing>`, followed by composer and work. A missed search returns hundreds of unrelated products.
 - **Clicmusique**: gives the recording year and venue in a `Recording :` / `Location :` line.
 - **classite.com**: performers, venues and recording dates per work, for archival boxes.
+- **abruckner.com** (Bruckner discography): zenrows `scrape` reads it; Tavily `extract` returns menus only.
 - jpc answers 451 to fetches, and Gramophone sits behind Cloudflare.
 - Strip `#:~:text=` fragments, `srsltid` tracking parameters (Firecrawl search results carry them) and truncated slugs from URLs; the id alone resolves.
 - Discogs search hits can land on `newreleases.discogs.com` with a different release id for another edition (Mehta box: 131294 CD vs 21069511 box). Match the edition to the files before citing.

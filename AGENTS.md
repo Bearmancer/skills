@@ -43,6 +43,7 @@ Other folders:
 - `dprint.json` sets the formatter for JSON, Markdown, YAML, TOML, Python, PowerShell and other text files. It excludes `LEDGER.md` and `research-rigorously/references/routing.md`.
 - `.githooks/pre-commit` runs `dprint fmt` on the whole repo, then re-stages the files the commit staged. It runs only when a clone sets `core.hooksPath` to `.githooks`.
 - The selfcheck workflow runs the full `research-rigorously` selfcheck on pull requests and on pushes to `main` that touch `research-rigorously/`. Run the full suite, not a subset.
+- A hook or test that runs nested `git` commands unsets the inherited `GIT_*` variables. After any failed hook, check `core.bare` on the real repo. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
 - `.gitignore` excludes run state and caches: `.omc/`, `.claude/`, `.rigor/`, `.codegraph/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`.
 - `LEDGER.md` at the root is the working ledger that the `ledger` skill writes to.
 
@@ -50,6 +51,7 @@ Other folders:
 
 - Open a skill's `SKILL.md` before its folder's other files; the `AGENTS.md` in each folder only describes that folder's contents.
 - Do not hand-edit generated files. `research-rigorously/references/routing.md` is written by `rr.py gen-routing` from the registry.
+- After any `npx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `npx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
 - Keep a skill's files inside its own folder. A skill reaches another skill by name, not by a relative path.
 
 ## Dependencies

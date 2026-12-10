@@ -57,7 +57,7 @@ All three come from acting without reading the record. So the ledger is authorit
 
 ## What to record
 
-Every entry is written the moment it happens, with verbatim evidence:
+Write the Outcome field after the call returns, never before: a row written first records an outcome that never happened if the call fails. The fields:
 
 - **Step / action:** the exact command or input.
 - **Hypothesis:** what you believe and how you will test it.

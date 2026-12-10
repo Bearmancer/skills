@@ -31,6 +31,9 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 ## 3. Browser capture (when static fails)
 
 - browse CLI (drives the real Vivaldi): `browse navigate <url>` → tab id; `browse execute --tab <id> --code '<js>'` runs Playwright-style `page`. Start Vivaldi first; `browse status` must show `Relay: running http://127.0.0.1:19988` + `Extension: connected`.
+- `browse navigate` opens only web pages (http, https, about:blank, data:, blob:, file:, view-source:); `chrome-extension:` URLs open another app, so browse never follows them.
+- `yt-dlp --cookies-from-browser vivaldi` fails while Vivaldi runs (`Could not copy Chrome cookie database`, PermissionError 13 on its `Cookies` file); without cookies the run hits the account limit.
+- Video DownloadHelper pages live on `v10.downloadhelper.net`; `video-downloadhelper.com` does not resolve (ENOTFOUND).
 - Click-to-load: overlay ads block real clicks ("X is on top of it") → click via JS: `page.evaluate(() => document.querySelector(".play-button").click())`.
 - Manifest discovery: wait ~8 s, then `performance.getEntriesByType("resource")` filtered to `m3u8|mp4|mpd` — top-level page resources are readable; JWPlayer with hlsjs fetches the manifest on init.
 - Sandboxed/cross-origin blob iframe (`contentDocument` null): open the embed URL as its OWN top-level tab and read there.
@@ -51,6 +54,7 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 - Headers usually NOT needed (streamplay.win serves bare); add `-e <referer>` / `--add-headers` only on 403. TLS-fingerprint blocks → `--impersonate chrome`.
 - AES-128-encrypted HLS (`#EXT-X-KEY`) needs no manual work: native and ffmpeg downloaders fetch keys automatically.
 - Per-protocol downloader: `--downloader "m3u8:native"`, `-N 4` concurrent fragments, `--fragment-retries inf`.
+- In PowerShell, yt-dlp templates take one `%`: `-o 'subs/name.%(ext)s'`. `%%` wrote files named with a literal `%(ext)s`. Test one item and list its filename first.
 - mp4 → yt-dlp or aria2c. DASH/DRM → stop and report.
 - yt-dlp has NO page-decrypt option: JS-level payload decryption is extraction-stage work (§2/§5), never a yt-dlp flag.
 - **Key in hand, playlist local** (URI-less `EXT-X-KEY` or a key you already decrypted) → `N_m3u8DL-RE <playlist|url> --custom-hls-method AES_128 --custom-hls-key <32-hex> [--custom-hls-iv 0x...]` — the only mainstream CLI that takes a local playlist plus an external key (verified 0.6.0: local m3u8 + CLI key → clean 6 s TS). Also `-H`, `--auto-select`, `--custom-range`, single exe; no TLS impersonation.

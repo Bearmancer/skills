@@ -92,6 +92,8 @@ metadata record beside every folder.
   its credentials.
 - **No-clobber rips.** A re-rip writes a NEW file. An existing rip or output is never
   replaced through an auto-answered overwrite prompt; a partial leftover is owner-gated.
+- **Hash twins before ripping.** Two same-size files of one name with different timestamps
+  are SHA-256 hashed both before the rip; identity is never read from name, size or mtime.
 - **tags.json first.** The folder's `tags.json` supersedes filename parsing and web
   lookups, and is never hand-edited. Corrections go in a `--research` JSON keyed
   `"<title_file>|<chapter>"`.
@@ -196,14 +198,17 @@ pipeline steps or diagnoses a failed gate.
    ```
    uv run scripts/namecheck.py <folder> [<folder> ...]
    ```
-   It flags default names, titles that differ from filenames, files whose chapters
-   repeat two or more siblings, and `VIDEO_TS` folders left behind. Repeat detection
-   needs chapters, so in a folder with fewer than three videos also compare running
-   times by hand.
+   It flags default names, a key or nickname in a filename, titles that differ from
+   filenames (key and nickname stripped from both; MKV titles are not edited), files
+   whose chapters repeat two or more siblings, and `VIDEO_TS` folders left behind.
+   Repeat detection needs chapters, so in a folder with fewer than three videos also
+   compare running times by hand.
    _Done when_ it exits 0.
 
 5. **Close out.** Run `closecheck.py` over every kept output, the library-wide
-   `namecheck.py` and `filings.py` (Concerts and Spoken Word); _done when_ all three exit 0.
+   `namecheck.py` and `filings.py` (Concerts and Spoken Word); _done when_ all three exit 0
+   and a recursive census (`VIDEO_TS` folders and MKVs) of every touched folder finds no file
+   a verified output already covers. Any such file fails the close-out.
    Record decisions in the owning LEDGER and report per folder. Purge the
    work directory only after a search shows it holds no media that exists nowhere else.
 
@@ -218,7 +223,8 @@ standalone non-music file filed inside the concert library (its `tags.json` titl
 majority `talk`, or its name is spoken-word shaped with no record); the same programme
 filed in both libraries (equal ffprobe duration and stream signature); a folder holding
 media with no `tags.json`; a `tags.json` title whose file sits in either library under
-another name — a relocation without a flag; and a `tags.json` title whose file exists
+another name — a relocation without a flag (key and nickname ignored, so a plain
+rename never reports); and a `tags.json` title whose file exists
 nowhere. Source-shaped names (`title NN.mkv`, `A1_t00.mkv`, `*_tNN`, `VTS_NN_N`),
 `(title rip)` variants and a title named after the folder's own `disc` field (the
 whole-disc file, deleted in the run that split it) are inputs, not outputs, and are

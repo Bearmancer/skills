@@ -40,6 +40,7 @@ MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The 
 ## Open radius (owner ruling 2026-12-05)
 
 - The listed sites are the floor, never the boundary. A lookup does not end because a fixed site list is exhausted; it ends when a category of source is exhausted with its routes named. A measured zero names its routes.
+- An enumeration ends only when every matched row is read; stopping at page one leaves rows the count already promised unread.
 - Every discography sweep runs a scavenging pass beyond the listed sources: new domains, non-English sources, label catalogues, broadcast archives, marketplaces, national libraries, video-platform catalogues.
 - Japanese sources are first-class, not fallback: search in Japanese keywords (katakana artist and work names), treat Japanese catalogue numbers as first-rank carrier evidence, and run the numbering trap (D. 944 appears as Symphony No. 7 or No. 8 in German and Japanese catalogues). The `universalmusic.*` ban includes `universalmusic.co.jp`; Japanese Decca/London evidence comes from retailers and Japanese label pages (King Records, Nippon Columbia, Opus Kura, Exton), never from UMG storefronts.
 

@@ -71,6 +71,8 @@ Systematic assertions the manifest must pass (hard-fail on any residue):
 
 - no `<>:"/\|?*`, control characters, trailing dot/space, reserved device names
   (CON, PRN, AUX, NUL, COM1–9, LPT1–9) in any outputName, standalone name or mkvTitle;
+- one chapter name per chapter, and every name legal on NTFS, checked before the first long
+  decode;
 - name == mkvTitle + `.mkv` for every newly cut file (a later key/nickname rename may diverge, see above); names unique;
 - every full path ≤ 240 chars, everywhere (owner reaffirmed 2026-12-05; no raised budget). When a name overflows, drop opus/catalogue detail first
   (D3 shortening), record `nameShortened`, never truncate mid-word.

@@ -92,6 +92,7 @@ def render(reg):
         "when the host config reads the key as `${<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation",
         "reaches such an MCP route only after Claude Code restarts, because the server reads the variable at launch: until then the",
         "rotated-out key keeps failing on that route and the ask falls back.",
+        "Zenrows caps concurrent requests: serialize its calls. Parallel calls answer `AUTH006` 429 `Too many concurrent requests`, a cap, not a key fault, so no rotation.",
         "",
         "| Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |",
         "|---|---|---|---|---|---|---|",
