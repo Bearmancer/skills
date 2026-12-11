@@ -107,6 +107,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Guard-compatible cheat-sheet (use these first): search `rg` not `grep`/`egrep`; list `fd -u <pattern> <path>` not `Get-ChildItem`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
 - Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
 - `read` refuses binary/NUL files: fall back to a bounded PowerShell line-range dump; verify the end line.
+- Python printing a non-ASCII character (an arrow, a dash) to a piped stdout fails with `UnicodeEncodeError: 'charmap' codec can't encode character`, because a pipe on Windows uses cp1252. Set `PYTHONUTF8=1` for the run, or pass `-X utf8` to the interpreter.
 
 ## Bun eval kernel (Bun.$)
 
