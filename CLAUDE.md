@@ -32,11 +32,12 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 
 Other folders:
 
-| Path                 | Contents                                     |
-| -------------------- | -------------------------------------------- |
-| `spec/`              | The `research-rigorously` link-failures spec |
-| `.githooks/`         | `pre-commit` hook (see Conventions)          |
-| `.github/workflows/` | `research-rigorously-selfcheck.yml` CI       |
+| Path                 | Contents                                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `spec/`              | The `research-rigorously` link-failures spec                                                                                                                        |
+| `docs/findings/`     | Lessons archived from the Fibery tracker, one file per topic: shell and guards, agent workflow, research and fetch, arr and media, audio and video, pages and forms |
+| `.githooks/`         | `pre-commit` hook (see Conventions)                                                                                                                                 |
+| `.github/workflows/` | `research-rigorously-selfcheck.yml` CI                                                                                                                              |
 
 ## Conventions
 

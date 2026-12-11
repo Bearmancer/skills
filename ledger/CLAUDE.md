@@ -14,9 +14,9 @@ Holds the ledger skill: an append-only event log (`LEDGER.md`) that stops blind 
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `references/` | `record.md` (section layout and entry formats) and `gates.md` (the six gates, new-evidence test, re-entry protocol) (see `references/CLAUDE.md`) |
+| Directory     | Purpose                                                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `references/` | `record.md` (section layout and entry formats), `gates.md` (the six gates, new-evidence test, re-entry protocol) and `lock-churn-spec.md` (spec for fewer lock create/remove calls and own-lock release; no implementation yet) (see `references/CLAUDE.md`) |
 
 ## For AI Agents
 

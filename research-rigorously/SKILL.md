@@ -70,6 +70,9 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 5. Fetch failure triage: DoH check (dns.google/resolve) first; 403/Cloudflare = block, use the reader route, then Apify verify — a 403 is not a dead domain.
 6. A login-gated or unsupported source (Reddit, an authenticated Drive page) fails on every route and redirects to a login: take a public source instead, and check the extracted text names the target, since an archive can return generic site text.
 7. A PDF over a fetch tool's download limit comes back omitted: prefer a smaller source, or save the binary (`save_binary=true`).
+8. Zenrows limits: a forced `js_render` or `premium_proxy` answers `REQS004` on any domain when the plan lacks it; a download over about 5 MB answers 413; `batch_content` stops near 100k characters with no offset, so read the result URLs instead. Why: plan limits, not dead sites, caused these failures.
+9. Archive captures: a Wayback HTML wrapper is not the PDF, so check a saved PDF starts with `%PDF` before counting it. A capture list cut at the 700-row limit is not "no captures": page on.
+10. "Nothing obtainable" needs every route tried, document hosts (Issuu, Yumpu) through Exa included. Why: a BPO verdict of nothing obtainable was wrong; Exa found the pages.
 
 ## URL audit: single home for all skills
 

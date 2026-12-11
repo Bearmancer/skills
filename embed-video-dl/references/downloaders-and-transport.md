@@ -1,9 +1,10 @@
 # Non-yt-dlp routes: tooling decision tables
 
 Source: 2026-12-07 exhaustive research (two primary-source lanes, empirical tests).
-Full lane files with per-claim citations and test logs live in
-`~/Dev/embed-video-dl-lab/docs/`: `hls-alternatives-cli.md` (downloaders),
-`hls-alternatives-runtime.md` (browser/transport), `alternatives-verdict.md` (reconciled).
+Full lane files with per-claim citations and test logs sit beside this file:
+`hls-alternatives-cli.md` (downloaders), `hls-alternatives-runtime.md`
+(browser/transport), `alternatives-verdict.md` (reconciled), `decrypt-mechanisms.md`
+(decrypt ground truth). Reading rules: `findings-guide.md`; terms: `glossary.md`.
 
 ## Decision table — manifest in hand
 

@@ -70,6 +70,7 @@ Judgement rules the verifier cannot check:
 - Read existing config before writing it; never hardcode a source the machine already declares.
 - Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable. The analyzer and the hook reject it.
 - Mark a reboot only when a disable/install reports it. Scheduled tasks: read `references/windows-task-scheduler.md` first.
+- Never add a port exclusion (`netsh int ipv4 add excludedportrange`) on a port a process already holds. Why: it exits 1 with "being used by another process" (Bazarr held the port). Probe the port first.
 - Never verify secret handling with a real secret; use a synthetic value of the same shape.
 
 ## Run and diagnose

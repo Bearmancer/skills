@@ -197,6 +197,8 @@ Re-run the first-keyframe probe on the trimmed file before writing the manifest.
 
 A cut can keep a trailing boundary chapter beyond the declared chapters: validate the output's
 chapter list against the manifest's declared chapters and the covers/empty declarations, and re-test.
+Every `empty` declaration must measure under 0.5 s and sit disjoint from the covered chapters.
+Why: an `empty: [12]` marker overlapped covered chapters 1-12, and chapter 12 was a real work.
 
 Chapter marks: a `--split` remux shifts chapter times (one run placed a mark about 1 s early).
 Write owner-supplied chapter times last with `mkvpropedit --chapters <xml>`, then read them back
