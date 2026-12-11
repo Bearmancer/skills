@@ -35,6 +35,11 @@ Birthdate 1980-06-07 (Boobpedia, JavCup, JAVSimilar) vs 1980-07-07 (Scenedex). H
 - Parsing a rendered list page: split entries on id-line anchors first (for AVBASE, a line matching `/^[a-z]+:[A-Z]{2,6}-\d{2,5}$/m`), then extract fields inside each chunk. Bounded lazy regexes run over concatenated entries silently mispair fields — measured: a 10-page pull produced 247 rows / 175 unique ids with maker–title pairs crossed between entries; the same parse on single-page chunks is clean.
 - Per-site walls on this date (IAFD, StashDB, JAVDB, JAVBus, TMDB, and the minnano-av actress page) are recorded in `sources.md`'s blocked-or-partial table.
 
+## Session gotchas (2026-12-12)
+
+- Exa search-content serves cached pages: a minnano-av snippet fetched 2026-12-12 still carried mid-2025 counts. Treat search-snippet counts as stale; re-fetch the live page before quoting a number.
+- AI-slop YouTube clips titled as performer interviews carry music transcripts and invented copy — two hits on 2026-12-12. Check the transcript is the performer speaking before citing a statement.
+
 ## Worked example (2026-12-09)
 
 - **Intent**: full titled filmography for one performer, plus a clause taxonomy so scene types (blindfolded, oiled, bikini-from-behind, unwitting) are retrievable — "massage" alone was the insufficient seed.
