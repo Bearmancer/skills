@@ -10,7 +10,7 @@ Trigger and task evaluations for the `catalog-search` skill.
 
 | File                   | Description                                                          |
 | ---------------------- | -------------------------------------------------------------------- |
-| `evals.json`           | Three task prompts, each with an expected output and assertions      |
+| `evals.json`           | Four task prompts, each with an expected output and assertions       |
 | `trigger-queries.json` | Queries with `should_trigger` set, for checking when the skill loads |
 
 ## For AI Agents

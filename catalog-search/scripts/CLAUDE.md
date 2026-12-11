@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Two Bun scripts that fetch performer pages from FreeOnes and Babepedia and cross-check their cup-size and real-or-fake values.
+Two Bun scripts. One fetches performer pages from FreeOnes and Babepedia; the other cross-checks their cup-size and real-or-fake values.
 
 ## Key Files
 

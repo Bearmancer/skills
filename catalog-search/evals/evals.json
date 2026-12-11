@@ -39,6 +39,19 @@
 				"W-004 (compilation) is excluded and never eliminated",
 				"Every row has a reason naming the evidence"
 			]
+		},
+		{
+			"id": 4,
+			"name": "tag-intersection",
+			"prompt": "Find JAV works that are lesbian, mature and glasses-wearing by intersecting site tags, not title text. Then split the hits by studio. Do not run searches. Write plan.md into {OUT}: which site and URL forms, what to do for a facet that has no tag, and how each split carries its source.",
+			"expected_output": "plan.md that starts from a genre-tagged site and its tag ids, builds a tag intersection URL, routes a tag-less facet to title or blurb vocabulary as an inference, applies negatives, and gives per-source splits.",
+			"assertions": [
+				"The primary retrieval is a tag intersection on a genre-tagged site (JAVBus genre ids or AVBASE tag ids), not a works?q= title search",
+				"The plan uses the site's tag combination URL form (for example /genre/<id>-<id>) or states how the site combines tags",
+				"A facet with no tag in the taxonomy is routed to title or blurb vocabulary, and the switch is labeled inference",
+				"Each split by studio or genre tag names its source and date and is not merged across sites",
+				"Negatives (compilations, VR) are applied before results are reported"
+			]
 		}
 	]
 }
