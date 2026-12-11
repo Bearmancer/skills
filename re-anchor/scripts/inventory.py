@@ -236,8 +236,8 @@ def gate(inv: dict) -> int:
         if r.get("error"):
             fails.append(f"{name}: {r['error']}")
             continue
-        if r["default"] != "main":
-            fails.append(f"{name}: default branch is {r['default']}, not main")
+        if r["default"] != "master":
+            fails.append(f"{name}: default branch is {r['default']}, not master")
         if r["ahead"] == "?":
             fails.append(f"{name}: no origin/{r['default']} to compare against")
         if r["head"] != r["default"]:

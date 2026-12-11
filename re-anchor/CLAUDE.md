@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Admin cleanup skill that works across every repository under `$DEV`. It consolidates scattered handoff documents into one per repository, checked against git, reconciles tracker documents with repository documents, migrates repositories to the drydock harness, prunes every branch and worktree so only `main` remains, then plans the remaining work for autopilot.
+Admin cleanup skill that works across every repository under `$DEV`. It consolidates scattered handoff documents into one per repository, checked against git, reconciles tracker documents with repository documents, migrates repositories to the drydock harness, prunes every branch and worktree so only `master` remains, then plans the remaining work for autopilot.
 
 ## Key Files
 

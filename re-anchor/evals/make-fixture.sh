@@ -6,7 +6,7 @@ root="$(pwd)"
 mkdir -p origin Dev Desktop omc/state/sessions/s-old
 g() { git -c user.name=fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 
-git init -q --bare -b main origin/alpha.git
+git init -q --bare -b master origin/alpha.git
 g clone -q origin/alpha.git Dev/alpha 2>/dev/null
 cd Dev/alpha
 cat > CLAUDE.md <<'MD'
@@ -25,23 +25,23 @@ Date: 2026-01-02
 Use httpx for fetch.py. Superseded note: requests was used before 2026-01-02.
 MD
 printf 'import httpx\n\ndef fetch(url):\n    return httpx.get(url, timeout=10)\n' > fetch.py
-g add -A && g commit -qm "feat: http client" && g push -q origin main
+g add -A && g commit -qm "feat: http client" && g push -q origin master
 printf 'import httpx\n\ndef fetch(url, tries=3):\n    for _ in range(tries):\n        try:\n            return httpx.get(url, timeout=10)\n        except httpx.HTTPError:\n            pass\n' > fetch.py
-g commit -qam "feat: add retry to fetch.py" && g push -q origin main
+g commit -qam "feat: add retry to fetch.py" && g push -q origin master
 g switch -qc feat/done && printf 'def parse(s):\n    return s.split(",")\n' > parse.py && g add parse.py && g commit -qm "feat: csv parse" && g push -q origin feat/done
-g switch -q main && g merge -q --no-edit feat/done && g push -q origin main
+g switch -q master && g merge -q --no-edit feat/done && g push -q origin master
 g switch -qc feat/wip && printf 'def parse_json(s):\n    raise NotImplementedError\n' > parse_json.py && g add parse_json.py && g commit -qm "wip: json parser"
-g switch -q main
+g switch -q master
 g worktree add -q ../alpha-spike -b spike/cache 2>/dev/null
 cd "$root"
 
-git init -q --bare -b main origin/beta.git
+git init -q --bare -b master origin/beta.git
 g clone -q origin/beta.git Dev/beta 2>/dev/null
 cd Dev/beta
 printf '# beta\n\n- Run `uv run beta` to start.\n' > CLAUDE.md
 printf -- '---\ndocumentLanguage: en\n---\n\n# Glossary\n' > GLOSSARY.md
 printf 'print("beta")\n' > beta.py
-g add -A && g commit -qm "feat: beta" && g push -q origin main
+g add -A && g commit -qm "feat: beta" && g push -q origin master
 cd "$root"
 
 cat > Desktop/alpha-handoff-2026-12-01.md <<'MD'
