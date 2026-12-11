@@ -8,9 +8,9 @@ GitHub Actions workflows for this repository. One workflow runs the `research-ri
 
 ## Key Files
 
-| File                                | Description                                                                                                                                                    |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `research-rigorously-selfcheck.yml` | Runs the full `research-rigorously` selfcheck on pull requests, and on pushes to `main`, when files under `research-rigorously/**` or the workflow file change |
+| File                                | Description                                                                                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `research-rigorously-selfcheck.yml` | Runs the full `research-rigorously` selfcheck on pull requests, and on pushes to `master`, when files under `research-rigorously/**` or the workflow file change |
 
 ## For AI Agents
 
