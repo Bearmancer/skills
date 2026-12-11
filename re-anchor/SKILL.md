@@ -1,11 +1,11 @@
 ---
 name: re-anchor
-description: "Re-anchors a folder of git repos to one truth: consolidates scattered handoff docs into one per repo checked against git, cancels stale OMC runs, reconciles tracker docs (Fibery, Linear, Notion or similar) with repo docs, migrates every repo to the drydock harness with CLAUDE.md-only docs, prunes every branch and worktree so only main exists and equals origin/main, then plans the remaining work and hands it to autopilot. Haiku and Sonnet only. Use whenever the user says re-anchor, consolidate or prune handoffs, clean up doc drift or sprawl, prune branches or worktrees across repos, sync the tracker with the repos, migrate repos to drydock, or wants to know which of several handoff docs is still true."
+description: "Re-anchors a folder of git repos to one truth: consolidates scattered handoff docs into one per repo checked against git, cancels stale OMC runs, reconciles tracker docs (Fibery, Linear, Notion or similar) with repo docs, migrates every repo to the drydock harness with CLAUDE.md-only docs, prunes every branch and worktree so only master exists and equals origin/master, then plans the remaining work and hands it to autopilot. Haiku and Sonnet only. Use whenever the user says re-anchor, consolidate or prune handoffs, clean up doc drift or sprawl, prune branches or worktrees across repos, sync the tracker with the repos, migrate repos to drydock, or wants to know which of several handoff docs is still true."
 ---
 
 # Re-anchor
 
-Admin cleanup across every repo under `$DEV`. It ends with one handoff per repo, docs that match the code, a tracker that matches the docs, `main` as the only branch, and a plan running under autopilot.
+Admin cleanup across every repo under `$DEV`. It ends with one handoff per repo, docs that match the code, a tracker that matches the docs, `master` as the only branch, and a plan running under autopilot.
 
 ## Scope ceiling
 
@@ -99,15 +99,15 @@ A done check that fails twice stops that phase. Report what failed, why, and the
    2. Propose one action for each, and include the final push in the same question:
       - delete, if it is merged;
       - merge then delete, if it is unmerged and its work is finished: no live handoff claim says it still needs work;
-      - keep, if a live claim or open PR needs it. Unfinished work stays on its branch even though the gate then fails. Why: merging a stub to reach one branch ships broken code to `main`; a kept branch is reported, not hidden.
-        Propose renaming the default branch to `main` where it is not, and creating an origin where a repo has none. Ask the user once.
+      - keep, if a live claim or open PR needs it. Unfinished work stays on its branch even though the gate then fails. Why: merging a stub to reach one branch ships broken code to `master`; a kept branch is reported, not hidden.
+        Propose renaming the default branch to `master` where it is not, and creating an origin where a repo has none. Ask the user once.
    3. Apply the approved actions.
       - Delete: `git worktree remove <path>`, then `git branch -d <branch>`, then `git push origin --delete <branch>`.
-      - Merge then delete: `git switch main && git merge --ff-only <branch>`. If that is not a fast-forward, report the branch and ask the user.
-      - Rename: `git branch -m <old> main && git push -u origin main`, then `gh repo edit --default-branch main`, then `git push origin --delete <old>`.
+      - Merge then delete: `git switch master && git merge --ff-only <branch>`. If that is not a fast-forward, report the branch and ask the user.
+      - Rename: `git branch -m <old> master && git push -u origin master`, then `gh repo edit --default-branch master`, then `git push origin --delete <old>`.
       - Finally: `git pull --rebase`, then `git push`.
    - Use `-D` or a force push only when the user names the branch. Why: unmerged work is gone once deleted.
-   - Done when: every branch the user chose to delete is gone, and `main` is 0 ahead and 0 behind origin.
+   - Done when: every branch the user chose to delete is gone, and `master` is 0 ahead and 0 behind origin.
 7. **Gate.** Rerun the phase 1 command with `--gate` added, then for each repo rerun the phase 4 pool with `uv run $SKILL/scripts/doc_corpus.py --repo <repo> --tracker-inventory $W/audit/<repo>/tracker-inventory.txt --out $W/audit/<repo>/corpus.json --gate`. Done when: both exit 0. The pool gate fails on any near-duplicate pair, any tracker doc that mirrors a repo file, and any dated name or history wording. Why: rerun at any time, it is the check that stops docs multiplying again. On exit 1, each `GATE FAIL` line names the phase to rerun. A failure the user chose to keep goes into the report as kept, with the user's reason.
 8. **Plan.** Collect the live claims from the consolidated handoffs and the kept tracker issues into one to-do list per repo. Invoke `oh-my-claudecode:plan` with the planner on sonnet. Use `oh-my-claudecode:ralplan` instead when the plan spans three or more repos or has more than 15 items. Done when: the plan file exists under `.omc/plans/` and the user has approved it. If the user rejects it, revise once with their notes, then ask again.
 9. **Autopilot.** Invoke `oh-my-claudecode:autopilot` on the approved plan, with agents set by § Model rules. Done when: its state file exists with `active: true`. If it does not start, report its error and leave the plan path for the user.
