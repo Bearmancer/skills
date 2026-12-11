@@ -1,7 +1,6 @@
 # ps-wizard
 
 **Parent context:** `../CLAUDE.md`
-**Generated:** 2026-12-11 · **Updated:** 2026-12-11
 
 ## Purpose
 

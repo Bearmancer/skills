@@ -1,7 +1,6 @@
 # research-rigorously
 
 **Parent context:** `../CLAUDE.md`
-**Generated:** 2026-12-11 · **Updated:** 2026-12-11
 
 Claim-ledger research skill: fetch, verify, then publish pages to `bearmancer.github.io`. Agents load `SKILL.md` (rules and run commands); decisions are in `references/design.md`.
 

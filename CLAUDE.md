@@ -1,6 +1,6 @@
 # Skills
 
-Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its entry point (its frontmatter `name` and `description` decide when it loads). The rest of the folder holds the scripts, references and assets that skill uses. An `AGENTS.md` in a folder describes that folder for an agent editing it.
+Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its entry point (its frontmatter `name` and `description` decide when it loads). The rest of the folder holds the scripts, references and assets that skill uses. A `CLAUDE.md` in a folder describes that folder for an agent editing it.
 
 ## Skills
 
@@ -48,7 +48,7 @@ Other folders:
 
 ## For AI Agents
 
-- Open a skill's `SKILL.md` before its folder's other files; the `AGENTS.md` in each folder only describes that folder's contents.
+- Open a skill's `SKILL.md` before its folder's other files; the `CLAUDE.md` in each folder only describes that folder's contents.
 - Do not hand-edit generated files. `research-rigorously/references/routing.md` is written by `rr.py gen-routing` from the registry.
 - After any `npx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `npx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
 - Keep a skill's files inside its own folder. A skill reaches another skill by name, not by a relative path.
