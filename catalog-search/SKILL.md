@@ -32,7 +32,7 @@ Eliminating a work by who is in it is fail-open. Read `references/performer-filt
 ## Performer facts and splits
 
 - **Performer facts.** For one performer's identity, debut, body facts and filmography, follow the stack rows in `references/playbook.md`. Write the result as an actress card: names and alias union, birthdate candidates, debut work and maker, body facts, credited-work count per source, maker share, genre split, yearly activity and conflicts. Every value carries its source and date. Counts from different sites are never merged. Conflicts are recorded, not averaged.
-- **Splits.** Splits by studio, genre tag, scene type or year come from different sources with different coverage: a scene-level database for makers and scenes, a credit-based filmography site for genre counts and years, a talent page for the credited total. Report each split with its source and date beside it. Never add or average across sites.
+- **Splits.** Splits by studio, genre tag, scene type or year come from different sources with different coverage. A scene-level database gives makers and scenes. A credit-based filmography site gives genre counts and years. A talent page gives the credited total. Report each split with its source and date beside it. Never add or average across sites.
 
 ## Reporting
 
