@@ -29,6 +29,7 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 | `shell-gotchas/`              | Shell commands that fail, hang or quote wrong on Windows                                                                                                                                                             |
 | `skill-creator/`              | Creating and evaluating skills                                                                                                                                                                                       |
 | `subtitle-triage/`            | Subtitle provenance and sync in Sonarr, Radarr and Bazarr                                                                                                                                                            |
+| `web-mcp-routing/`            | Choosing among the web-data MCP servers (Firecrawl, TinyFish, Tavily, Exa, ZenRows, Bright Data, Apify, ScrapeGraph): tool per job, escalation ladder, failure ledger, anti-patterns; domain skills own site facts   |
 
 Other folders:
 

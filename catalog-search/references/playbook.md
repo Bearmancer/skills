@@ -33,7 +33,6 @@ Birthdate 1980-06-07 (Boobpedia, JavCup, JAVSimilar) against 1980-07-07 (Scenede
 
 ## Session gotchas (2026-12-09)
 
-- Tavily multi-URL extract returns ONE concatenated string, not per-URL results. Use one URL per call.
 - Parsing a rendered list page: split entries on id-line anchors first (for AVBASE, a line matching `/^[a-z]+:[A-Z]{2,6}-\d{2,5}$/m`), then extract fields inside each chunk. Bounded lazy regexes run over concatenated entries silently mispair fields. Measured: a 10-page pull produced 247 rows and 175 unique ids with maker and title pairs crossed between entries; the same parse on single-page chunks is clean.
 - Per-site walls on this date (IAFD, StashDB, JAVDB, JAVBus, TMDB, and the minnano-av actress page) are recorded in `sources.md`'s blocked-or-partial table. JAVBus and IAFD were unblocked later; see `sources.md`.
 

@@ -21,7 +21,7 @@ Style is a region in facet space, not a tag. Search the traces a style leaves. W
 
 ## Fetching
 
-- One-off pages (about 20 or fewer, and never a performer roster): fetch MCPs. In this host the owner's 2026-12-09 instruction for this skill sets **tavily, then exa, then firecrawl, then apify** (tinyfish connected separately, used for search plus one IAFD extract; other hosts record their own orders, e.g. music-lookup-artists). One URL per call. They spend credits, so `references/sources.md` records which route worked on which site.
+- One-off pages (about 20 or fewer, and never a performer roster): fetch MCPs, chosen and driven per the `web-mcp-routing` skill. This skill's owner order (2026-12-09) overrides the `web-mcp-routing` ladder: **tavily, then exa, then firecrawl, then apify** (tinyfish connected separately, used for search plus one IAFD extract). `references/sources.md` records which route worked on which site.
 - Performer rosters (FreeOnes and Babepedia bios): `scripts/fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>`. Concurrency 1 at 1.5 s by default (env-overridable), with a shared 429 backoff and a resumable merge. A new site is one new `SITES` entry in the script plus a `cups.mjs` change before its data reaches the report.
 - One writer per output file. Before you consume a result file, check its row count, schema keys and modified time. `cups.mjs` enforces the keys and prints both, and the mtime-versus-fetch check is part of `references/performer-filter.md`'s pipeline.
 

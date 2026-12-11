@@ -47,6 +47,7 @@ references/design.md   skill-local decision record
 ## Conventions
 
 - `ADR 00NN` inside this folder means `references/design.md`, never `docs/adr/`.
+- The registry owns this pipeline's route order, key pools and failure classes only. What an MCP server's tools bill, cap and return is in the `web-mcp-routing` skill; do not copy per-server limits into `SKILL.md` or `references/`.
 - A new Python dependency is installed with `uv pip install <pkg>` and named in `SKILL.md`; no PEP 723 header anywhere (ADR 0040). Modules under `scripts/` import as the `scripts` package (`from scripts import registry`).
 - Run state lives under the state root (ADR 0038), never here or in the site clone; `scratch/` is ignored in this folder (`workspace.Layout` owns every path).
 - A phase that needs AI writes asks to `ASKS.md` and exits; the agent answers and resumes (ADR 0033).

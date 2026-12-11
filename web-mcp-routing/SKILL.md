@@ -1,0 +1,77 @@
+---
+name: web-mcp-routing
+description: "Pick the right web-data MCP tool for a job (search, read a page, crawl a site, click or log in, extract fields, build a table, cited research, monitor, code, law, papers, people, jobs) across Firecrawl, TinyFish, Tavily, Exa, ZenRows, Bright Data, Apify and ScrapeGraph; escalation order, failure ledger, anti-patterns. Use before any web search, fetch, scrape or crawl MCP call, when choosing between these servers, or when a route fails, walls, returns a shell or burns credits."
+---
+
+# web-mcp-routing
+
+Choose by the job, start at the cheapest tool that can do it, escalate only on a named failure, stop when the answer is in hand. Eight servers cover the same few jobs with different prices, walls and return shapes; the wrong pick costs credits or returns a shell.
+
+## Precedence
+
+1. The user's instruction.
+2. A domain skill's or pipeline's own route order (`music-lookup-artists`, `catalog-search`, and the `research-rigorously` registry inside a run): it holds the sites and the measured walls. Follow it, and use this skill for tool mechanics. When that order is used up, continue on this ladder with the routes not yet tried.
+3. This skill's defaults.
+
+Per-site facts and measured dead routes never go here. They go in the domain skill that owns the site.
+
+## Procedure
+
+1. **Classify the job.** Match it to a row in `references/routing.md` (goal, first tool, then, avoid, why). A job with no URL is a search; a known URL is a fetch; a click, form or login is an operation; many entities, many pages or a cited report each have their own row.
+2. **Confirm the server is connected.** Canonical id is `server/tool`. In Claude Code the tool is `mcp__<server>__<tool>`, and its schema loads only after `ToolSearch` selects it; in Code Mode it is `tools.<server>.<tool>`. Tool names drift between server versions (ScrapeGraph differs most, see `references/scrapegraph.md`): match by job, not by name. A server that is not connected is skipped, not retried.
+3. **Read the server card before the first call on that server** (`references/<server>.md`): what it bills, what it caps, where it bites.
+4. **Start at the cheapest credible tool** (ladder below). One URL per call unless the card says batches return per-URL results.
+5. **Escalate only on a named failure** (shell, wall, empty body, timeout, wrong shape). Write the failure to the ledger, then move one rung up or sideways to a different route family. Never repeat a failed route on the same page. Classify the failure and check the domain is alive first: `references/failures.md`.
+6. **Stop** at the first source that answers, with the value, its URL and the supporting line. A search snippet is a lead, not evidence: read the page before quoting a number from it.
+
+## Ladder (default, cheapest first)
+
+| Rung | Job                     | Tools                                                                                                                                                                                                                                                           |
+| ---- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Plain read              | `fetch/fetch`; `tinyfish/fetch_content` (free, renders JS)                                                                                                                                                                                                      |
+| 1    | Find pages              | `tinyfish/search` (free); then `tavily/search`, `exa/web_search_exa`, `firecrawl/search`, `brightdata/search_engine`, `apify/apify--web-search`                                                                                                                 |
+| 2    | Read known URL          | `tavily/extract`, `exa/web_fetch_exa`, `brightdata/web_fetch`, `apify/apify--web-fetch`                                                                                                                                                                         |
+| 3    | Render or beat a wall   | `zenrows/scrape`, `firecrawl/scrape` (`maxAge` 0, proxy auto), `scrapegraph` read or extract (metered). Pick by wall type; Firecrawl is the dearest here and the two owner orders in this repo put it last (`references/zenrows.md`, `references/firecrawl.md`) |
+| 4    | Operate a page          | `firecrawl/interact`, `tinyfish/run_web_automation`, `zenrows/browser_*`, `brightdata/scraping_browser_*`                                                                                                                                                       |
+| 5    | The user's real browser | `browse/execute`: for a page that needs the user's own sign-in or session, or as the final escalation on a wall every other rung failed                                                                                                                         |
+
+Specialists sit beside the ladder, not on it: Firecrawl code, law, paper, people, job and provider indexes; Bright Data site scrapers, marketplace datasets and LinkedIn search; Apify Actors; TinyFish datasets, deep research and monitors; Exa and Firecrawl research agents. Use them when the job names their corpus.
+
+## Worked chains
+
+- **Unknown URL, one answer.** Search (rung 1), read the best hit (rung 0 or 2), stop. Do not crawl.
+- **Page returns a shell, a challenge or nav text.** Fetch fails, so render it (rung 3). Still walled, or the data hides behind a click: operate it (rung 4). Each failure goes in the ledger; the next route is a different family.
+- **Many pages from one site.** Map the URLs first (`firecrawl/map` or `tavily/map`), choose the section, then crawl with path filters, depth and a page limit set before the call. Thousands of known URLs are a ZenRows batch, not a crawl.
+- **Table of many entities.** `tinyfish/plan_dataset` then `create_dataset`, polled with `get_dataset`; grow it with `populate_dataset`, never a second dataset. A known provider's typed records come from `firecrawl/alexandria_library_*` or a Bright Data marketplace dataset instead.
+- **Cited report across sources.** One `run_deep_research_async`, `exa/agent_run` or `firecrawl/agent` call with every sub-question in it. Keep the id, poll it, never start a duplicate. A single fact or a known URL is not research.
+
+## Anti-patterns
+
+- Crawling when one page answers; mapping when you need content; crawling when you need only the URL list.
+- `scrapeOptions` on a Firecrawl search to "be thorough": it scrapes and bills every result.
+- Treating a search result as a page. Search returns snippets; fetch reads.
+- Forcing `js_render` or `premium_proxy` on ZenRows by habit: automatic mode charges only what worked.
+- Retrying an automation, research or crawl after a timeout. The first may still run: poll its id.
+- Starting a second dataset, agent run or monitor to extend the first.
+- Asking a people search for a named person (use enrich), or presenting an employer-mismatch email as verified.
+- Calling a job `open` from a job-site row; only a board-confirmed posting is open.
+- Using a headless fetch for a page that needs a click, or a browser for a page a fetch returns.
+- Declaring a site unreachable while a connected route family is untried, or blaming a fetcher before a DNS check.
+- Counting a 200 as success: a stub of about 1,000 characters, a parked-domain placeholder, navigation-only text or a login redirect is a failure.
+- Reading a 403 from a plain client as a dead URL: it is a block. A 402 or plan code is the account, not the page.
+- Rotating keys or switching accounts on an unknown error: only explicit auth or quota evidence counts.
+- Guessing paths on a site: identical short 404 bodies mean the paths are wrong. Find the real path from the site's links.
+- Putting credentials, passwords or personal data in a prompt, a briefing or a problem report.
+
+## Delegating to a search agent
+
+Every delegation carries the goal, the failed routes so far, the next routes to try and a stop condition: `references/briefing.md`.
+
+## Files
+
+- `references/routing.md`: goal table, with the first tool, the follow-on, the wrong turn and why.
+- `references/briefing.md`: failure ledger and delegation briefing.
+- `references/failures.md`: triage order, failure classes, vendor error signatures, false successes, route facts.
+- `references/<server>.md`: one card per server (use it for, start with, skip when, limits, cost, gotchas): `firecrawl`, `tinyfish`, `tavily`, `exa`, `zenrows`, `brightdata`, `apify`, `scrapegraph`.
+
+Distilled on 2026-12-12 from the `~/.agents/references/mcp/` reference set (server pages dated 2026-12-11), tool names checked against this host's live tool lists (limits and prices are the 2026-12-11 figures). Limits and prices drift: re-read a tool's live description before relying on a figure. Regenerate from that set rather than patching a card by hand.
