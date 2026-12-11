@@ -69,7 +69,8 @@ On resume, after compaction, or on a new turn picking up this work:
 
 1. Read the ledger first, before any action.
 2. Reconstruct state from it: Established facts (do not re-derive), Attempts (do not blindly retry quarantined ones), Decisions (do not re-litigate settled ones), Spec change log (do not silently re-flip-flop), Resume point (where to resume).
-3. Continue from the section's `next:`. Do not restart the work or re-derive what the ledger already holds.
+3. After an interrupt or restart, check live processes, partial outputs and remote objects before resuming, and write what you find into the ledger. Why: the ledger can be older than the disk; an interrupted run had left a script and its `ffmpeg` child running, and a relaunch would have doubled them.
+4. Continue from the section's `next:`. Do not restart the work or re-derive what the ledger already holds.
 
 This is what makes the ledger durable working memory for the same agent across turns.
 
