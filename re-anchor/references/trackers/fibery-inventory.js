@@ -1,4 +1,4 @@
-const INITIATIVE = "";
+const PROJECT = "";
 const PERMS = 32;
 const DATED =
 	/\b20\d\d[-/.]\d\d?([-/.]\d\d?)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? 20\d\d\b/i;
@@ -54,7 +54,7 @@ const dbs = [
 ];
 log("databases " + JSON.stringify(dbs));
 
-const want = INITIATIVE.toLowerCase();
+const want = PROJECT.toLowerCase();
 let n = 0, chars = 0;
 for (const db of dbs) {
 	const sp = db.split("/")[0];
@@ -68,18 +68,16 @@ for (const db of dbs) {
 				Scope: [sp + "/Scope", "enum/name"],
 				Src: [sp + "/Source Path"],
 				Sec: [sp + "/Description", "Collaboration~Documents/secret"],
-				Inits: { "q/from": sp + "/Initiatives", "q/select": { N: "Dev/Name" }, "q/limit": "q/no-limit" },
 				Projs: { "q/from": sp + "/Projects", "q/select": { N: "Dev/Name" }, "q/limit": "q/no-limit" },
 			},
 			"q/limit": 1000,
 		},
 	});
 	for (const d of r.result) {
-		const inits = (d.Inits || []).map((x) => x.N);
 		const projs = (d.Projs || []).map((x) => x.N);
 		const src = d.Src || null;
 		if (want) {
-			const linked = [...inits, ...projs].some((x) => x.toLowerCase() === want);
+			const linked = projs.some((x) => x.toLowerCase() === want);
 			const mirrors = (src || "").toLowerCase().replace(/\\/g, "/").split("/").includes(want);
 			if (!linked && !mirrors && d.Scope !== "Shared") continue;
 		}
@@ -96,7 +94,6 @@ for (const db of dbs) {
 				type: d.Type || null,
 				scope: d.Scope || null,
 				src,
-				inits,
 				projs,
 				chars: text.length,
 				tail: text.trim().slice(-60),
@@ -107,4 +104,4 @@ for (const db of dbs) {
 		);
 	}
 }
-log("SUMMARY " + JSON.stringify({ initiative: INITIATIVE || "all", docs: n, chars }));
+log("SUMMARY " + JSON.stringify({ project: PROJECT || "all", docs: n, chars }));
