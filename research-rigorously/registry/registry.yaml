@@ -179,7 +179,7 @@ servers:
 
     scrapegraph:
         pool: scrapegraph
-        auth: "MCP tools read SGAI_API_KEY from the host config"
+        auth: "MCP launched through rr keys --run reads SGAI_API_KEY at each start"
         wired: true
         keyed: true
         key: {
@@ -196,20 +196,20 @@ servers:
                 paradigm: keyword,
                 ladder: discovery,
                 cost: med,
-                routes: { mcp: [search] },
+                routes: { mcp: [searchscraper] },
             }
             scrape: {
                 paradigm: structured-extraction,
                 ladder: fetch,
                 cost: med,
-                routes: { mcp: [scrape, extract] },
+                routes: { mcp: [smartscraper, markdownify] },
             }
             crawl: {
                 paradigm: crawl-map,
                 ladder: discovery,
                 cost: high,
                 routes: {
-                    mcp: [crawl_start, crawl_get, crawl_pages, crawl_stop, crawl_resume, crawl_delete],
+                    mcp: [smartcrawler_initiate, smartcrawler_fetch_results],
                 },
             }
         errors:
