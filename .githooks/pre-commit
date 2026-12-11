@@ -2,6 +2,7 @@
 # Format all files with dprint, then re-stage only the files this commit already staged.
 set -e
 staged=$(git diff --cached --name-only --diff-filter=ACM)
+command -v dprint >/dev/null 2>&1 || { echo "pre-commit: dprint is not on PATH; install it or commit with a clone that has it" >&2; exit 1; }
 dprint fmt
 printf "%s
 " "$staged" | while IFS= read -r f; do
