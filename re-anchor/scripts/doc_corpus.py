@@ -84,14 +84,14 @@ def local_docs(repo: Path) -> list[dict]:
     return docs
 
 
-def tracker_docs(inventory: Path, repo_name: str, initiative: str | None) -> list[dict]:
-    want = (initiative or repo_name).lower()
+def tracker_docs(inventory: Path, repo_name: str, project: str | None) -> list[dict]:
+    want = (project or repo_name).lower()
     docs = []
     for line in inventory.read_text(encoding="utf-8").splitlines():
         if not line.startswith("DOC "):
             continue
         d = json.loads(line[4:])
-        linked = want in [x.lower() for x in d.get("inits", []) + d.get("projs", [])]
+        linked = want in [x.lower() for x in d.get("projs", [])]
         mirrors = repo_name.lower() in (d.get("src") or "").lower().replace("\\", "/").split("/")
         if not (linked or mirrors or d.get("scope") == "Shared"):
             continue
@@ -169,7 +169,7 @@ def main() -> int:
     ap.add_argument("--check-digests", type=Path)
     ap.add_argument("--corpus", type=Path)
     ap.add_argument("--tracker-inventory", type=Path)
-    ap.add_argument("--initiative")
+    ap.add_argument("--project")
     ap.add_argument("--budget", type=int, default=120000)
     ap.add_argument("--threshold", type=float, default=0.3)
     ap.add_argument("--out", type=Path)
@@ -186,7 +186,7 @@ def main() -> int:
         return 2
     docs = local_docs(a.repo)
     if a.tracker_inventory:
-        docs += tracker_docs(a.tracker_inventory, a.repo.name, a.initiative)
+        docs += tracker_docs(a.tracker_inventory, a.repo.name, a.project)
 
     pairs = []
     for i, x in enumerate(docs):
