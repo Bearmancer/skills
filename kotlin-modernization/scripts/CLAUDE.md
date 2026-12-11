@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Regex scanner that flags superseded Kotlin and build-config forms.
+Regex scanner that flags outdated Kotlin and build-config forms.
 
 ## Key Files
 

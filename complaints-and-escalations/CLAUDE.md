@@ -25,7 +25,7 @@ Skill for drafting complaint letters and escalation plans against companies and 
 - The letter checks live in `scripts/build_letter.py` and are restated in `references/letter-template.md` (no brackets, underscores or placeholder words; a full date, an email and a ten-digit mobile number must be present). Change the script, the template and the cases in `tests/run_tests.py` together.
 - Letters are plain paragraphs and numbered or dashed lists: the scan rejects `|`, `[..]`, `{..}`, `<..>` and links.
 - The threat-wording check is skipped only when the second argument is `police`.
-- `tests/run_tests.py` fails any `references/*.md` that contains `, confirm)`, `unconfirmed`, `not read`, `unread`, or the host `indiacode.nic.in`. Reword such notes; cite `indiacode.gov.in`. Reason: unread or superseded sources must not sit in the references.
+- `tests/run_tests.py` fails any `references/*.md` that contains `, confirm)`, `unconfirmed`, `not read`, `unread`, or the host `indiacode.nic.in`. Reword such notes; cite `indiacode.gov.in`. Reason: unread or outdated sources must not sit in the references.
 - `build_letter.py` loads Nirmala fonts from the Windows fonts folder, so the PDF step runs on Windows only.
 - Add a new sector ladder to `references/escalation-maps.md` only after reading it from the regulator's own text, per the file's header.
 

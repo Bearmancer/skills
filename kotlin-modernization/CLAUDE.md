@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Skill that makes Kotlin code and build config use current forms instead of superseded ones. It pairs an old-to-new rule list with reference notes and a regex scanner that flags the old forms.
+Skill that makes Kotlin code and build config use current forms instead of outdated ones. It pairs an old-to-new rule list with reference notes and a regex scanner that flags the old forms.
 
 ## Key Files
 

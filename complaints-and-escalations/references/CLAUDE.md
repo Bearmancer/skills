@@ -19,7 +19,7 @@ Read-on-demand notes for drafting complaints and escalations in India: the law m
 ## For AI Agents
 
 - Cite a section or judgment only after its text is read, and name the source in the note.
-- `tests/run_tests.py` rejects a reference that contains an unread-source marker or a superseded host. The rule is in `../CLAUDE.md`.
+- `tests/run_tests.py` rejects a reference that contains an unread-source marker or an outdated host. The rule is in `../CLAUDE.md`.
 
 ## Manual Notes
 

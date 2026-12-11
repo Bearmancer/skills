@@ -54,7 +54,7 @@ references/design.md   skill-local decision record
 - A filter that drops input reports each rejection and its count. Quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
 - `rr --help` and `rr <command> --help` write nothing. Test: list the state root and site clone before and after; expect no diff.
 - Every flag or command named in `SKILL.md`, a docstring or a hint must exist in `rr <command> --help`. On rename, search docs and hints for the old name in the same change.
-- Publish rebuilds the home index from the full site clone, not the current run's pages. After a publish, every previously listed topic must still be listed.
+- Publish rebuilds the home index from the full site clone, not the current run's pages. After a publish, every already listed topic must still be listed.
 - A renderer check asserts the visible output, not metadata. Why: a metadata-only test passed while the renderer omitted the unchecked section.
 - A phase validates the required fields of an answer before using it. Why: a reply without `evidence` failed a round three times with `KeyError`.
 - An ask's hash never includes a temp-directory path; media asks use stable `run/` storage. Why: the path changed every run and the ask regenerated forever.

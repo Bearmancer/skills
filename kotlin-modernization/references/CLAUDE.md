@@ -11,7 +11,7 @@ Detail notes with code samples for the Kotlin modernization skill, plus the rele
 | File                 | Description                                                                                  |
 | -------------------- | -------------------------------------------------------------------------------------------- |
 | `language.md`        | Language antipatterns, each with its tier (stable, experimental, or flagged)                 |
-| `stdlib.md`          | Removed and deprecated standard-library APIs, and their replacements                         |
+| `stdlib.md`          | Removed and obsolete standard-library APIs, and their replacements                           |
 | `build-tooling.md`   | Antipatterns in Gradle, Maven, KGP, the Compose plugin, and Kotlin Multiplatform build setup |
 | `web-wasm-native.md` | Antipatterns for Kotlin/JS, Wasm, Native, and multiplatform code                             |
 | `version-gates.md`   | Dated release timeline and stability tiers; decide the tier here before you write a pattern  |

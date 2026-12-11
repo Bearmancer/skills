@@ -15,7 +15,7 @@ GitHub Actions workflows for this repository. One workflow runs the `research-ri
 ## For AI Agents
 
 - The path filter is the only trigger. A change outside `research-rigorously/` does not run this check.
-- Keep the path list in step with the skill folder name. A rename of `research-rigorously/` leaves the workflow watching a path that no longer changes.
+- Keep the path list in step with the skill folder name. A rename of `research-rigorously/` leaves the workflow watching a path that stops changing.
 - The root CLAUDE.md states the selfcheck must run in full, not a subset. Do not narrow the job to one test.
 
 ## Dependencies
