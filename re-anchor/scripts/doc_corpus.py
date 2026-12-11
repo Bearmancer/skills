@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".codegraph", ".rigor", "dist", "build", ".omc", ".claude"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".codegraph", ".rigor", "dist", "build", ".omc", ".claude", "evals", "fixtures"}
 DATED = re.compile(r"\b20\d\d[-/.]\d\d?([-/.]\d\d?)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? 20\d\d\b", re.IGNORECASE)
 HISTORY = re.compile(r"\b(deprecated|superseded|addendum|amended|as of|previously|formerly|no longer)\b", re.IGNORECASE)
 M32 = 0xFFFFFFFF
