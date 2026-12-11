@@ -13,6 +13,7 @@ Read-on-demand notes for the `catalog-search` skill: the performer filter rule, 
 | `performer-filter.md` | Fail-open elimination rule for works by performer, with attribute sources and the roster pipeline |
 | `sources.md`          | What each site exposes, its slug forms, and its measured rate limits                              |
 | `playbook.md`         | Source stack by question type, dated session numbers, and session gotchas                         |
+| `quality-ranking.md`  | Quality signals for 1970s titles with measured coverage, the prototype score, held-out check      |
 
 ## For AI Agents
 
