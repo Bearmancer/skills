@@ -12,6 +12,8 @@ from pathlib import Path
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".codegraph", ".rigor", "dist", "build", ".omc", ".claude", "evals", "fixtures"}
 DATED = re.compile(r"\b20\d\d[-/.]\d\d?([-/.]\d\d?)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? 20\d\d\b", re.IGNORECASE)
 HISTORY = re.compile(r"\b(deprecated|superseded|addendum|amended|as of|previously|formerly|no longer)\b", re.IGNORECASE)
+AGENT_DOCS = {"claude.md", "agents.md", "glossary.md", "gemini.md"}
+ADR_PATH = re.compile(r"(^|/)(adr|adrs|decisions)(/|$)|(^|/)adr-?\d+", re.IGNORECASE)
 M32 = 0xFFFFFFFF
 PERMS = 32
 DOC_COST = 8000
@@ -77,7 +79,7 @@ def local_docs(repo: Path) -> list[dict]:
                     "tail": text.strip()[-60:],
                     "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                     "datedName": bool(DATED.search(rel)),
-                    "history": len(HISTORY.findall(text)),
+                    "history": len(HISTORY.findall(text)) if f.lower() in AGENT_DOCS or ADR_PATH.search(rel) else 0,
                     "sig": signature(shingles(text)),
                 }
             )
