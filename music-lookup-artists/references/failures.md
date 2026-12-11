@@ -1,6 +1,6 @@
 # Failure ledger: seed and format
 
-Every delegation to Exa, Tavily or Firecrawl enumerates **all sources that have failed so far** and **the new ones to try**. This file is the static seed: routes measured dead on this project. Copy the relevant rows into every briefing, then append this lookup's own failures as they happen. The full briefing template is in `mcp-playbook.md`.
+Every delegation to Exa, Tavily or Firecrawl enumerates **all sources that have failed so far** and **the new ones to try**. This file is the static seed: routes measured dead on this project. Copy the relevant rows into every briefing, then append this lookup's own failures as they happen. The briefing skeleton is in the `web-mcp-routing` skill; the music fields and a worked example are in `mcp-playbook.md`.
 
 ## Seed: measured dead routes
 
@@ -58,4 +58,4 @@ Rules:
 - The ledger only grows within a lookup. Carry it whole into every subsequent MCP call.
 - A failed route is never re-delegated. The same URL through a different route is a new route, allowed once.
 - When every rank is exhausted, report `<field>: not found` with the full ledger. Never guess.
-- Escalation tally gate (owner 2026-12-05): Firecrawl, or declaring a site unreachable, requires a ledger line for every other fetch/scrape-capable MCP tool tried on that site first — one representative call per family per the inventory in `mcp-inventory.md` (re-verify live via `search({ namespace })`). Firecrawl is last of the automated routes; the browse extension is absolute last — only after Firecrawl, only when Firecrawl is blocked. There is no "unreachable" while a connected MCP route is untried; a blocked row names the routes that remain instead.
+- Escalation tally gate (owner 2026-12-05): see "Owner order for this skill" in `mcp-playbook.md`. Firecrawl, or declaring a site unreachable, requires a ledger line for every other connected route family first.
