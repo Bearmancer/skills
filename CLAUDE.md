@@ -18,7 +18,7 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 | `github-create/`              | Issues and PRs on third-party GitHub repositories                                                                                      |
 | `kotlin-modernization/`       | Kotlin code and build config                                                                                                           |
 | `language/`                   | Synonyms, etymology and word origins                                                                                                   |
-| `ledger/`                     | Recording non-trivial work in `LEDGER.md`                                                                                              |
+| `ledger/`                     | Recording non-trivial work                                                                                                             |
 | `lyric-romanizer/`            | Romanizing and translating non-English lyrics                                                                                          |
 | `music-lookup-artists/`       | Music metadata lookup                                                                                                                  |
 | `omc-map/`                    | Routing a task to oh-my-claudecode skills                                                                                              |
@@ -40,12 +40,11 @@ Other folders:
 
 ## Conventions
 
-- `dprint.json` sets the formatter for JSON, Markdown, YAML, TOML, Python, PowerShell and other text files. It excludes `LEDGER.md` and `research-rigorously/references/routing.md`.
+- `dprint.json` sets the formatter for JSON, Markdown, YAML, TOML, Python, PowerShell and other text files. It excludes `research-rigorously/references/routing.md`.
 - `.githooks/pre-commit` runs `dprint fmt` on the whole repo, then re-stages the files the commit staged. It runs only when a clone sets `core.hooksPath` to `.githooks`.
 - The selfcheck workflow runs the full `research-rigorously` selfcheck on pull requests and on pushes to `main` that touch `research-rigorously/`. Run the full suite, not a subset.
 - A hook or test that runs nested `git` commands unsets the inherited `GIT_*` variables. After any failed hook, check `core.bare` on the real repo. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
 - `.gitignore` excludes run state and caches: `.omc/`, `.claude/`, `.rigor/`, `.codegraph/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`.
-- `LEDGER.md` at the root is the working ledger that the `ledger` skill writes to.
 
 ## For AI Agents
 
