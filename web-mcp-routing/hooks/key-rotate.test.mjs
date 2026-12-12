@@ -94,7 +94,7 @@ const TOOLS = {
 	brightdata: "mcp__brightdata__scrape_as_markdown",
 	exa: "mcp__exa__web_search_exa",
 	firecrawl: "mcp__firecrawl__firecrawl_scrape",
-	scrapegraph: "mcp__scrapegraph__smartscraper",
+	scrapegraph: "mcp__scrapegraph__scrape",
 	tavily: "mcp__tavily__tavily_search",
 	tinyfish: "mcp__tinyfish__run",
 	zenrows: "mcp__zenrows__scrape",

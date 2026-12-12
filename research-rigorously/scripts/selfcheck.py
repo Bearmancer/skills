@@ -2898,8 +2898,8 @@ def _():
     reg = registry.load()
     surfs = registry.surfaces(reg)
     expected = {
-        "scrapegraph.search": "searchscraper",
-        "scrapegraph.scrape": "smartscraper",
+        "scrapegraph.search": "search",
+        "scrapegraph.scrape": "extract",
         "tinyfish.fetch": "fetch_content",
         "brightdata.scrape": "web_fetch",
         "apify.rag-web-browser": "apify--rag-web-browser",

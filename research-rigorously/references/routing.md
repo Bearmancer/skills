@@ -49,7 +49,7 @@ Never script login POSTs to sites that count failed logins; a captcha is an owne
 2. `tavily.extract` - mcp: `tools.tavily.tavily_extract`; cli: `tvly extract <url...(max 20)> --json -o <file>`
 3. `exa.fetch` - mcp: `tools.exa.web_fetch_exa`; post: `uv run <skill dir>/rr.py vendor exa POST /contents --body <json|@file>`
 4. `wayback.fetch` - http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
-5. `scrapegraph.scrape` - mcp: `tools.scrapegraph.smartscraper`, `tools.scrapegraph.markdownify`
+5. `scrapegraph.scrape` - mcp: `tools.scrapegraph.extract`, `tools.scrapegraph.scrape`
 6. `zenrows.fetch` - mcp: `tools.zenrows.scrape`; cli: `zenrows fetch <url>`
 7. `tinyfish.fetch` - mcp: `tools.tinyfish.fetch_content`; cli: `tinyfish fetch content get <url>`
 8. `brightdata.scrape` - mcp: `tools.brightdata.web_fetch`; cli: `brightdata scrape <url> --zone cli_unlocker`

@@ -1,18 +1,18 @@
 # ScrapeGraph
 
-Read 2026-12-11 from the hosted v2 server (20 tools). **This host runs the stdio server instead**, with different tool names, so match by job.
+Hosted v2 server (`https://sgai-mcp-main.onrender.com/mcp`), launched on this host as `rotate.py --service scrapegraph --client <claude|opencode> --follow --run uv run --no-project <skill>/rotation/launchers/scrapegraph_hosted.py`. The launcher (stdlib only) runs `npx -y mcp-remote@0.17.2 https://sgai-mcp-main.onrender.com/mcp --transport http-only --header X-API-Key:${SGAI_API_KEY}` with the `${SGAI_API_KEY}` placeholder built inside the script: the host gate bans `${}` in client configs and Claude Code expands `${VAR}` in args itself, so the config cannot carry it. `mcp-remote` expands the placeholder from the environment variable `rotate.py` sets, so the key never reaches argv, a config or a log. The PyPI `scrapegraph-mcp` 1.0.1 calls the dead v1 host (TLS fails) and the local v2 build cannot read the key from the environment, so neither is used.
 
-| Job                          | Hosted v2                                 | Stdio server (this host, checked 2026-12-12)          |
-| ---------------------------- | ----------------------------------------- | ----------------------------------------------------- |
-| Read one page as markdown    | `scrape`                                  | `markdownify`, `scrape`                               |
-| Extract fields from one page | `extract`                                 | `smartscraper`                                        |
-| Search then extract          | `search`                                  | `searchscraper`                                       |
-| Crawl a site                 | `crawl_start`, `crawl_get`, `crawl_pages` | `smartcrawler_initiate`, `smartcrawler_fetch_results` |
-| Site URL list                | none                                      | `sitemap`                                             |
-| Browse with an agent         | none                                      | `agentic_scrapper`                                    |
-| Monitors, credits, history   | `monitor_*`, `credits`, `history_*`       | not present                                           |
+Tools: `scrape`, `extract`, `search`, `crawl_start`, `crawl_get`, `crawl_pages`, `crawl_stop`, `crawl_resume`, `crawl_delete`, `credits`, `history_list`, `history_get`, `monitor_create`, `monitor_list`, `monitor_get`, `monitor_update`, `monitor_delete`, `monitor_pause`, `monitor_resume`, `monitor_activity`. There is no `sitemap`, `markdownify`, `smartscraper` or `agentic_scrapper`.
 
-Do not assume a hosted-v2 name exists here. Confirm with `ToolSearch` before the first call. Pricing below is hosted v2's (official page read 2026-12-11); the stdio server's account may differ.
+| Job                          | Tool                                      |
+| ---------------------------- | ----------------------------------------- |
+| Read one page as markdown    | `scrape`                                  |
+| Extract fields from one page | `extract`                                 |
+| Search then extract          | `search`                                  |
+| Crawl a site                 | `crawl_start`, `crawl_get`, `crawl_pages` |
+| Monitors, credits, history   | `monitor_*`, `credits`, `history_*`       |
+
+Confirm a tool with `ToolSearch` before the first call. Pricing below is the official page read 2026-12-11.
 
 **Use for:** one-page read, AI field extraction, search-and-extract in one call, an asynchronous crawl, scheduled page monitors.
 
@@ -37,4 +37,4 @@ Scrape as markdown 1; screenshot 2; branding analysis 25. Extract 5. Search 2 pe
 - A crawl is not one call: keep the id, poll, then page the results. `crawl_delete` is permanent.
 - A monitor keeps running and bills on every detected change.
 - A missing API key or expired OAuth token fails every tool; a credits call is the connection check where it exists.
-- The legacy package names (`smartscraper`, `searchscraper`, `markdownify`) are the stdio server's, not the hosted server's. A route written against the hosted names breaks on the stdio server and the reverse.
+- The legacy package names (`smartscraper`, `searchscraper`, `markdownify`, `sitemap`) do not exist on this server: a route written against them fails.
