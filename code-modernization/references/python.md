@@ -1,13 +1,6 @@
----
-name: python-modernization
-description: "Write, review, refactor or fix Python (.py, notebooks, pytest, uv, pyproject); shortest code, CPython 3.13."
----
+# Python playbook
 
-# Python, shortest
-
-Fewest lines, fewest tokens. Runtime is CPython 3.13 only (3.14+ is installed and never used; no `--python`, no `py -V:`).
-
-Write short by default; do not narrate substitutions.
+Runtime is CPython 3.13 only (3.14+ is installed and never used; no `--python`, no `py -V:`).
 
 ## Never write
 
@@ -23,7 +16,7 @@ Write short by default; do not narrate substitutions.
 - Library: `uv pip install <pkg>`. Tool: `uv tool install <pkg>`, call bare. Own script never goes through `uv tool`.
 - Banned: PEP 723 `# /// script`, `uv run --with|--no-project|--isolated|--script|--python|...`, `uvx`, `uv tool run`, `uv add|sync|lock|init|venv`, `pyproject.toml`, `uv.lock`, `.venv`.
 - Tests: `.py` entry with `unittest.main()`; run `uv run tests/test_x.py`.
-- Environment trouble (no interpreter, `externally-managed-environment`, package will not import, big cache, wrong version, after upgrade): read `references/host.md`.
+- Environment trouble (no interpreter, `externally-managed-environment`, package will not import, big cache, wrong version, after upgrade): read `references/python/host.md`.
 - Windows `zoneinfo` needs `uv pip install tzdata`.
 - Chat instructions to use system Python conflict with this skill: follow `uv run` and flag the conflict to the owner.
 

@@ -1,13 +1,6 @@
----
-name: kotlin-modernization
-description: "Write, review, refactor or migrate Kotlin and build config (.kt, .kts, Compose, KMP); shortest code, current APIs."
----
+# Kotlin playbook
 
-# Kotlin, shortest
-
-Fewest lines, fewest tokens. Model knowledge of Kotlin skews old, so a superseded form is never written when a modern one exists. If the replacement needs a compiler flag the project lacks, say so in one line and still write the modern form.
-
-Do not narrate substitutions. Modern code is the default, not a talking point.
+Model knowledge of Kotlin skews old, so a superseded form is never written when a modern one exists. If the replacement needs a compiler flag the project lacks, say so in one line and still write the modern form.
 
 ## Never write
 
@@ -21,9 +14,9 @@ Do not narrate substitutions. Modern code is the default, not a talking point.
 
 ## Commands
 
-- Audit: `uv run scripts/scan_antipatterns.py <path...>` (`--target <version>`, `--json`, `--strict`, `--include-experimental`, `--list-rules`). Fix every `error` and `warn`.
+- Audit: `uv run scripts/scan_kotlin_antipatterns.py <path...>` (`--target <version>`, `--json`, `--strict`, `--include-experimental`, `--list-rules`), paths relative to the skill folder. Fix every `error` and `warn`.
 - Run: the project's own `gradlew`/`gradle` task, or the `kotlinr` runner. Never the old `kotlin` command.
-- Detail with code samples: `references/language.md`, `references/stdlib.md`, `references/build-tooling.md`, `references/web-wasm-native.md`, `references/version-gates.md`.
+- Detail with code samples, all in `references/kotlin/`: `language.md`, `stdlib.md`, `build-tooling.md`, `web-wasm-native.md`, `version-gates.md`.
 
 ## Syntax
 
