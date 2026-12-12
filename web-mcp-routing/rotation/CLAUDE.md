@@ -23,7 +23,7 @@ The package behind `rotate.py`: pools, the active-key store, `keystate.json`, er
 - A `text` phrase under `errors.bad_key` must be vendor-anchored (at least 8 characters, not a bare status or a word such as `unauthorized`). A pool stays `verified: false` until a live capture pass proves its verify chain. A pool without a recorded real shape asserts `unknown` in its fixture, not rotation.
 - Every check runs against temp dirs and a file-store profile, with the registry writes replaced by tripwires. Never point a check at `~/.rigor` or the real HKCU variable.
 - `os.kill(pid, 0)` is forbidden on Windows: it terminates the process. Liveness goes through `process_created`.
-- The 21 checks copied from `research-rigorously` keep their names; they stay in both skills until that skill drops its copy.
+- The 21 checks that came from `research-rigorously` keep their names and now live only here; that skill dropped its copy and keeps seven new checks against a stubbed client (`rr selfcheck --list`).
 
 ## Manual Notes
 

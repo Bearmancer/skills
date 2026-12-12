@@ -1,0 +1,93 @@
+"""Calls the web-mcp-routing skill's `rotate.py` by skill name (ADR 0051). No import and no relative path: a subprocess over a JSON contract.
+
+`rotate.py` is found through env `WEB_MCP_ROUTING_DIR`, then `~/.claude/skills/web-mcp-routing`, then `~/.agents/skills/web-mcp-routing`.
+`run=` is the test seam. `state --json --service all` is cached until `drop_cache()` (one fetch step or one phase step) or any `rotate` call.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SKILL = "web-mcp-routing"
+INSTALL_HINT = "install the web-mcp-routing skill (`bunx skills add <this repo> --skill web-mcp-routing -g`) or set WEB_MCP_ROUTING_DIR to its directory"
+TIMEOUT = 30.0  # rotate.py may run a 12 s vendor verification; never kill one in progress
+
+
+class RotationError(RuntimeError):
+    pass
+
+
+def locate(environ=None, home=None):
+    env = os.environ if environ is None else environ
+    base = Path(home) if home else Path.home()
+    dirs = [Path(env["WEB_MCP_ROUTING_DIR"])] if env.get("WEB_MCP_ROUTING_DIR") else []
+    dirs += [base / ".claude" / "skills" / "web-mcp-routing", base / ".agents" / "skills" / "web-mcp-routing"]
+    for found in dirs:
+        if (found / "rotate.py").is_file():
+            return found / "rotate.py"
+    raise RotationError(f"rotate.py not found: {INSTALL_HINT}")
+
+
+class Client:
+    def __init__(self, state_root=None, env_path=None, run=subprocess.run, find=locate, timeout=TIMEOUT):
+        self.state_root = state_root
+        self.env_path = env_path
+        self._run = run
+        self._find = find
+        self.timeout = timeout
+        self._state = None
+        self._pools = None
+        self._classes = {}
+
+    def _call(self, *args):
+        script = self._find()
+        try:
+            proc = self._run([sys.executable, "-I", str(script), *args], capture_output=True, text=True, check=False, timeout=self.timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RotationError(f"rotate.py {args[0]} did not run: {type(exc).__name__}") from exc
+        if proc.returncode != 0:
+            raise RotationError(f"rotate.py {' '.join(args[:2])} failed ({proc.returncode}): {(proc.stderr or '')[:200]}")
+        try:
+            return json.loads(proc.stdout)
+        except ValueError as exc:
+            raise RotationError(f"rotate.py {args[0]} printed no JSON") from exc
+
+    def _common(self):
+        out = []
+        if self.state_root:
+            out += ["--state-root", str(self.state_root)]
+        if self.env_path:
+            out += ["--env-path", str(self.env_path)]
+        return out
+
+    def drop_cache(self):
+        self._state = None
+
+    def pools(self):
+        if self._pools is None:
+            self._pools = self._call("pools", "--json")["pools"]
+        return self._pools
+
+    def env_name(self, pool):
+        return self.pools()[pool]["env"]
+
+    def classify(self, pool, status=None, code=None):
+        key = (pool, status, code)
+        if key not in self._classes:
+            args = ["classify", "--service", pool]
+            for flag, value in (("--status", status), ("--code", code)):
+                if value not in (None, "", "-"):
+                    args += [flag, str(value)]
+            self._classes[key] = self._call(*args)["class"]
+        return self._classes[key]
+
+    def state(self, pool):
+        if self._state is None:
+            self._state = self._call("state", "--json", "--service", "all", *self._common())["pools"]
+        return self._state[pool]
+
+    def rotate(self, pool, generation, reason="credit"):
+        self.drop_cache()
+        return self._call("rotate", "--service", pool, "--if-generation", str(int(generation)), "--reason", reason, *self._common())

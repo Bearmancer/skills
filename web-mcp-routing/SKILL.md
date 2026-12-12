@@ -69,7 +69,7 @@ Each keyed server draws from a pool of accounts, and `rotate.py` owns the pools,
 
 - Out of credits: `rotate.py --service <pool> --usage` shows each key's headroom, `--next` or `--set <ACCT>` switches by hand. A running MCP server keeps the key it started with: reconnect it, or use the CLI through `--run`.
 - `rotate.py handle-failure` is the one place a client decides to rotate, with guards against a stale server and double rotation. The hook, plugin and gate that call it arrive in the next change.
-- `rr keys` in `research-rigorously` stays until its rewire; both read the same `keystate.json`.
+- `research-rigorously` no longer has a key command: `rr keys` exits 2 with a notice naming `rotate.py`, and the pipeline asks this skill by name through its `rotation_client.py` (ADR 0051 in its `references/design.md`).
 - Tables, guard order, bad-key safety layers and limits: `references/rotation.md`. Check bar: `uv run <this skill's dir>/rotate.py selfcheck`.
 
 ## Delegating to a search agent

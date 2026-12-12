@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 from . import registry
+from .rotation_client import SKILL
 
 OUT = Path(registry.ROOT / "references" / "routing.md")
 COST_ORDER = {"low": 0, "med": 1, "high": 2}
@@ -82,59 +83,26 @@ def render(reg):
         "",
         "## Key policy",
         "",
-        "The active key is the User-scope env var; `rr keys` rotates it. A running shell keeps the old value, so run",
-        "every keyed CLI route through the key loader: `uv run <skill dir>/rr.py keys --service <pool> --run <cli ...>`.",
-        "It reads the key from User scope (the process environment when User scope has none), prints `<VAR>: set` or",
-        "`<VAR>: unset` to stderr, never the value, and starts the CLI with it. The calling shell is left unchanged.",
-        "`<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those routes only: that server's HTTP",
-        "route uses no key.",
-        "POST scripts read HKCU themselves and send the key only in the vendor auth header. An MCP route follows rotation only",
-        "when the host config reads the key as `${<VAR>}`; a literal key in that config is out of `rr keys`'s reach. A rotation",
-        "reaches such an MCP route only after Claude Code restarts, because the server reads the variable at launch: until then the",
-        "rotated-out key keeps failing on that route and the ask falls back.",
+        f"Keys, pool state, env vars, resets and vendor error signatures belong to the {SKILL} skill",
+        f"(`uv run <{SKILL} dir>/rotate.py ...`, its `references/rotation.md`). Run every keyed CLI route through",
+        f"its key loader: `uv run <{SKILL} dir>/rotate.py --service <pool> --client cli --run <cli ...>`, which starts the CLI",
+        "with the active key, never printing it. `<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those",
+        "routes only: that server's HTTP route uses no key.",
+        "POST scripts read the active key themselves and send it only in the vendor auth header.",
         "Zenrows caps concurrent requests: serialize its calls. Parallel calls answer `AUTH006` 429 `Too many concurrent requests`, a cap, not a key fault, so no rotation.",
         "",
-        "| Server | Env var | Pool | POST auth header | CLI auth | MCP key (rr keys rotation) | Wired |",
-        "|---|---|---|---|---|---|---|",
+        "| Server | Pool | POST auth header | CLI auth | Wired |",
+        "|---|---|---|---|---|",
     ]
     for name, srv in reg["servers"].items():
         if not srv.get("keyed"):
             lent = sorted({registry.lender(reg, s) for s in surfs.values() if s.server == name} - {None})
-            env, pool = (
-                ", ".join(f"`{v}` (mcp, cli)" for v in values) or "`-`"
-                for values in (
-                    [reg["servers"][n]["key"]["env"] for n in lent],
-                    [reg["servers"][n]["pool"] for n in lent],
-                )
-            )
-            lines.append(f"| {name} | {env} | {pool} | - | {srv.get('auth') or '-'} | keyless (no rotation) | {'yes' if srv.get('wired') else 'no'} |")
+            pool = ", ".join(f"`{reg['servers'][n]['pool']}` (mcp, cli)" for n in lent) or "`-`"
+            lines.append(f"| {name} | {pool} | - | {srv.get('auth') or '-'} | {'yes' if srv.get('wired') else 'no'} |")
             continue
         k = srv.get("key") or {}
         header = f"`{k['header']}: {k['prefix']}<key>`" if k.get("header") else "-"
-        mcp = srv.get("mcp_key")
-        if not mcp:
-            mcp_col = "-"
-        elif mcp.get("keyless"):
-            mcp_col = "keyless (no rotation)"
-        elif mcp.get("env"):
-            mcp_col = f"`{mcp['env']}` env reference"
-        else:
-            mcp_col = "literal key (rotation cannot reach it)"
-        lines.append(f"| {name} | `{k.get('env', '-')}` | `{srv.get('pool') or '-'}` | {header} | {srv.get('auth') or '-'} | {mcp_col} | {'yes' if srv.get('wired') else 'no'} |")
-    lines += [
-        "",
-        "## Error classes",
-        "",
-        "| Server | Class | Codes | Verified |",
-        "|---|---|---|---|",
-    ]
-    for name, srv in reg["servers"].items():
-        if not srv.get("keyed"):
-            continue
-        for cls in registry.ERROR_CLASSES:
-            codes = (srv.get("errors") or {}).get(cls, [])
-            verified = cls not in srv.get("unverified", [])
-            lines.append(f"| {name} | {cls} | {', '.join(f'`{c}`' for c in codes) or '-'} | {'yes' if verified else 'no'} |")
+        lines.append(f"| {name} | `{srv.get('pool') or '-'}` | {header} | {srv.get('auth') or '-'} | {'yes' if srv.get('wired') else 'no'} |")
     return "\n".join(lines) + "\n"
 
 
