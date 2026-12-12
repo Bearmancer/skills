@@ -8,19 +8,20 @@ Read-on-demand notes for the `web-mcp-routing` skill: the goal table, the failur
 
 ## Key Files
 
-| File             | Description                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------ |
-| `routing.md`     | Goal table: first tool, follow-on, other routes, wrong turn and why, grouped by job  |
-| `briefing.md`    | Failure ledger rules and the generic delegation briefing                             |
-| `failures.md`    | Triage order, failure classes, vendor error signatures, false successes, route facts |
-| `firecrawl.md`   | Firecrawl card: use for, start with, limits, cost, gotchas                           |
-| `tinyfish.md`    | TinyFish card                                                                        |
-| `tavily.md`      | Tavily card                                                                          |
-| `exa.md`         | Exa card, with dated prices                                                          |
-| `zenrows.md`     | ZenRows card                                                                         |
-| `brightdata.md`  | Bright Data card                                                                     |
-| `apify.md`       | Apify card                                                                           |
-| `scrapegraph.md` | ScrapeGraph card, with the hosted-versus-stdio tool-name map                         |
+| File             | Description                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `routing.md`     | Goal table: first tool, follow-on, other routes, wrong turn and why, grouped by job                          |
+| `briefing.md`    | Failure ledger rules and the generic delegation briefing                                                     |
+| `failures.md`    | Triage order, failure classes, vendor error signatures, false successes, route facts                         |
+| `rotation.md`    | Key rotation: commands, pool tables rendered from `rotation/pools.json`, guard order, bad-key safety, limits |
+| `firecrawl.md`   | Firecrawl card: use for, start with, limits, cost, gotchas                                                   |
+| `tinyfish.md`    | TinyFish card                                                                                                |
+| `tavily.md`      | Tavily card                                                                                                  |
+| `exa.md`         | Exa card, with dated prices                                                                                  |
+| `zenrows.md`     | ZenRows card                                                                                                 |
+| `brightdata.md`  | Bright Data card                                                                                             |
+| `apify.md`       | Apify card                                                                                                   |
+| `scrapegraph.md` | ScrapeGraph card, with the hosted-versus-stdio tool-name map                                                 |
 
 ## For AI Agents
 

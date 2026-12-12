@@ -1,0 +1,28 @@
+name: web-mcp-routing selfcheck
+
+on:
+    pull_request:
+        paths:
+            - "web-mcp-routing/**"
+            - ".github/workflows/web-mcp-routing-selfcheck.yml"
+    push:
+        branches:
+            - master
+        paths:
+            - "web-mcp-routing/**"
+            - ".github/workflows/web-mcp-routing-selfcheck.yml"
+
+jobs:
+    selfcheck:
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, windows-latest]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+              with:
+                  python-version: "3.13"
+            - name: Run the full rotation selfcheck
+              run: uv run web-mcp-routing/rotate.py selfcheck

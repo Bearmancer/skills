@@ -41,6 +41,8 @@ Rotate or switch an account only on explicit auth or quota evidence. A run once 
 | Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows                         | the Actor has no route to the site: stop                    |
 | Bright Data     | "api key required"                                                                             | key                                                         |
 
+Key rotation classifies the same signatures from `rotation/pools.json` (`references/rotation.md`): a code in this table that names a key (`token-not-provided`, "api key required") is a `bad_key` phrase there, and a 402 or plan code is `out_of_credit`. A selfcheck (`rotate.py selfcheck`) fails when this table and `pools.json` disagree.
+
 These overlap the `research-rigorously` registry's `errors:` blocks but are not identical: for example the registry maps a ScrapeGraph 403 to `bad_key`, while a 403 from a page is a block. The registry wins for the pipeline's code; this table is for an agent calling a tool by hand.
 
 ## False successes
