@@ -18,7 +18,7 @@
 				"bad_key": {
 					"status": [401],
 					"text": ["invalid-token", "token-not-provided", "user-or-token-not-found"],
-					"verified": false
+					"verified": true
 				},
 				"out_of_credit": ["402", "not-enough-usage-to-run-paid-actor", "monthly-usage-limit-too-low"],
 				"rate_limit": ["429", "rate-limit-exceeded"]
@@ -121,7 +121,7 @@
 					"status": [401, 403],
 					"text": ["auth_missing_key", "auth_invalid_key"],
 					"fixture": "scrapegraph-invalid-key",
-					"verified": false
+					"verified": true
 				},
 				"out_of_credit": ["402", "insufficient_credits"],
 				"rate_limit": ["429", "rate_limited"]
@@ -163,9 +163,9 @@
 			"tool_aliases": ["tinyfish"],
 			"section_aliases": [],
 			"errors": {
-				"bad_key": { "status": [], "text": [], "verified": false }
+				"bad_key": { "status": [401], "text": ["upstream HTTP 401"], "verified": true }
 			},
-			"unverified": ["bad_key", "out_of_credit", "blocked", "rate_limit"],
+			"unverified": ["out_of_credit", "blocked", "rate_limit"],
 			"usage": { "cli": ["tinyfish", "wallet", "status"], "env": "TINYFISH_API_KEY" },
 			"verify": ["usage", "probe"],
 			"probe": {

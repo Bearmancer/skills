@@ -543,11 +543,13 @@ def _():
         reads = Reads(usage_code=401)
         with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=handler(reads)) as h:
             h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert h.response(1)["error"]["code"] == -32601, "the held upstream error must never reach the host; the new child answers"
+            assert "HTTP 400" in h.response(1)["error"]["message"], "a non-401 error passes through and proves nothing"
+            h.send({"id": 2, "method": "initialize", "params": INIT})
+            assert "result" in h.response(2), "the held upstream 401 must never reach the host; the new child answers"
             assert reads.calls == ["usage"] and gen_of(z) == 1
             rows = [row for row in follow_log(z) if row[2] == "startup-reject"]
             assert len(rows) == 1 and rows[0][3:5] == [z.fp["A"], z.fp["B"]], follow_log(z)
-            handshake(h, discover=False)
+            h.send({"method": "notifications/initialized"})
             assert text(call(h, 10)) == f"ok fp={z.fp['B']}"
 
 

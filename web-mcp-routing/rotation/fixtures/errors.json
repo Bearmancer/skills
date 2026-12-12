@@ -9,8 +9,8 @@
 	},
 	"pools": {
 		"apify": {
-			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); web-mcp-routing/references/failures.md (apify rows)",
-			"verified": false,
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); web-mcp-routing/references/failures.md (apify rows); live capture 2026-12-12 (both clients, verify-only confirmed)",
+			"verified": true,
 			"classify": [
 				{
 					"status": null,
@@ -65,7 +65,8 @@
 					"tool": "apify-web-fetch",
 					"text": "Unauthorized"
 				}
-			]
+			],
+			"captured": "Actor call failed (user-or-token-not-found). Authentication failed, check APIFY_TOKEN is set and valid."
 		},
 		"brightdata": {
 			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); web-mcp-routing/references/failures.md (Bright Data row)",
@@ -208,8 +209,8 @@
 			]
 		},
 		"scrapegraph": {
-			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); scrapegraph registry 403 is left out until a body-anchored fixture exists",
-			"verified": false,
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); hosted v2 live capture 2026-12-12 (both clients, verify-only confirmed); v2 answers 403 auth_invalid_key",
+			"verified": true,
 			"classify": [
 				{
 					"status": null,
@@ -264,7 +265,8 @@
 					"tool": "scrape",
 					"text": "Unauthorized"
 				}
-			]
+			],
+			"captured": "Error: {\"error\":{\"type\":\"auth_invalid_key\",\"message\":\"Invalid or deprecated API key\"}}"
 		},
 		"tavily": {
 			"source": "web-mcp-routing/references/failures.md (Tavily row); registry unverified [bad_key, out_of_credit, rate_limit]",
@@ -312,13 +314,13 @@
 			]
 		},
 		"tinyfish": {
-			"source": "registry unverified [bad_key, out_of_credit, blocked, rate_limit]: no recorded real shape, so every signature asserts unknown",
-			"verified": false,
+			"source": "live capture 2026-12-12: rr_mcp_bridge answers -32000 'upstream HTTP 401' on a bad key (verify-only confirmed); other classes still unverified",
+			"verified": true,
 			"classify": [
 				{
 					"status": 401,
 					"code": "401",
-					"expect": "unknown"
+					"expect": "bad_key"
 				},
 				{
 					"status": 402,
@@ -348,7 +350,8 @@
 					"tool": "fetch_content",
 					"text": "Unauthorized"
 				}
-			]
+			],
+			"captured": "tinyfish (-32000): upstream HTTP 401"
 		},
 		"zenrows": {
 			"source": "web-mcp-routing/references/failures.md (ZenRows AUTH012 402, AUTH006 429); registry unverified [bad_key, out_of_credit, blocked, rate_limit]",
