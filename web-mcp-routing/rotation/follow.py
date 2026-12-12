@@ -22,9 +22,10 @@ from pathlib import Path
 from rotation import core
 
 RETIRE_CAP = 1800.0  # seconds a retiring child may keep an in-flight call before it is killed
-STARTUP_WINDOW = 10.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup
+STARTUP_WINDOW = 20.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup (a cold uv or npx start under load can take 10 s before the bridge answers)
 AUTH_ERROR = re.compile(r"\b401\b")
 STARTUP_VERIFY_MS = 60_000  # one startup-triggered verification per pool per minute, shared through keystate
+STARTUP_BUDGET = 22.0  # seconds from spawn for a startup rescue to decide: the host gives up on the connect at 30
 INIT_WAIT = 30.0  # how long a respawn waits for the new child to answer the replayed initialize
 SHUTDOWN_WAIT = 2.0
 MAX_RESCUES = 3
@@ -170,12 +171,12 @@ class Child:
 
 
 class Proxy:
-    def __init__(self, cmd, *, info, pool, client, host_in, host_out, state_root, state_path, env_path=None, handle=None, retire_cap=RETIRE_CAP, startup_window=STARTUP_WINDOW, init_wait=INIT_WAIT, verify_wait=20.0):
+    def __init__(self, cmd, *, info, pool, client, host_in, host_out, state_root, state_path, env_path=None, handle=None, retire_cap=RETIRE_CAP, startup_window=STARTUP_WINDOW, init_wait=INIT_WAIT, verify_wait=20.0, startup_budget=STARTUP_BUDGET):
         self.cmd, self.info, self.pool, self.client = cmd, info, pool, client
         self.host_in, self.host_out = host_in, host_out
         self.state_root, self.state_path, self.env_path = state_root, state_path, env_path
         self.handle = handle or core.handle_failure
-        self.retire_cap, self.startup_window, self.init_wait, self.verify_wait = retire_cap, startup_window, init_wait, verify_wait
+        self.retire_cap, self.startup_window, self.init_wait, self.verify_wait, self.startup_budget = retire_cap, startup_window, init_wait, verify_wait, startup_budget
         self.lock = threading.RLock()  # the maps below; held briefly, never while writing to a child
         self.route = threading.RLock()  # serialises what the host thread and a startup rescue send to the current child
         self.out_lock = threading.Lock()
@@ -193,6 +194,7 @@ class Proxy:
         self.private = 0
         self.rescuing = False
         self.rescues = 0
+        self.rescue_t0 = None
 
     # ---- plumbing
 
@@ -202,6 +204,10 @@ class Proxy:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as fh:
                 fh.write(f"{int(time.time() * 1000)} {self.pool} {event} {old_fp} {new_fp} {pid}\n")
+
+    def phase(self, name, child, detail="-"):
+        """A timestamped startup-rescue line in follow.log: `phase-<name> +<seconds since the child spawned> <detail> <child pid>`."""
+        self.log(f"phase-{name}", f"+{time.monotonic() - child.spawned:.1f}s", detail, child.proc.pid)
 
     def finish(self, code):
         if self.exit_code is None:
@@ -335,6 +341,9 @@ class Proxy:
             threading.Thread(target=self.startup_rejected, args=(child,), daemon=True).start()
             return
         child.answered = child.answered or not (isinstance(msg, dict) and msg.get("method") is None and "error" in msg)  # only a success proves the key
+        if child.answered and self.rescue_t0 is not None and child is self.current:
+            self.phase("answered", child, f"{time.monotonic() - self.rescue_t0:.1f}s")
+            self.rescue_t0 = None
         if not isinstance(msg, dict):
             if child is self.current:
                 self.to_host(raw)
@@ -511,6 +520,8 @@ class Proxy:
 
     def startup_rejected(self, child):
         """A server that refuses to start on its key makes no tool call, so no hook sees it: rotate here."""
+        self.phase("held", child)
+        self.rescue_t0 = time.monotonic()
         try:
             answer = self.decide_startup(child)
             if answer is not None and self.rescues < MAX_RESCUES:
@@ -529,16 +540,31 @@ class Proxy:
         """The answer that lets the proxy respawn ('rotated', 'already-rotated', 'stale-child'), or None."""
         _value, fp = self.active()
         if fp and fp != child.fp:
+            self.phase("decided", child, "already-rotated")
             return "already-rotated"  # rotated away already: respawn on the current key without verifying
-        if not claim_startup_verify(self.state_path, self.pool, int(time.time() * 1000)):
-            deadline = time.monotonic() + self.verify_wait  # another proxy owns the verification; follow its outcome
+        left = self.startup_budget - (time.monotonic() - child.spawned)
+        claimed = claim_startup_verify(self.state_path, self.pool, int(time.time() * 1000))
+        self.phase("claim", child, "won" if claimed else "lost")
+        if not claimed:
+            deadline = time.monotonic() + max(0.0, min(self.verify_wait, left))  # another proxy owns the verification; follow its outcome
             while time.monotonic() < deadline:
                 _value, fp = self.active()
                 if fp and fp != child.fp:
+                    self.phase("decided", child, "already-rotated")
                     return "already-rotated"
                 time.sleep(0.1)
+            self.phase("decided", child, "claim-lost-timeout")
             return None
-        answer = self.handle(self.pool, client=self.client, route="mcp", cls="bad_key", call_started=child.spawned_ms, env_path=self.env_path, state_root=self.state_root)["reason"]
+        began, box = time.monotonic(), {}
+
+        def run():
+            box["reason"] = self.handle(self.pool, client=self.client, route="mcp", cls="bad_key", call_started=child.spawned_ms, env_path=self.env_path, state_root=self.state_root, headroom=False)["reason"]  # no per-key usage reads: the rescue must fit the host's connect timeout
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(max(1.0, self.startup_budget - (time.monotonic() - child.spawned)))
+        answer = box.get("reason", "no-answer")
+        self.phase("verify", child, f"{answer}:{time.monotonic() - began:.1f}s")
         _value, fp = self.active()
         return answer if answer in ("rotated", "already-rotated", "stale-child") and fp and fp != child.fp else None
 

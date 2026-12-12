@@ -32,7 +32,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SKILL = HERE.parent.parent
 sys.path.insert(0, str(SKILL))
-from rotation import core  # noqa: E402 - liveness of child entries (never os.kill on Windows)
+from rotation import core, usage  # noqa: E402 - liveness of child entries (never os.kill on Windows); the credits-left parse
 
 SERVERS_FILE = HERE / "live_servers.json"
 KEYED = ("apify", "brightdata", "exa", "firecrawl", "scrapegraph", "tavily", "tinyfish", "zenrows")
@@ -42,7 +42,10 @@ DECOY_ACCOUNT = "ZZDECOY"
 # every OpenCode run may use only the MCP tool under test (a real incident: the model ran a shell command and printed a key prefix)
 DENIED_TOOLS = ("bash", "shell", "edit", "read", "write", "webfetch", "websearch", "task", "execute", "codemode", "glob", "grep", "list", "patch", "todowrite", "todoread", "skill")
 GENERIC = ("unauthorized", "forbidden", "invalid", "denied", "error", "failed", "request", "status", "http", "https", "response", "code", "target", "site", "key", "api", "token", "bad", "the", "a")
-OUTCOMES = ("PASS", "FAIL", "SKIPPED-NO-HEADROOM", "SKIPPED-NOT-RESTORABLE", "NOT-EXERCISED", "INCONCLUSIVE")
+OUTCOMES = ("PASS", "FAIL", "SKIPPED-NO-HEADROOM", "SKIPPED-NOT-RESTORABLE", "NOT-EXERCISED", "NO-ERROR-SURFACE", "CONTAMINATED", "INCONCLUSIVE")
+MIN_HEADROOM = 100.0  # credits a real key needs before a billable negative or armed cell may run on it
+UNAVAILABLE = re.compile(r"No tool named .* is currently available")  # OpenCode before the MCP server finished connecting: the tool never ran
+USAGE_ROW = re.compile(r"^\S+\s+(\S+)\(\w{12}\)\s+used=(\S+) limit=(\S+) reset=\S+(?: \((.*?)\))?\s+state:")
 RECOVERY_RULE = "the coordinating session must make no MCP calls to the keyed servers until the harness reports DONE"
 SELFTESTS = []
 
@@ -98,6 +101,8 @@ def prompt_for(kind, tool, args, client):
     shown = json.dumps(args)
     load = " The tool may be deferred: load it with ToolSearch first." if client == "claude" else ""
     load += f" Call exactly the tool named `{tool}`; do not use `execute` or any other tool in its place."
+    if client == "opencode":
+        load += " If the result says the tool is not available, its server is still starting: call it again, up to 3 more times."
     if kind == "positive":
         return f"Call the tool `{tool}` with arguments `{shown}`. If the tool result tells you to retry, call it once more with the same arguments. After each call say OK or ERROR and quote the first 200 characters of the result.{load}"
     return f"Call the tool `{tool}` with arguments `{shown}` once. Report OK or ERROR and quote the first 200 characters.{load}"
@@ -187,8 +192,10 @@ def parse_stream(client, text, tool=None):
             state = part.get("state") or event.get("state") or {}
             name = part.get("tool") or event.get("tool")
             if isinstance(state, dict) and state.get("status") in ("completed", "error") and tool in (None, name):
-                calls += 1
                 failed = state["status"] == "error"
+                if failed and UNAVAILABLE.search(json.dumps(state.get("error") or "")):
+                    continue  # the server was not up yet: this is not a call
+                calls += 1
                 first_ok = (not failed) if first_ok is None else first_ok
                 if failed:
                     errors.append(json.dumps(state.get("error") or state.get("message") or "error"))
@@ -243,12 +250,20 @@ def judge_positive(ob):
     return "FAIL", "no-rotation", None
 
 
+def moved(ob):
+    return ob["generation"] != ob["g0"] or ob["active_fp"] != ob["orig_fp"] or ob["marks_changed"] or "rotated" in ob["reasons"]
+
+
 def judge_negative(ob):
     if ob["calls"] == 0:
         return "INCONCLUSIVE", "the model never called the tool"
-    if ob["generation"] != ob["g0"] or ob["active_fp"] != ob["orig_fp"] or ob["marks_changed"] or "rotated" in ob["reasons"]:
+    if moved(ob):
+        if ob.get("credit_spent"):
+            return "CONTAMINATED", "credit: the real key ran short during the cell, the rotation was right (not a false-rotation)"
         return "FAIL", "false-rotation"
     if not ob["errors"]:
+        if ob.get("oks") and not ob["reasons"]:
+            return "NO-ERROR-SURFACE", "the tool returned success (no isError) for the 401 target; generation unchanged, the hook was not invoked"
         return "NOT-EXERCISED", "the tool returned no error for the 401 target"
     return "PASS", ""
 
@@ -256,8 +271,12 @@ def judge_negative(ob):
 def judge_armed(ob):
     if ob["calls"] == 0:
         return "INCONCLUSIVE", "the model never called the tool"
-    if "rotated" in ob["reasons"] or ob["generation"] != ob["g0"] or ob["active_fp"] != ob["orig_fp"] or ob["marks_changed"]:
+    if moved(ob):
+        if ob.get("credit_spent"):
+            return "CONTAMINATED", "credit: the real key ran short during the cell, the rotation was right (not a false-rotation)"
         return "FAIL", "false-rotation"
+    if not ob["errors"]:
+        return "NOT-EXERCISED", "the armed client's tool returned no error, so the phrase was never tested"
     if "key-valid" not in ob["reasons"]:
         return "FAIL", "no-verify: expected key-valid, got " + (",".join(ob["reasons"]) or "no hook line")
     return "PASS", ""
@@ -376,7 +395,8 @@ class Live:
     def __init__(self, host, conf, report, args):
         self.host, self.conf, self.report, self.args = host, conf, report, args
         self.tmp = host.tmp
-        self.neg_text = {}
+        self.neg_text = {}  # (server, client) -> the first error text that client's negative cell saw
+        self.left_rotated = {}  # pool -> (original account, note): a key confirmed spent during a cell is not restored
         self.pre = None
         self.artifacts = []
 
@@ -408,6 +428,17 @@ class Live:
         """`--set <orig>`, then `--restore-pool`; the harness runs this in every `finally`."""
         self.host.rotate(["--service", pool, "--set", orig_acct], profile)
         self.host.rotate(["state", "--restore-pool", str(self.tmp / f"{pool}.backup.json"), "--service", pool], profile)
+
+    def headroom(self, pool):
+        """{account: credits left} from `rotate.py --usage` (the vendor's own usage endpoint, no MCP tool call); accounts it does not report are absent."""
+        _code, out, _ = self.host.rotate(["--service", pool, "--usage"])
+        left = {}
+        for row in out.splitlines():
+            found = USAGE_ROW.match(row)
+            value = usage.headroom(found.group(2), found.group(3), found.group(4) or "") if found else None
+            if value is not None:
+                left[found.group(1)] = value
+        return left
 
     def restored_ok(self, pool):
         now = self.capture()
@@ -605,7 +636,7 @@ class Live:
         why, note, orig = self.eligibility(pool)
         phrase = None
         if armed_cell:
-            phrase = pick_phrase(self.neg_text.get(server, ""))
+            phrase = pick_phrase(self.neg_text.get((server, client), ""))
             if not phrase:
                 self.report.add(**{"cell": label, "outcome": "NOT-EXERCISED", "evidence": "no captured negative error text with a non-generic phrase; re-aim the negative target"})
                 return
@@ -620,6 +651,10 @@ class Live:
             self.report.add(**{"cell": label, "phrase armed": armed, "outcome": why, "evidence": note})
             return
         orig_fp, orig_acct = orig
+        left = self.headroom(pool).get(orig_acct)
+        if left is not None and left < MIN_HEADROOM:
+            self.report.add(**{"cell": label, "phrase armed": armed, "outcome": "SKIPPED-NO-HEADROOM", "evidence": f"the active key has {left:g} credits left, under {MIN_HEADROOM:g}: a billable call could spend it mid-cell"})
+            return
         for attempt in range(1, 4):
             row = self.negative_once(server, client, pool, label, phrase, orig_fp, orig_acct, armed_cell, attempt)
             if row is not None:
@@ -638,15 +673,23 @@ class Live:
         profile.write_text(json.dumps(build_profile(pool, None, phrase)), encoding="utf-8")
         self.host.rotate(["state", "--backup-pool", str(backup), "--service", pool])
         self.write_recovery([pool], self.pre)
+        spent = False
         try:
             stream, hook, seconds, _text = self.invoke(client, server, "negative", profile, f"{server}-{client}-{'arm' if armed_cell else 'neg'}{attempt}")
             after = self.pool_state(pool)
+            if after["generation"] != before["generation"] and stream["errors"] and core.classify_text(pool, " ".join(stream["errors"])) == "credit":
+                left = self.headroom(pool).get(orig_acct)  # a credit failure the vendor confirms: the key really ran short
+                spent = left is not None and left < MIN_HEADROOM
         finally:
-            self.restore(pool, orig_acct)
-            restored = self.restored_ok(pool)
+            if not spent:
+                self.restore(pool, orig_acct)
+            restored = True if spent else self.restored_ok(pool)
             profile.unlink(missing_ok=True)
+        if spent:
+            self.left_rotated[pool] = (orig_acct, f"{orig_acct} confirmed spent; left on the rotated key")
+            self.pre = self.capture()  # the new baseline for later cells and the post-run comparison
         if not armed_cell and stream["errors"]:
-            self.neg_text[server] = stream["errors"][0]
+            self.neg_text[(server, client)] = stream["errors"][0]
         ob = {
             "calls": stream["calls"],
             "errors": stream["errors"],
@@ -656,6 +699,8 @@ class Live:
             "orig_fp": orig_fp,
             "marks_changed": after["fingerprints"] != before["fingerprints"],
             "reasons": hook_reasons(hook, pool),
+            "oks": stream["oks"],
+            "credit_spent": spent,
         }
         outcome, reason = (judge_armed if armed_cell else judge_negative)(ob)
         if outcome == "PASS" and not restored:
@@ -671,7 +716,7 @@ class Live:
             "real fp R": ob["active_fp"],
             "generation": f"{ob['g0']} -> {ob['generation']}",
             "path": "",
-            "evidence": ", ".join(ob["reasons"]) or "no hook line",
+            "evidence": ", ".join([*ob["reasons"], *([self.left_rotated[pool][1]] if spent else [])]) or "no hook line",
             "retry billable": "no",
             "seconds": f"{seconds:.0f}",
         }
@@ -762,11 +807,14 @@ def run(args, host, conf):
                 if "positive" in cells:
                     live.positive(server, client)
             if "armed" in cells:
-                live.negative(server, "claude" if index % 2 == 0 else "opencode", armed_cell=True)
+                with_text = [c for c in clients if (server, c) in live.neg_text]  # arm on the client whose negative produced the error text
+                live.negative(server, with_text[0] if with_text else clients[index % len(clients)], armed_cell=True)
     finally:
         after = live.capture()
         same = after["fingerprints"] == live.pre["fingerprints"] and after["state"] == live.pre["state"]
         host.say(f"post-run: fingerprints and state equal the pre-run capture: {same}")
+        for pool, (_acct, note) in sorted(live.left_rotated.items()):
+            host.say(f"LEFT ROTATED: {pool}: {note}")
         host.say(f"report: {args.report}")
         host.say(report.render())
     bad = [r for r in report.rows if not r["outcome"].startswith("PASS")]
@@ -818,6 +866,7 @@ class FakeHost(Host):
         self.log_lines = []
         self.follow_lines = []
         self.stream_kind = "decoy-rejected"
+        self.credits = {}  # pool -> {account: credits left}, what `--usage` reports
         self.leak_in_output = False
 
     def fp(self, v):
@@ -841,6 +890,10 @@ class FakeHost(Host):
             self.extra = {}
         if args[0] == "doctor":
             return 0, "", ""
+        if "--usage" in args:
+            pool = args[args.index("--service") + 1]
+            accts = {**self.keys[pool], **self.extra.get(pool, {})}
+            return 0, "".join(f"{pool:<12} {a}({self.fp(accts[a])})  used={500 - left:g} limit=500 reset=n/a  state: none\n" for a, left in self.credits.get(pool, {}).items()), ""
         if args[0] == "pools":
             return 0, json.dumps({"pools": {p: {"verify": ["usage", "probe"]} for p in self.keys}}), ""
         if args[:2] == ["--service", "all"] and "--fingerprints" in args:
@@ -917,6 +970,17 @@ class FakeHost(Host):
                     lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "fine"}]}}))
                 if self.leak_in_output:
                     lines.append("echo " + self.keys[pool]["A"])
+            elif self.behaviour in ("credit-spent", "no-error"):
+                lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_use", "id": "t1", "name": named}]}}))
+                if self.behaviour == "no-error":
+                    lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "target answered 401 as page content"}]}}))
+                else:
+                    lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "insufficient_credits: out of credits"}]}}))
+                    self.credits[pool] = {"A": 5.0}
+                    self.gen[pool] += 1
+                    self.spent[pool].add(self.fp(self.keys[pool]["A"]))
+                    self.active[pool] = "B"
+                    self.log_lines.append(f"PostToolUseFailure {pool} rotated profile=ok")
             else:
                 lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_use", "id": "t1", "name": named}]}}))
                 lines.append(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "HTTP 401 for https://httpbin.org/status/401 Target says: Access Denied by site"}]}}))
@@ -1091,7 +1155,7 @@ def negative_and_armed_cells():
         host, live = _fixture(tmp)
         live.negative("firecrawl", "claude")
         assert live.report.rows[-1]["outcome"] == "PASS", live.report.rows[-1]
-        assert "Access Denied by site" in live.neg_text["firecrawl"]
+        assert "Access Denied by site" in live.neg_text[("firecrawl", "claude")]
         live.negative("firecrawl", "claude", armed_cell=True)
         row = live.report.rows[-1]
         assert row["outcome"] == "PASS" and "source: profile pool_overrides" in row["phrase armed"], row
@@ -1104,6 +1168,55 @@ def negative_and_armed_cells():
     assert judge_negative({**ob, "generation": 1, "reasons": ["rotated"]})[1] == "false-rotation"
     assert judge_armed({**ob, "reasons": ["key-valid"]})[0] == "PASS"
     assert judge_armed({**ob, "reasons": []})[0] == "FAIL"
+
+
+@selftest
+def unavailable_tool_is_not_a_call_and_headroom_gates_negatives():
+    gone = json.dumps({"type": "tool", "part": {"tool": "apify_x", "state": {"status": "error", "error": 'No tool named "apify_x" is currently available. Please use a tool from the available tool list.'}}})
+    assert parse_stream("opencode", gone, "apify_x")["calls"] == 0, "a tool the server had not registered yet is a retry, not a call"
+    assert "up to 3 more times" in prompt_for("negative", "t", {}, "opencode") and "up to 3 more times" not in prompt_for("negative", "t", {}, "claude")
+    with tempfile.TemporaryDirectory() as tmp:
+        host, live = _fixture(tmp)
+        host.credits["firecrawl"] = {"A": 29.0, "B": 500.0}
+        live.negative("firecrawl", "claude")
+        row = live.report.rows[-1]
+        assert row["outcome"] == "SKIPPED-NO-HEADROOM" and "29 credits" in row["evidence"], row
+        assert not any(c[:1] == ["--service"] and "--set" in c for c in host.calls), "a skipped cell must not touch the pool"
+        host.credits["firecrawl"] = {"A": 400.0}
+        live.negative("firecrawl", "claude")
+        assert live.report.rows[-1]["outcome"] == "PASS", live.report.rows[-1]
+
+
+@selftest
+def credit_failure_the_vendor_confirms_is_contaminated_and_not_restored():
+    with tempfile.TemporaryDirectory() as tmp:
+        host, live = _fixture(tmp, behaviour="credit-spent")
+        host.credits["firecrawl"] = {"A": 400.0}  # reads 400 before the cell; the simulated client then drops it to 5
+        live.negative("firecrawl", "claude")
+        row = live.report.rows[-1]
+        assert row["outcome"].startswith("CONTAMINATED credit") and "confirmed spent" in row["evidence"], row
+        assert host.active["firecrawl"] == "B" and host.gen["firecrawl"] == 1, "the spent key must not be restored"
+        assert "firecrawl" in live.left_rotated and live.restored_ok("firecrawl"), "the new baseline is what later cells compare against"
+    ob = {"calls": 1, "errors": ["x"], "generation": 1, "g0": 0, "active_fp": "b", "orig_fp": "a", "marks_changed": True, "reasons": ["rotated"]}
+    assert judge_negative(ob)[1] == "false-rotation" and judge_negative({**ob, "credit_spent": True})[0] == "CONTAMINATED"
+    assert judge_armed({**ob, "credit_spent": True})[0] == "CONTAMINATED"
+
+
+@selftest
+def success_for_the_401_target_is_no_error_surface_and_armed_uses_the_capturing_client():
+    with tempfile.TemporaryDirectory() as tmp:
+        host, live = _fixture(tmp, behaviour="no-error")
+        live.negative("firecrawl", "claude")
+        row = live.report.rows[-1]
+        assert row["outcome"].startswith("NO-ERROR-SURFACE") and not row["outcome"].startswith("PASS"), row
+        assert host.gen["firecrawl"] == 0
+    ob = {"calls": 1, "errors": [], "oks": 1, "generation": 0, "g0": 0, "active_fp": "a", "orig_fp": "a", "marks_changed": False, "reasons": ["key-valid"]}
+    assert judge_negative(ob)[0] == "NOT-EXERCISED", "a hook line means the failure path ran: not a no-error surface"
+    assert judge_armed({**ob, "reasons": []})[0] == "NOT-EXERCISED", "an armed phrase on a client that raised no error was never tested"
+    with tempfile.TemporaryDirectory() as tmp:
+        host, live = _fixture(tmp)
+        live.neg_text[("firecrawl", "opencode")] = "Error: Target site answered; Access Denied by site policy"
+        assert pick_phrase(live.neg_text.get(("firecrawl", "claude"), "")) is None, "text captured on opencode must not arm a claude cell"
 
 
 @selftest
