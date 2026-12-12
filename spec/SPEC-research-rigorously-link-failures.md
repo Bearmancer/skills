@@ -39,7 +39,7 @@ Python 3.13, `uv`, the skill's own `scripts/` package (`from scripts import ...`
 
 ## Code Style
 
-Follow `python-modernization`: pathlib, fewest lines, no comments. Rows are one JSON object per line, ASCII-escaped, as today:
+Follow `code-modernization` (Python playbook): pathlib, fewest lines, no comments. Rows are one JSON object per line, ASCII-escaped, as today:
 
 ```python
 {"url": url, "topic": topic, "date": stamp, "routes": [{"route": "...", "status": "error", "code": "403"}]}

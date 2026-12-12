@@ -8,9 +8,9 @@ Regex scanner that flags outdated Kotlin and build-config forms.
 
 ## Key Files
 
-| File                   | Description                                                                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scan_antipatterns.py` | Scans `.kt`, `.kts`, `.gradle`, `.properties`, `.toml`, `.xml`, and Wasm JS/TS files; reports `file:line` with a replacement and the version where the old form changed state |
+| File                          | Description                                                                                                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scan_kotlin_antipatterns.py` | Scans `.kt`, `.kts`, `.gradle`, `.properties`, `.toml`, `.xml`, and Wasm JS/TS files; reports `file:line` with a replacement and the version where the old form changed state |
 
 ## For AI Agents
 

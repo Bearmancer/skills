@@ -6,7 +6,7 @@ changelogs (plus a few `baseline` modernizations). Heuristic, regex-based: it re
 antipatterns with file:line, a replacement, and the version where the old form changed state.
 
 Usage:
-  scan_antipatterns.py PATH [PATH...] [--target 2.4.21] [--json] [--min-severity warn]
+  scan_kotlin_antipatterns.py PATH [PATH...] [--target 2.4.21] [--json] [--min-severity warn]
                        [--include-experimental] [--list-rules]
 
 Severity:
