@@ -1073,6 +1073,14 @@ def _():
             assert core.classify_text(pool, generic, "mcp", True) == "unknown", pool
 
 
+@check("usage.spent-dollars-and-balances", "N27")
+def _():
+    assert usage._spent("$5.07", "$5.00") and not usage._spent("$0.01", "$5.00"), "a dollar limit is a limit"
+    assert usage._spent(1000, 1000) and not usage._spent(224, 1000) and not usage._spent(0, 0)
+    assert usage._spent("n/a", "n/a", "balance $-0.01, credit $0") and usage._spent("n/a", "n/a", "balance $0, credit $0")
+    assert not usage._spent("n/a", "n/a", "balance $2, credit $0") and not usage._spent(471, 500, "29 credits left")
+
+
 @check("rotate.leak-scan", "N22")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

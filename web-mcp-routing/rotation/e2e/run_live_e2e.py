@@ -44,6 +44,7 @@ DENIED_TOOLS = ("bash", "shell", "edit", "read", "write", "webfetch", "websearch
 GENERIC = ("unauthorized", "forbidden", "invalid", "denied", "error", "failed", "request", "status", "http", "https", "response", "code", "target", "site", "key", "api", "token", "bad", "the", "a")
 OUTCOMES = ("PASS", "FAIL", "SKIPPED-NO-HEADROOM", "SKIPPED-NOT-RESTORABLE", "NOT-EXERCISED", "NO-ERROR-SURFACE", "CONTAMINATED", "INCONCLUSIVE")
 MIN_HEADROOM = 100.0  # credits a real key needs before a billable negative or armed cell may run on it
+MIN_MONEY = 0.5  # the same floor for a pool that reports dollars (apify, brightdata, tinyfish)
 UNAVAILABLE = re.compile(r"No tool named .* is currently available")  # OpenCode before the MCP server finished connecting: the tool never ran
 USAGE_ROW = re.compile(r"^\S+\s+(\S+)\(\w{12}\)\s+used=(\S+) limit=(\S+) reset=\S+(?: \((.*?)\))?\s+state:")
 RECOVERY_RULE = "the coordinating session must make no MCP calls to the keyed servers until the harness reports DONE"
@@ -139,6 +140,13 @@ def parse_fingerprints(text):
         if len(parts) == 4:
             pools.setdefault(parts[0], []).append((parts[1], parts[2], parts[3] == "active"))
     return pools
+
+
+def row_headroom(row):
+    """(left, floor) for one `--usage` row: dollars get the MIN_MONEY floor, credits MIN_HEADROOM; None when unreported."""
+    found = USAGE_ROW.match(row)
+    left = usage.headroom(found.group(2), found.group(3), found.group(4) or "") if found else None
+    return None if left is None else (left, MIN_MONEY if "$" in row or "USD" in row else MIN_HEADROOM)
 
 
 def active_of(rows):
@@ -429,13 +437,13 @@ class Live:
         self.host.rotate(["--service", pool, "--set", orig_acct], profile)
         self.host.rotate(["state", "--restore-pool", str(self.tmp / f"{pool}.backup.json"), "--service", pool], profile)
 
-    def headroom(self, pool):
+    def headroom(self, pool):  # {account: (left, floor)}
         """{account: credits left} from `rotate.py --usage` (the vendor's own usage endpoint, no MCP tool call); accounts it does not report are absent."""
         _code, out, _ = self.host.rotate(["--service", pool, "--usage"])
         left = {}
         for row in out.splitlines():
             found = USAGE_ROW.match(row)
-            value = usage.headroom(found.group(2), found.group(3), found.group(4) or "") if found else None
+            value = row_headroom(row) if found else None
             if value is not None:
                 left[found.group(1)] = value
         return left
@@ -651,9 +659,9 @@ class Live:
             self.report.add(**{"cell": label, "phrase armed": armed, "outcome": why, "evidence": note})
             return
         orig_fp, orig_acct = orig
-        left = self.headroom(pool).get(orig_acct)
-        if left is not None and left < MIN_HEADROOM:
-            self.report.add(**{"cell": label, "phrase armed": armed, "outcome": "SKIPPED-NO-HEADROOM", "evidence": f"the active key has {left:g} credits left, under {MIN_HEADROOM:g}: a billable call could spend it mid-cell"})
+        left, floor = self.headroom(pool).get(orig_acct, (None, None))
+        if left is not None and left < floor:
+            self.report.add(**{"cell": label, "phrase armed": armed, "outcome": "SKIPPED-NO-HEADROOM", "evidence": f"the active key has {left:g} credits left, under {floor:g}: a billable call could spend it mid-cell"})
             return
         for attempt in range(1, 4):
             row = self.negative_once(server, client, pool, label, phrase, orig_fp, orig_acct, armed_cell, attempt)
@@ -678,8 +686,8 @@ class Live:
             stream, hook, seconds, _text = self.invoke(client, server, "negative", profile, f"{server}-{client}-{'arm' if armed_cell else 'neg'}{attempt}")
             after = self.pool_state(pool)
             if after["generation"] != before["generation"] and stream["errors"] and core.classify_text(pool, " ".join(stream["errors"])) == "credit":
-                left = self.headroom(pool).get(orig_acct)  # a credit failure the vendor confirms: the key really ran short
-                spent = left is not None and left < MIN_HEADROOM
+                left, floor = self.headroom(pool).get(orig_acct, (None, None))  # a credit failure the vendor confirms: the key really ran short
+                spent = left is not None and left < floor
         finally:
             if not spent:
                 self.restore(pool, orig_acct)
@@ -1172,6 +1180,10 @@ def negative_and_armed_cells():
 
 @selftest
 def unavailable_tool_is_not_a_call_and_headroom_gates_negatives():
+    money = "apify        DM(4f169726e5bf)  used=$0.00 limit=$5.00 reset=2026-12-28T23:59:59.999Z  state: none"
+    assert row_headroom(money) == (5.0, MIN_MONEY), "a $5 key has headroom: dollars are not credits"
+    assert row_headroom("brightdata   GITHUB(b0702bdc61a6)  used=n/a limit=n/a reset=n/a (balance $2, credit $0)  state: none")[1] == MIN_MONEY
+    assert row_headroom("scrapegraph  GITHUB(17b62c4d04cb)  used=471 limit=500 reset=n/a (29 credits left)  state: none") == (29.0, MIN_HEADROOM)
     gone = json.dumps({"type": "tool", "part": {"tool": "apify_x", "state": {"status": "error", "error": 'No tool named "apify_x" is currently available. Please use a tool from the available tool list.'}}})
     assert parse_stream("opencode", gone, "apify_x")["calls"] == 0, "a tool the server had not registered yet is a retry, not a call"
     assert "up to 3 more times" in prompt_for("negative", "t", {}, "opencode") and "up to 3 more times" not in prompt_for("negative", "t", {}, "claude")

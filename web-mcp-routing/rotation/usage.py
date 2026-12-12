@@ -70,9 +70,18 @@ def _json(body):
     return data if isinstance(data, dict) else {}
 
 
-def _spent(used, limit):
-    numeric = (int, float)
-    return isinstance(used, numeric) and isinstance(limit, numeric) and limit > 0 and used >= limit
+def _amount(value):
+    try:
+        return float(str(value).lstrip("$"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _spent(used, limit, note=""):
+    """Used up to a positive limit (credits or dollars), or a balance/credits-left note at or below zero."""
+    used, limit = _amount(used), _amount(limit)
+    left = headroom(None, None, note)
+    return (used is not None and limit is not None and limit > 0 and used >= limit) or (left is not None and left <= 0)
 
 
 def _usage_read(service, key, get=default_get, run=run_on_path):
@@ -176,7 +185,7 @@ def usage_rows(dotenv, services, get=default_get, state_path=None, run=run_on_pa
         for n in sorted(pool):
             fp = core.fingerprint(pool[n])
             used, limit, reset, note, drained = _usage_read(svc, pool[n], get, run)
-            if mark and state_path and (_spent(used, limit) or drained):
+            if mark and state_path and (_spent(used, limit, note) or drained):
                 core.KeyState(state_path).mark_exhausted(svc, fp, reset=reset or info["reset"])
             state_mark = keystate_mark(state_path, svc, fp) if state_path else "none"
             rows.append(f"{svc:<12} {n}({fp})  {usage_cells(used, limit, reset, note)}  state: {state_mark}")
