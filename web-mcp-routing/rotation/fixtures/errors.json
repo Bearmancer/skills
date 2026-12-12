@@ -247,17 +247,17 @@
 			"negative": [
 				{
 					"label": "target-site 401",
-					"tool": "smartscraper",
+					"tool": "scrape",
 					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
 				},
 				{
 					"label": "target-site 403",
-					"tool": "smartscraper",
+					"tool": "scrape",
 					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
 				},
 				{
 					"label": "bare unauthorized",
-					"tool": "smartscraper",
+					"tool": "scrape",
 					"text": "Unauthorized"
 				}
 			]

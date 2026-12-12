@@ -1,0 +1,59 @@
+{
+	"schema": 1,
+	"negative_target": "https://httpbin.org/status/401",
+	"decoy_prefix": "rotate-e2e-decoy-",
+	"servers": {
+		"firecrawl": {
+			"positive": { "tool": "firecrawl_credit_usage", "args": {}, "cost": "free", "retry_billable": false },
+			"negative": { "tool": "firecrawl_scrape", "args": { "url": "{target}" } }
+		},
+		"apify": {
+			"positive": {
+				"tool": "search-actors",
+				"args": { "search": "web scraper", "limit": 1 },
+				"cost": "free",
+				"retry_billable": false
+			},
+			"negative": { "tool": "apify--web-fetch", "args": { "url": "{target}" } }
+		},
+		"zenrows": {
+			"positive": { "tool": "account_usage", "args": {}, "cost": "free", "retry_billable": false },
+			"negative": { "tool": "scrape", "args": { "url": "{target}" } }
+		},
+		"tinyfish": {
+			"positive": { "tool": "get_wallet", "args": {}, "cost": "free", "retry_billable": false },
+			"negative": { "tool": "fetch_content", "args": { "urls": ["{target}"] } }
+		},
+		"exa": {
+			"positive": {
+				"tool": "web_search_exa",
+				"args": { "query": "rotation live test", "numResults": 1 },
+				"cost": "one small search",
+				"retry_billable": true
+			},
+			"negative": { "tool": "web_fetch_exa", "args": { "urls": ["{target}"] } }
+		},
+		"tavily": {
+			"positive": {
+				"tool": "tavily_search",
+				"args": { "query": "rotation live test", "max_results": 1 },
+				"cost": "about 1 credit",
+				"retry_billable": true
+			},
+			"negative": { "tool": "tavily_extract", "args": { "urls": ["{target}"] } }
+		},
+		"brightdata": {
+			"positive": {
+				"tool": "search_engine",
+				"args": { "query": "rotation live test" },
+				"cost": "one small request",
+				"retry_billable": true
+			},
+			"negative": { "tool": "web_fetch", "args": { "url": "{target}" } }
+		},
+		"scrapegraph": {
+			"positive": { "tool": "credits", "args": {}, "cost": "free", "retry_billable": false },
+			"negative": { "tool": "scrape", "args": { "url": "{target}" } }
+		}
+	}
+}

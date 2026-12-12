@@ -1114,7 +1114,7 @@ def state_report(pool, env_path=None, state_root=None, cache=None):
 
 
 def leak_scan(files, env_path=None):
-    """'hit' or 'no-hit' per file against the real key values (and their URL-encoded and JSON-escaped forms)."""
+    """'hit' or 'no-hit' per file against the real key values, their 12-character prefixes, and the URL-encoded and JSON-escaped forms."""
     values = set()
     cache = {}
     for name, info in _services().items():
@@ -1126,7 +1126,8 @@ def leak_scan(files, env_path=None):
     for value in values:
         if len(value) < 8:
             continue
-        needles |= {value, urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value), json.dumps(value)[1:-1]}
+        for form in {value, value[:12]}:  # a 12-character prefix of a key is a hit too (every longer prefix contains it)
+            needles |= {form, urllib.parse.quote(form, safe=""), urllib.parse.quote_plus(form), json.dumps(form)[1:-1]}
     results = []
     for file in files:
         text = Path(file).read_bytes().decode("utf-8", "replace")

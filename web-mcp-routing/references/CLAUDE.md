@@ -21,7 +21,7 @@ Read-on-demand notes for the `web-mcp-routing` skill: the goal table, the failur
 | `zenrows.md`     | ZenRows card                                                                                                 |
 | `brightdata.md`  | Bright Data card                                                                                             |
 | `apify.md`       | Apify card                                                                                                   |
-| `scrapegraph.md` | ScrapeGraph card, with the hosted-versus-stdio tool-name map                                                 |
+| `scrapegraph.md` | ScrapeGraph card (hosted v2 server through `mcp-remote`)                                                     |
 
 ## For AI Agents
 

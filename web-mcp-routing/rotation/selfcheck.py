@@ -1206,6 +1206,7 @@ def _install_doctor():
 
 
 from rotation import selfcheck_follow  # noqa: E402,F401 - registers the F1 to F19 `--follow` checks
+from rotation import selfcheck_live  # noqa: E402,F401 - registers the live harness's offline checks
 
 # ---------------------------------------------------------------- runner
 

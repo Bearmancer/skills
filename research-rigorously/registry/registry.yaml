@@ -176,20 +176,20 @@ servers:
                 paradigm: keyword,
                 ladder: discovery,
                 cost: med,
-                routes: { mcp: [searchscraper] },
+                routes: { mcp: [search] },
             }
             scrape: {
                 paradigm: structured-extraction,
                 ladder: fetch,
                 cost: med,
-                routes: { mcp: [smartscraper, markdownify] },
+                routes: { mcp: [extract, scrape] },
             }
             crawl: {
                 paradigm: crawl-map,
                 ladder: discovery,
                 cost: high,
                 routes: {
-                    mcp: [smartcrawler_initiate, smartcrawler_fetch_results],
+                    mcp: [crawl_start, crawl_get, crawl_pages],
                 },
             }
 
