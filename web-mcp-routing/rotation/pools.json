@@ -1,0 +1,184 @@
+{
+	"schema": 1,
+	"services": ["apify", "brightdata", "exa", "firecrawl", "scrapegraph", "tavily", "tinyfish", "zenrows"],
+	"credit_signal": {
+		"pattern": "insufficient[ _]credits|out of credits|not enough credits|no credits (?:left|remaining)|(?:http|status|code|error)\\W{0,3}402\\b|\\b402 payment|payment required|quota exceeded|exceeded your (?:monthly )?(?:quota|limit|credits)|usage limit|credit limit reached",
+		"flags": "i"
+	},
+	"pools": {
+		"apify": {
+			"env": "APIFY_TOKEN",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_APIFY_TOKEN$",
+			"reset": "monthly",
+			"reset_source": "https://docs.apify.com/account/subscriptions (prepaid usage resets every billing cycle)",
+			"mcp": { "kind": "env", "env": "APIFY_TOKEN" },
+			"tool_aliases": ["apify"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [401], "text": ["invalid-token", "token-not-provided"], "verified": false },
+				"out_of_credit": ["402", "not-enough-usage-to-run-paid-actor", "monthly-usage-limit-too-low"],
+				"rate_limit": ["429", "rate-limit-exceeded"]
+			},
+			"unverified": ["blocked"],
+			"usage": {
+				"url": "https://api.apify.com/v2/users/me/limits",
+				"header": "Authorization",
+				"prefix": "Bearer "
+			},
+			"verify": ["usage"]
+		},
+		"brightdata": {
+			"env": "BRIGHTDATA_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_BRIGHTDATA_API_KEY$",
+			"reset": "unknown",
+			"reset_source": "no vendor reset recorded",
+			"mcp": { "kind": "env", "env": "BRIGHTDATA_API_KEY" },
+			"tool_aliases": ["brightdata"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [401], "text": ["api key required", "No API key found"], "verified": false }
+			},
+			"unverified": ["out_of_credit", "blocked", "rate_limit"],
+			"usage": {
+				"url": "https://api.brightdata.com/customer/balance",
+				"header": "Authorization",
+				"prefix": "Bearer "
+			},
+			"verify": ["usage", "probe"],
+			"probe": {
+				"method": "GET",
+				"url": "https://api.brightdata.com/zone/get_active_zones",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"source": "candidate; the live capture pass confirms it, else one search_engine request"
+			}
+		},
+		"exa": {
+			"env": "EXA_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_EXA_API_KEY$",
+			"reset": "monthly",
+			"reset_source": "https://exa.ai/docs/reference/billing (monthly credits expire at month end)",
+			"mcp": { "kind": "env", "env": "EXA_API_KEY" },
+			"tool_aliases": ["exa"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [401], "text": [], "verified": false },
+				"out_of_credit": ["402"],
+				"blocked": ["source_not_available"],
+				"rate_limit": ["429"]
+			},
+			"unverified": [],
+			"usage": null,
+			"verify": ["probe"],
+			"probe": {
+				"method": "POST",
+				"url": "https://api.exa.ai/search",
+				"header": "x-api-key",
+				"prefix": "",
+				"body": { "query": "ping", "numResults": 1 },
+				"source": "owner-approved minimal search (decision 12)"
+			}
+		},
+		"firecrawl": {
+			"env": "FIRECRAWL_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_FIRECRAWL_API_KEY$",
+			"reset": "monthly",
+			"reset_source": "https://docs.firecrawl.dev/billing (free plan 1,000 credits, resets each monthly cycle)",
+			"mcp": { "kind": "env", "env": "FIRECRAWL_API_KEY" },
+			"tool_aliases": ["firecrawl", "alexandria", "people_company", "jobs_search"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [401], "text": [], "verified": false },
+				"out_of_credit": ["402"],
+				"rate_limit": ["429"]
+			},
+			"unverified": ["blocked"],
+			"usage": {
+				"url": "https://api.firecrawl.dev/v2/team/credit-usage",
+				"header": "Authorization",
+				"prefix": "Bearer "
+			},
+			"verify": ["usage"]
+		},
+		"scrapegraph": {
+			"env": "SGAI_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_(SCRAPEGRAPH|SCRAPEGRAPHAI)_API_KEY$",
+			"reset": "monthly",
+			"reset_source": "no vendor page recorded",
+			"mcp": { "kind": "env", "env": "SGAI_API_KEY" },
+			"tool_aliases": ["scrapegraph", "sgai"],
+			"section_aliases": ["scrapegraphai"],
+			"errors": {
+				"bad_key": { "status": [401], "text": ["auth_missing_key", "auth_invalid_key"], "verified": false },
+				"out_of_credit": ["402", "insufficient_credits"],
+				"rate_limit": ["429", "rate_limited"]
+			},
+			"unverified": ["blocked"],
+			"usage": { "url": "https://v2-api.scrapegraphai.com/api/credits", "header": "SGAI-APIKEY", "prefix": "" },
+			"verify": ["usage"]
+		},
+		"tavily": {
+			"env": "TAVILY_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_TAVILY_API_KEY$",
+			"reset": "monthly",
+			"reset_source": "https://help.tavily.com/articles/6846808029-understanding-api-credits-reset (first day of each month)",
+			"mcp": { "kind": "env", "env": "TAVILY_API_KEY" },
+			"tool_aliases": ["tavily"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [], "text": [], "verified": false },
+				"blocked": ["failed to fetch url"]
+			},
+			"unverified": ["bad_key", "out_of_credit", "rate_limit"],
+			"usage": { "url": "https://api.tavily.com/usage", "header": "Authorization", "prefix": "Bearer " },
+			"verify": ["usage", "probe"],
+			"probe": {
+				"method": "POST",
+				"url": "https://api.tavily.com/search",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"body": { "query": "ping", "max_results": 1 },
+				"source": "one-result search fallback"
+			}
+		},
+		"tinyfish": {
+			"env": "TINYFISH_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_TINYFISH_API_KEY$",
+			"reset": "unknown",
+			"reset_source": "no vendor reset recorded",
+			"mcp": { "kind": "env", "env": "TINYFISH_API_KEY" },
+			"tool_aliases": ["tinyfish"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [], "text": [], "verified": false }
+			},
+			"unverified": ["bad_key", "out_of_credit", "blocked", "rate_limit"],
+			"usage": { "cli": ["tinyfish", "wallet", "status"], "env": "TINYFISH_API_KEY" },
+			"verify": ["usage", "probe"],
+			"probe": {
+				"cli": ["tinyfish", "search", "query", "ping"],
+				"env": "TINYFISH_API_KEY",
+				"source": "a TinyFish search is free per the server's own instructions; the live capture pass confirms"
+			}
+		},
+		"zenrows": {
+			"env": "ZENROWS_API_KEY",
+			"pattern": "^(?P<acct>[A-Z0-9]+)_ZENROWS_API_KEY$",
+			"reset": "monthly",
+			"reset_source": "no vendor page recorded",
+			"mcp": { "kind": "env", "env": "ZENROWS_API_KEY" },
+			"tool_aliases": ["zenrows"],
+			"section_aliases": [],
+			"errors": {
+				"bad_key": { "status": [], "text": [], "verified": false }
+			},
+			"unverified": ["bad_key", "out_of_credit", "blocked", "rate_limit"],
+			"usage": {
+				"url": "https://api.zenrows.com/v1/subscriptions/self/details",
+				"header": "X-API-Key",
+				"prefix": ""
+			},
+			"verify": ["usage"]
+		}
+	}
+}

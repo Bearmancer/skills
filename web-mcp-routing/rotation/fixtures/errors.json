@@ -1,0 +1,388 @@
+{
+	"schema": 1,
+	"bad_key_bodies": {},
+	"pools": {
+		"apify": {
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); web-mcp-routing/references/failures.md (apify rows)",
+			"verified": false,
+			"classify": [
+				{
+					"status": null,
+					"code": "invalid-token",
+					"expect": "bad_key"
+				},
+				{
+					"status": null,
+					"code": "token-not-provided",
+					"expect": "bad_key"
+				},
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "bad_key"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "out_of_credit"
+				},
+				{
+					"status": null,
+					"code": "not-enough-usage-to-run-paid-actor",
+					"expect": "out_of_credit"
+				},
+				{
+					"status": null,
+					"code": "rate-limit-exceeded",
+					"expect": "rate_limit"
+				},
+				{
+					"status": 500,
+					"code": "X",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "apify-web-fetch",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "apify-web-fetch",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "apify-web-fetch",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"brightdata": {
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); web-mcp-routing/references/failures.md (Bright Data row)",
+			"verified": false,
+			"classify": [
+				{
+					"status": null,
+					"code": "api key required",
+					"expect": "bad_key"
+				},
+				{
+					"status": null,
+					"code": "No API key found",
+					"expect": "bad_key"
+				},
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "bad_key"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "unknown"
+				},
+				{
+					"status": 403,
+					"code": "403",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "web_fetch",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "web_fetch",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "web_fetch",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"exa": {
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); key-rotate.test.mjs exa case",
+			"verified": false,
+			"classify": [
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "bad_key"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "out_of_credit"
+				},
+				{
+					"status": 429,
+					"code": "429",
+					"expect": "rate_limit"
+				},
+				{
+					"status": null,
+					"code": "SOURCE_NOT_AVAILABLE",
+					"expect": "blocked"
+				},
+				{
+					"status": 500,
+					"code": "X",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "web_fetch_exa",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "web_fetch_exa",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "web_fetch_exa",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"firecrawl": {
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); keys.firecrawl-errors check",
+			"verified": false,
+			"classify": [
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "bad_key"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "out_of_credit"
+				},
+				{
+					"status": 429,
+					"code": "429",
+					"expect": "rate_limit"
+				},
+				{
+					"status": 403,
+					"code": "403",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "firecrawl_scrape",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "firecrawl_scrape",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "firecrawl_scrape",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"scrapegraph": {
+			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); scrapegraph registry 403 is left out until a body-anchored fixture exists",
+			"verified": false,
+			"classify": [
+				{
+					"status": null,
+					"code": "auth_invalid_key",
+					"expect": "bad_key"
+				},
+				{
+					"status": null,
+					"code": "auth_missing_key",
+					"expect": "bad_key"
+				},
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "bad_key"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "out_of_credit"
+				},
+				{
+					"status": null,
+					"code": "insufficient_credits",
+					"expect": "out_of_credit"
+				},
+				{
+					"status": null,
+					"code": "rate_limited",
+					"expect": "rate_limit"
+				},
+				{
+					"status": 403,
+					"code": "403",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "smartscraper",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "smartscraper",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "smartscraper",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"tavily": {
+			"source": "web-mcp-routing/references/failures.md (Tavily row); registry unverified [bad_key, out_of_credit, rate_limit]",
+			"verified": false,
+			"classify": [
+				{
+					"status": null,
+					"code": "failed to fetch url",
+					"expect": "blocked"
+				},
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "unknown"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "unknown"
+				},
+				{
+					"status": 429,
+					"code": "429",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "tavily_extract",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "tavily_extract",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "tavily_extract",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"tinyfish": {
+			"source": "registry unverified [bad_key, out_of_credit, blocked, rate_limit]: no recorded real shape, so every signature asserts unknown",
+			"verified": false,
+			"classify": [
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "unknown"
+				},
+				{
+					"status": 402,
+					"code": "402",
+					"expect": "unknown"
+				},
+				{
+					"status": 429,
+					"code": "429",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "fetch_content",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "fetch_content",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "fetch_content",
+					"text": "Unauthorized"
+				}
+			]
+		},
+		"zenrows": {
+			"source": "web-mcp-routing/references/failures.md (ZenRows AUTH012 402, AUTH006 429); registry unverified [bad_key, out_of_credit, blocked, rate_limit]",
+			"verified": false,
+			"classify": [
+				{
+					"status": 401,
+					"code": "401",
+					"expect": "unknown"
+				},
+				{
+					"status": 402,
+					"code": "AUTH012",
+					"expect": "unknown"
+				},
+				{
+					"status": 429,
+					"code": "AUTH006",
+					"expect": "unknown"
+				}
+			],
+			"credit_text": "HTTP 402: insufficient credits",
+			"negative": [
+				{
+					"label": "target-site 401",
+					"tool": "scrape",
+					"text": "Error: request to https://target.example/private failed with HTTP 401 Unauthorized"
+				},
+				{
+					"label": "target-site 403",
+					"tool": "scrape",
+					"text": "Error: https://target.example/page answered HTTP 403 Forbidden (blocked by the site)"
+				},
+				{
+					"label": "bare unauthorized",
+					"tool": "scrape",
+					"text": "Unauthorized"
+				}
+			]
+		}
+	}
+}
