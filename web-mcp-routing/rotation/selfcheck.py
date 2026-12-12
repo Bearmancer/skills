@@ -1205,6 +1205,8 @@ def _install_doctor():
         assert not (bare / ".claude").exists()
 
 
+from rotation import selfcheck_follow  # noqa: E402,F401 - registers the F1 to F19 `--follow` checks
+
 # ---------------------------------------------------------------- runner
 
 

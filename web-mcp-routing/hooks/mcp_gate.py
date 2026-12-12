@@ -4,11 +4,12 @@ Source of truth: web-mcp-routing/hooks/; `rotate.py install --gate` copies it to
 
     mcp_gate.py                  default: a legacy `rr.py keys` entry is a WARN, a rotate.py entry is checked
     mcp_gate.py --only tavily    that server is checked strictly in both clients (repeatable)
-    mcp_gate.py --strict         every keyed entry must be a rotate.py launch with a matching --client
+    mcp_gate.py --strict         every keyed entry must be a rotate.py --follow launch with a matching --client
     mcp_gate.py --inventory      one masked line per server
     mcp_gate.py --selftest       fixtures proving each rule fires and passes
 
-Exit 0 only when no entry is DRIFT. After the follow proxy ships, `--strict` also requires `--follow`.
+Exit 0 only when no entry is DRIFT. `--strict` and `--only` also require `--follow` (the stdio proxy that respawns the
+server on the new key), so a rotation reaches the next call of the same session.
 """
 
 import argparse
@@ -90,6 +91,8 @@ def reasons(name, entry, client="CC", strict=False):
             problem = f"--client {launch['client']} does not match the {want} client"
         if problem:
             (drift if strict else warn).append(problem)
+        if strict and not launch["follow"]:
+            drift.append("rotate.py launch has no --follow")
     elif rr_launched(name, entry["argv"]):
         (drift if strict else warn).append("legacy rr.py keys launch; move it to rotate.py --run")
     else:
@@ -140,10 +143,10 @@ def selftest():
     follow = entry("uv", "run", "C:/skill/rotate.py", "--service", "tavily", "--client", "claude", "--follow", "--run", "node", "x.js")
     legacy = entry("uv", "run", "rr.py", "keys", "--service", "tavily", "--run", "node", "x.js")
     no_client = entry("uv", "run", "rotate.py", "--service", "tavily", "--run", "node", "x.js")
-    wrong_client = entry("uv", "run", "rotate.py", "--service", "tavily", "--client", "opencode", "--run", "node", "x.js")
+    wrong_client = entry("uv", "run", "rotate.py", "--service", "tavily", "--client", "opencode", "--follow", "--run", "node", "x.js")
     other_service = entry("uv", "run", "rotate.py", "--service", "exa", "--client", "claude", "--run", "node", "x.js")
-    for label, e in (("a plain rotate.py --run entry", plain), ("a --follow rotate.py entry", follow)):
-        expect(f"{label} passes default and --strict", reasons("tavily", e, "CC") == ([], []) and reasons("tavily", e, "CC", True) == ([], []))
+    expect("a --follow rotate.py entry passes default and --strict", reasons("tavily", follow, "CC") == ([], []) and reasons("tavily", follow, "CC", True) == ([], []))
+    expect("a plain rotate.py --run entry passes by default and is DRIFT under --strict (no --follow)", reasons("tavily", plain, "CC") == ([], []) and reasons("tavily", plain, "CC", True) == (["rotate.py launch has no --follow"], []))
     expect("a legacy rr.py keys entry is WARN by default", reasons("tavily", legacy, "CC") == ([], ["legacy rr.py keys launch; move it to rotate.py --run"]))
     drift_strict = reasons("tavily", legacy, "CC", True)[0]
     expect("a legacy rr.py keys entry is DRIFT under --strict and --only", bool(drift_strict))

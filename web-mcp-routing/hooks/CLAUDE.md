@@ -8,12 +8,12 @@ The client side of key rotation, kept in the repo as the source of truth: the Cl
 
 ## Key Files
 
-| File                     | Description                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `key-rotate.mjs`         | Claude Code hook (Pre, Post, PostToolUseFailure): classifies a failure and calls `rotate.py handle-failure` |
-| `key-rotate.test.mjs`    | `node --test` fixtures, including the locator and the Bash regression (output text never rotates)           |
-| `opencode-key-rotate.js` | OpenCode plugin: the same decision on `execute.after` with `status: "error"`; edits `event.error.message`   |
-| `mcp_gate.py`            | Host gate: every keyed MCP entry must launch through `rotate.py --run`; `--strict`, `--only`, `--selftest`  |
+| File                     | Description                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `key-rotate.mjs`         | Claude Code hook (Pre, Post, PostToolUseFailure): classifies a failure and calls `rotate.py handle-failure`                        |
+| `key-rotate.test.mjs`    | `node --test` fixtures, including the locator and the Bash regression (output text never rotates)                                  |
+| `opencode-key-rotate.js` | OpenCode plugin: the same decision on `execute.after` with `status: "error"`; edits `event.error.message`                          |
+| `mcp_gate.py`            | Host gate: every keyed MCP entry must launch through `rotate.py --run`; `--strict` and `--only` also need `--follow`; `--selftest` |
 
 ## For AI Agents
 
