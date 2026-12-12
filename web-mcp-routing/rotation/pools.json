@@ -2,7 +2,7 @@
 	"schema": 1,
 	"services": ["apify", "brightdata", "exa", "firecrawl", "scrapegraph", "tavily", "tinyfish", "zenrows"],
 	"credit_signal": {
-		"pattern": "insufficient[ _]credits|out of credits|not enough credits|no credits (?:left|remaining)|(?:http|status|code|error)\\W{0,3}402\\b|\\b402 payment|payment required|quota exceeded|exceeded your (?:monthly )?(?:quota|limit|credits)|usage limit|credit limit reached",
+		"pattern": "insufficient[ _]credits|out of credits|not enough credits|no credits (?:left|remaining)|(?:http|status|code|error)\\W{0,3}402\\b|\\b402 payment|payment required|quota exceeded|exceeded your (?:monthly )?(?:quota|limit|credits)|usage (?:hard )?limit|credit limit reached",
 		"flags": "i"
 	},
 	"pools": {

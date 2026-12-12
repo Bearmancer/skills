@@ -1032,7 +1032,7 @@ def servers_file_covers_the_eight_pools():
     for server, spec in conf["servers"].items():
         names = tool_names(conf, "positive", server)
         assert names[0] == f"mcp__{server}__{spec['positive']['tool']}" and names[1] == f"{server}_{spec['positive']['tool']}"
-        assert "httpbin.org/status/401" in json.dumps(call_args(conf, "negative", server)), server
+        assert re.search(r"httpbin\.org/status/401|unauthorized-401", json.dumps(call_args(conf, "negative", server))), server  # an error with 401 text that is not about our key
         assert "{target}" not in json.dumps(call_args(conf, "negative", server))
 
 
