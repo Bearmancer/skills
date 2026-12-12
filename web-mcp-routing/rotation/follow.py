@@ -10,6 +10,7 @@ The old child (retiring) finishes the ids already in flight, bounded by a cap. S
 import contextlib
 import ctypes
 import json
+import re
 import os
 import signal
 import subprocess
@@ -22,6 +23,7 @@ from rotation import core
 
 RETIRE_CAP = 1800.0  # seconds a retiring child may keep an in-flight call before it is killed
 STARTUP_WINDOW = 10.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup
+AUTH_ERROR = re.compile(r"\b401\b")
 STARTUP_VERIFY_MS = 60_000  # one startup-triggered verification per pool per minute, shared through keystate
 INIT_WAIT = 30.0  # how long a respawn waits for the new child to answer the replayed initialize
 SHUTDOWN_WAIT = 2.0
@@ -325,11 +327,14 @@ class Proxy:
         self.child_gone(child)
 
     def from_child(self, child, raw):
-        child.answered = True
         try:
             msg = json.loads(raw)
         except ValueError:
             msg = None
+        if self.startup_error(child, msg):
+            threading.Thread(target=self.startup_rejected, args=(child,), daemon=True).start()
+            return
+        child.answered = True
         if not isinstance(msg, dict):
             if child is self.current:
                 self.to_host(raw)
@@ -496,6 +501,13 @@ class Proxy:
         self.fail_pending(child, "server exited")
         if current:
             self.finish(code or 0)
+
+    def startup_error(self, child, msg):
+        """A bridge that stays up but answers its first request with an upstream 401 is a startup rejection too; hold the error."""
+        with self.lock:
+            hit = isinstance(msg, dict) and msg.get("method") is None and AUTH_ERROR.search(str((msg.get("error") or {}).get("message"))) and child is self.current and not child.stopping and not child.answered and not self.rescuing and bool(child.pending) and time.monotonic() - child.spawned <= self.startup_window and not self.done.is_set()
+            self.rescuing = self.rescuing or hit
+        return hit
 
     def startup_rejected(self, child):
         """A server that refuses to start on its key makes no tool call, so no hook sees it: rotate here."""
