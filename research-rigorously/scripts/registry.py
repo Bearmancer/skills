@@ -1,4 +1,3 @@
-import re
 from collections import namedtuple
 from pathlib import Path
 
@@ -140,12 +139,6 @@ def validate(reg):
             ordered = [k for k in routes if k in ROUTE_KINDS]
             if ordered != sorted(ordered, key=ROUTE_KINDS.index):
                 problems.append(f"{sid}: route order must be {' then '.join(ROUTE_KINDS)}, got {ordered}")
-        for cls in server.get("errors") or {}:
-            if cls not in ERROR_CLASSES:
-                problems.append(f"{sname}: unknown error class {cls}")
-        for cls in server.get("unverified", []):
-            if cls not in ERROR_CLASSES:
-                problems.append(f"{sname}: unknown unverified class {cls}")
     for sid in reg.get("fetch_ladder", []):
         if sid not in sids:
             problems.append(f"fetch_ladder: unknown surface {sid}")
@@ -159,7 +152,7 @@ def validate(reg):
         raise RegistryError("; ".join(problems))
 
 
-KEY_FIELDS = ("env", "pattern", "header", "prefix", "base_url")
+KEY_FIELDS = ("header", "prefix", "base_url")
 
 
 def _key_problems(sname, key):
@@ -168,13 +161,6 @@ def _key_problems(sname, key):
     out = [f"{sname}: key block missing {f}" for f in KEY_FIELDS if f not in key]
     if out:
         return out
-    if not isinstance(key["env"], str) or not key["env"]:
-        out.append(f"{sname}: key.env must be a non-empty string")
-    try:
-        if "acct" not in re.compile(str(key["pattern"])).groupindex:
-            out.append(f"{sname}: key.pattern needs a named group acct")
-    except re.error as exc:
-        out.append(f"{sname}: key.pattern invalid ({exc})")
     if key["base_url"] is not None and not (isinstance(key["header"], str) and key["header"]):
         out.append(f"{sname}: key.header required when base_url is set")
     return out
@@ -193,25 +179,7 @@ def key_info(reg, pool):
         **srv["key"],
         "server": name,
         "wired": bool(srv.get("wired")),
-        "reset": srv.get("reset", "unknown"),
     }
-
-
-def classify_error(reg, server, status=None, code=None):
-    srv = reg["servers"].get(server)
-    if srv is None:
-        raise RegistryError(f"unknown server {server}")
-    needles = {str(x).lower() for x in (status, code) if x not in (None, "", "-")}
-    if any(marker in needle for marker in UNAVAILABLE_MARKERS for needle in needles):
-        return UNAVAILABLE
-    for cls in ERROR_CLASSES:
-        if cls in srv.get("unverified", []):
-            continue
-        for pattern in (srv.get("errors") or {}).get(cls, []):
-            p = str(pattern).lower()
-            if any(p == n or p in n for n in needles):
-                return cls
-    return "unknown"
 
 
 def checking_roles():

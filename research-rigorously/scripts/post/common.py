@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -6,8 +7,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .. import registry
-from ..keys import get_active_value
+from .. import registry, rotation_client
+
+try:
+    import winreg
+except ImportError:
+    winreg = None
 
 UA = "research-rigorously-post-scripts/1"
 
@@ -18,7 +23,7 @@ def _vendors():
     for pool in registry.pools(reg):
         info = registry.key_info(reg, pool)
         if info["base_url"]:
-            out[pool] = (info["base_url"], info["header"], info["prefix"], info["env"])
+            out[pool] = (info["base_url"], info["header"], info["prefix"])
     return out
 
 
@@ -43,9 +48,23 @@ def fail(status, code, message):
     sys.exit(1)
 
 
+def active_key(env):
+    """The active key: User-scope variable first (what rotation sets), then the process environment."""
+    if winreg is not None:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as reg_key:
+                return str(winreg.QueryValueEx(reg_key, env)[0])
+        except OSError:
+            pass
+    return os.environ.get(env)
+
+
 def load_key(pool):
-    env_var = VENDORS[pool][3]
-    key = (get_active_value(env_var) or "").strip()
+    try:
+        env_var = rotation_client.Client().env_name(pool)
+    except rotation_client.RotationError as exc:
+        fail("-", "rotation_unavailable", str(exc))
+    key = (active_key(env_var) or "").strip()
     if not key:
         fail("-", "key_unreadable", f"{env_var} is unset (user and process environment)")
     if re.search(r"\s", key):
@@ -82,7 +101,7 @@ def parse_body(raw):
 
 
 def call(pool, method, path, body=None, params=None, headers=None):
-    base, auth_header, prefix, _ = VENDORS[pool]
+    base, auth_header, prefix = VENDORS[pool]
     if not PATH_OK.match(path) or "//" in path or ENCODED_DOT.search(path) or {".", ".."} & set(path.split("/")):
         fail("-", "bad_path", "path must be /segment/... with URL-safe characters only")
     for k, v in (headers or {}).items():

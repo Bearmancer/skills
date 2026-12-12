@@ -20,7 +20,7 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,10 +34,12 @@ from . import (
     driver,
     fetch,
     infer_mode,
-    keys,
     ledger,
+    locks,
     log_attempt,
+    pool_gate,
     registry,
+    rotation_client,
     remove,
     render,
     site,
@@ -1077,45 +1079,87 @@ def _():
         assert ctx.layout.run in ctx.layout.media.parents
 
 
-@check("mech.key-line-warning", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        env = tmp / "tavily.env"
-        env.write_text("ACCT1_TAVILY_API_KEY=secretvalue123\nBAREKEYNOEQUALS\n", encoding="utf-8")
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            dotenv = keys.get_dotenv_map(env)
-        warning = err.getvalue()
-        assert str(env) in warning and "1 line" in warning, warning
-        assert "BAREKEYNOEQUALS" not in warning and "secretvalue123" not in warning
-        assert keys.get_pool(dotenv, "tavily")
+# ---------------------------------------------------------------- pool gate over a stubbed rotation client
+
+_STUB_CLASSES = {
+    "exa": {"bad_key": ("401",), "out_of_credit": ("402",), "blocked": ("source_not_available",), "rate_limit": ("429",)},
+    "scrapegraph": {"bad_key": ("401", "auth_invalid_key"), "out_of_credit": ("402", "insufficient_credits"), "rate_limit": ("429", "rate_limited")},
+    "tavily": {"blocked": ("failed to fetch url",)},
+}
 
 
-# ---------------------------------------------------------------- keys (4 new)
+class StubRotation:
+    """Answers `rotate.py` argv with the JSON the real CLI prints (pools, classify, state, rotate); three fingerprints per pool."""
+
+    def __init__(self):
+        self.fps = {"fp1": {"account": "A1", "active": True}, "fp2": {"account": "A2", "active": False}, "fp3": {"account": "A3", "active": False}}
+        self.gen, self.marked, self.switches, self.calls = {}, {}, [], []
+
+    def run(self, cmd, **kwargs):
+        assert cmd[1] == "-I" and kwargs["timeout"] >= 25, (cmd, kwargs)
+        args = cmd[3:]
+        self.calls.append(args)
+        out = getattr(self, "_" + args[0].replace("-", "_"))(args[1:])
+        return SimpleNamespace(returncode=0, stdout=json.dumps(out), stderr="")
+
+    def _pools(self, args):
+        return {"schema": 1, "pools": {pool: {"env": f"{pool.upper()}_API_KEY"} for pool in registry.pools(registry.load())}}
+
+    def _classify(self, args):
+        opts = dict(zip(args[::2], args[1::2], strict=False))
+        needles = {str(opts[f]).lower() for f in ("--status", "--code") if f in opts}
+        if any(m in n for m in registry.UNAVAILABLE_MARKERS for n in needles):
+            return {"class": registry.UNAVAILABLE}
+        table = _STUB_CLASSES.get(opts["--service"], {})
+        for cls in registry.ERROR_CLASSES:
+            if any(p == n or p in n for p in table.get(cls, ()) for n in needles):
+                return {"class": cls}
+        return {"class": "unknown"}
+
+    def _state(self, args):
+        pools = {}
+        for pool in registry.pools(registry.load()):
+            marked = self.marked.get(pool, set())
+            rows = [{"fp": fp, "account": row["account"], "active": row["active"], "available": fp not in marked} for fp, row in self.fps.items()]
+            pools[pool] = {"pool": pool, "fingerprints": rows, "generation": self.gen.get(pool, 0), "exhausted": bool(rows) and not any(r["available"] for r in rows)}
+        return {"pools": pools}
+
+    def _rotate(self, args):
+        opts = dict(zip(args[::2], args[1::2], strict=False))
+        pool = opts["--service"]
+        if self.gen.get(pool, 0) != int(opts["--if-generation"]):
+            return {"rotated": False, "reason": "already-rotated"}
+        order, marked = list(self.fps), self.marked.setdefault(pool, set())
+        active = next(fp for fp in order if self.fps[fp]["active"])
+        marked.add(active)
+        free = [fp for fp in order if fp not in marked]
+        if not free:
+            return {"rotated": False, "reason": "exhausted"}
+        nxt = next(order[(order.index(active) + k) % len(order)] for k in range(1, len(order) + 1) if order[(order.index(active) + k) % len(order)] in free)
+        for fp in order:
+            self.fps[fp]["active"] = fp == nxt
+        self.switches.append(("rotate", pool, opts["--reason"]))
+        self.gen[pool] = self.gen.get(pool, 0) + 1
+        return {"rotated": True, "reason": "rotated"}
 
 
-class FakeKM(keys.KeyManager):
-    def __init__(self, reg, path):
-        super().__init__(reg, path, sleep=lambda _s: None)
-        self._fps = {
-            "fp1": {"account": "A1", "active": True},
-            "fp2": {"account": "A2", "active": False},
-            "fp3": {"account": "A3", "active": False},
-        }
-        self.switches = []
+class FakeKM(pool_gate.KeyManager):
+    def __init__(self, reg, path=None):
+        self.stub = StubRotation()
+        super().__init__(reg, rotation_client.Client(run=self.stub.run, find=lambda: Path("rotate.py")), sleep=lambda _s: None)
 
-    def fingerprints(self, pool):
-        return copy.deepcopy(self._fps)
+    @property
+    def switches(self):
+        return self.stub.switches
 
-    def _switch(self, *args):
-        self.switches.append(args)
-        order = list(self._fps)
-        active = next(i for i in order if self._fps[i]["active"])
-        nxt = order[(order.index(active) + 1) % len(order)]
-        for i in order:
-            self._fps[i]["active"] = i == nxt
-        return ""
+    @property
+    def _fps(self):
+        return self.stub.fps
+
+    @_fps.setter
+    def _fps(self, value):
+        self.stub.fps = value
+        self.client.drop_cache()
 
 
 @check("keys.no-evidence-no-rotation", "new")
@@ -1123,51 +1167,9 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
         for i in range(30):
-            assert km.on_failure("tavily", status=None, code=None, url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+            assert km.on_failure("tavily", status=None, code=None, url=f"https://x.test/{i}") == pool_gate.NEXT_SURFACE
         assert km.generation("tavily") == 0 and not km.switches
-        assert not keys.KeyState(Path(tmp) / "keystate.json").data["keys"].get("tavily")
-
-
-@check("keys.unknown-rotation-24h", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "keystate.json"
-        km = FakeKM(registry.load(), path)
-
-        def fail(url):
-            return km.on_failure("exa", status=500, code="X", url=url, seen_generation=km.generation("exa"))
-
-        assert fail("https://x.test/1") == keys.RETRY
-        assert km.generation("exa") == 0
-        assert fail("https://x.test/2") == keys.RETRY
-        assert km.generation("exa") == 1
-        data = json.loads(path.read_text(encoding="utf-8"))
-        entry = data["keys"]["exa"]["fp1"]
-        assert entry["reset"] == "unknown", entry
-        stamp = datetime.strptime(entry["exhausted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-        assert keys.reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
-        assert fail("https://x.test/3") == keys.RETRY
-        assert km.generation("exa") == 1
-        fail("https://x.test/3")
-        fail("https://x.test/4")
-        assert km.generation("exa") == 2
-
-
-@check("keys.credit-rotation-registry-reset", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "keystate.json"
-        km = FakeKM(registry.load(), path)
-        assert km.on_failure("exa", status=402, code="402", url="https://x.test/1") == keys.RETRY
-        data = json.loads(path.read_text(encoding="utf-8"))
-        assert data["keys"]["exa"]["fp1"]["reset"] == "monthly", data
-
-
-@check("registry.unavailable-class", "new")
-def _():
-    reg = registry.load()
-    assert registry.classify_error(reg, "exa", None, "not available in session") == "unavailable"
-    assert registry.classify_error(reg, "exa", 500, "X") == "unknown"
+        assert not km.stub.marked.get("tavily")
 
 
 @check("keys.unavailable-route-no-key-effect", "new")
@@ -1175,38 +1177,14 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
         for i in range(5):
-            assert km.on_failure("exa", status=None, code="not available in session", url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+            assert km.on_failure("exa", status=None, code="not available in session", url=f"https://x.test/{i}") == pool_gate.NEXT_SURFACE
         assert km.generation("exa") == 0 and not km.switches
-
-
-@check("keys.mark-without-stamp-is-available", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "keystate.json"
-        path.write_text(json.dumps({"keys": {"exa": {"fp1": {"reset": "unknown"}}}}), encoding="utf-8")
-        assert keys.KeyState(path).is_available("exa", "fp1")
-
-
-@check("keys.guard-pools-survives-mark-without-stamp", "new")
-def _():
-    from types import SimpleNamespace
-
-    from .phases import common
-
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "keystate.json"
-        reg = registry.load()
-        marks = {fp: {"reset": "unknown"} for fp in ("fp1", "fp2", "fp3")}
-        path.write_text(json.dumps({"keys": {pool: marks for pool in registry.pools(reg)}}), encoding="utf-8")
-        common.guard_pools(SimpleNamespace(reg=reg, keys=FakeKM(reg, path)))
 
 
 @check("keys.signature-normalised", "new")
 def _():
-    from . import keys
-
-    a = keys._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (exa /contents, retried)")
-    b = keys._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (other prose)")
+    a = pool_gate._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (exa /contents, retried)")
+    b = pool_gate._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (other prose)")
     assert a == b == "None:504:CRAWL_LIVECRAWL_TIMEOUT", (a, b)
 
 
@@ -1538,20 +1516,12 @@ def _():
         assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
 
 
-@check("registry.transport-errors-unavailable", "new")
-def _():
-    reg = registry.load()
-    for code in ("Connection closed", "MCP error -32000: Connection closed", "ECONNRESET", "socket hang up", "request timed out"):
-        assert registry.classify_error(reg, "exa", None, code) == registry.UNAVAILABLE, code
-    assert registry.classify_error(reg, "exa", 401, "401") == "bad_key"
-
-
 @check("keys.transport-failure-no-rotation", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
         for i in range(4):
-            assert km.on_failure("exa", status=None, code="Connection closed", url=f"https://x.test/{i}") == keys.NEXT_SURFACE
+            assert km.on_failure("exa", status=None, code="Connection closed", url=f"https://x.test/{i}") == pool_gate.NEXT_SURFACE
         assert km.generation("exa") == 0 and not km.switches
 
 
@@ -1719,7 +1689,7 @@ def _():
         ctx.keys = km
         reply = {"errors": [{"surface": "exa.search", "route": "mcp", "status": None, "code": "not available in session", "url": "https://x.test/a"}]}
         decisions = common._decide(ctx, reply, {"exa": 0})
-        assert decisions == [keys.NEXT_SURFACE] and km.generation("exa") == 0 and not km.switches, (decisions, km.switches)
+        assert decisions == [pool_gate.NEXT_SURFACE] and km.generation("exa") == 0 and not km.switches, (decisions, km.switches)
 
 
 @check("fetch.account-switch-retries-cli", "new")
@@ -1744,8 +1714,8 @@ def _():
         assert "tools.exa.web_fetch_exa" in sw[0][1]
         assert "tools.exa.web_fetch_exa" not in sw[1][1]
         assert "vendor exa POST /contents" in sw[1][1]
-        assert ("--service", "exa", "--next") in [tuple(s) for s in km.switches]
-        assert all(set(s) <= {"--service", "--next", "--set", "exa", "A1", "A2", "A3"} for s in km.switches), km.switches
+        assert ("rotate", "exa", "credit") in km.switches
+        assert all(s[0] == "rotate" for s in km.switches), km.switches
         assert "API_KEY" not in json.dumps([res.failures, res.error])
 
 
@@ -1768,7 +1738,7 @@ def _():
         assert len([p for p in prompts if "surface: scrapegraph.scrape" in p[1]]) == 1
         entry = next(f for f in res.failures if f["tool"].startswith("scrapegraph"))
         assert "no cli or script route" in entry["code"], entry
-        assert ("--service", "scrapegraph", "--next") in [tuple(s) for s in km.switches]
+        assert ("rotate", "scrapegraph", "credit") in km.switches
 
 
 @check("fetch.rate-limit-retried-once", "new")
@@ -1820,9 +1790,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         km = FakeKM(registry.load(), tmp / "keystate.json")
-        state = keys.KeyState(km.state_path)
-        for fp in km.fingerprints("tavily"):
-            state.mark_exhausted("tavily", fp, km.now(), "monthly")
+        km.stub.marked["tavily"] = set(km.fingerprints("tavily"))
         ctx = _ladder_ctx(tmp, km)
         prompts = []
         ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
@@ -2312,105 +2280,6 @@ def _():
 
 
 # ---------------------------------------------------------------- misc new
-
-
-@check("keys.usage-rows", "new")
-def _():
-    calls = []
-
-    def fake_get(url, headers, timeout=15.0):
-        calls.append((url, dict(headers)))
-        return 200, b'{"account": {"plan_usage": 12, "plan_limit": 1000}}'
-
-    dotenv = {"ACCT1_TAVILY_API_KEY": "secretkeyvalue123456"}
-    rows = keys.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
-    text = "\n".join(rows)
-    assert "used=12 limit=1000 reset=n/a" in text and "ACCT1" in text
-    assert "secretkeyvalue123456" not in text
-    assert calls and all("secretkeyvalue123456" not in url for url, _headers in calls)
-
-
-@check("keys.run-loader", "new")
-def _():
-    seen = []
-
-    def fake_run(command, env=None, check=False):
-        seen.append((command, env))
-        return SimpleNamespace(returncode=7)
-
-    real = keys.get_active_value
-    try:
-        for value, word in (("tvfakevalue123456", "set"), (None, "unset")):
-            keys.get_active_value = lambda name, value=value: value
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                try:
-                    keys.main(["--service", "tavily", "--env-path", "absent", "--run", "tvly", "--json"], run=fake_run)
-                    code = None
-                except SystemExit as exc:
-                    code = exc.code
-            assert code == 7 and out.getvalue() == "", (code, out.getvalue())
-            assert err.getvalue().splitlines() == [f"TAVILY_API_KEY: {word}"], err.getvalue()
-            command, env = seen[-1]
-            assert command == ["tvly", "--json"], command
-            assert (env["TAVILY_API_KEY"] == value) if value else env is None
-        command = ["tvly", "extract", "--", "-x", "--service", "exa", "--run"]
-        with contextlib.redirect_stderr(io.StringIO()):
-            try:
-                keys.main(["--service", "tavily", "--run", *command], run=fake_run)
-            except SystemExit as exc:
-                code = exc.code
-        assert code == 7 and seen[-1][0] == command, (code, seen[-1][0])
-        calls = len(seen)
-        for flags in (["--list"], ["--usage"], ["--fingerprints"], ["--set", "A1"], ["--next"], ["--dry-run"]):
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                try:
-                    keys.main(["--service", "tavily", *flags, "--env-path", "absent", "--run", "tvly"], run=fake_run)
-                    code = None
-                except SystemExit as exc:
-                    code = exc.code
-            assert code == 2 and flags[0] in err.getvalue() and len(seen) == calls, (flags, code, err.getvalue())
-    finally:
-        keys.get_active_value = real
-    text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
-    assert "--run <cli ...>" in text and "GetEnvironmentVariable" not in text
-
-
-@check("keys.run-resolves-path-only", "new")
-def _():
-    name, suffix = "bea582probe", ".exe" if sys.platform == "win32" else ""
-    seen = []
-    real_path, real_run, real = os.environ["PATH"], keys.subprocess.run, keys.get_active_value
-    with tempfile.TemporaryDirectory() as tmp:
-        here, there = Path(tmp) / "here", Path(tmp) / "there"
-        for folder in (here, there):
-            folder.mkdir()
-        for file in (here / f"{name}{suffix}", here / "onlyhere.exe", there / f"{name}{suffix}", there / "batch.cmd"):
-            file.write_bytes(b"")
-            file.chmod(0o755)
-        try:
-            keys.subprocess.run = lambda command, **kwargs: seen.append(command)
-            keys.get_active_value = lambda name: None
-            with contextlib.chdir(here):
-                os.environ["PATH"] = os.pathsep.join([".", "", str(there)])
-                keys.run_on_path([name, "a&b"])
-                assert Path(seen[-1][0]).parent == there and seen[-1][1:] == ["a&b"], seen
-                for bad in ("onlyhere.exe", f".{os.sep}{name}{suffix}", str(here / f"{name}{suffix}")):
-                    assert raises(FileNotFoundError, lambda bad=bad: keys.run_on_path([bad])), bad
-                if sys.platform == "win32":
-                    assert raises(OSError, lambda: keys.run_on_path(["batch", "a&b"]))
-                assert len(seen) == 1, seen
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                try:
-                    keys.main(["--service", "tavily", "--run", "no-such-bea582-tool"])
-                    code = None
-                except SystemExit as exc:
-                    code = exc.code
-            assert code == 1 and "no-such-bea582-tool" in err.getvalue(), (code, err.getvalue())
-        finally:
-            os.environ["PATH"], keys.subprocess.run, keys.get_active_value = real_path, real_run, real
 
 
 @check("independence.neutral-example", "new")
@@ -3044,8 +2913,12 @@ def _():
     for sid in ("arxiv.search", "wikidata.query", "wikisource.search"):
         assert surfs[sid].routes["cli"][0].startswith("tinyfish search query"), sid
     assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
-    for name in ("scrapegraph", "tinyfish", "brightdata", "apify", "microsoft-learn"):
-        assert reg["servers"][name].get("mcp_key"), name
+    firecrawl = reg["servers"]["firecrawl"]
+    assert firecrawl["pool"] == "firecrawl" and firecrawl["keyed"] and firecrawl["wired"]
+    assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
+    assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
+    assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
+    assert reg["fetch_ladder"][-1] == "firecrawl.fetch"
     assert "browserbase" not in reg["servers"]
 
 
@@ -3142,221 +3015,9 @@ def _():
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
     for gone in ("## Fetch ladder", "## Surfaces", "## POST scripts"):
         assert gone not in text, gone
-    for kept in ("## Rounds", "## Pick by capability", "## Bot-block chain", "## Key policy", "## Error classes"):
+    for kept in ("## Rounds", "## Pick by capability", "## Bot-block chain", "## Key policy"):
         assert kept in text, kept
-
-
-@check("keys.usage-formats", "new")
-def _():
-    replies = {
-        "api.tavily.com/usage": {"account": {"plan_usage": 12, "plan_limit": 1000}},
-        "scrapegraphai.com/api/credits": {"remaining": 480, "used": 20},
-        "zenrows.com/v1/subscriptions/self/details": {
-            "usage_credits": 1649,
-            "credit_limit": 5000,
-            "period_ends_at": "2026-12-14T23:01:31Z",
-        },
-        "apify.com/v2/users/me/limits": {
-            "data": {
-                "monthlyUsageCycle": {"endAt": "2026-12-01T23:59:59.999Z"},
-                "current": {"monthlyUsageUsd": 7.079914212226868e-07},
-                "limits": {"maxMonthlyUsageUsd": 5},
-            }
-        },
-    }
-
-    def get(url, headers, timeout=15.0):
-        for part, reply in replies.items():
-            if part in url:
-                return 200, json.dumps(reply).encode()
-        return 403, b"forbidden"
-
-    seen = []
-
-    def run(command, env=None, **kwargs):
-        seen.append((command, env["TINYFISH_API_KEY"]))
-        return SimpleNamespace(returncode=0, stdout=b'{"available_balance": "3.50", "currency": "USD"}')
-
-    def missing(command, **kwargs):
-        raise FileNotFoundError(command[0])
-
-    assert keys.usage_fields("tavily", "k", get) == (12, 1000, None, "")
-    assert keys.usage_fields("scrapegraph", "k", get) == (20, 500, None, "480 credits left")
-    assert keys.usage_fields("zenrows", "k", get) == (1649, 5000, "2026-12-14T23:01:31Z", "")
-    assert keys.usage_fields("apify", "k", get) == ("$0.00", "$5.00", "2026-12-01T23:59:59.999Z", "")
-    assert "token lacks" in keys.usage_fields("brightdata", "k", get)[3]
-    funded = keys.usage_fields("brightdata", "k", lambda url, headers: (200, b'{"balance": 2, "credit": 0}'))
-    assert funded == (None, None, None, "balance $2, credit $0"), funded
-    assert keys.usage_fields("tinyfish", "k", get, run) == (None, None, None, "wallet balance 3.50 USD")
-    assert seen == [(["tinyfish", "wallet", "status"], "k")], seen
-    assert keys.usage_fields("tinyfish", "k", get, missing) == (None, None, None, "FileNotFoundError")
-    rows = keys.usage_rows({"ACCT1_EXA_API_KEY": "exfakevalue123456"}, sorted(keys._services()), get=get)
-    assert sorted(row.split()[0] for row in rows) == sorted([*keys.USAGE_URLS, "tinyfish"]), rows
-    assert all(row.endswith("used=n/a limit=n/a reset=n/a (pool empty)") for row in rows), rows
-
-
-@check("keys.run-needs-one-service", "new")
-def _():
-    seen = []
-    real = keys.get_active_value
-    try:
-        keys.get_active_value = lambda name: None
-        for service in ([], ["--service", "all"]):
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                try:
-                    keys.main([*service, "--run", "tvly"], run=lambda command, **kwargs: seen.append(command) or SimpleNamespace(returncode=0))
-                    code = None
-                except SystemExit as exc:
-                    code = exc.code
-            assert code == 2 and "--run needs one --service" in err.getvalue() and not seen, (service, code, err.getvalue(), seen)
-    finally:
-        keys.get_active_value = real
-
-
-@check("keys.usage-error-note-hides-key", "new")
-def _():
-    key = "fakekeyvalue123456"
-    for service in keys.USAGE_URLS:
-        for status in (401, 403, 500):
-            fields = keys.usage_fields(service, key, lambda url, headers, status=status: (status, key.encode()))
-            assert str(status) in fields[3] and key not in keys.usage_cells(*fields), (service, status)
-
-
-def _usage_get(left):
-    def get(url, headers, timeout=15.0):
-        value = next(k for k in left if k in json.dumps(headers))
-        reply = {"remainingCredits": left[value], "planCredits": 1000, "billingPeriodEnd": "2099-01-01T00:00:00Z"}
-        return 200, json.dumps({"data": reply}).encode()
-
-    return get
-
-
-@check("keys.usage-mark-spent", "new")
-def _():
-    left = {"fcspentvalue000000": 0, "fcfreshvalue000000": 500}
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Firecrawl.env").write_text("SPENT=fcspentvalue000000\nFRESH=fcfreshvalue000000\n", encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            try:
-                keys.main(["--service", "firecrawl", "--usage", "--mark", "--env-path", str(tmp), "--state-root", str(tmp)], get=_usage_get(left))
-            except SystemExit:
-                pass
-        state, now = keys.KeyState(tmp / "keystate.json"), datetime.now(UTC)
-        assert not state.is_available("firecrawl", keys.fingerprint("fcspentvalue000000"), now), "spent key not marked"
-        assert state.is_available("firecrawl", keys.fingerprint("fcfreshvalue000000"), now), "fresh key marked"
-
-
-@check("keys.usage-mark-zero-balance", "new")
-def _():
-    bodies = {"bdemptyvalue000000": b'{"balance": 0, "credit": 0}', "bdfundedvalue000000": b'{"balance": 2, "credit": 0}'}
-
-    def get(url, headers):
-        return 200, bodies[headers["Authorization"].removeprefix("Bearer ")]
-
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Brightdata.env").write_text("EMPTY=bdemptyvalue000000\nFUNDED=bdfundedvalue000000\n", encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            try:
-                keys.main(["--service", "brightdata", "--usage", "--mark", "--env-path", str(tmp), "--state-root", str(tmp)], get=get)
-            except SystemExit:
-                pass
-        state, now = keys.KeyState(tmp / "keystate.json"), datetime.now(UTC)
-        assert not state.is_available("brightdata", keys.fingerprint("bdemptyvalue000000"), now), "zero-balance key not marked"
-        assert state.is_available("brightdata", keys.fingerprint("bdfundedvalue000000"), now), "funded key marked"
-
-
-@check("keys.usage-without-mark-writes-nothing", "new")
-def _():
-    left = {"fcspentvalue000000": 0}
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Firecrawl.env").write_text("SPENT=fcspentvalue000000\n", encoding="utf-8")
-        with contextlib.redirect_stdout(io.StringIO()):
-            try:
-                keys.main(["--service", "firecrawl", "--usage", "--env-path", str(tmp), "--state-root", str(tmp)], get=_usage_get(left))
-            except SystemExit:
-                pass
-        assert not (tmp / "keystate.json").exists(), "read-only --usage wrote keystate"
-
-
-@check("keys.next-skips-marked", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Firecrawl.env").write_text("ALPHA=fcalphavalue000000\nBETA=fcbetavalue0000000\nGAMMA=fcgammavalue000000\n", encoding="utf-8")
-        keys.KeyState(tmp / "keystate.json").mark_exhausted("firecrawl", keys.fingerprint("fcbetavalue0000000"), reset="monthly")
-        real = keys.get_active_value
-        keys.get_active_value = lambda name: "fcalphavalue000000"
-        out = io.StringIO()
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-                try:
-                    keys.main(["--service", "firecrawl", "--next", "--dry-run", "--env-path", str(tmp), "--state-root", str(tmp)])
-                except SystemExit:
-                    pass
-        finally:
-            keys.get_active_value = real
-        assert "-> GAMMA(" in out.getvalue(), out.getvalue()
-
-
-@check("keys.reset-uses-vendor-timestamp", "new")
-def _():
-    start = datetime(2026, 12, 9, 7, 0, 0, tzinfo=UTC)
-    assert keys.reset_at(start, "2027-01-02T10:43:14.745Z") == datetime(2027, 1, 2, 10, 43, 14, 745000, tzinfo=UTC), keys.reset_at(start, "2027-01-02T10:43:14.745Z")
-
-
-@check("keys.firecrawl", "new")
-def _():
-    reg = registry.load()
-    srv = reg["servers"]["firecrawl"]
-    assert srv["pool"] == "firecrawl" and srv["keyed"] and srv["wired"]
-    assert srv["key"]["env"] == "FIRECRAWL_API_KEY"
-    assert "acct" in re.compile(srv["key"]["pattern"]).groupindex
-    surfs = registry.surfaces(reg)
-    assert next(iter(surfs["firecrawl.search"].routes)) == "mcp"
-    assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
-    assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
-    assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
-    assert reg["fetch_ladder"][-1] == "firecrawl.fetch"
-
-    def get(url, headers, timeout=15.0):
-        assert "credit-usage" in url
-        reply = {"remainingCredits": 940, "planCredits": 1000, "billingPeriodEnd": "2026-12-01T00:00:00Z"}
-        return 200, json.dumps({"data": reply}).encode()
-
-    fields = keys.usage_fields("firecrawl", "fcsecretvalue123", get)
-    assert fields == (60, 1000, "2026-12-01T00:00:00Z", "940 credits left"), fields
-    assert "fcsecretvalue123" not in keys.usage_cells(*fields)
-
-    with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "Firecrawl.env").write_text("FIRECRAWL_API_KEY=fcsecretvalue123\n", encoding="utf-8")
-        dotenv = keys.get_dotenv_map(Path(tmp))
-        pool = keys.get_pool(dotenv, "firecrawl")
-        assert pool and "fcsecretvalue123" in pool.values(), pool
-
-
-@check("keys.firecrawl-errors", "new")
-def _():
-    reg = registry.load()
-    assert registry.classify_error(reg, "firecrawl", status=402, code="402") == "out_of_credit"
-    assert registry.classify_error(reg, "firecrawl", status=401, code="401") == "bad_key"
-    assert registry.classify_error(reg, "firecrawl", status=429, code="429") == "rate_limit"
-
-
-@check("keys.only-service-env-files", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Tavily.env").write_text("A_TAVILY_API_KEY=secret123\n", encoding="utf-8")
-        (tmp / "GitHub.env").write_text("GITHUB_TOKEN=other\n", encoding="utf-8")
-        files = keys.env_files(tmp)
-        assert [f.name for f, _ in files] == ["Tavily.env"], files
-        env = keys.get_dotenv_map(tmp)
-        assert "GITHUB_TOKEN" not in env
-        assert keys.get_pool(env, "tavily")
+    assert "## Error classes" not in text
 
 
 @check("mech.local-tools", "new")
@@ -3431,8 +3092,8 @@ def _():
         assert raises(driver.PoolExhausted, lambda: verify.verify(ctx, d))
         ctx.keys._fps = {"fp1": {"account": "A1", "active": False}, "fp2": {"account": "A2", "active": True}}
         assert ".again-" in _asked(lambda: verify.verify(ctx, d)).name
-        marked = keys.KeyState(ctx.keys.state_path).data["keys"][surf.pool]
-        assert list(marked) == ["fp1"], marked
+        marked = ctx.keys.stub.marked[surf.pool]
+        assert marked == {"fp1"}, marked
 
 
 @check("keys.borrowed-pool-rotates", "new")
@@ -3444,7 +3105,7 @@ def _():
         for route, named, switched in (("cli", False, 1), ("mcp", True, 1), ("http", False, 0), ("http", True, 0)):
             with tempfile.TemporaryDirectory() as tmp:
                 km = FakeKM(reg, Path(tmp) / "keystate.json")
-                keys.KeyState(km.state_path).bump_generation("tinyfish")
+                km.stub.gen["tinyfish"] = 1
                 ctx = SimpleNamespace(reg=reg, keys=km, ledger=SimpleNamespace(dir=Path(tmp)))
                 gens = common.pool_generations(ctx, [surfs[sid]])
                 assert gens == {"tinyfish": 1}, gens
@@ -3460,7 +3121,7 @@ def _():
     for text in (listing, payload):
         assert "--service tinyfish]" in text, text
     table = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
-    assert "| arxiv | `TINYFISH_API_KEY` (mcp, cli) | `tinyfish` (mcp, cli) |" in table
+    assert "| arxiv | `tinyfish` (mcp, cli) |" in table
 
 
 @check("resume.rate-limit-asks-again", "new")
@@ -3474,6 +3135,140 @@ def _():
             assert _asked(lambda: verify.verify(ctx, d)) == ask
             assert len(ctx.keys.switches) == searches, ctx.keys.switches
         assert ctx.ledger.claims[0]["rounds"] == 0
+
+
+# ---------------------------------------------------------------- rotation split (ADR 0051, 7 new)
+
+
+@check("rr.keys-moved-exits-2", "new")
+def _():
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        code = cli.main(["keys", "--list"])
+    assert code == 2, code
+    assert "rotate.py" in err.getvalue() and "web-mcp-routing" in err.getvalue(), err.getvalue()
+    assert "keys" not in cli.TOOLS and not (SKILL / "scripts" / "keys.py").exists()
+
+
+@check("rotation-client.locator-names-install-step", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        try:
+            rotation_client.locate(environ={}, home=tmp)
+        except rotation_client.RotationError as exc:
+            assert "bunx skills add" in str(exc) and "WEB_MCP_ROUTING_DIR" in str(exc), str(exc)
+        else:
+            raise AssertionError("expected RotationError")
+        installed = tmp / ".agents" / "skills" / "web-mcp-routing"
+        installed.mkdir(parents=True)
+        (installed / "rotate.py").write_text("", encoding="utf-8")
+        assert rotation_client.locate(environ={}, home=tmp) == installed / "rotate.py"
+        other = tmp / "elsewhere"
+        other.mkdir()
+        (other / "rotate.py").write_text("", encoding="utf-8")
+        assert rotation_client.locate(environ={"WEB_MCP_ROUTING_DIR": str(other)}, home=tmp) == other / "rotate.py"
+        client = rotation_client.Client(find=lambda: rotation_client.locate(environ={}, home=tmp / "none"))
+        assert raises(rotation_client.RotationError, lambda: client.state("exa"))
+
+
+@check("rotation-client.json-contract", "new")
+def _():
+    stub = StubRotation()
+    client = rotation_client.Client(state_root="S", run=stub.run, find=lambda: Path("rotate.py"))
+    assert client.env_name("exa") == "EXA_API_KEY" and client.classify("exa", 402, "402") == "out_of_credit"
+    before = len(stub.calls)
+    assert client.state("exa")["generation"] == 0 and client.state("tavily")["fingerprints"][0]["fp"] == "fp1"
+    assert len(stub.calls) == before + 1 and tuple(stub.calls[-1][:4]) == ("state", "--json", "--service", "all"), stub.calls[-1]
+    assert "--state-root" in stub.calls[-1]
+    assert client.rotate("exa", 0, "credit")["rotated"] is True
+    assert client.state("exa")["generation"] == 1 and len(stub.calls) == before + 3
+    assert client.rotate("exa", 0)["reason"] == "already-rotated"
+
+    def bad(code, out):
+        return rotation_client.Client(run=lambda cmd, **kw: SimpleNamespace(returncode=code, stdout=out, stderr="boom"), find=lambda: Path("rotate.py"))
+
+    assert raises(rotation_client.RotationError, lambda: bad(1, "").pools())
+    assert raises(rotation_client.RotationError, lambda: bad(0, "not json").pools())
+
+    def hang(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    assert raises(rotation_client.RotationError, lambda: rotation_client.Client(run=hang, find=lambda: Path("rotate.py")).pools())
+
+
+@check("pool-gate.guard-raises-from-state", "new")
+def _():
+    km = FakeKM(registry.load())
+    km.guard("exa")
+    km.stub.marked["exa"] = set(km.stub.fps)
+    km.new_step()
+    assert raises(driver.PoolExhausted, lambda: km.guard("exa"))
+    km.guard("tavily")
+    km.stub.marked["exa"] = {"fp1", "fp2"}
+    km.new_step()
+    common.guard_pools(SimpleNamespace(reg=km.reg, keys=km))
+
+
+@check("locks.file-lock-contention", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "publish.lock"
+        with locks.file_lock(path):
+            assert raises(locks.LockTimeout, lambda: locks.file_lock(path, timeout=0.2).__enter__())
+        with locks.file_lock(path, timeout=1.0):
+            pass
+
+
+@check("post.active-key-env-and-hkcu", "new")
+def _():
+    from .post import common as post_common
+
+    name = "RR_SELFCHECK_ACTIVE_KEY_0"
+    real_winreg = post_common.winreg
+
+    class Reg:
+        HKEY_CURRENT_USER = 0
+
+        def __init__(self, value):
+            self.value = value
+
+        def OpenKey(self, *args):  # noqa: N802 - mirrors winreg
+            if self.value is None:
+                raise OSError("absent")
+            return contextlib.nullcontext(self)
+
+        def QueryValueEx(self, key, var):  # noqa: N802 - mirrors winreg
+            return self.value, 1
+
+    os.environ[name] = "from-process"
+    try:
+        post_common.winreg = None
+        assert post_common.active_key(name) == "from-process"
+        post_common.winreg = Reg(None)
+        assert post_common.active_key(name) == "from-process"
+        post_common.winreg = Reg("from-user-scope")
+        assert post_common.active_key(name) == "from-user-scope"
+        del os.environ[name]
+        post_common.winreg = Reg(None)
+        assert post_common.active_key(name) is None
+    finally:
+        post_common.winreg = real_winreg
+        os.environ.pop(name, None)
+
+
+@check("registry.validates-without-key-blocks", "new")
+def _():
+    reg = registry.load()
+    for name, srv in reg["servers"].items():
+        assert not {"errors", "unverified", "reset", "mcp_key"} & set(srv), name
+        if srv.get("keyed"):
+            assert set(srv["key"]) == {"header", "prefix", "base_url"}, name
+    assert set(registry.key_info(reg, "exa")) == {"header", "prefix", "base_url", "server", "wired"}
+    assert registry.ERROR_CLASSES and registry.UNAVAILABLE == "unavailable"
+    broken = copy.deepcopy(reg)
+    del broken["servers"]["exa"]["key"]["header"]
+    assert raises(registry.RegistryError, lambda: registry.validate(broken))
 
 
 # ---------------------------------------------------------------- runner

@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from . import agents, keys, log_attempt, media, registry
+from . import agents, log_attempt, media, pool_gate, registry
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
 BLOCKED_STATUS = (401, 403, 429, 503)
@@ -184,7 +184,7 @@ def _save_winners(ctx, winners):
 
 
 def _first_sight(ctx, step, answer):
-    marker = ctx.ledger.dir / f"{step}-{keys.fingerprint(repr(answer))}.logged"
+    marker = ctx.ledger.dir / f"{step}-{pool_gate.digest(repr(answer))}.logged"
     if marker.exists():
         return False
     marker.parent.mkdir(parents=True, exist_ok=True)
@@ -307,6 +307,8 @@ class LadderFetcher:
         rungs = [sid for sid in reg["fetch_ladder"] if (surf := surfaces.get(sid)) and surf.wired and not surf.id.startswith(("ytdlp.", "ocr."))]
         if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
             return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
+        if ctx.keys is not None:
+            ctx.keys.new_step()
         host = urlparse(url).netloc
         winners = _load_winners(ctx)
         winner = winners.get(host)
@@ -406,6 +408,8 @@ class LadderFetcher:
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if ctx.keys is not None:
+            ctx.keys.new_step()
         gen = ctx.keys.generation(surf.pool) if surf.pool and ctx.keys is not None else 0
         route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
         head = f"url: {url}\nsurface: {sid}\nthe key switched: retry only through these routes, a running MCP server keeps the old key:\n" if switched else f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n"
@@ -452,23 +456,23 @@ class LadderFetcher:
             return " ".join(parts) or "no status from agent"
 
         def cls_of(a):
-            return registry.classify_error(ctx.reg, surf.server, a.get("status"), a.get("code"))
+            return ctx.keys.classify(surf.server, a.get("status"), a.get("code")) if ctx.keys is not None else pool_gate.local_class(a.get("status"), a.get("code"))
 
         rows = [{"route": str(a.get("route") or route), "status": "blocked" if cls_of(a) == "blocked" else "error", "code": code_of(a)} for a in ats]
         rows += _unreported_rows(routes, data)
-        pick = next((a for a in ats if cls_of(a) in keys.ROTATE_CLASSES), None) or next((a for a in ats if cls_of(a) == "rate_limit"), None) or ats[-1]
+        pick = next((a for a in ats if cls_of(a) in pool_gate.ROTATE_CLASSES), None) or next((a for a in ats if cls_of(a) == "rate_limit"), None) or ats[-1]
         status, code = pick.get("status"), pick.get("code")
         cls = cls_of(pick)
         why = "; ".join(f"{r['route']} {r['code']}" for r in rows)[:300]
         if fresh:
             self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=why, routes=rows)
         if ctx.keys is None:
-            decision = keys.NEXT_SURFACE
+            decision = pool_gate.NEXT_SURFACE
         else:
-            decision = keys.once(ctx.ledger.dir, step, data, lambda: [ctx.keys.on_failure(surf.server, status=status, code=code, url=url, seen_generation=gen)], exhausted=keys.GIVE_UP)[0]
+            decision = pool_gate.once(ctx.ledger.dir, step, data, lambda: [ctx.keys.on_failure(surf.server, status=status, code=code, url=url, seen_generation=gen)], exhausted=pool_gate.GIVE_UP)[0]
         rotated = bool(ctx.keys is not None and surf.pool and ctx.keys.generation(surf.pool) != gen)
-        if not retried and decision in (keys.RETRY, keys.RATE_LIMITED):
-            if decision == keys.RATE_LIMITED:
+        if not retried and decision in (pool_gate.RETRY, pool_gate.RATE_LIMITED):
+            if decision == pool_gate.RATE_LIMITED:
                 ctx.sleep(self.rate_limit_wait)
             return self._agent(sid, surf, url, ctx, True, allow_mcp=allow_mcp, switched=rotated)
         return FetchResult(False, error=why, failures=[{"tool": f"{sid}:{r['route']}", "status": r["status"], "code": r["code"]} for r in rows])

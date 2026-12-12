@@ -16,6 +16,8 @@ Bearer from env ref (opencode.jsonc Bearer {env:FIRECRAWL_API_KEY}, .claude.json
 
 ## keys.py stale-bearer app list is a curated tuple; unknown harness skipped
 
+_Path note 2026-12-12: `research-rigorously/scripts/keys.py` moved to `web-mcp-routing/rotation/core.py` (ADR 0051)._
+
 Issue 452 · Shared · Skills · verified 2026-12-03
 
 Limitation recorded in Not done.

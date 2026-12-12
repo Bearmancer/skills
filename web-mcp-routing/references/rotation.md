@@ -1,6 +1,6 @@
 # Key rotation
 
-`rotate.py` rotates the API keys of the eight keyed web-data servers. It owns the pools, the active key, the vendor error signatures, the usage reads and the launcher that starts an MCP server or CLI with the active key read afresh. Run it as `uv run <skill dir>/rotate.py ...` (stdlib only). It replaces `rr keys` (`research-rigorously` keeps `rr keys` until its own rewire lands).
+`rotate.py` rotates the API keys of the eight keyed web-data servers. It owns the pools, the active key, the vendor error signatures, the usage reads and the launcher that starts an MCP server or CLI with the active key read afresh. Run it as `uv run <skill dir>/rotate.py ...` (stdlib only). It replaced `rr keys`, which `research-rigorously` removed: `rr keys` there exits 2 with a notice. That skill reaches this one by name, as `sys.executable -I rotate.py ...`, through its `rotation_client.py`, with `state --json --service all` cached per run step and a 30 s timeout on every call.
 
 Nothing here prints a key. Output carries account names and 12-hex fingerprints only. Rotation is the only reader of the secrets files (`~/.secrets/<Service>.env`).
 
@@ -95,7 +95,7 @@ The candidate verification methods are recorded with the pools: usage reads for 
 - **A `key-valid` verdict is cached for 10 minutes.** A key that goes bad right after a `key-valid` verdict is not bad-key rotated until the entry expires. Credit failures never use the cache.
 - **Verification probes cost real calls** (an Exa search, a Tavily search, a Bright Data read): at most one per pool, fingerprint and generation, and `unverifiable` repeats at most once per minute.
 - **Bash has no start time**, so a Bash failure relies on the 10 s `--min-interval`; one that arrives later than that after another client's rotation may rotate once more.
-- **Two writers share `keystate.json` until `research-rigorously` drops its copy.** Both use the same lock file and additive keys, so writes serialize.
+- **Rotation is the only writer of `keystate.json`.** `research-rigorously` calls `rotate.py` for state and rotation; its two-distinct-URL window for unknown failures is counted in memory per run process, not stored here.
 
 ## Clients: hook, plugin and gate
 

@@ -6,7 +6,7 @@ Runs:
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
 Tools:
-  rr urlaudit    rr keys    rr asks
+  rr urlaudit    rr asks
   rr gen-routing     rr vendor (request|exa-agent-run|exa-batches)
   rr selfcheck
 
@@ -78,13 +78,14 @@ class Services:
 def real_services(main_root, reg, cfg=None):
     from . import urlaudit, workspace
     from .fetch import LadderFetcher
-    from .keys import KeyManager
+    from .pool_gate import KeyManager
+    from .rotation_client import Client
 
     cfg = cfg if cfg is not None else workspace.Config()
     return Services(
         runner=None,
         fetcher=LadderFetcher(),
-        keys=KeyManager(reg, workspace.keystate_file(cfg.state_root)),
+        keys=KeyManager(reg, Client(state_root=cfg.state_root)),
         audit_urls=lambda urls: urlaudit.audit(urls),
     )
 
@@ -262,10 +263,10 @@ def run_main(argv=None, services=real_services):
     return code
 
 
+KEYS_MOVED = "rr keys moved to the web-mcp-routing skill: uv run <web-mcp-routing dir>/rotate.py --service <pool> [--list | --next | --set <ACCT> | --usage | --fingerprints | --run <cli ...>]\n"
 RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
     "urlaudit": "scripts.urlaudit",
-    "keys": "scripts.keys",
     "asks": "scripts.asks",
     "gen-routing": "scripts.gen_routing_table",
     "selfcheck": "scripts.selfcheck",
@@ -282,7 +283,6 @@ HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <com
   rr resume ...      resume a topic's run
   rr remove ...      delete a topic's pages and state
   rr urlaudit        audit URLs (200 only passes)
-  rr keys            rotate or list the masked API key pools
   rr asks            status of a run's asks: answered, pending, superseded (read-only)
   rr gen-routing     regenerate references/routing.md (--check to verify)
   rr selfcheck       run the skill's own checks (--list, -k <substr>)
@@ -316,6 +316,9 @@ def main(argv=None):
         return run_main(argv)
     if command == "vendor":
         return vendor(rest)
+    if command == "keys":
+        print(KEYS_MOVED, end="", file=sys.stderr)
+        return 2
     if command in TOOLS:
         return importlib.import_module(TOOLS[command]).main(rest) or 0
     print(f"rr: unknown command {command!r}\n", end="", file=sys.stderr)

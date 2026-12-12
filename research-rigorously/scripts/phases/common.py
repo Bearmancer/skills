@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .. import agents, domains, driver, keys, ledger, log_attempt, registry, urlaudit
+from .. import agents, domains, driver, ledger, log_attempt, pool_gate, registry, urlaudit
 from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult
 from ..workspace import normalize_url, source_kinds, tier_for
 
@@ -275,7 +275,8 @@ def server_of(ctx, reply, err):
 def handle_errors(ctx, reply, generations, step):
     if ctx.keys is None or not reply.get("errors"):
         return []
-    return keys.once(ctx.ledger.dir, step, reply, lambda: _decide(ctx, reply, generations))
+    ctx.keys.new_step()
+    return pool_gate.once(ctx.ledger.dir, step, reply, lambda: _decide(ctx, reply, generations))
 
 
 def _decide(ctx, reply, generations):
@@ -296,6 +297,7 @@ def _decide(ctx, reply, generations):
 def pool_generations(ctx, surfaces):
     if ctx.keys is None:
         return {}
+    ctx.keys.new_step()
     lenders = (registry.lender(ctx.reg, s) for s in surfaces)
     pools = [s.pool for s in surfaces] + [ctx.reg["servers"][n]["pool"] for n in lenders if n]
     return {p: ctx.keys.generation(p) for p in pools if p}
@@ -304,6 +306,7 @@ def pool_generations(ctx, surfaces):
 def guard_pools(ctx):
     if ctx.keys is None:
         return
+    ctx.keys.new_step()
     for server, spec in ctx.reg["servers"].items():
         if spec.get("wired") and spec.get("keyed"):
             ctx.keys.guard(server)

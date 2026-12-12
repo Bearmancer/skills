@@ -1,6 +1,6 @@
 # MCP client libraries (verified 2026-12-02)
 
-Read when a probe hand-rolls JSON-RPC over HTTP against a remote MCP server (`initialize`, `Mcp-Session-Id`, `notifications/initialized`, SSE-vs-JSON bodies). Every claim carries its primary source; claims marked `verified 2026-12-02` were executed on this host against `https://mcp.firecrawl.dev/v2/mcp` (account CHAILLY, fingerprint `56b5229ef25b`; key read only via `scripts/keys.py`, fingerprints only printed). Probes live in `AppData/Local/Temp/fc-abstraction-probe/` and are throwaway; the commands are quoted so anyone can re-run them.
+Read when a probe hand-rolls JSON-RPC over HTTP against a remote MCP server (`initialize`, `Mcp-Session-Id`, `notifications/initialized`, SSE-vs-JSON bodies). Every claim carries its primary source; claims marked `verified 2026-12-02` were executed on this host against `https://mcp.firecrawl.dev/v2/mcp` (account CHAILLY, fingerprint `56b5229ef25b`; key read only by the `web-mcp-routing` skill's `rotate.py` launcher, fingerprints only printed). Probes live in `AppData/Local/Temp/fc-abstraction-probe/` and are throwaway; the commands are quoted so anyone can re-run them.
 
 House rule to keep in mind: `registry/registry.yaml` line 4 — "MCP routes belong only to surfaces an agent answers (fetch and discovery asks); Python never calls MCP." Everything below is for the case where a standalone script must call Firecrawl without an agent; it does not change that rule.
 
@@ -83,7 +83,7 @@ Still yours to write:
   - Search cost measured: **2 credits even at `limit=1`** (key counter moved −2 per search; −1 for the scrape). verified 2026-12-02 (usage deltas in §5).
 - The `firecrawl` CLI on this host (bun-installed, v1.30.0, `C:\Users\Lance\.bun\bin\firecrawl.exe`; authenticates off `FIRECRAWL_API_KEY`, `firecrawl --status` showed "Authenticated via FIRECRAWL_API_KEY … 1,022 / 1,000"). Ran: `firecrawl search "mcp client python" --limit 1 --json -o c3.json` → exit 0, JSON keys `creditsUsed, data, id, success`, `creditsUsed: 2`. verified 2026-12-02. Flag table from `firecrawl search --help`: `--limit --sources --categories --tbs --location --country --timeout --ignore-invalid-urls --highlights/--no-highlights --scrape --scrape-formats --only-main-content --full-page -k/--api-key --api-url -o/--output --json --tool-detail --domain-tools/--no-domain-tools` — **no include/exclude-domain flag** (confirmed against the live `--help`, not just docs); `--categories gov|developer|research` and `--sources … alexandria` do exist, and the JSON response carries `creditsUsed` per call (no REST client gives that for free).
 - MCP-only surface: live `tools/list` over the bearer endpoint returned 38 tools, 21 outside the REST-equivalent core: `alexandria_library_search/read`, `firecrawl_developer_search`, `firecrawl_gov_search`, `firecrawl_monitor_*` (check/checks/create/delete…), `firecrawl_research_*`, `people_company_search/enrich`, `jobs_search`, `firecrawl_save_skill`, `firecrawl_interact`. verified 2026-12-02 (`uv run fc-abstraction-probe/c1_mcp_sdk.py`; same counts via inspector, c4). **"MCP-only" is much narrower than the first pass implied: the CLI ships its own command for nearly all of them** — `gov`, `developer`, `research` (paper index), `monitor`, `alexandria`/`list` (library browse), `find-tools`, `find-skills`/`create-skill`/`read-skill` (the `firecrawl_save_skill` counterpart), `agent`, `interact`, `parse` (`/v2/parse`) — all read off `firecrawl --help` on this host. verified 2026-12-02 (`firecrawl --help`). What genuinely stays MCP-transport-only: `people_company_search/enrich`, `jobs_search`, and the `firecrawl_research_*` paper-index _lookup_ tools (CLI `research` covers search-papers only) — per-command flags were not each executed. source: <https://docs.firecrawl.dev/mcp-server/tools.md>
-- Billing surface — the property that produced the last bug hunt. On this host today: **MCP calls never moved CHAILLY's key counter, REST calls always did.** Three MCP tool calls + two `tools/list` + one rejected bad-arg call (§1, c4) left `remainingCredits` at 1022; each REST search moved it −2, the scrape −1 (1022→1020→1017→1015→1013). The hosted MCP server bills a separate daily allowance that `keys --usage` cannot see — which is exactly why "MCP calls moved no key's counter" after a rotation looked like a failure. verified 2026-12-02 (`uv run rr.py keys --usage --service firecrawl` before/after each probe).
+- Billing surface — the property that produced the last bug hunt. On this host today: **MCP calls never moved CHAILLY's key counter, REST calls always did.** Three MCP tool calls + two `tools/list` + one rejected bad-arg call (§1, c4) left `remainingCredits` at 1022; each REST search moved it −2, the scrape −1 (1022→1020→1017→1015→1013). The hosted MCP server bills a separate daily allowance that `rotate.py --usage` cannot see — which is exactly why "MCP calls moved no key's counter" after a rotation looked like a failure. verified 2026-12-02 (`uv run <web-mcp-routing dir>/rotate.py --usage --service firecrawl` before/after each probe).
 
 ## 4. Which abstraction for what (measured comparison)
 
@@ -118,18 +118,15 @@ Also measured this pass, worth remembering: MCP `firecrawl_scrape` returns its d
 The one MCP probe kept in the repo (issue 786 closes the "keep one probe" ask). The original Temp file `fc_probe_mcp.py` was deleted with the rest of `fc-abstraction-probe/`; this is that loop rebuilt from §1's verified wiring and re-run 2026-12-03. It answers "which pool keys can still reach the hosted MCP right now" — one `firecrawl_search` per named account, fingerprints only, never a bearer.
 
 ```python
-"""Probe: one hosted-MCP firecrawl_search per named pool key.
+"""Probe: one hosted-MCP firecrawl_search with the active firecrawl key.
 
-Needs: mcp 2.3.0 (`uv pip install mcp`), this repo's scripts/keys.py, Python >=3.10.
-Usage: uv run fc_probe_mcp.py CHAILLY MCN
-Prints NAME <fingerprint> GREEN|RED per key. Never prints a key value.
+Needs: mcp 2.3.0 (`uv pip install mcp`), the web-mcp-routing skill, Python >=3.10.
+Usage: uv run <web-mcp-routing dir>/rotate.py --service firecrawl --set CHAILLY, then
+       uv run <web-mcp-routing dir>/rotate.py --service firecrawl --client cli --run uv run fc_probe_mcp.py
+Prints <fingerprint> GREEN|RED. Never prints a key value. Repeat per account.
 """
 
-import asyncio, sys, httpx2
-from pathlib import Path
-
-sys.path.insert(0, str(Path.home() / "Dev" / "Skills" / "research-rigorously"))
-from scripts import keys
+import asyncio, hashlib, os, httpx2
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
@@ -141,19 +138,15 @@ async def probe(value):
             return not r.is_error
 
 
-pool = keys.get_pool(keys.get_dotenv_map(Path.home() / ".secrets"), "firecrawl")
-for name in sys.argv[1:]:
-    if name not in pool:
-        print(name, "NOT-IN-POOL")
-        continue
-    try:
-        ok = asyncio.run(probe(pool[name]))
-    except Exception:
-        ok = False
-    print(name, keys.fingerprint(pool[name]), "GREEN" if ok else "RED")
+value = os.environ["FIRECRAWL_API_KEY"]
+try:
+    ok = asyncio.run(probe(value))
+except Exception:
+    ok = False
+print(hashlib.sha256(value.encode()).hexdigest()[:12], "GREEN" if ok else "RED")
 ```
 
-- verified 2026-12-03 (`uv run fc_probe_mcp.py CHAILLY MCN` → `CHAILLY 56b5229ef25b GREEN`, `MCN 36f27fb98d89 RED`, exit 0; same verdict pair as the original 2026-12-02 run, LEDGER F27).
+- verified 2026-12-03 with the earlier per-account form of this probe (`CHAILLY 56b5229ef25b GREEN`, `MCN 36f27fb98d89 RED`, exit 0; the launcher form above was rewritten 2026-12-12 for `rotate.py` and not re-run; same verdict pair as the original 2026-12-02 run, LEDGER F27).
 - RED covers both failure shapes: `is_error` set on the result, or the call raising — a transport/param `MCPError` escapes the `async with` wrapped in an `ExceptionGroup`, and `except Exception` catches it because `ExceptionGroup` inherits `Exception` (`BaseExceptionGroup` alone would not). source: <https://docs.python.org/3/library/exceptions.html#ExceptionGroup>, fetched 2026-12-03.
-- Keys resolve through `scripts/keys.py` (`get_dotenv_map`, `get_pool`, `fingerprint` — names read off that file 2026-12-03), so the bearer never appears in argv, shell history, or output; run it as `uv run <file.py>`, never bare `python` (host guard). Each green probe is one hosted-MCP search and bills the daily allowance, not the key counter (§3, measured).
+- The key reaches the probe only through `rotate.py --run` (the active key read afresh into the child's environment), so the bearer never appears in argv, shell history, or output; run it as `uv run <file.py>`, never bare `python` (host guard). Each green probe is one hosted-MCP search and bills the daily allowance, not the key counter (§3, measured).
 - This loop is a debugging reference, not a pipeline surface: it stays here rather than under `scripts/`, per the house rule quoted at the top of this file (`registry.yaml` line 4 — Python never calls MCP) and because `scripts/` is selfcheck-scanned.
