@@ -41,6 +41,8 @@ def resolve_on_path(name):
 
 
 def run_on_path(command, check=False, **kwargs):
+    """A vendor CLI never inherits stdin: under --follow that is the MCP host pipe, and a CLI that reads it hangs the verify."""
+    kwargs.setdefault("stdin", subprocess.DEVNULL)
     return subprocess.run([resolve_on_path(command[0]), *command[1:]], check=check, **kwargs)
 
 
