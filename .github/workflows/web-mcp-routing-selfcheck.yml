@@ -30,6 +30,6 @@ jobs:
               with:
                   node-version: "22"
             - name: Run the hook tests
-              run: node --test web-mcp-routing/hooks/
+              run: node --test "web-mcp-routing/hooks/*.test.mjs"
             - name: Run the gate selftest
               run: uv run web-mcp-routing/hooks/mcp_gate.py --selftest
