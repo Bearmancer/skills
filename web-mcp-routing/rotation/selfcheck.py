@@ -1174,6 +1174,37 @@ def _():
             assert cli(["pools", "--json"])[0] == 3
 
 
+@check("rotate.install-doctor", "N23")
+def _install_doctor():
+    """`install` copies with a backup, `doctor` sees drift after a one-byte edit, `--dry-run` writes nothing, a missing rotate.py fails."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        log = []
+        run = lambda command, argv, **kw: core.install_command(command, argv, environ={}, here=SKILL, home=home, out=log.append, **kw)  # noqa: E731
+        assert run("install", ["--hooks", "--plugin", "--gate", "--dry-run"]) == 0 and not home.exists(), "--dry-run wrote files"
+        assert run("doctor", []) == 1, "doctor must flag the files that are not installed"
+        hook = home / ".claude" / "hooks" / "key-rotate.mjs"
+        hook.parent.mkdir(parents=True)
+        hook.write_text("old hook\n", encoding="utf-8")
+        assert run("install", ["--hooks", "--plugin", "--gate"]) == 0
+        assert hook.with_name("key-rotate.mjs.bak").read_text(encoding="utf-8") == "old hook\n", "the old file was not saved"
+        for kind, src, dst in core.client_pairs(SKILL, home, core.CLIENT_FILES):
+            assert dst.read_bytes() == src.read_bytes(), f"{kind} copy differs"
+        assert not (home / ".config" / "opencode" / "plugins" / "mcp-key-rotate.js.bak").exists(), "a fresh install must not make a backup"
+        assert run("doctor", []) == 0
+        before = hook.stat().st_mtime_ns
+        assert run("install", ["--hooks"]) == 0 and hook.stat().st_mtime_ns == before, "an unchanged file was rewritten"
+        hook.write_bytes(hook.read_bytes() + b" ")
+        assert run("doctor", []) == 1 and any("DRIFT" in line and "key-rotate.mjs" in line for line in log), "doctor missed a one-byte edit"
+        bare = Path(tmp) / "bare"
+        bare.mkdir()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = core.install_command("install", ["--hooks"], environ={}, here=bare, home=bare, out=log.append)
+        assert code != 0 and "rotate.py not found" in err.getvalue(), "install ran without a rotate.py"
+        assert not (bare / ".claude").exists()
+
+
 # ---------------------------------------------------------------- runner
 
 

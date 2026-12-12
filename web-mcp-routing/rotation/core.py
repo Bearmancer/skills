@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -974,6 +975,94 @@ def handle_failure(
     return {"rotated": True, "reason": "rotated", "from": moved_from, "to": moved_to, "headroom": left}
 
 
+# ---------------------------------------------------------------- install and doctor
+
+CLIENT_FILES = {
+    "gate": (("mcp_gate.py", ".mcp-servers/mcp_gate.py"),),
+    "hooks": (("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"), ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs")),
+    "plugin": (("opencode-key-rotate.js", ".config/opencode/plugins/mcp-key-rotate.js"),),
+}
+
+
+def skill_dir(environ=None, here=None, home=None):
+    """The skill directory `install` copies from (index 1h): KEY_ROTATE_CMD, WEB_MCP_ROUTING_DIR, this file's skill, home defaults."""
+    environ = os.environ if environ is None else environ
+    here = ROOT.parent if here is None else Path(here)
+    home = Path.home() if home is None else Path(home)
+    candidates = []
+    for token in re.findall(r"[^\s\[\]\",]+", environ.get("KEY_ROTATE_CMD", "")):
+        if re.split(r"[\\/]", token)[-1] == "rotate.py":
+            candidates.append(Path(token).parent)
+    if environ.get("WEB_MCP_ROUTING_DIR"):
+        candidates.append(Path(environ["WEB_MCP_ROUTING_DIR"]))
+    candidates += [here, home / ".claude" / "skills" / "web-mcp-routing", home / ".agents" / "skills" / "web-mcp-routing"]
+    return next((c for c in candidates if (c / "rotate.py").is_file()), None)
+
+
+def _sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def client_pairs(source, home, kinds):
+    return [(kind, Path(source) / "hooks" / name, Path(home) / dest) for kind in kinds for name, dest in CLIENT_FILES[kind]]
+
+
+def install_files(source, home, kinds, dry_run=False, out=print):
+    """Copy each client file to its host path, saving a differing existing file as `<name>.bak` first. Returns the copies made."""
+    pairs = client_pairs(source, home, kinds)
+    missing = [str(src) for _kind, src, _dst in pairs if not src.is_file()]
+    if missing:
+        raise ValueError(f"install source missing: {', '.join(missing)}")
+    copied = 0
+    for kind, src, dst in pairs:
+        if dst.is_file() and _sha(dst) == _sha(src):
+            out(f"{kind}\t{dst}\tunchanged")
+            continue
+        out(f"{kind}\t{dst}\t{'would copy' if dry_run else 'copied'}{' (backup .bak)' if dst.is_file() else ''}")
+        copied += 1
+        if dry_run:
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_file():
+            shutil.copy2(dst, dst.with_name(dst.name + ".bak"))
+        shutil.copy2(src, dst)
+    return copied
+
+
+def doctor_rows(source, home):
+    rows = []
+    for kind, src, dst in client_pairs(source, home, CLIENT_FILES):
+        status = "missing" if not dst.is_file() else "ok" if _sha(dst) == _sha(src) else "DRIFT"
+        rows.append((kind, dst, status))
+    return rows
+
+
+def install_command(command, argv, environ=None, here=None, home=None, out=print):
+    parser = argparse.ArgumentParser(prog=f"rotate.py {command}")
+    if command == "install":
+        for kind in CLIENT_FILES:
+            parser.add_argument(f"--{kind}", action="store_true", help=f"copy {', '.join(n for n, _ in CLIENT_FILES[kind])}")
+        parser.add_argument("--dry-run", action="store_true", help="print what would be copied, write nothing")
+    args = parser.parse_args(argv)
+    source = skill_dir(environ, here, home)
+    if source is None:
+        print("rotate.py not found: set KEY_ROTATE_CMD or WEB_MCP_ROUTING_DIR, or install the web-mcp-routing skill", file=sys.stderr)
+        return 1
+    home = Path.home() if home is None else Path(home)
+    if command == "doctor":
+        rows = doctor_rows(source, home)
+        for kind, dst, status in rows:
+            out(f"{kind}\t{dst}\t{status}")
+        bad = [r for r in rows if r[2] != "ok"]
+        out(f"doctor: {len(rows) - len(bad)}/{len(rows)} installed copies match {source / 'hooks'}")
+        return 1 if bad else 0
+    kinds = [kind for kind in CLIENT_FILES if getattr(args, kind)]
+    if not kinds:
+        parser.error("name what to install: --gate, --hooks, --plugin")
+    install_files(source, home, kinds, args.dry_run, out)
+    return 0
+
+
 # ---------------------------------------------------------------- command line
 
 
@@ -1050,7 +1139,7 @@ def _add_common(parser):
     parser.add_argument("--state-root", type=Path, default=None, help="where keystate.json lives (default: ~/.rigor)")
 
 
-SUBCOMMANDS = ("pools", "classify", "state", "rotate", "handle-failure", "leak-scan", "selfcheck")
+SUBCOMMANDS = ("pools", "classify", "state", "rotate", "handle-failure", "leak-scan", "install", "doctor", "selfcheck")
 
 
 def _services_choice():
@@ -1064,6 +1153,12 @@ def _need_service(parser, args):
 
 def sub_main(argv):
     command, rest = argv[0], argv[1:]
+    if command in ("install", "doctor"):
+        try:
+            sys.exit(install_command(command, rest))
+        except (ValueError, OSError) as exc:
+            print(str(exc), file=sys.stderr)
+            sys.exit(1)
     parser = argparse.ArgumentParser(prog=f"rotate.py {command}")
     if command == "pools":
         parser.add_argument("--json", action="store_true", required=True)

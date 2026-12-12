@@ -6,20 +6,22 @@ Nothing here prints a key. Output carries account names and 12-hex fingerprints 
 
 ## Commands
 
-| Command                                                                                         | What it does                                                                                      |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `rotate.py --service S --client claude\|opencode\|cli --run <program> [args...]`                | Launch with the pool's active key read afresh; records the launch in the child registry           |
-| `rotate.py --service S [--list \| --next [--dry-run] \| --set ACCT]`                            | Show or switch the active account by hand (records `rotated_at_ms`, does not bump the generation) |
-| `rotate.py [--service S] --fingerprints`                                                        | One row per key: pool, fingerprint, account, `active` or `-`                                      |
-| `rotate.py [--service S] --usage [--mark]`                                                      | Vendor-reported used, limit and reset per key; `--mark` records spent keys until their reset      |
-| `rotate.py pools --json`                                                                        | The merged pool data (no keys)                                                                    |
-| `rotate.py classify --service S [--status X] [--code Y] [--route mcp\|bash --text-stdin]`       | Class of a structured error, or of failure text                                                   |
-| `rotate.py state --json [--service S]`                                                          | Generation, fingerprints, availability, `exhausted` (all pools under `pools` for `--service all`) |
-| `rotate.py state --backup-pool F --service S`, `--restore-pool F`                               | Save or restore one pool's section of `keystate.json` (no key values)                             |
-| `rotate.py rotate --service S --if-generation N [--reason credit\|unknown]`                     | Atomic pick, switch and generation bump; `already-rotated` when the generation moved              |
-| `rotate.py handle-failure --service S --client C --route mcp\|bash --class credit\|bad_key ...` | The only place a client decides to rotate (below)                                                 |
-| `rotate.py leak-scan FILE...`                                                                   | Prints `hit` or `no-hit` per file against the real key values; exit 1 on a hit; never echoes it   |
-| `rotate.py selfcheck [--list]`                                                                  | The check bar: `uv run web-mcp-routing/rotate.py selfcheck`                                       |
+| Command                                                                                         | What it does                                                                                                     |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `rotate.py --service S --client claude\|opencode\|cli --run <program> [args...]`                | Launch with the pool's active key read afresh; records the launch in the child registry                          |
+| `rotate.py --service S [--list \| --next [--dry-run] \| --set ACCT]`                            | Show or switch the active account by hand (records `rotated_at_ms`, does not bump the generation)                |
+| `rotate.py [--service S] --fingerprints`                                                        | One row per key: pool, fingerprint, account, `active` or `-`                                                     |
+| `rotate.py [--service S] --usage [--mark]`                                                      | Vendor-reported used, limit and reset per key; `--mark` records spent keys until their reset                     |
+| `rotate.py pools --json`                                                                        | The merged pool data (no keys)                                                                                   |
+| `rotate.py classify --service S [--status X] [--code Y] [--route mcp\|bash --text-stdin]`       | Class of a structured error, or of failure text                                                                  |
+| `rotate.py state --json [--service S]`                                                          | Generation, fingerprints, availability, `exhausted` (all pools under `pools` for `--service all`)                |
+| `rotate.py state --backup-pool F --service S`, `--restore-pool F`                               | Save or restore one pool's section of `keystate.json` (no key values)                                            |
+| `rotate.py rotate --service S --if-generation N [--reason credit\|unknown]`                     | Atomic pick, switch and generation bump; `already-rotated` when the generation moved                             |
+| `rotate.py handle-failure --service S --client C --route mcp\|bash --class credit\|bad_key ...` | The only place a client decides to rotate (below)                                                                |
+| `rotate.py leak-scan FILE...`                                                                   | Prints `hit` or `no-hit` per file against the real key values; exit 1 on a hit; never echoes it                  |
+| `rotate.py install [--gate] [--hooks] [--plugin] [--dry-run]`                                   | Copy the client files from the skill's `hooks/` to the host paths, saving a differing file as `<name>.bak` first |
+| `rotate.py doctor`                                                                              | Compare the installed copies with `hooks/` by sha256 (exit 1 on a missing or drifted copy)                       |
+| `rotate.py selfcheck [--list]`                                                                  | The check bar: `uv run web-mcp-routing/rotate.py selfcheck`                                                      |
 
 Subcommand names dispatch first; anything else is the legacy flag parser, so an old `rr keys` launch migrates by a path swap. `--client` names the client the launched child serves (default `cli`). `--env-path` and `--state-root` move the secrets directory and the state root (default `~/.rigor`).
 
@@ -95,6 +97,30 @@ The candidate verification methods are recorded with the pools: usage reads for 
 - **Bash has no start time**, so a Bash failure relies on the 10 s `--min-interval`; one that arrives later than that after another client's rotation may rotate once more.
 - **Two writers share `keystate.json` until `research-rigorously` drops its copy.** Both use the same lock file and additive keys, so writes serialize.
 
-## Install
+## Clients: hook, plugin and gate
 
-The Claude Code hook, the OpenCode plugin and the host gate arrive in the next change; until then nothing calls `handle-failure` automatically and rotation is driven by hand or by `research-rigorously`.
+The source of truth is `hooks/`: `key-rotate.mjs` (Claude Code), `opencode-key-rotate.js` (OpenCode) and `mcp_gate.py` (the host gate). `rotate.py install` copies them by hand, never on its own; `rotate.py doctor` compares the installed copies by hash.
+
+| Component  | Installed to                                                                                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `--hooks`  | `~/.claude/hooks/key-rotate.mjs` and `key-rotate.test.mjs`                                                                          |
+| `--plugin` | `~/.config/opencode/plugins/mcp-key-rotate.js`. A `plugins` config entry with a local path hangs OpenCode at startup: never use one |
+| `--gate`   | `~/.mcp-servers/mcp_gate.py`                                                                                                        |
+
+**Locator.** The hook, the plugin and `install` find `rotate.py` in this order, first hit wins: `KEY_ROTATE_CMD` (a full command, a JSON array or a plain string; the test seam), `WEB_MCP_ROUTING_DIR`, the path relative to a file that sits in a skill's `hooks/` directory, then `~/.claude/skills/web-mcp-routing` and `~/.agents/skills/web-mcp-routing`. When none is found the hook and plugin do nothing, log the install step and never block a tool call; `install` and `doctor` exit non-zero.
+
+**What triggers a rotation.**
+
+- MCP route: only a failure. Claude Code reports an MCP `isError` result as `PostToolUseFailure`, not `PostToolUse`; the hook also accepts `tool_response.isError`. OpenCode reports `status: "error"` with `event.error.message` and no `event.result`. A success whose text mentions a credit phrase never rotates. The pool comes from the server name (or, for a claude.ai connector, from the tool name) and the aliases in `pools.json`.
+- Credit text (`credit_signal` in `pools.json`) gives class `credit`. Bad-key classification is delegated to `rotate.py classify --route mcp --text-stdin`, so node never reads `errors.bad_key`; a refusal reason `key-valid` or `unverifiable` leaves the call to fail normally.
+- Bash route: only when the command ITSELF launches `rotate.py --service S ... --run` at the start of a shell segment (after `;`, `&&`, `||`, `|`, `(` and optional `VAR=x` or `uv run`). Output text of any other command is never read, so a `grep` of these docs or an unrelated command that prints a payment-required line cannot rotate a key (a real incident: the previous hook matched credit text in an unrelated command's output and rotated a live key). The route skips the stale-child guard and passes `--min-interval 10` because Bash has no PreToolUse.
+- MCP calls carry `--call-started`: the hook stores the PreToolUse time per `tool_use_id` in `$KEY_ROTATE_DIR/starts/` and deletes it on Post or PostToolUseFailure (markers older than a day are pruned). Claude Code deferred MCP tools add one `ToolSearch` Pre/Post pair, which the hook ignores. Every `rotate.py` spawn from the hook has a 30 s timeout (verification may take up to 12 s).
+- A claude.ai connector bills one account that rotation cannot reach: the hook marks it exhausted for a day and denies further calls before they run, and does not rotate any key.
+
+**Message the model sees** (by `reason`): `rotated` on a `--follow` server says retry the call; on a server launched without `--follow` it says do not retry, the server still holds the old key, use the CLI route or reconnect; `stale-child` and an MCP `already-rotated` say retry only if the server is `--follow`, else reconnect; a CLI `already-rotated` says retry through `rotate.py --service S --run <cli>`; `exhausted` says every account is spent until its reset; `key-valid` says the failure is not a key problem; `unverifiable` says the key was not rotated. The route text reads the server's launch line from `KEY_ROTATE_MCP_CONFIG` (default `~/.claude.json`), so a profile test does not depend on a real entry. Until the cutover installs the new hook, the OLD hook's route text still says "reconnect the MCP server", which is misleading for a server launched through `rotate.py`.
+
+**Logs.** When `KEY_ROTATE_DIR` is set the hook appends `event svc reason profile=ok|none` to `hook.log` (the plugin writes `plugin svc reason profile=...`, plus a `plugin-after tool status` line per tool event). `key-rotate.mjs --probe` writes `profile=ok event=<event> mcpconfig=set|unset` and exits, proving the hook process inherited `ROTATE_PROFILE`, `KEY_ROTATE_DIR` and `KEY_ROTATE_MCP_CONFIG`. `KEY_ROTATE_DIR` moves only the hook's markers and log, never the state root.
+
+**Gate.** `mcp_gate.py` checks every keyed entry in `~/.claude.json` and the OpenCode config. Default: a legacy `rr.py keys` launch is a WARN and a `rotate.py` launch is checked; `--only S` checks that server strictly in both clients; `--strict` requires every keyed entry to be a `rotate.py --service S --client <that client> --run` launch (and `--follow` once the proxy ships). Exit 0 only with no DRIFT. `--selftest` runs the fixtures. The OpenCode plugin module is evaluated twice per run, so it tracks handled events on `globalThis`.
+
+**Dev harness** (`rotation/e2e/`, see its README): `run_e2e.py` drives Claude Code and OpenCode against a stub MCP server on the synthetic pool `zzrot`, with temp configs only. It proves the mechanism, not the eight vendors' real error shapes: that is the live end-to-end.

@@ -26,3 +26,10 @@ jobs:
                   python-version: "3.13"
             - name: Run the full rotation selfcheck
               run: uv run web-mcp-routing/rotate.py selfcheck
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: "22"
+            - name: Run the hook tests
+              run: node --test web-mcp-routing/hooks/
+            - name: Run the gate selftest
+              run: uv run web-mcp-routing/hooks/mcp_gate.py --selftest
