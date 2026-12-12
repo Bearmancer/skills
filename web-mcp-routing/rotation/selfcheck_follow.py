@@ -165,9 +165,10 @@ def text(reply):
     return reply["result"]["content"][0]["text"]
 
 
-def follow_log(z):
+def follow_log(z, phases=False):
     path = z.state_root / "follow.log"
-    return [line.split() for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    return [row for row in rows if row[2].startswith("phase-") == phases]
 
 
 def fresh(tmp, name, **kw):
@@ -516,7 +517,7 @@ def handler(reads, seen=None):
     def handle(pool, **kw):
         if seen is not None:
             seen.append(kw)
-        return core.handle_failure(pool, headroom=False, **reads.kw, **kw)
+        return core.handle_failure(pool, **reads.kw, **kw)
 
     return handle
 
@@ -583,7 +584,7 @@ def _():
 
         def rotated_meanwhile(pool, **kw):
             assert core.rotate_service("zzrot", 0, "credit")["rotated"]
-            return core.handle_failure(pool, headroom=False, **reads.kw, **kw)
+            return core.handle_failure(pool, **reads.kw, **kw)
 
         with env(ROTATE_PROFILE=str(z.profile)), hosting(z, exit_fps=exit_file(z, "A"), handle=rotated_meanwhile) as h:
             h.send({"id": 1, "method": "server/discover", "params": {}})
@@ -643,3 +644,36 @@ def _():
                         assert host.response(1)["error"]["message"] == "server exited at startup"
         assert len(seen) == 1 and reads.calls == ["usage"], f"one verification for two proxies expected: {len(seen)} handle calls, reads {reads.calls}"
         assert core.KeyState(z.state).data["startup_verify_at_ms"].get("zzrot"), "the limiter timestamp must be in the state file"
+
+
+@check("follow.startup-rescue-fits-the-connect-budget", "F20")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        z = verified(tmp, "f20a")
+        reads, seen = Reads(usage_code=401), []
+        began = time.monotonic()
+        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=handler(reads, seen)) as h:
+            h.send({"id": 2, "method": "initialize", "params": INIT})
+            assert "result" in h.response(2), "the held 401 must be rescued by the new child"
+        assert time.monotonic() - began < follow.STARTUP_BUDGET, "the whole rescue must end well inside the host's 30 s connect timeout"
+        assert seen[0]["headroom"] is False, "a startup rescue must not read every key's usage"
+        rows = follow_log(z, phases=True)
+        assert [row[2] for row in rows] == ["phase-held", "phase-claim", "phase-verify", "phase-answered"], rows
+        assert rows[1][4] == "won" and rows[2][4].startswith("rotated:"), rows
+        z = verified(tmp, "f20b")
+
+        def stuck(pool, **kw):
+            time.sleep(6)
+            return {"reason": "rotated"}
+
+        began = time.monotonic()
+        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=stuck, startup_budget=1.5) as h:
+            h.send({"id": 2, "method": "initialize", "params": INIT})
+            assert h.response(2)["error"]["message"] == "server exited at startup"
+        assert time.monotonic() - began < 5, "a stuck verification must be cut at the budget, not run to the host's timeout"
+        assert any(row[2] == "phase-verify" and row[4].startswith("no-answer:") for row in follow_log(z, phases=True)), follow_log(z, phases=True)
+
+
+@check("follow.startup-window-covers-a-cold-start-inside-the-budget", "F21")
+def _():
+    assert 10.0 < follow.STARTUP_WINDOW < follow.STARTUP_BUDGET < 30.0, "a 401 after a 10 s cold start must still be a startup rejection, and the rescue must end before the host's 30 s connect timeout"
