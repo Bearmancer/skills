@@ -334,7 +334,7 @@ class Proxy:
         if self.startup_error(child, msg):
             threading.Thread(target=self.startup_rejected, args=(child,), daemon=True).start()
             return
-        child.answered = True
+        child.answered = child.answered or not (isinstance(msg, dict) and msg.get("method") is None and "error" in msg)  # only a success proves the key
         if not isinstance(msg, dict):
             if child is self.current:
                 self.to_host(raw)
@@ -503,7 +503,7 @@ class Proxy:
             self.finish(code or 0)
 
     def startup_error(self, child, msg):
-        """A bridge that stays up but answers its first request with an upstream 401 is a startup rejection too; hold the error."""
+        """A bridge that stays up and answers an upstream 401 before any success is a startup rejection too; hold the error."""
         with self.lock:
             hit = isinstance(msg, dict) and msg.get("method") is None and AUTH_ERROR.search(str((msg.get("error") or {}).get("message"))) and child is self.current and not child.stopping and not child.answered and not self.rescuing and bool(child.pending) and time.monotonic() - child.spawned <= self.startup_window and not self.done.is_set()
             self.rescuing = self.rescuing or hit
