@@ -27,8 +27,8 @@ def _core():
     return core
 
 
-def run_on_path(command, check=False, **kwargs):
-    name = command[0]
+def resolve_on_path(name):
+    """The program a bare PATH name resolves to; a path, a missing program or (Windows) a non-.exe raises."""
     if Path(name).name != name:
         raise FileNotFoundError(f"give a program name found on PATH, not a path: {name}")
     dirs = (Path(d) for d in os.environ.get("PATH", "").split(os.pathsep) if d)
@@ -37,7 +37,11 @@ def run_on_path(command, check=False, **kwargs):
         raise FileNotFoundError(f"command not found on PATH: {name}")
     if sys.platform == "win32" and Path(found).suffix.lower() not in (".exe", ".com"):
         raise OSError(f"refusing to run {found}: only .exe, because cmd.exe would interpret arguments such as &")
-    return subprocess.run([str(found), *command[1:]], check=check, **kwargs)
+    return str(found)
+
+
+def run_on_path(command, check=False, **kwargs):
+    return subprocess.run([resolve_on_path(command[0]), *command[1:]], check=check, **kwargs)
 
 
 def http_request(method, url, headers, body=None, timeout=15.0):

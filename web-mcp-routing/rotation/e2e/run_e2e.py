@@ -1,6 +1,6 @@
 """DEV harness: the rotation mechanism end to end on the synthetic pool `zzrot` (manual; NOT acceptance).
 
-    uv run web-mcp-routing/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--no-negative] [--keep]
+    uv run web-mcp-routing/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--mode baseline|follow|both] [--no-negative] [--keep]
 
 Everything lives in a temp dir: secrets, profile, file-store active key, keystate, stub logs, configs. Nothing
 is installed and no real config is edited. The real `~/.rigor/keystate.json` and the real pools' fingerprints
@@ -22,6 +22,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SKILL = HERE.parent.parent
+sys.path.insert(0, str(SKILL))
+from rotation import core  # noqa: E402 - liveness of the stub pids (never os.kill on Windows)
+
 ROTATE = SKILL / "rotate.py"
 HOOK = SKILL / "hooks" / "key-rotate.mjs"
 PLUGIN = SKILL / "hooks" / "opencode-key-rotate.js"
@@ -91,7 +94,8 @@ def real_snapshot():
 class Fixture:
     """secrets/Zzrot.env with keys A, B, C; profile.json; file-store active key A; exhausted.txt lists A only."""
 
-    def __init__(self, root, name, exhausted="A"):
+    def __init__(self, root, name, exhausted="A", follow=False):
+        self.follow = follow
         self.dir = root / name
         self.dir.mkdir(parents=True)
         self.keys = {k: f"zz{k.lower()}-{rnd.token_hex(12)}" for k in "ABC"}
@@ -135,7 +139,7 @@ class Fixture:
         return {"ROTATE_PROFILE": str(self.profile), "STUB_LOG_DIR": str(self.logs), "STUB_EXHAUSTED": str(self.exhausted), "STUB_MODE": "legacy"}
 
     def launch(self, client):
-        return ["uv", "run", posix(ROTATE), "--service", "zzrot", "--client", client, "--run", "uv", "run", posix(STUB)]
+        return ["uv", "run", posix(ROTATE), "--service", "zzrot", "--client", client, *(["--follow"] if self.follow else []), "--run", "uv", "run", posix(STUB)]
 
     def client_env(self):
         """The hook-side variables, exported on the claude or opencode process itself (hooks inherit its environment)."""
@@ -357,12 +361,75 @@ def opencode_scenario(root):
     return attempt(go, "opencode")
 
 
+# ---------------------------------------------------------------- the --follow proxy path
+
+RETRY = "Call the zzrot_search tool with query 'rotation probe'. If the tool result tells you to retry, retry once with the same query. Report both tool results verbatim, then say done and nothing else. Do not call any other tool except to load zzrot_search."
+
+
+def follow_log(fx):
+    path = fx.state / "follow.log"
+    return [line.split() for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def follow_checks(fx, client, label):
+    """One rejected call on child P1 (key A), one rotation, one retry that succeeds on a new child (key B) in the SAME client session."""
+    calls = fx.calls()
+    state = evidence(fx, label)
+    seqs = handshakes(fx, label)
+    print(f"  [{label}] follow.log: " + " | ".join(" ".join(row[2:5]) for row in follow_log(fx)), flush=True)
+    check(f"{label}: call 1 rejected on key A, the retry ok on key B on a NEW pid, in one client session", len(calls) == 2 and calls[0][3] == "rejected" and calls[0][2] == fx.fps["A"] and calls[1][3] == "ok" and calls[1][2] == fx.fps["B"] and calls[0][1] != calls[1][1], str(calls))
+    check(f"{label}: generation +1 exactly, active moved A to B", state["generation"] == 1 and state["active"] == fx.fps["B"])
+    rows = [row for row in follow_log(fx) if row[2] == "respawn"]
+    check(f"{label}: follow.log shows one respawn A to B", len(rows) == 1 and rows[0][3:5] == [fx.fps["A"], fx.fps["B"]], str(rows))
+    first, second = (seqs.get(calls[0][1], []), seqs.get(calls[1][1], [])) if len(calls) == 2 else ([], [])
+    check(f"{label}: handshake replay on the new child (initialize, initialized) and no server/discover", second == ["initialize:ok", "initialized:ok"] and not any(item.startswith("server/discover") for item in second), f"first={first} second={second}")
+    check(f"{label}: the first child saw the client's own handshake", first[:2] and first[0].startswith("server/discover") and "initialize:ok" in first, str(first))
+    pids = {c[1] for c in calls}
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and any(core.process_created(int(p)) is not None for p in pids):
+        time.sleep(0.3)
+    check(f"{label}: no stub child left running after the client exited", not any(core.process_created(int(p)) is not None for p in pids), str(sorted(pids)))
+    check(f"{label}: no LIVE child entry left (a hard-killed proxy leaves a file that liveness prunes)", not core.live_children(fx.state, "zzrot"), str(core.live_children(fx.state, "zzrot")))
+
+
+def claude_follow(root):
+    def go(number):
+        fx = Fixture(root, f"claudefollow{number}", follow=True)
+        claude_files(fx)
+        result = claude_run(fx, "follow", RETRY)
+        if len(fx.calls()) == 0:
+            return None
+        print(f"  [claude follow] resolved model={result['model']} seconds={result['seconds']:.0f}", flush=True)
+        if len(fx.calls()) < 2:
+            return None
+        follow_checks(fx, "claude", "claude follow")
+        check("claude follow: the hook told the model to retry (a --follow server)", "is --follow: retry the call" in result["text"] or "retry the call" in result["text"].lower())
+        return True
+
+    return attempt(go, "claude follow")
+
+
+def opencode_follow(root):
+    def go(number):
+        fx = Fixture(root, f"opencodefollow{number}", follow=True)
+        proj = opencode_files(fx)
+        result = opencode_run(fx, proj, "follow", RETRY.replace("zzrot_search", "zzrot_zzrot_search"))
+        if len(fx.calls()) < 2:
+            return None
+        print(f"  [opencode follow] model={OPENCODE_MODEL} seconds={result['seconds']:.0f}", flush=True)
+        follow_checks(fx, "opencode", "opencode follow")
+        return True
+
+    return attempt(go, "opencode follow")
+
+
 # ---------------------------------------------------------------- main
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--client", choices=("claude", "opencode", "both"), default="both")
+    parser.add_argument("--mode", choices=("baseline", "follow", "both"), default="both", help="baseline: servers launched without --follow; follow: through the stdio proxy")
     parser.add_argument("--no-negative", action="store_true")
     parser.add_argument("--keep", action="store_true", help="keep the temp dir")
     args = parser.parse_args()
@@ -379,11 +446,17 @@ def main():
         dry = subprocess.run(["node", str(HOOK)], input=json.dumps({"hook_event_name": "PostToolUse", "tool_name": "mcp__zzrot__zzrot_search", "tool_use_id": "t", "tool_response": {"content": "fine"}}), env=fx.client_env(), capture_output=True, text=True, check=False)
         check("preflight: a dry node hook run on a synthetic success payload exits 0 and says nothing", dry.returncode == 0 and dry.stdout == "")
         if args.client in ("claude", "both"):
-            claude_scenario(root)
-            if not args.no_negative:
-                claude_negative(root)
+            if args.mode in ("baseline", "both"):
+                claude_scenario(root)
+                if not args.no_negative:
+                    claude_negative(root)
+            if args.mode in ("follow", "both"):
+                claude_follow(root)
         if args.client in ("opencode", "both"):
-            opencode_scenario(root)
+            if args.mode in ("baseline", "both"):
+                opencode_scenario(root)
+            if args.mode in ("follow", "both"):
+                opencode_follow(root)
     finally:
         after = real_snapshot()
         check("postflight: real keystate hash unchanged", before[0] == after[0])

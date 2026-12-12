@@ -5,12 +5,12 @@
 `run_e2e.py` is a DEV smoke: the rotation mechanism end to end on the synthetic pool `zzrot`, in temp dirs only, run by hand. It is not acceptance: it cannot prove the eight vendors' real error shapes or the production matchers. `stub_mcp.py` is its stdio MCP server (modes `legacy`, `v2`, `silent`).
 
 ```
-uv run web-mcp-routing/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--no-negative] [--keep]
+uv run web-mcp-routing/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--mode baseline|follow|both] [--no-negative] [--keep]
 ```
 
 What it does: builds `secrets/Zzrot.env` (keys A, B, C), a `ROTATE_PROFILE` file-store pool, and per-client configs in a temp dir; exports `ROTATE_PROFILE`, `KEY_ROTATE_DIR`, `KEY_ROTATE_MCP_CONFIG` and `KEY_ROTATE_CMD` (the worktree `rotate.py`, so no installed copy is used) on the `claude` and `opencode` processes; hashes the real `~/.rigor/keystate.json` and the real fingerprints before and after (any difference fails); deletes the temp dir. It prints counts, pids, fingerprints and hook reasons only.
 
-Scenarios: Claude Code run 1 (two calls on one child: rotated once, then `stale-child`, generation +1), run 2 (a fresh child on key B); the same pair for OpenCode with the default protocol and the plugin copied to the temp project's `.opencode/plugins/`; a negative run where all three keys are spent (the generation stops at pool-1 and the model gets the every-account-spent line). A run where the model never calls the tool is inconclusive and is repeated at most twice; an OpenCode run killed with no output is retried once and logged as host-load.
+Scenarios: Claude Code run 1 (two calls on one child: rotated once, then `stale-child`, generation +1), run 2 (a fresh child on key B); the same pair for OpenCode with the default protocol and the plugin copied to the temp project's `.opencode/plugins/`; a negative run where all three keys are spent (the generation stops at pool-1 and the model gets the every-account-spent line). `--mode follow` launches the stub with `--follow` and runs one prompt per client ("call zzrot_search; if the result says retry, retry once"): the first call is rejected on child P1 (key A), the hook or plugin rotates A to B and says retry, and the retry succeeds in the SAME client session on a new pid on key B. It checks `calls.log` (rejected A, then ok B, two pids), generation +1, the `follow.log` respawn line, the handshake replay (`initialize`, `initialized`, never `server/discover`, in `hs.log`) and that no stub process or live child entry outlives the client. A run where the model never calls the tool is inconclusive and is repeated at most twice; an OpenCode run killed with no output is retried once and logged as host-load.
 
 ## Step 0 spike results (2026-12-12, Windows host, OpenCode v2.5.1, Claude Code 2.1.346)
 

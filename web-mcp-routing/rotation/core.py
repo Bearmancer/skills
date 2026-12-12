@@ -1292,6 +1292,7 @@ def main(argv=None, get=default_get, run=run_on_path):
     parser.add_argument("--env-path", default=str(DEFAULT_SECRETS))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--client", choices=CLIENTS, default="cli", help="the client the launched child serves; recorded in the child registry")
+    parser.add_argument("--follow", action="store_true", help="with --run: relay the child's stdio and respawn it on the new key when the active key changes (an MCP server launch entry)")
     parser.add_argument("--run", nargs=argparse.REMAINDER, help="run the rest of the line with --service's key read afresh; reports set or unset")
     cut = argv.index("--run") if "--run" in argv else len(argv)
     args = parser.parse_args(argv[:cut])
@@ -1306,6 +1307,8 @@ def main(argv=None, get=default_get, run=run_on_path):
         parser.error(f"--service must be one of {', '.join(sorted(services))}, all")
     if args.run is not None and (args.service in (None, "all") or not args.run):
         parser.error("--run needs one --service and a command after it")
+    if args.follow and args.run is None:
+        parser.error("--follow goes with --run")
     clashes = [
         flag
         for flag, on in (
@@ -1376,12 +1379,23 @@ def _launch(args, services, run):
     except OSError as exc:
         print(f"warning: child registry write failed: {type(exc).__name__}", file=sys.stderr)
     try:
-        code = run(args.run, env=env, check=False).returncode
+        if args.follow:
+            code = _follow(args, info, services, entry)
+        else:
+            code = run(args.run, env=env, check=False).returncode
     finally:
         if entry is not None:
             with contextlib.suppress(OSError):
                 entry.unlink()
     sys.exit(code)
+
+
+def _follow(args, info, services, entry):
+    from rotation import follow
+
+    cmd = [usage.resolve_on_path(args.run[0]), *args.run[1:]]
+    root = state_root_for(info, args.state_root)
+    return follow.run_follow(cmd, info=info, pool=args.service, client=args.client, state_root=root, state_path=root / "keystate.json", env_path=args.env_path)
 
 
 def _switch(args, info, dotenv):

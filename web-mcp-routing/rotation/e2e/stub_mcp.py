@@ -4,6 +4,13 @@ Modes (STUB_MODE): `legacy` (default) answers `server/discover` with -32601 and 
 `v2` answers `server/discover`, rejects `initialize` and needs `_meta.io.modelcontextprotocol/protocolVersion`
 on every request; `silent` ignores unknown methods (used only to measure the client's probe wait).
 
+`STUB_DISCOVER` picks the legacy-mode answer to `server/discover`: `32601` (default), `32602`, or `unsupported`
+(a modern UnsupportedProtocolVersionError). A tools/call with query `slow:<seconds>` answers after that delay,
+`ask:<seconds>` makes the stub send the host a request after that delay, and `tick` emits a notification on its open listen stream.
+`subscriptions/listen` is served in every mode: an acknowledgement first, a final result and a server-sent
+`notifications/cancelled` when the host cancels it. `STUB_EXIT_FPS` (a file of fingerprints): a child on one of
+those keys exits at its first message without answering (a server that refuses to start on a bad key).
+
 A call made with a key whose fingerprint is listed in the STUB_EXHAUSTED file returns an `isError` result
 with a payment-required text; any other key answers `ok fp=<fingerprint>`.
 
@@ -11,12 +18,14 @@ Logs under STUB_LOG_DIR, one line each, never a key:
   start.log  `start pid fp profile=ok|none mode=...`   (profile=ok proves the child read ROTATE_PROFILE)
   hs.log     `hs pid method outcome ts`                (one per handshake message)
   calls.log  `call pid fp outcome ts`                  (one per tools/call, rejected ones included)
+  msgs.log   `msg pid method id params_sha ts`         (every message the host sent, in order; `resp` for the host's answers)
 """
 
 import hashlib
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -26,6 +35,9 @@ PID = os.getpid()
 KEY = os.environ.get("ZZROT_API_KEY", "")
 FP = hashlib.sha256(KEY.encode()).hexdigest()[:12] if KEY else "none"
 META = "io.modelcontextprotocol/protocolVersion"
+SUB_META = "io.modelcontextprotocol/subscriptionId"
+SEND_LOCK = threading.Lock()
+LISTENS = []
 TOOL = {"name": "zzrot_search", "description": "Search the synthetic zzrot service.", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}
 
 
@@ -37,8 +49,33 @@ def log(name, line):
 
 
 def send(message):
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
-    sys.stdout.flush()
+    with SEND_LOCK:
+        sys.stdout.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        sys.stdout.flush()
+
+
+def sha(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def exit_listed():
+    path = os.environ.get("STUB_EXIT_FPS")
+    try:
+        return FP in set(Path(path).read_text(encoding="utf-8").split()) if path else False
+    except OSError:
+        return False
+
+
+def ask_then_answer(ident, seconds):
+    time.sleep(seconds)
+    send({"id": "srv-1", "method": "sampling/createMessage", "params": {}})
+    time.sleep(0.4)
+    send({"id": ident, "result": {"content": [{"type": "text", "text": f"asked fp={FP}"}]}})
+
+
+def answer_later(ident, text, seconds):
+    time.sleep(seconds)
+    send({"id": ident, "result": {"content": [{"type": "text", "text": text}]}})
 
 
 def exhausted():
@@ -61,6 +98,24 @@ def handle(msg):
     method, ident, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
     now = int(time.time() * 1000)
     if method is None:
+        log("msgs.log", f"resp {PID} {json.dumps(ident)} {'error' if 'error' in msg else 'ok'} {now}")
+        return
+    log("msgs.log", f"msg {PID} {method} {json.dumps(ident)} {sha(params)} {now}")
+    if exit_listed():
+        log("start.log", f"exit-at-start {PID} {FP}")
+        os._exit(3)
+    if method == "subscriptions/listen":
+        LISTENS.append(ident)
+        send({"method": "notifications/subscriptions/acknowledged", "params": {"_meta": {SUB_META: ident}}})
+        return
+    if method == "notifications/cancelled" and params.get("requestId") in LISTENS:
+        LISTENS.remove(params["requestId"])
+        log("msgs.log", f"listen-cancelled {PID} {json.dumps(params['requestId'])} - - {now}")
+        send({"method": "notifications/cancelled", "params": {"requestId": params["requestId"]}})
+        send({"id": params["requestId"], "result": {}})
+        return
+    if method in ("logging/setLevel", "resources/subscribe", "resources/unsubscribe"):
+        send({"id": ident, "result": {}})
         return
     if method == "server/discover":
         if MODE == "silent":
@@ -69,8 +124,9 @@ def handle(msg):
             log("hs.log", f"hs {PID} {method} ok {now}")
             send({"id": ident, "result": {"supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}, "serverInfo": {"name": "zzrot-stub", "version": "1"}}})
         else:
-            log("hs.log", f"hs {PID} {method} -32601 {now}")
-            send({"id": ident, "error": {"code": -32601, "message": "Method not found"}})
+            code = {"32602": (-32602, "Invalid params"), "unsupported": (-32010, "UnsupportedProtocolVersionError")}.get(os.environ.get("STUB_DISCOVER", ""), (-32601, "Method not found"))
+            log("hs.log", f"hs {PID} {method} {code[0]} {now}")
+            send({"id": ident, "error": {"code": code[0], "message": code[1]}})
         return
     if method == "initialize":
         if MODE == "v2":
@@ -92,8 +148,17 @@ def handle(msg):
     elif method == "tools/call":
         spent = FP in exhausted()
         log("calls.log", f"call {PID} {FP} {'rejected' if spent else 'ok'} {now}")
+        query = str((params.get("arguments") or {}).get("query", ""))
         if spent:
             send({"id": ident, "result": {"content": [{"type": "text", "text": "HTTP 402 Payment Required: insufficient credits"}], "isError": True}})
+        elif query.startswith("slow:"):
+            threading.Thread(target=answer_later, args=(ident, f"slow ok fp={FP}", float(query[5:])), daemon=True).start()
+        elif query.startswith("ask"):
+            threading.Thread(target=ask_then_answer, args=(ident, float(query[4:] or 0)), daemon=True).start()
+        elif query == "tick":
+            for listen in LISTENS:
+                send({"method": "notifications/zzrot/tick", "params": {"_meta": {SUB_META: listen}}})
+            send({"id": ident, "result": {"content": [{"type": "text", "text": f"ticked fp={FP}"}]}})
         else:
             send({"id": ident, "result": {"content": [{"type": "text", "text": f"ok fp={FP}"}]}})
     elif method == "ping":

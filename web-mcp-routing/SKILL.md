@@ -67,8 +67,8 @@ Specialists sit beside the ladder, not on it: Firecrawl code, law, paper, people
 
 Each keyed server draws from a pool of accounts, and `rotate.py` owns the pools, the active key and the launcher: `uv run <this skill's dir>/rotate.py --service <pool> --client claude|opencode|cli --run <program> [args...]` starts a program with the active key read afresh. Rotate only on explicit credit or key evidence (402, "insufficient credits", a vendor-anchored bad-key code), never on a page's 401 or 403.
 
-- Out of credits: `rotate.py --service <pool> --usage` shows each key's headroom, `--next` or `--set <ACCT>` switches by hand. A running MCP server keeps the key it started with: reconnect it, or use the CLI through `--run`.
-- `rotate.py handle-failure` is the one place a client decides to rotate, with guards against a stale server and double rotation. The hook, plugin and gate that call it arrive in the next change.
+- Out of credits: `rotate.py --service <pool> --usage` shows each key's headroom, `--next` or `--set <ACCT>` switches by hand. A server launched without `--follow` keeps the key it started with: reconnect it, or use the CLI through `--run`. A server launched with `--follow` (the proxy) respawns on the new key at the next request, so retry the call; the respawn ends that server's browser and interact sessions, so open the session again.
+- `rotate.py handle-failure` is the one place a client decides to rotate, with guards against a stale server and double rotation; the hook, plugin and gate (`hooks/`) call it.
 - `research-rigorously` no longer has a key command: `rr keys` exits 2 with a notice naming `rotate.py`, and the pipeline asks this skill by name through its `rotation_client.py` (ADR 0051 in its `references/design.md`).
 - Tables, guard order, bad-key safety layers and limits: `references/rotation.md`. Check bar: `uv run <this skill's dir>/rotate.py selfcheck`.
 
@@ -81,7 +81,7 @@ Every delegation carries the goal, the failed routes so far, the next routes to 
 - `references/routing.md`: goal table, with the first tool, the follow-on, the wrong turn and why.
 - `references/briefing.md`: failure ledger and delegation briefing.
 - `references/failures.md`: triage order, failure classes, vendor error signatures, false successes, route facts.
-- `references/rotation.md`: key rotation commands, pool tables, guard order, bad-key safety, limits.
+- `references/rotation.md`: key rotation commands, pool tables, guard order, bad-key safety, follow mode (the respawn proxy), limits.
 - `references/<server>.md`: one card per server (use it for, start with, skip when, limits, cost, gotchas): `firecrawl`, `tinyfish`, `tavily`, `exa`, `zenrows`, `brightdata`, `apify`, `scrapegraph`.
 
 Distilled on 2026-12-12 from the `~/.agents/references/mcp/` reference set (server pages dated 2026-12-11), tool names checked against this host's live tool lists (limits and prices are the 2026-12-11 figures). Limits and prices drift: re-read a tool's live description before relying on a figure. Regenerate from that set rather than patching a card by hand.
