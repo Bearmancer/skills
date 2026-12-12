@@ -66,7 +66,8 @@
 					"text": "Unauthorized"
 				}
 			],
-			"captured": "Actor call failed (user-or-token-not-found). Authentication failed, check APIFY_TOKEN is set and valid."
+			"captured": "Actor call failed (user-or-token-not-found). Authentication failed, check APIFY_TOKEN is set and valid.",
+			"credit_captured": "{\"error\":{\"type\":\"actor-disabled\",\"message\":\"Monthly usage hard limit exceeded. Please upgrade your subscription or contact support@apify.com\"}}"
 		},
 		"brightdata": {
 			"source": "research-rigorously/registry/registry.yaml (e7a541d, errors block); web-mcp-routing/references/failures.md (Bright Data row)",

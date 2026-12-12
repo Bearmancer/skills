@@ -608,6 +608,8 @@ def _classify_pool(pool):
             got = core.classify(pool, case["status"], case["code"])
             assert got == case["expect"], (pool, case, got)
         assert core.classify_text(pool, fixture["credit_text"], "mcp", True) == "credit", pool
+        if "credit_captured" in fixture:  # a live vendor credit error, verbatim
+            assert core.classify_text(pool, fixture["credit_captured"], "mcp", True) == "credit", (pool, "credit_captured")
 
     return run
 
