@@ -1081,6 +1081,18 @@ def _():
     assert not usage._spent("n/a", "n/a", "balance $2, credit $0") and not usage._spent(471, 500, "29 credits left")
 
 
+@check("usage.cli-never-inherits-stdin", "N28")
+def _():
+    seen = {}
+    real = usage.subprocess.run
+    usage.subprocess.run = lambda argv, **kw: seen.update(kw) or subprocess.CompletedProcess(argv, 0, b"", b"")
+    try:
+        usage.run_on_path(["uv", "--version"], capture_output=True, timeout=5)
+    finally:
+        usage.subprocess.run = real
+    assert seen.get("stdin") is subprocess.DEVNULL, "a vendor CLI must never inherit stdin: under --follow it is the MCP host pipe"
+
+
 @check("rotate.leak-scan", "N22")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
