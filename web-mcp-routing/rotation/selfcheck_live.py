@@ -96,3 +96,22 @@ def _():
             result = dict((Path(f).stem, hit) for f, hit in core.leak_scan([str(p) for p in files.values()], str(secrets_dir)))
             core._CACHE.clear()
         assert result == {"full": True, "prefix": True, "short": False, "clean": False}, result
+
+
+@check("live.servers-call-recorded-tools", "03b")
+def _():
+    recorded = json.loads((SKILL / "rotation" / "fixtures" / "live_tools.json").read_text(encoding="utf-8"))["servers"]
+    servers = json.loads((SKILL / "rotation" / "e2e" / "live_servers.json").read_text(encoding="utf-8"))["servers"]
+    assert set(servers) == set(recorded) == set(core.base_pools()["services"])
+    for name, spec in servers.items():
+        for kind in ("positive", "negative"):
+            assert spec[kind]["tool"] in recorded[name], (name, kind, spec[kind]["tool"])
+    assert servers["tavily"]["positive"]["args"]["max_results"] >= 5, "the Tavily MCP rejects fewer than 5 results"
+
+
+@check("live.scrapegraph-hosted-v2-verify", "03b")
+def _():
+    info = core.base_pools()["pools"]["scrapegraph"]
+    assert info["usage"]["url"] == "https://v2-api.scrapegraphai.com/api/credits" and info["usage"]["header"] == "SGAI-APIKEY"
+    for status, want in ((403, "confirmed"), (401, "confirmed"), (200, "key-valid"), (500, "unverifiable")):
+        assert core._run_chain("scrapegraph", info, "k", lambda _p, _k, s=status: s, None, None, None, None) == want, status

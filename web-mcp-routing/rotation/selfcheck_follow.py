@@ -104,7 +104,7 @@ class Host:
 @contextlib.contextmanager
 def hosting(z, mode="legacy", **kw):
     """Stub environment, a Host, and a guaranteed close (also tears every child down on a failed assertion)."""
-    changes = {"STUB_LOG_DIR": str(z.tmp / "stub"), "STUB_MODE": mode, "STUB_EXHAUSTED": None, "STUB_DISCOVER": kw.pop("discover", None), "STUB_EXIT_FPS": kw.pop("exit_fps", None), "ROTATE_PROFILE": str(z.profile)}
+    changes = {"STUB_LOG_DIR": str(z.tmp / "stub"), "STUB_MODE": mode, "STUB_EXHAUSTED": None, "STUB_DISCOVER": kw.pop("discover", None), "STUB_EXIT_FPS": kw.pop("exit_fps", None), "STUB_ERROR_FPS": kw.pop("error_fps", None), "ROTATE_PROFILE": str(z.profile)}
     with env(**changes):
         host = Host(z, **kw)
         try:
@@ -530,6 +530,21 @@ def _():
             h.send({"id": 1, "method": "server/discover", "params": {}})
             assert h.response(1)["error"]["code"] == -32601, "the pending request must be answered by the new child"
             assert reads.calls == ["usage"] and gen_of(z) == 1 and core.KeyState(z.state).data["generation"]["zzrot"] == 1
+            rows = [row for row in follow_log(z) if row[2] == "startup-reject"]
+            assert len(rows) == 1 and rows[0][3:5] == [z.fp["A"], z.fp["B"]], follow_log(z)
+            handshake(h, discover=False)
+            assert text(call(h, 10)) == f"ok fp={z.fp['B']}"
+
+
+@check("follow.startup-error-answer-rescued", "F15b")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        z = verified(tmp, "f15b")
+        reads = Reads(usage_code=401)
+        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=handler(reads)) as h:
+            h.send({"id": 1, "method": "server/discover", "params": {}})
+            assert h.response(1)["error"]["code"] == -32601, "the held upstream error must never reach the host; the new child answers"
+            assert reads.calls == ["usage"] and gen_of(z) == 1
             rows = [row for row in follow_log(z) if row[2] == "startup-reject"]
             assert len(rows) == 1 and rows[0][3:5] == [z.fp["A"], z.fp["B"]], follow_log(z)
             handshake(h, discover=False)

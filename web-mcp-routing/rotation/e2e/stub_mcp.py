@@ -10,6 +10,7 @@ on every request; `silent` ignores unknown methods (used only to measure the cli
 `subscriptions/listen` is served in every mode: an acknowledgement first, a final result and a server-sent
 `notifications/cancelled` when the host cancels it. `STUB_EXIT_FPS` (a file of fingerprints): a child on one of
 those keys exits at its first message without answering (a server that refuses to start on a bad key).
+`STUB_ERROR_FPS` is the same for a server that stays up and answers every request with an upstream-401 error (a bridge).
 
 A call made with a key whose fingerprint is listed in the STUB_EXHAUSTED file returns an `isError` result
 with a payment-required text; any other key answers `ok fp=<fingerprint>`.
@@ -58,8 +59,8 @@ def sha(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def exit_listed():
-    path = os.environ.get("STUB_EXIT_FPS")
+def exit_listed(var="STUB_EXIT_FPS"):
+    path = os.environ.get(var)
     try:
         return FP in set(Path(path).read_text(encoding="utf-8").split()) if path else False
     except OSError:
@@ -101,6 +102,9 @@ def handle(msg):
         log("msgs.log", f"resp {PID} {json.dumps(ident)} {'error' if 'error' in msg else 'ok'} {now}")
         return
     log("msgs.log", f"msg {PID} {method} {json.dumps(ident)} {sha(params)} {now}")
+    if ident is not None and exit_listed("STUB_ERROR_FPS"):
+        send({"id": ident, "error": {"code": -32000, "message": "upstream HTTP 401"}})
+        return
     if exit_listed():
         log("start.log", f"exit-at-start {PID} {FP}")
         os._exit(3)

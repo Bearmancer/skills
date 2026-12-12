@@ -39,9 +39,9 @@ Rotate or switch an account only on explicit auth or quota evidence. A run once 
 | Tavily          | "failed to fetch url"                                                                          | blocked or JS-only: render route                            |
 | Apify           | `NOT_FOUND`, `rate-limit-exceeded`, `token-not-provided`, `not-enough-usage-to-run-paid-actor` | 404 target, rate, key, plan                                 |
 | Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows                         | the Actor has no route to the site: stop                    |
-| Bright Data     | "api key required"                                                                             | key                                                         |
+| Bright Data     | "Bright Data didn't accept the credentials"                                                    | key                                                         |
 
-Key rotation classifies the same signatures from `rotation/pools.json` (`references/rotation.md`): a code in this table that names a key (`token-not-provided`, "api key required") is a `bad_key` phrase there, and a 402 or plan code is `out_of_credit`. A selfcheck (`rotate.py selfcheck`) fails when this table and `pools.json` disagree.
+Key rotation classifies the same signatures from `rotation/pools.json` (`references/rotation.md`): a code in this table that names a key (`token-not-provided`, "Bright Data didn't accept the credentials") is a `bad_key` phrase there, and a 402 or plan code is `out_of_credit`. A selfcheck (`rotate.py selfcheck`) fails when this table and `pools.json` disagree.
 
 `rotation/pools.json` is the one home of these signatures, and `research-rigorously` classifies through it (`rotate.py classify`): a numeric 403 is never a `bad_key` status without a recorded body shape, and a 403 from a page is a block. This table is for an agent calling a tool by hand.
 

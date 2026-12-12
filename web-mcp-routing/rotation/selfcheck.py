@@ -585,12 +585,12 @@ def _():
         ("apify", "token-not-provided", "bad_key"),
         ("apify", "rate-limit-exceeded", "rate_limit"),
         ("apify", "not-enough-usage-to-run-paid-actor", "out_of_credit"),
-        ("brightdata", "api key required", "bad_key"),
+        ("brightdata", "Bright Data didn't accept the credentials", "bad_key"),
         ("tavily", "failed to fetch url", "blocked"),
         ("exa", "source_not_available", "blocked"),
     )
     for pool, signature, cls in expected:
-        assert signature in text, f"failures.md no longer lists {signature}"
+        assert signature.lower() in text, f"failures.md no longer lists {signature}"
         assert core.classify(pool, None, signature) == cls, (pool, signature)
     for pool, row in core.base_pools()["pools"].items():
         for phrase in row["errors"]["bad_key"]["text"]:
@@ -1029,7 +1029,48 @@ def _():
     assert core.lint_pools({"p": {"errors": {"bad_key": {"status": [], "text": [], "verified": True}}, "verify": ["probe"]}})
     for pool in core.base_pools()["pools"].values():
         bad = pool["errors"]["bad_key"]
-        assert all(s == 401 for s in bad["status"]), "403 appears only with a fixture"
+        assert all(s == 401 or bad.get("fixture") for s in bad["status"]), "403 appears only with a fixture"
+
+
+@check("rotate.credit-failure-from-old-key-server", "N25")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        z = zz(tmp)
+        credits = {"left": 5}
+        with env(ROTATE_PROFILE=str(z.profile)):
+            get = lambda url, headers: (200, json.dumps({"balance": credits["left"]}).encode())  # noqa: E731
+            assert failure(z)["rotated"] and active_of(z) == "B"
+            started = int(time.time() * 1000) + 1
+            answer = failure(z, call_started=started, headroom=True, get=get)
+            assert answer["reason"] == "already-rotated" and not answer["rotated"] and active_of(z) == "B" and gen_of(z) == 1, "a failure from a server still on the old key must not spend the new one"
+            credits["left"] = 0
+            assert failure(z, call_started=started + 1, headroom=True, get=get)["rotated"] and active_of(z) == "C", "a really spent key still rotates"
+
+
+@check("rotate.clear-mark", "N26")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        z = zz(tmp)
+        with env(ROTATE_PROFILE=str(z.profile)):
+            assert failure(z)["rotated"] and active_of(z) == "B"
+            before = z.store.read_text(encoding="utf-8")
+            assert not core.KeyState(z.state).is_available("zzrot", z.fp["A"])
+            code, out, _err = cli(["--service", "zzrot", "--clear-mark", "A"])
+            assert code == 0 and "cleared" in out and core.KeyState(z.state).is_available("zzrot", z.fp["A"]), out
+            assert z.store.read_text(encoding="utf-8") == before and gen_of(z) == 1, "the active key and generation are untouched"
+            assert cli(["--service", "zzrot", "--clear-mark", "NOPE"])[0] == 1
+
+
+@check("rotate.captured-bad-key-phrases", "N24")
+def _():
+    generic = "<html><head><title>401 Unauthorized</title></head><body><h1>Unauthorized</h1><p>The server could not verify that you are authorized.</p></body></html>"
+    fixtures = core.load_fixtures()["pools"]
+    for pool, row in core.base_pools()["pools"].items():
+        bad = row["errors"]["bad_key"]
+        assert bad["verified"] == ("captured" in fixtures[pool]), pool
+        if bad["verified"]:
+            assert core.classify_text(pool, fixtures[pool]["captured"], "mcp", True) == "bad_key", pool
+            assert core.classify_text(pool, generic, "mcp", True) == "unknown", pool
 
 
 @check("rotate.leak-scan", "N22")

@@ -51,6 +51,7 @@ VERIFY_METHOD_TIMEOUT = 5.0
 VERIFY_CHAIN_BUDGET = 12.0
 VERIFY_WAIT = 20.0
 DEFAULT_MIN_INTERVAL = 10.0
+RECENT_ROTATION_MS = 60_000  # a credit failure this soon after a rotation may come from a server still on the old key
 DENYLIST = ("401", "403", "unauthorized", "forbidden", "invalid", "denied")
 MIN_PHRASE = 8
 PROFILE_POOL_FIELDS = ("env", "pattern", "secrets_dir", "state_root", "store", "reset", "usage", "verify", "probe", "tool_aliases", "section_aliases", "mcp", "unverified")
@@ -248,6 +249,9 @@ class KeyState:
             d["keys"].setdefault(pool, {})[fp] = {"exhausted_at": stamp, "reset": reset}
 
         self._mutate(mark)
+
+    def clear_exhausted(self, pool, fp):
+        self._mutate(lambda d: d["keys"].get(pool, {}).pop(fp, None))
 
     def is_available(self, pool, fp, now=None):
         entry = self.data["keys"].get(pool, {}).get(fp)
@@ -954,6 +958,10 @@ def handle_failure(
             return _answer("already-rotated")
         if verdict in ("key-valid", "unverifiable"):
             return _answer(verdict)
+    if cls == "credit" and route == "mcp" and headroom and value and now_ms - state.rotated_at_ms(pool) < RECENT_ROTATION_MS:
+        left = headroom_map(pool, {active_acct: value}, state, datetime.now(UTC), get, run).get(active_acct)
+        if left is not None and left > 0:
+            return _answer("already-rotated", note="the active key still has credits: the failure came from a server on the old key")
     ranking = headroom_map(pool, accounts, state, datetime.now(UTC), get, run) if headroom and accounts else {}
     reset = info["reset"] if cls == "credit" else "unknown"
     lock_dir = state.lock_dir
@@ -1290,6 +1298,7 @@ def main(argv=None, get=default_get, run=run_on_path):
     parser.add_argument("--fingerprints", action="store_true", help="print pool, fingerprint, account, active flag per key")
     parser.add_argument("--set", dest="set_account", default=None)
     parser.add_argument("--next", action="store_true")
+    parser.add_argument("--clear-mark", metavar="ACCOUNT", default=None, help="forget the exhausted mark of that account's key (a false mark); the active key is untouched")
     parser.add_argument("--env-path", default=str(DEFAULT_SECRETS))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--client", choices=CLIENTS, default="cli", help="the client the launched child serves; recorded in the child registry")
@@ -1350,6 +1359,15 @@ def main(argv=None, get=default_get, run=run_on_path):
             for svc in targets:
                 for row in fingerprint_rows(dotenv_of(svc), [svc]):
                     print(row)
+            sys.exit(0)
+        if args.clear_mark:
+            if args.service == "all":
+                raise ValueError("--clear-mark needs one --service")
+            accounts = pool_accounts(args.service, args.env_path)
+            if args.clear_mark not in accounts:
+                raise ValueError(f"account '{args.clear_mark}' not in {args.service} pool: {', '.join(sorted(accounts))}")
+            KeyState(state_path_for(services[args.service], args.state_root)).clear_exhausted(args.service, fingerprint(accounts[args.clear_mark]))
+            print(f"{args.service}: cleared the exhausted mark of {args.clear_mark}({fingerprint(accounts[args.clear_mark])})")
             sys.exit(0)
         if args.service == "all":
             if args.set_account or args.next:
