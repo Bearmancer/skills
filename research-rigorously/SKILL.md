@@ -1,12 +1,9 @@
 ---
 name: research-rigorously
-disable-model-invocation: true
-metadata:
-    internal: true
 description: "Learn, answer, verify or reference a topic rigorously; board-game rules and classical-music picks; every claim ledgered and published."
 ---
 
-Retired: hidden from `npx skills` discovery (`metadata.internal`) and not model-invoked (`disable-model-invocation`). Design record: `references/design.md` (ADRs, numbered; code comments cite them). Agent-internal text: light caveman-style terse compression.
+Design record: `references/design.md` (ADRs, numbered; code comments cite them). Agent-internal text: light caveman-style terse compression.
 
 ## Rules
 
