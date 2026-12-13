@@ -307,6 +307,11 @@ class LadderFetcher:
         rungs = [sid for sid in reg["fetch_ladder"] if (surf := surfaces.get(sid)) and surf.wired and not surf.id.startswith(("ytdlp.", "ocr."))]
         if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
             return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
+        # A user's "N attempts" bounds the walk across all surfaces (ADR 0048, 0052);
+        # unset, every rung gets its turn.
+        cap = getattr(getattr(ctx, "cfg", None), "max_url_attempts", None)
+        if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
+            return FetchResult(False, error=f"not tried: {cap} earlier tries failed (--max-url-attempts)")
         if ctx.keys is not None:
             ctx.keys.new_step()
         host = urlparse(url).netloc
@@ -325,6 +330,9 @@ class LadderFetcher:
                     problems.append(f"{sid}: pool exhausted, skipped")
                     failures.append({"tool": sid, "status": "error", "code": "pool exhausted, skipped"})
                     continue
+            if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
+                problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
+                break
             res = self._try(sid, surf, url, ctx, allow_mcp=allow_mcp)
             tried.append(sid)
             if res.ok:

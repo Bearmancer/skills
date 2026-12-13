@@ -100,12 +100,24 @@ def _count(value):
     return value if isinstance(value, int) and value >= 0 else 0
 
 
-def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None):
+def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None):
+    """Claims from one source, at most `max_new` new ones.
+
+    With `credit` (a callback that records a claim for the calling task and returns
+    the task's running total), `max_new` is the task's whole share instead: every
+    claim the task gets back, a replayed duplicate included, counts against it, so
+    the share holds across resumes (ADR 0052).
+    """
     out = Extracted()
     text = source_text(ctx, row) if text is None else text
-    room = ctx.cfg.max_claims - len(ctx.ledger.claims)
-    if max_new is not None:
-        room = min(room, max_new)
+
+    def room_left(total=None):
+        left = ctx.cfg.max_claims - len(ctx.ledger.claims)
+        if max_new is not None:
+            left = min(left, max_new - (total if total is not None else 0))
+        return left
+
+    room = room_left(credit(None) if credit else None)
     if room <= 0:
         return out
     for i, piece in enumerate(pieces(ctx, row, text), 1):
@@ -131,7 +143,7 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None)
                 continue
             cluster = " ".join(str(item.get("cluster") or "").split()) or "General"
             with ctx.ledger.lock:
-                if room <= 0 or len(ctx.ledger.claims) >= ctx.cfg.max_claims:
+                if room <= 0 or (len(ctx.ledger.claims) >= ctx.cfg.max_claims and not credit):
                     break
                 claim, created = ctx.ledger.add_claim(claim_text, origin, cluster, [locator] if locator else None)
                 if evidence and locator:
@@ -139,20 +151,22 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None)
                 out.claims.append(claim)
                 if created:
                     out.new += 1
-                    room -= 1
+                room = room_left(credit(claim)) if credit else room - (1 if created else 0)
     if out.ignored:
         ctx.step_data.setdefault("ignored", []).extend({"source": row["id"], "text": t[:200]} for t in out.ignored)
     return out
 
 
-def extract_input(ctx, d, sid, *, origin, step, evidence):
+def extract_input(ctx, d, sid, *, origin, step, evidence, max_new=None, credit=None):
     row = ctx.ledger.source(sid)
     chapters = [ch for ch in d.state.context.get("media_chapters", []) if ch["source"] == sid]
     if not chapters:
-        return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence)
+        return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence, max_new=max_new, credit=credit)
     total = Extracted()
     for ch in chapters:
-        got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "")
+        if credit and max_new is not None and credit(None) >= max_new:
+            break
+        got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit)
         ch["claim_ids"] = list(dict.fromkeys([*ch["claim_ids"], *(c["id"] for c in got.claims)]))
         total.claims += got.claims
         total.new += got.new

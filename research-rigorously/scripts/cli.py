@@ -1,8 +1,8 @@
 """The `rr` command of the research-rigorously skill, run as `uv run <skill dir>/rr.py <command> ...`.
 
 Runs:
-  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--mode learn|rules|answer|verify|recommend] [--kind narrative|explainer] [--subject <name>] [--model <id>] [--providers <csv>] [--allow-model-change] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
-  rr resume --topic <slug> [--model <id>] [--allow-model-change] [--state-root <dir>]
+  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--mode learn|rules|answer|verify|recommend] [--kind narrative|explainer] [--subject <name>] [--model <id>] [--providers <csv>] [--allow-model-change] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--max-minutes <n>] [--max-spawns <n>] [--max-url-attempts <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
+  rr resume --topic <slug> [--model <id>] [--allow-model-change] [--max-claims <n>] [--max-minutes <n>] [--max-spawns <n>] [--max-url-attempts <n>] [--state-root <dir>]
   rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
 
 Tools:
@@ -23,7 +23,11 @@ A run renders into the run's own `site/` dir, laid out with the site-relative pa
 No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<hash>.ask.md` for the agent that
 loaded the skill, which writes the reply file and resumes; `run/asks.jsonl` records each ask's status, times and batch (`rr asks`). `--model` records which model answered. `--max-asks`
 caps the ask files a non-ship phase may write; at the ceiling the run keeps the open claims that meet the true
-rule as `true`, marks the rest `unchecked`, and goes on to the gates.
+rule as `true`, marks the rest `unchecked`, and goes on to the gates. The same settlement happens, at once,
+when the topic's wall clock passes `--max-minutes` (default 90) or its fresh-subagent batches reach
+`--max-spawns` (default 12, two kept for the gates). Both count from the topic's first start, live in
+`<topic>/clock.json`, and survive `--restart`, which also keeps every answered reply in `<topic>/replies/`
+and replays it. `--max-url-attempts` caps the fetch tries per URL across all surfaces (default: every rung).
 Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md).
 """
 
@@ -111,7 +115,15 @@ def read_state(run_yaml):
 
 
 def wipe_run(layout):
-    """Drop everything for the topic's run; `sources/` stays."""
+    """Drop the topic's run; `sources/`, the clock and every answered reply stay (ADR 0052).
+
+    Replies move to `<topic>/replies/`, where the hand runner replays one whose step
+    and payload digest match, so a restart never re-asks a step it already paid for.
+    """
+    if layout.run.is_dir():
+        layout.replies.mkdir(parents=True, exist_ok=True)
+        for reply in layout.run.glob("*.reply.md"):
+            shutil.copy2(reply, layout.replies / reply.name)
     shutil.rmtree(layout.run, ignore_errors=True)
 
 
@@ -133,6 +145,13 @@ def slug_type(value):
     return value
 
 
+def _brake_flags(parser, extend=False):
+    verb = "extend" if extend else "set"
+    parser.add_argument("--max-minutes", type=int, help=f"{verb} the wall-clock brake, counted from the topic's first start (default 90; extend only on the user's word)")
+    parser.add_argument("--max-spawns", type=int, help=f"{verb} the fresh-subagent batch cap for the topic (default 12, two kept for the gates; extend only on the user's word)")
+    parser.add_argument("--max-url-attempts", type=int, help=f"{verb} the fetch tries per URL across all surfaces (default: every rung; a user's 'N attempts' sets it)")
+
+
 def run_main(argv=None, services=real_services):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -149,6 +168,7 @@ def run_main(argv=None, services=real_services):
     s.add_argument("--allow-model-change", action="store_true", help="allow resuming or answering with a different model than the pinned one")
     for flag in ("max-claims", "max-source-chunks", "max-asks"):
         s.add_argument(f"--{flag}", type=int, help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)")
+    _brake_flags(s)
     s.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
     s.add_argument("--restart", action="store_true", help="wipe an existing waiting or suspended run/ and start over")
     s.add_argument("prompt", nargs="?")
@@ -157,6 +177,8 @@ def run_main(argv=None, services=real_services):
     r.add_argument("--topic", required=True, type=slug_type)
     r.add_argument("--model", help="the model answering the AI steps, kept in the run state")
     r.add_argument("--allow-model-change", action="store_true", help="allow a different model than the pinned one")
+    r.add_argument("--max-claims", type=int, help="raise the claim budget (only on the user's word); the ask ceiling follows unless --max-asks was set at start")
+    _brake_flags(r, extend=True)
     r.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
     d = sub.add_parser("remove")
     d.add_argument("--site-root", type=Path, required=True)
@@ -215,10 +237,19 @@ def run_main(argv=None, services=real_services):
     if args.cmd == "start":
         budget = {k: getattr(args, k) for k in workspace.BUDGET_KEYS if getattr(args, k) is not None}
     else:
-        budget = previous.context.get("budget") or {}
+        budget = dict(previous.context.get("budget") or {})
+        if args.max_claims is not None:
+            budget["max_claims"] = args.max_claims
+            if not previous.context.get("max_asks_explicit"):
+                budget["max_asks"] = None
+        for key in ("max_minutes", "max_spawns", "max_url_attempts"):
+            if getattr(args, key) is not None:
+                budget[key] = getattr(args, key)
     workspace.apply_budget(ctx.cfg, budget)
+    run_budget = workspace.RunBudget(ctx.layout.clock, ctx.cfg.max_minutes, ctx.cfg.max_spawns)
+    run_budget.begin()
     if ctx.runner is None:
-        ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks, model=args.model or (previous.context.get("model") if args.cmd != "start" else None))
+        ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks, model=args.model or (previous.context.get("model") if args.cmd != "start" else None), budget=run_budget, replies=ctx.layout.replies)
     handlers = make_handlers(ctx)
     if args.cmd == "start":
         d = driver.Driver.start(run_dir, args.topic, prompt, handlers, run_id=run_id)
@@ -233,6 +264,8 @@ def run_main(argv=None, services=real_services):
         if args.allow_kind_downgrade:
             d.state.context["allow_kind_downgrade"] = True
         d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
+        if args.max_asks is not None:
+            d.state.context["max_asks_explicit"] = True
         if cfg.providers:
             d.state.context["providers"] = list(cfg.providers)
         if args.model:
@@ -240,6 +273,9 @@ def run_main(argv=None, services=real_services):
         d.save()
     else:
         d = driver.Driver.resume(run_dir, handlers)
+        d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
+        d.save()
+    d.budget = run_budget
     if args.model:
         pinned = d.state.context.get("model")
         answered = d.state.context.setdefault("answered_by", [])

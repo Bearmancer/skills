@@ -9,6 +9,10 @@ from . import common, discover
 CREDIBLE = ledger.CREDIBLE_TIERS
 ROUND_FAILURE_LIMIT = 3
 MIN_ROUNDS_TRUE = 2
+# Two rounds in a row that add no source from a new publisher end a claim that
+# does not already meet the bar (ADR 0052); it becomes `unchecked`, never `not-found`
+# early, since `not-found` needs the full round cap (ADR 0019).
+BARREN_ROUNDS = 2
 INDEPENDENCE_KINDS = ("cites", "relays", "reprints", "same-wire", "same-author", "same-publisher")
 # A recorded pair like this is one reporting chain, whatever the reply says (ADR 0019).
 BLOCKING_RELATIONS = ("cites", "relays", "reprints", "same-wire", "same-author")
@@ -19,9 +23,18 @@ def round_attempts(ctx, cid, n):
     return [a for a in ctx.ledger.attempts() if a["claim"] == cid and int(a["round"]) == n and a.get("ladder") == "discovery"]
 
 
+def _claim_publishers(ctx, claim, exclude=()):
+    evidence = [ev for ev in claim.get("evidence") or [] if ev["source"] not in exclude]
+    if not evidence:
+        return []
+    sources = ctx.ledger.sources_by_id()
+    return sorted({sources[ev["source"]]["publisher"].strip().lower() for ev in evidence if ev["source"] in sources})
+
+
 def _payload(ctx, claim, n, paradigms, variant, surfaces):
     lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) + registry.key_note(ctx.reg, s) for s in surfaces)
-    return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\nsource kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
+    have = ", ".join(_claim_publishers(ctx, claim)) or "none yet"
+    return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\nsource kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
 
 
 def _check_quotes(data):
@@ -265,6 +278,25 @@ def _barren(ctx, claim):
     return len(log) >= 3 and all(r["new_read_sources"] == 0 and _genuine(ctx, r) for r in log[-2:]) and not any(r["sources"] for r in log) and not claim["evidence"] and not claim.get("suspect_empty")
 
 
+def _stalled(ctx, claim, n):
+    """Two rounds in a row with no new publisher, short of the round cap, on a claim
+    whose evidence meets the bar on neither side. A claim already backed (round 2 is
+    the opposing variant, where finding nothing new is expected) is never cut."""
+    if n >= ctx.reg["max_rounds"] or not claim.get("evidence"):
+        # A claim with no evidence at all runs to the round cap, where `_barren`
+        # can still call it `not-found` (ADR 0019).
+        return False
+    recent = (claim.get("new_publishers") or [])[-BARREN_ROUNDS:]
+    if len(recent) < BARREN_ROUNDS or any(recent):
+        return False
+    sources = ctx.ledger.sources_by_id()
+    if ledger.supporting(claim, sources, CREDIBLE) and ledger.contradicting(claim, sources, CREDIBLE):
+        # Credible evidence on both sides is a contest: `settle` makes it
+        # `interpretive` at the round cap, so it is never cut to `unchecked`.
+        return False
+    return not (ledger.meets_bar(ledger.supporting(claim, sources)) or ledger.meets_bar(ledger.contradicting(claim, sources)))
+
+
 def _do_round(ctx, cid, fatal):
     try:
         claim = ctx.ledger.claim(cid)
@@ -282,12 +314,17 @@ def _do_round(ctx, cid, fatal):
         gens = common.pool_generations(ctx, surfaces)
         rows = {}
         rejected = []
+        with ctx.ledger.lock:
+            # The publishers on the claim when this round first started, kept in the
+            # ledger: a resumed round re-adds its own evidence, and a page the claim
+            # already had (from discovery or an earlier round) is never new.
+            claim.setdefault("round_publishers", {}).setdefault(str(n), _claim_publishers(ctx, claim))
         payload = _payload(ctx, claim, n, paradigms, variant, surfaces)
         earlier = {a["paradigm"] for a in ctx.ledger.attempts() if a["claim"] == cid and a.get("ladder") == "discovery" and int(a["round"]) < n}
         for attempt in range(2):
             note = "" if attempt == 0 else "\n\nThe previous pass reported no valid attempt for this round or hit a key rotation" + (f" (rejected: {'; '.join(rejected)[:600]})" if rejected else "") + ". Run the round again with only this round's surfaces and report every attempt.\n"
             step = f"verify.{cid}.r{n}.discover" + ("" if attempt == 0 else ".again")
-            reply = agents.call(ctx.runner, "discovery", "discover-round", payload + note, step, {"sources": str(ctx.drop_dir), "claim": cid, "round": n}, required=("sources",))
+            reply = agents.call(ctx.runner, driver.VERIFY_DISCOVERY, "discover-round", payload + note, step, {"sources": str(ctx.drop_dir), "claim": cid, "round": n}, required=("sources",))
             rejected += common.log_reply_attempts(ctx, reply, cid, n, allowed=set(paradigms), earlier=earlier)
             decisions = common.handle_errors(ctx, reply, gens, step)
             for row, text in common.take_sources(ctx, reply):
@@ -320,11 +357,17 @@ def _do_round(ctx, cid, fatal):
         with ctx.ledger.lock:
             seen = {s for r in claim.get("round_log", []) for s in r["sources"]}
             claim.setdefault("round_log", []).append({"round": n, "sources": read_ids, "new_read_sources": len(set(read_ids) - seen), "print": _print(reply)})
+            before = set(claim["round_publishers"][str(n)])
+            claim.setdefault("new_publishers", []).append(len(set(_claim_publishers(ctx, claim)) - before))
         status = settle(ctx, cid, n)
         if status is None and _barren(ctx, claim):
             status = "not-found"
             with ctx.ledger.lock:
                 claim["not_found_reason"] = f"no-public-record-after-{n}-rounds"
+        if status is None and _stalled(ctx, claim, n):
+            status = "unchecked"
+            with ctx.ledger.lock:
+                claim["unchecked_reason"] = f"rounds {n - BARREN_ROUNDS + 1}-{n} added no source from a new publisher"
         if status:
             with ctx.ledger.lock:
                 claim["status"] = status
@@ -387,7 +430,12 @@ def verify(ctx, d):
                 continue
             failures[cid] = failures.get(cid, 0) + 1
             if failures[cid] >= ROUND_FAILURE_LIMIT:
-                raise RuntimeError(f"{cid}: round failed {ROUND_FAILURE_LIMIT} times: {res.error}")
+                # One claim's broken round ends that claim, not the run (ADR 0052).
+                claim = ctx.ledger.claim(cid)
+                with ctx.ledger.lock:
+                    claim["status"] = "unchecked"
+                    claim["unchecked_reason"] = f"round failed {ROUND_FAILURE_LIMIT} times: {str(res.error)[:200]}"
+                failures.pop(cid, None)
         ctx.ledger.save()
         d.save()
         if asks := driver.waiting(results):

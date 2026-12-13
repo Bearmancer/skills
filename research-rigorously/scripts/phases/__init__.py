@@ -27,8 +27,8 @@ PHASE_FUNCTIONS = {
 }
 
 
-def _settle_ask_budget(ctx, d):
-    """At the ask ceiling: stop asking and settle the still-open claims for the gates.
+def _settle_ask_budget(ctx, d, brake="asks"):
+    """At the ask ceiling, the deadline or the spawn cap: stop asking and settle the open claims.
 
     A claim that meets the ledger's own true rule keeps what it earned; every
     other open claim becomes `unchecked`, which asserts nothing about the
@@ -51,14 +51,31 @@ def _settle_ask_budget(ctx, d):
             settled_true += 1
     ctx.ledger.save()
     d.state.context["ask_budget_exhausted"] = True
+    d.state.context.setdefault("brakes", [])
+    if brake not in d.state.context["brakes"]:
+        d.state.context["brakes"].append(brake)
     d.save()
     return PhaseResult(
         data={
             "ask_budget": "exhausted",
+            "brake": brake,
             "settled_true": settled_true,
             "settled_unchecked": settled_unchecked,
         }
     )
+
+
+def _stop_claiming(ctx, d):
+    """Discovery's half of the brakes is spent: keep the claims made so far, open,
+    for verify, which has the other half (ADR 0052)."""
+    ctx.ledger.save()
+    brakes = d.state.context.setdefault("brakes", [])
+    if "claim-share" not in brakes:
+        brakes.append("claim-share")
+    d.save()
+    if not ctx.ledger.claims:
+        raise RuntimeError("discovery made no claim before its half of the clock and batches ran out")
+    return PhaseResult(data={"stopped": "claim-share", "claims": len(ctx.ledger.claims)})
 
 
 def make_handlers(ctx):
@@ -68,8 +85,15 @@ def make_handlers(ctx):
             # ceiling (it counts gathering asks only), and every other phase clears it.
             if ctx.runner is not None:
                 ctx.runner.max_asks = ctx.cfg.max_asks if name in driver.CEILING_PHASES else None
+                # The deadline and the spawn cap bind the gathering phases only (ADR 0052).
+                ctx.runner.gathering = name in driver.CEILING_PHASES
+                ctx.runner.phase = name
             try:
                 return fn(ctx, d)
+            except driver.BudgetSpent as exc:
+                if exc.brake == "claim-share":
+                    return _stop_claiming(ctx, d)
+                return _settle_ask_budget(ctx, d, exc.brake)
             except driver.AskBudgetExhausted:
                 return _settle_ask_budget(ctx, d)
 

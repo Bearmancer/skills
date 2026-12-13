@@ -21,7 +21,7 @@ Python modules behind the `rr` command. They are imported as the `scripts` packa
 | `driver.py`            | Phase order, retries, asks through the hand runner (HandRunner), and gates                            |
 | `infer_mode.py`        | Mode routing table; the first phase, registered in `phases/__init__.py`                               |
 | `asks.py`              | Ask state in `run/asks.jsonl`, and `rr asks` (ADR 0033, 0037)                                         |
-| `workspace.py`         | Layout, Config, Ledger and Context classes; `topic_slug` and state paths                              |
+| `workspace.py`         | Layout, Config, Ledger, Context and RunBudget (clock and spawn cap, ADR 0052); `topic_slug`, paths    |
 | `ledger.py`            | Ledger store and publish gate: violations, text normalization and claim hashes                        |
 | `publish.py`           | Commits and pushes in place into the site clone; reverts when a live check fails                      |
 | `remove.py`            | Topic removal (ADR 0030)                                                                              |

@@ -22,6 +22,23 @@ class AttemptError(ValueError):
     pass
 
 
+# Logged rows that are not a real try: a skipped surface costs the page nothing.
+SKIP_REASONS = ("pool exhausted, skipped",)
+
+
+def url_failures(attempts, url):
+    """Failed fetch tries for `url` on any surface since its last success (ADR 0052)."""
+    n = 0
+    for a in attempts:
+        if a.get("claim") != "fetch" or a.get("url") != url:
+            continue
+        if a["status"] == "ok":
+            n = 0
+        elif a.get("reason") not in SKIP_REASONS and a.get("error_class") != "unavailable":
+            n += 1
+    return n
+
+
 def failed_tries(attempts, url, last_surface):
     n = 0
     for a in attempts:
