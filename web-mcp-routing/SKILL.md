@@ -15,6 +15,10 @@ Choose by the job, start at the cheapest tool that can do it, escalate only on a
 
 Per-site facts and measured dead routes go in the domain skill that owns the site, never here.
 
+## Firecrawl is last
+
+Order for every web job: the built-in tool (`WebSearch`; `WebFetch` or the `web-fetch` agent), then another provider, then Firecrawl. In Claude Code `hooks/ladder-gate.mjs` enforces the last step: the session's first Firecrawl search, scrape, crawl, map, agent, interact or Alexandria call is denied until both cheaper tiers have returned (on the same URL for a call that names one); once one has run, later calls are not checked, so keep the order yourself. The human opts out with `fc-ok` in the prompt; `FC_GATE=off` switches the gate off. Firecrawl preloaded or recommended by a server's own instructions is not a reason to start there.
+
 ## Procedure
 
 1. **Classify the job.** Match it to a row in `references/routing.md` (goal, first tool, then, avoid, why). A job with no URL is a search; a known URL is a fetch; a click, form or login is an operation; many entities, many pages or a cited report each have their own row.
@@ -28,8 +32,8 @@ Per-site facts and measured dead routes go in the domain skill that owns the sit
 
 | Rung | Job                     | Tools                                                                                                                                                                                                                                                           |
 | ---- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Plain read              | `fetch/fetch`; `tinyfish/fetch_content` (free, renders JS)                                                                                                                                                                                                      |
-| 1    | Find pages              | `tinyfish/search` (free); then `tavily/search`, `exa/web_search_exa`, `firecrawl/search`, `brightdata/search_engine`, `apify/apify--web-search`                                                                                                                 |
+| 0    | Plain read              | built-in `WebFetch` or the `web-fetch` agent first; then `fetch/fetch`; `tinyfish/fetch_content` (free, renders JS)                                                                                                                                             |
+| 1    | Find pages              | built-in `WebSearch` first; then `tinyfish/search` (free); then `tavily/search`, `exa/web_search_exa`, `firecrawl/search`, `brightdata/search_engine`, `apify/apify--web-search`                                                                                |
 | 2    | Read known URL          | `tavily/extract`, `exa/web_fetch_exa`, `brightdata/web_fetch`, `apify/apify--web-fetch`                                                                                                                                                                         |
 | 3    | Render or beat a wall   | `zenrows/scrape`, `firecrawl/scrape` (`maxAge` 0, proxy auto), `scrapegraph` read or extract (metered). Pick by wall type; Firecrawl is the dearest here and the two owner orders in this repo put it last (`references/zenrows.md`, `references/firecrawl.md`) |
 | 4    | Operate a page          | `firecrawl/interact`, `tinyfish/run_web_automation`, `zenrows/browser_*`, `brightdata/scraping_browser_*`                                                                                                                                                       |
