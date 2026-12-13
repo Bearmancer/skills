@@ -45,10 +45,10 @@ class Client:
         # so a drop by one thread never lands between another's load and read.
         self._lock = threading.RLock()
 
-    def _call(self, *args):
+    def _call(self, *args, text=None):
         script = self._find()
         try:
-            proc = self._run([sys.executable, "-I", str(script), *args], capture_output=True, text=True, check=False, timeout=self.timeout)
+            proc = self._run([sys.executable, "-I", str(script), *args], capture_output=True, text=True, check=False, timeout=self.timeout, input=text)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RotationError(f"rotate.py {args[0]} did not run: {type(exc).__name__}") from exc
         if proc.returncode != 0:
@@ -65,6 +65,10 @@ class Client:
         if self.env_path:
             out += ["--env-path", str(self.env_path)]
         return out
+
+    def launch(self, pool, argv):
+        """`argv` run through `rotate.py --run`: the pool's active key is read afresh, and the child's stdout and exit code pass through."""
+        return [sys.executable, "-I", str(self._find()), "--service", pool, "--client", "cli", *self._common(), "--run", *argv]
 
     def drop_cache(self):
         with self._lock:
@@ -89,6 +93,10 @@ class Client:
                         args += [flag, str(value)]
                 self._classes[key] = self._call(*args)["class"]
             return self._classes[key]
+
+    def classify_text(self, pool, text):
+        """`credit`, `bad_key` or `unknown` for failure text with no status or code (a CLI's output); the text goes on stdin, never argv."""
+        return self._call("classify", "--service", pool, "--route", "bash", "--text-stdin", text=text)["class"]
 
     def state(self, pool):
         with self._lock:
