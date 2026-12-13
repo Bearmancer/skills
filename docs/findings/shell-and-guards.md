@@ -126,7 +126,7 @@ Issue 529 · Shared · OpenCode · verified 2026-12-03
 
 Issue 530 · Shared · OpenCode · verified 2026-12-03
 
-regex applied to a literal path. Rule: rg -F for literals. recurring.
+regex applied to a literal path. Rule: escape literals (rg -F where shell rg runs; shell rg is banned in Claude Code since 2026-12-13, use the Grep tool). recurring.
 
 ## The specified wildcard character pattern is not valid: Leonard Bernstein Edition ... [FLAC 16-44] (80x)
 
