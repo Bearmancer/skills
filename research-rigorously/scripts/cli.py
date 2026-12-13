@@ -217,7 +217,7 @@ def run_main(argv=None, services=real_services):
         main_root = args.site_root.resolve()
         run_id = driver.new_run_id()
         providers = [p.strip() for p in args.providers.split(",") if p.strip()] if getattr(args, "providers", None) else None
-        cfg = workspace.Config(state_root=args.state_root, site_url=args.site_url, providers=providers)
+        cfg = workspace.Config(state_root=args.state_root, site_url=args.site_url, providers=providers, naming=workspace.NAMING)
         prompt = args.prompt
     else:
         if previous is None:
@@ -225,7 +225,8 @@ def run_main(argv=None, services=real_services):
             return 1
         main_root = Path(previous.context["site_root"])
         run_id = previous.run_id
-        cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"), providers=previous.context.get("providers"))
+        # A run made before naming 2 has no key and keeps its names (ADR 0053).
+        cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"), providers=previous.context.get("providers"), naming=previous.context.get("naming", 1))
         prompt = None
 
     try:
@@ -255,6 +256,8 @@ def run_main(argv=None, services=real_services):
         d = driver.Driver.start(run_dir, args.topic, prompt, handlers, run_id=run_id)
         d.state.context["site_root"] = str(main_root)
         d.state.context["site_url"] = cfg.site_url
+        d.state.context["naming"] = cfg.naming
+        d.state.context["concurrency"] = {"batch_subagents": driver.BATCH_CONCURRENCY, "model": driver.BATCH_MODEL}
         if args.mode:
             d.state.context["mode_override"] = args.mode
         if args.kind:

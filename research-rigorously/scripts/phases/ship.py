@@ -1,4 +1,3 @@
-import hashlib
 import re
 import shutil
 import time
@@ -339,7 +338,7 @@ def recheck_url(ctx, url, memo=None):
         return True, routes
     tools = mcp_fetch_tools(ctx.reg)
     if tools and ctx.runner is not None:
-        step = "gate.urlaudit." + hashlib.sha256(url.encode()).hexdigest()[:10]
+        step = "gate.urlaudit." + workspace.url_tag(url, workspace.naming_of(ctx))
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
         payload = f"url: {url}\nmcp fetch tools (try each until one returns the page):\n" + "\n".join(f"- {tool}" for tool in tools) + f"\nsave the page text to: {dest}\n"

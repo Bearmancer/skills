@@ -1,7 +1,5 @@
-import hashlib
 import http.client
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -16,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from . import agents, log_attempt, media, pool_gate, registry
+from . import agents, log_attempt, media, pool_gate, registry, workspace
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
 BLOCKED_STATUS = (401, 403, 429, 503)
@@ -265,11 +263,8 @@ def _load_winners(ctx):
 
 
 def _save_winners(ctx, winners):
-    path = ctx.ledger.dir / "winners.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(winners, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    # Replaced with a retry: a wave task may be reading the file at this moment, which Windows refuses to replace.
+    workspace._atomic_write(ctx.ledger.dir / "winners.json", json.dumps(winners, sort_keys=True))
 
 
 def _first_sight(ctx, step, answer):
@@ -281,10 +276,23 @@ def _first_sight(ctx, step, answer):
     return True
 
 
-def _record_routes(ctx, url, rows):
+def _record_routes(ctx, url, rows, surface=None):
+    """One link-failure row for a surface's walk of a URL: the surface and its server, then the routes it tried (ADR 0047)."""
     layout = getattr(ctx, "layout", None)
     if rows and layout is not None and url.startswith(("http://", "https://")):
-        layout.record_link_failure({"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "fetch", "routes": rows})
+        surf = registry.surfaces(ctx.reg).get(surface)
+        layout.record_link_failure({"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "fetch", "surface": surface, "server": surf.server if surf is not None else None, "routes": rows})
+
+
+def _demote(ctx, url, surface, status, error_class):
+    """Remember across runs that `surface` failed for this host, when the host was the cause (ADR 0048).
+
+    A missing tool, a key problem or a rate limit says nothing about the host: only a block, an empty
+    page, or an unknown failure demotes. Demoted surfaces are tried last, never skipped.
+    """
+    layout = getattr(ctx, "layout", None)
+    if layout is not None and surface and (status in ("blocked", "empty") or error_class == "unknown"):
+        layout.demote_host_route(url, surface)
 
 
 class LadderFetcher:
@@ -298,7 +306,7 @@ class LadderFetcher:
 
     def _step_id(self, ctx, label, url):
         # Stable across a resume, so a replayed fetch finds the agent's reply.
-        return f"fetch.{label}.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
+        return f"fetch.{label}.{workspace.url_tag(url, workspace.naming_of(ctx))}"
 
     def _cmd(self, args, timeout=600.0):
         return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
@@ -311,7 +319,8 @@ class LadderFetcher:
         rec = log_attempt.build_record(ctx.reg, claim="fetch", round_no=1, surface=surface, route=route, url=url, status=status, query_variant="fetch", error_class=error_class, content=content, reason=reason, now=ctx.clock() if ctx.clock else None)
         ctx.ledger.append_attempt(rec)
         if status in ("error", "blocked", "empty"):
-            _record_routes(ctx, url, [*prior, *(routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}])])
+            _record_routes(ctx, url, [*prior, *(routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}])], surface)
+            _demote(ctx, url, surface, status, error_class)
 
     def read(self, source, ctx):
         if is_local(source):
@@ -350,7 +359,7 @@ class LadderFetcher:
 
     def read_media_file(self, path, ctx, url):
         try:
-            text = ctx.runner.run("media", f"{agents.step_prompt('media')}\n\n---\n\nThe attached file is the recording.", step=f"ingest.media.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}", context={"files": [str(path)]})
+            text = ctx.runner.run("media", f"{agents.step_prompt('media')}\n\n---\n\nThe attached file is the recording.", step=f"ingest.media.{workspace.url_tag(url, workspace.naming_of(ctx))}", context={"files": [str(path)]})
         except agents.Unanswerable as exc:
             return FetchResult(False, error=f"media ask unanswerable: {exc.reason}")
         reason = agents.unanswerable(text)
@@ -406,6 +415,10 @@ class LadderFetcher:
         if ctx.keys is not None:
             ctx.keys.new_step()
         host = urlparse(url).netloc
+        layout = getattr(ctx, "layout", None)
+        # Surfaces that failed for this host in an earlier run go last: demoted, never skipped (ADR 0048).
+        demoted = layout.host_demoted(url) if layout is not None else []
+        rungs = [sid for sid in rungs if sid not in demoted] + [sid for sid in rungs if sid in demoted]
         winners = _load_winners(ctx)
         winner = winners.get(host)
         if winner in rungs:
@@ -432,6 +445,8 @@ class LadderFetcher:
                     current = _load_winners(ctx)
                     current[host] = sid
                     _save_winners(ctx, current)
+                if layout is not None:
+                    layout.clear_host_demotion(url, sid)
                 return res
             with self._winners_lock:
                 current = _load_winners(ctx)
@@ -660,7 +675,7 @@ class LadderFetcher:
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():
                 if fresh:
-                    _record_routes(ctx, url, [*prior, *_unreported_rows(routes, data, upto=route)])
+                    _record_routes(ctx, url, [*prior, *_unreported_rows(routes, data, upto=route)], sid)
                     self._log(ctx, sid, route, url, "ok", content=text.encode("utf-8"))
                 return FetchResult(True, text, sid)
             if fresh:
