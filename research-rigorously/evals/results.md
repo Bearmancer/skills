@@ -5,16 +5,17 @@ Partial. Two of four evals at the ADR 0052 defaults; no default changed yet. n=1
 | eval | config | mode | exit | min | spawns | claims | true | untrue | interpretive | not-found | unchecked | open | settled | brakes | published |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | factcheck-list-verify-50 | 90 min / 12 spawns / share 0.5 / barren 2 | verify | 0 | 21 | 11 | 6 | 1 | 2 | 0 | 0 | 3 | 0 | 50% | spawns | yes |
-| beethoven-ninth-answer-50 | 90 min / 12 spawns / share 0.5 / barren 2 | answer | 3 | 37 | 14 | 50 | 13 | 0 | 0 | 0 | 37 | 0 | 26% | spawns | no |
+| beethoven-ninth-answer-50 | 90 min / 12 spawns / share 0.5 / barren 2 | answer | 1 | 335 | 14 | 50 | 13 | 0 | 0 | 0 | 37 | 0 | 26% | spawns | no |
 
-e4 stopped in the gates (exit 3, a gate page re-read pending), not failed; it had not published when the session's usage limit hit.
+e4 failed closed at the gates (exit 1): the spawn brake settled c17 `true` by the ledger's true rule, and the gate verifier, re-asked once, rejected it because half the claim rests on one T2 source. Nothing published.
 
 ## Findings so far
 
 - The spawn cap binds, not the clock: both runs stopped gathering at 12 spawns, after 20 and 32 of 90 minutes.
 - Spawns follow resume rounds, not claim count: 6 claims (e3) and 50 claims (e4) both used 10 gathering batches. Each verification round costs a verify-discovery batch and an evidence-extractor batch; each interleaved page-fetch ask splits extraction into another batch; independence checks add more. Discovery extracts each task's sources one per resume (`discover._task`), so each discovery source also costs a resume and usually a batch.
 - At 12 spawns no claim gets its second round, so `MIN_ROUNDS_TRUE` leaves most claims `unchecked` (e4: 37 of 50, including every deafness and turning-round claim the question asked about). A brake can settle only `true` or `unchecked`, so false claims with strong evidence against them (e3: Napoleon, Einstein, Vikings) are left `unchecked`.
-- Brake-settled claims carry no `unchecked_reason`.
+- Brake-settled claims carried no `unchecked_reason` (fixed in this branch).
+- A brake's `true` settlement uses the ledger's true rule, which can pass a claim the gate verifier then rejects; the run then fails closed after the brake, with no gathering left to repair the claim.
 - Discovery filled e4's 50-claim budget from three sources at minute 8; the turning-round aspect got 0 claims.
 - A failed conformance gate has no supported redraft: `resume` reuses `drafts/chN.yaml` and the cached conformance reply.
 - `CLAIM_PHASE_SHARE` and `BARREN_ROUNDS` did not fire in either run.
