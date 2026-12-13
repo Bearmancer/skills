@@ -21,8 +21,7 @@ The research phases, run in order by `driver.py`: discover, ingest, write, verif
 ## For AI Agents
 
 - Register a new phase or handler in `__init__.py`. An unregistered phase never runs.
-- A phase that needs an AI answer writes an ask and exits. The agent answers, and the run resumes.
-- A phase validates the required fields of an answer before it uses the answer.
+- Ask-and-exit and answer-validation rules: `../../CLAUDE.md`.
 
 ## Manual Notes
 
