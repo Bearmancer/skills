@@ -1,5 +1,6 @@
 import os
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -95,10 +96,9 @@ def sab_base():
 
 
 def emby_url():
-    """Emby base URL from `HttpServerPortNumber` in this machine's Emby system.xml."""
-    root = Path(r"E:\Programs\Emby-Server")  # desktop; other machines keep %APPDATA%
-    if not root.exists():
-        root = APPDATA / "Emby-Server"
+    """Emby base URL from `HttpServerPortNumber` in system.xml of the running EmbyServer's folder, else E:\\Programs\\Emby-Server."""
+    exe = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-Process EmbyServer -ErrorAction SilentlyContinue | Select-Object -First 1).Path"], check=False, capture_output=True, text=True).stdout.strip()
+    root = Path(exe).parent.parent if exe else Path(r"E:\Programs\Emby-Server")
     system = root / "programdata" / "config" / "system.xml"
     port = ET.parse(system).getroot().findtext("HttpServerPortNumber")
     if not port:

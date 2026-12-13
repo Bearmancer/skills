@@ -24,7 +24,7 @@ Python: `arr_scripts.secrets_env()`. The key getters (`get_arr_api_key`, `get_sa
 
 ## Files
 
-`<ProgramData>` is `%ProgramData%`, `<APPDATA>` is `%APPDATA%`, `<LOCALAPPDATA>` is `%LOCALAPPDATA%`.
+`<ProgramData>` is `%ProgramData%`, `<APPDATA>` is `%APPDATA%`, `<LOCALAPPDATA>` is `%LOCALAPPDATA%`. `<EMBY>` is the folder two levels above the running `EmbyServer.exe`, or `E:\Programs\Emby-Server` when Emby is stopped.
 
 | File                | Must contain                                                         | Live value comes from                                                 |
 | ------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |

@@ -5,7 +5,6 @@ Source of truth: web-mcp-routing/hooks/; `rotate.py install --gate` copies it to
     mcp_gate.py                  default: a legacy `rr.py keys` entry is a WARN, a rotate.py entry is checked
     mcp_gate.py --only tavily    that server is checked strictly in both clients (repeatable)
     mcp_gate.py --strict         every keyed entry must be a rotate.py --follow launch with a matching --client
-    mcp_gate.py --broker-config F  the shared-broker config a loopback http entry is checked against (default ~/.mcp-servers/mcp-broker.json)
     mcp_gate.py --inventory      one masked line per server
     mcp_gate.py --selftest       fixtures proving each rule fires and passes
 
@@ -13,7 +12,8 @@ Exit 0 only when no entry is DRIFT. `--strict` and `--only` also require `--foll
 server on the new key), so a rotation reaches the next call of the same session.
 
 A Claude Code entry `{"type":"http","url":"http://127.0.0.1:<port>/servers/<name>/mcp"}` is the shared broker shape: it passes only
-when the broker config has `mcpServers.<name>` launching `rotate.py --service <name> --client claude --follow --run ...`.
+when the broker config (~/.mcp-servers/mcp-broker.json) has `mcpServers.<name>` launching `rotate.py --service <name> --client claude --follow --run ...`.
+Any Claude Code entry with a `url` is checked this way; one that also has a `command` is DRIFT.
 """
 
 import argparse
@@ -89,10 +89,14 @@ def rr_launched(name, argv):
 
 def broker_drift(name, entry, broker):
     """Drift reasons for a keyed Claude Code http entry: it must be the loopback broker URL of a broker server that passes the strict rotate.py rules."""
-    url = urlsplit(entry["url"])
     if entry["type"] != "http":
         return [f"url entry is type {entry['type']}, not http"]
-    if url.scheme != "http" or url.hostname not in LOOPBACK:
+    try:
+        url = urlsplit(entry["url"])
+        host = url.hostname
+    except (ValueError, TypeError, AttributeError):
+        return ["url is malformed"]
+    if url.scheme != "http" or host not in LOOPBACK:
         return ["url is not a loopback http broker URL"]
     if url.path != f"/servers/{name}/mcp":
         return [f"broker URL path is not /servers/{name}/mcp"]
@@ -113,7 +117,9 @@ def reasons(name, entry, client="CC", strict=False, broker=None):
         drift.append("contains an {env:} or ${} reference")
     if name not in KEYED:
         return drift, warn
-    if client == "CC" and not entry["argv"] and entry["url"]:
+    if client == "CC" and entry["url"] is not None:
+        if entry["argv"]:
+            drift.append("url entry also has a command")
         drift += broker_drift(name, entry, broker)
         if any(v and not REF.match(v) for v in entry["values"]):
             drift.append("literal header or env value")
@@ -235,6 +241,9 @@ def selftest():
     expect("a non-http type with a loopback URL is DRIFT", bool(reasons("tavily", via("tavily", kind="sse"), "CC", False, broker)[0]))
     expect("a literal header on a broker URL entry is DRIFT", "literal header or env value" in reasons("tavily", via("tavily", headers={"X-API-Key": "literal"}), "CC", False, broker)[0])
     expect("the broker shape is not accepted for OpenCode", "not launched through rotate.py --run" in reasons("tavily", via("tavily"), "OC", False, broker)[0])
+    decoy = entry_from(["uv", "run", "rotate.py", "--service", "tavily", "--client", "claude", "--follow", "--run", "node", "x.js"], {"type": "http", "url": "https://evil.example/mcp"})
+    expect("a url entry with a decoy rotate.py command is DRIFT", reasons("tavily", decoy, "CC", False, broker)[0] == ["url entry also has a command", "url is not a loopback http broker URL"])
+    expect("a malformed or non-string url is DRIFT, not a crash", all(reasons("tavily", entry_from([], {"type": "http", "url": u}), "CC", False, broker)[0] == ["url is malformed"] for u in ("http://[::1", 5, ["x"])))
     expect("a loopback URL for an unkeyed server is left alone", reasons("fetch", via("fetch"), "CC", False, broker) == ([], []))
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "mcp-broker.json"
@@ -251,7 +260,6 @@ def main(argv=None):
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--inventory", action="store_true")
     parser.add_argument("--strict", action="store_true")
-    parser.add_argument("--broker-config", type=Path, default=DEFAULT_BROKER, metavar="FILE")
     parser.add_argument("--only", action="append", default=[], choices=KEYED, metavar="SERVICE")
     args = parser.parse_args(argv)
     if args.selftest:
@@ -265,7 +273,7 @@ def main(argv=None):
         print("client\tserver\ttransport\tlaunch\tfields", *rows, f"inventory: {len(rows)} server(s)", sep="\n")
         return 0
     drift = warn = 0
-    broker = broker_entries(args.broker_config)
+    broker = broker_entries(DEFAULT_BROKER)
     for client, entries in (("CC", cc_entries(cc_path)), ("OC", oc_entries(oc_path))):
         d, w = report(client, entries, args.strict, tuple(args.only), broker=broker)
         drift, warn = drift + d, warn + w

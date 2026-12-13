@@ -164,11 +164,11 @@ Issue 628 · Specific · Arr-Stack · verified 2026-12-03
 
 Not a readiness check.
 
-## Servy manages only FlareSolverr on this host; ClaudeRemoteControl does not exist
+## Servy runs Bazarr on this host; ClaudeRemoteControl does not exist
 
 Issue 629 · Specific · Arr-Stack · verified 2026-12-03
 
-Servy manages only FlareSolverr on this host. The ClaudeRemoteControl service does not exist.
+Servy runs Bazarr on this host (FlareSolverr was purged). The ClaudeRemoteControl service does not exist.
 
 ## Dummy-credential login probes fed the forum's failed-login counter; probe Cloudflare with GET only
 

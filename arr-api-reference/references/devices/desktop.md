@@ -1,6 +1,6 @@
 # Desktop: hostname `Home`, tailnet name `home`
 
-Snapshot of live state, 2026-11-23. The live value wins: re-fetch with `../device-fetch.md` before a change that depends on a value here.
+Snapshot of live state, 2026-11-23; the Emby row and the service names, states and start types in Services were re-verified 2026-12-14 (Verification log). The live value wins: re-fetch with `../device-fetch.md` before a change that depends on a value here.
 
 ## Identity
 
@@ -87,4 +87,5 @@ Disabled in Prowlarr: MoreThanTV, RuTracker. NZBFinder was removed on 2026-11-22
 ## Verification log
 
 - 2026-11-13, from `oci` and from the laptop over the tailnet: all six apps answer 200 on all four address forms (IPv4, `[IPv6]`, FQDN, `home`) with redirects off; Emby answers 302 to its own login.
+- 2026-12-14: Sonarr, Radarr, Prowlarr, SABnzbd and Bazarr are Windows services, Running, Automatic. `EmbyServer` and `embytray` run from `E:\Programs\Emby-Server\system`, and port 8096 listens on `::`. qBittorrent was not running, so its row was not re-checked.
 - 2026-11-23: all seven services answer on localhost. A `.env` copy of every key answers 200, and a wrong Sonarr key answers 401.

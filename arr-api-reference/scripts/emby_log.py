@@ -6,9 +6,9 @@ Exits 1 if any timestamped line fails the header parse, so a format change canno
 
 import collections
 import datetime
-import os
 import pathlib
 import re
+import subprocess
 import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -16,9 +16,8 @@ args = sys.argv[1:]
 grep = re.compile(args.pop(args.index("--grep") + 1), re.I) if "--grep" in args else None
 args = [a for a in args if a != "--grep"]
 since = datetime.datetime.now() - datetime.timedelta(hours=int(args[0]) if args else 96)
-root = pathlib.Path(r"E:\Programs\Emby-Server")  # desktop; other machines keep %APPDATA%
-if not root.exists():
-    root = pathlib.Path(os.environ["APPDATA"]) / "Emby-Server"
+exe = subprocess.run(["powershell", "-NoProfile", "-Command", "(Get-Process EmbyServer -ErrorAction SilentlyContinue | Select-Object -First 1).Path"], check=False, capture_output=True, text=True).stdout.strip()
+root = pathlib.Path(exe).parent.parent if exe else pathlib.Path(r"E:\Programs\Emby-Server")
 logs = root / "programdata" / "logs"
 stamp = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ ")
 head = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d+ (\w+) (\S+?): (.*)$")
