@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Read-on-demand notes for the `web-mcp-routing` skill: the goal table, the failure ledger and briefing, and one card per web-data MCP server.
+Read-on-demand notes for `web-mcp-routing`.
 
 ## Key Files
 
@@ -25,8 +25,8 @@ Read-on-demand notes for the `web-mcp-routing` skill: the goal table, the failur
 
 ## For AI Agents
 
-- Every card is dated. Limits and prices drift, so state the date beside a figure and re-read the live tool description before relying on it.
-- Cards carry decisions only. Taxonomy and per-tool parameter lists are the live tool descriptions' job.
+- Every card is dated. Limits and prices drift: state the date beside a figure and re-read the live tool description before relying on it.
+- Cards carry decisions only; taxonomy and per-tool parameters are the live tool descriptions' job.
 - No site names. A measured wall on a named site goes in the owning domain skill.
 
 ## Manual Notes

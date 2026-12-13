@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Read-on-demand notes for the `catalog-search` skill: the performer filter rule, per-site facts, and the retrieval playbook.
+Read-on-demand notes for `catalog-search`.
 
 ## Key Files
 
@@ -18,8 +18,7 @@ Read-on-demand notes for the `catalog-search` skill: the performer filter rule, 
 
 ## For AI Agents
 
-- The figures in these files are measurements from past runs. Re-measure before you rely on one, and do not edit a figure in place without a new measurement.
-- Each fact lives in one file beside its measurement date. The parent `CLAUDE.md` states which file holds which kind of fact.
+- Figures are past measurements: re-measure before relying on one; never edit one without a new measurement. Which file holds which fact: `../CLAUDE.md`.
 
 ## Manual Notes
 

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Rules and briefs that the re-anchor procedure follows: spawned-agent briefs, the doc-audit procedure, the placement rule, and tuning data.
+Spawned-agent briefs, the doc-audit procedure, the placement rule, tuning data.
 
 ## Key Files
 
@@ -24,7 +24,7 @@ Rules and briefs that the re-anchor procedure follows: spawned-agent briefs, the
 
 ## For AI Agents
 
-- Read `placement.md` before you move or delete a doc. It decides which copy survives.
+- Read `placement.md` before moving or deleting a doc: it decides which copy survives.
 
 ## Manual Notes
 

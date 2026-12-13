@@ -5,7 +5,7 @@ description: "Re-anchors a folder of git repos to one truth: consolidates scatte
 
 # Re-anchor
 
-Admin cleanup across every repo under `$DEV`. It ends with one handoff per repo, docs that match the code, a tracker that matches the docs, `master` as the only branch, and a plan running under autopilot.
+Admin cleanup across every repo under `$DEV`, ending with one handoff per repo, docs matching the code, a tracker matching the docs, `master` as the only branch, and a plan running under autopilot.
 
 ## Scope ceiling
 
@@ -14,7 +14,7 @@ Admin cleanup across every repo under `$DEV`. It ends with one handoff per repo,
 
 ## Roots
 
-Resolve these before phase 1, from the user's request first, then from their `CLAUDE.md`. Ask once, with AskUserQuestion, for any root still unknown. Why: a guessed root reads or deletes in the wrong place.
+Resolve these before phase 1 from the user's request, then their `CLAUDE.md`; ask once, with AskUserQuestion, for any still unknown. Why: a guessed root reads or deletes in the wrong place.
 
 | Name       | Meaning                                                              | Default when unnamed                                        |
 | ---------- | -------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -25,11 +25,11 @@ Resolve these before phase 1, from the user's request first, then from their `CL
 | tracker    | the work tracker, its spaces, its gotchas doc and its invariant gate | as named in the user's `CLAUDE.md`; none means skip phase 4 |
 | `$AUDIT`   | `scripts/shipyard-audit.mjs` under the highest OMC plugin version    | found under `~/.claude/plugins/cache/omc/oh-my-claudecode/` |
 
-`$W` is `$OMC/re-anchor/`, where every file a run writes goes; never the session scratchpad, which can be cleared mid-run. `$SKILL` is this skill's folder, and `$SID` is the current session id.
+Every file a run writes goes in `$W` = `$OMC/re-anchor/`, never the session scratchpad, which can be cleared mid-run. `$SKILL` is this skill's folder, and `$SID` is the current session id.
 
 ## Model rules
 
-Every Agent call passes `model` explicitly. Opus is never used. Why: this is admin work, and Opus would spend a large share of the user's allowance on it.
+Every Agent call passes `model` explicitly; never Opus. Why: this is admin work, and Opus would spend a large share of the user's allowance on it.
 
 | Work                                                           | Model                        |
 | -------------------------------------------------------------- | ---------------------------- |
@@ -39,7 +39,7 @@ Every Agent call passes `model` explicitly. Opus is never used. Why: this is adm
 
 Every haiku agent runs with `effort: xhigh`. Why: a full read at low effort drifts into skimming, and haiku at xhigh still costs less than sonnet.
 
-Delegation starts at the per-repo steps (phase 3.4 onward). Inventory, gate and git listing stay in the main loop as scripts. Why: per-repo work is where docs multiply past what the main loop can hold. A per-repo step that cannot settle a question from the docs and git (which handoff is right, where a doc belongs, whether a branch is finished) adds it to `$W/ambiguities.json` with its evidence and moves on. Before each phase's user question, spawn one sonnet agent with `effort: medium` on the whole list. It settles what the evidence supports; only the rest goes to the user. Why: one batched agent costs less than one per question, and the user is asked once. Do not use `oh-my-claudecode:ask`: it starts a separate CLI with no model flag, so it can run Opus.
+Delegation starts at the per-repo steps (phase 3.4 onward); inventory, gate and git listing stay in the main loop as scripts. Why: per-repo work is where docs multiply past what the main loop can hold. A per-repo step that cannot settle a question from the docs and git (which handoff is right, where a doc belongs, whether a branch is finished) adds it to `$W/ambiguities.json` with its evidence and moves on. Before each phase's user question, one sonnet agent with `effort: medium` settles what the list's evidence supports; only the rest goes to the user. Why: one batched agent costs less than one per question, and the user is asked once. Never use `oh-my-claudecode:ask`: it starts a separate CLI with no model flag, so it can run Opus.
 
 Before dispatching agents in parallel, check that no two own the same files or the same step, and that each brief names one owner. Why: overlapping ownership merged three briefs into one.
 
@@ -47,7 +47,7 @@ OMC skills that launch Opus by default (`plan`, `ralplan`, `autopilot`, `drydock
 
 ## Reading rules
 
-- Every doc is read in full. Skimming, sampling and reading the first screen are not allowed. Why: a handoff's last line is often the open item.
+- Read every doc in full; no skimming, sampling or first-screen reads. Why: a handoff's last line is often the open item.
 - In batched mode, the main loop never reads a raw doc. Haiku readers return digests (`references/briefs.md` § Reader). Why: the digest is about a tenth of the doc's size.
 - A digest counts only when its `lines_read` is within one of the inventory's `lines` for that file. Why: Read counts a trailing newline as an extra line.
 - Save each digest as `$OMC/re-anchor/digests/<sha256>.json`. A doc marked `unchanged` reuses its saved digest. Why: a rerun then reads only what changed.
@@ -56,24 +56,24 @@ OMC skills that launch Opus by default (`plan`, `ralplan`, `autopilot`, `drydock
 
 Phase 1 decides how the rest runs:
 
-- **Inline** when `read_chars` is at most 60000 and at most two repos are in scope. The main loop reads each doc with Read, checks claims itself, and rewrites docs itself, following the output rules of the matching brief in `references/briefs.md`. It spawns no agents. Why: one spawned agent costs more tokens before it starts than these docs cost to read.
+- **Inline** when `read_chars` is at most 60000 and at most two repos are in scope: the main loop reads each doc with Read, checks claims and rewrites docs itself under the output rules of the matching brief in `references/briefs.md`, spawning no agents. Why: one spawned agent costs more tokens before it starts than these docs cost to read.
 - **Batched** otherwise, as the procedure below describes.
 
 A request that names only some of the work runs phase 1, then only the phases it names. The close lists the phases skipped. Why: a branch cleanup does not need the tracker read.
 
 ## Current state only
 
-Every doc this skill writes states what is true now and why: the decision, its reason, and the rule that follows. It carries no dates in its name, headings, frontmatter or body, and no history of what it replaced. Why: when something happened is in `git log`, and a dated or historical line reads as still binding after it stops being true.
+Every doc this skill writes states what is true now and why (decision, reason, resulting rule), with no dates in its name, headings, frontmatter or body and no history of what it replaced. Why: when something happened is in `git log`, and a dated or historical line reads as still binding after it stops being true.
 
 The check for this, used in phases 3, 5 and 7, is the case-insensitive pattern `\b20\d\d[-/.]\d\d?([-/.]\d\d?)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2},? 20\d\d\b|\b(deprecated|superseded|addendum|amended|as of|previously|formerly|no longer)\b`. It must match nothing in the written docs.
 
 ## Failure rule
 
-A done check that fails twice stops that phase. Report what failed, why, and the next step, then continue with phases that do not depend on it. Why: retrying a failing step a third time rarely changes the result and burns the budget.
+A done check that fails twice stops that phase: report what failed, why, and the next step, then continue with phases that do not depend on it. Why: retrying a failing step a third time rarely changes the result and burns the budget.
 
 ## Procedure
 
-1. **Inventory.** Run `uv run $SKILL/scripts/inventory.py --dev $DEV --extra $DESKTOP --extra $TEMP --omc-home $OMC --session $SID --out $W/inventory.json`. Pass `--prev` with the last run's file to skip unchanged docs. Done when: exit 0 and the summary prints `repos=` greater than 0. The printed per-repo table is enough to plan the run; open `inventory.json` only for the fields a phase needs. Why: the JSON lists every doc and costs more to read than the table. On failure, report the stderr line and stop.
+1. **Inventory.** Run `uv run $SKILL/scripts/inventory.py --dev $DEV --extra $DESKTOP --extra $TEMP --omc-home $OMC --session $SID --out $W/inventory.json`. Pass `--prev` with the last run's file to skip unchanged docs. Done when: exit 0 and the summary prints `repos=` greater than 0. Plan from the printed per-repo table; open `inventory.json` only for fields a phase needs. Why: the JSON lists every doc and costs more to read. On failure, report the stderr line and stop.
    - If `read_chars` is above 600000, stop and ask with AskUserQuestion before spawning readers. Why: past that size the run stops being cheap.
 2. **Stale runs.** For each `active_state` entry, find its session with `search_session_transcripts` on the session id. Ask the user once, with AskUserQuestion, which runs to cancel. Clear each approved run with `oh-my-claudecode:cancel` from that session's project path. Done when: every entry is either cleared or marked kept by the user. If a cancel leaves the state file active, report its path and leave it for the user. Never cancel an unapproved run: a parked prompt may be waiting on the user.
 3. **Handoffs.**

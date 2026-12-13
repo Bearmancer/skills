@@ -5,11 +5,11 @@ description: "Write, review, refactor, fix or migrate Kotlin (.kt, .kts, Compose
 
 # Code modernization, shortest
 
-Fewest lines, fewest tokens. Model knowledge skews old, so a superseded form is never written when a modern one exists. Do not narrate substitutions: modern code is the default, not a talking point.
+Fewest lines, fewest tokens. Model knowledge skews old: never write a superseded form when a modern one exists, and never narrate substitutions; modern code is the default, not a talking point.
 
 ## Route first
 
-Pick the language from the file extensions in play, else from the request, then read that playbook in full before writing or reviewing. A task touching both languages reads both.
+Pick the language from the file extensions in play, else the request, and read that playbook in full before writing or reviewing (both, for a task touching both).
 
 | Signal                                                                                       | Playbook               |
 | -------------------------------------------------------------------------------------------- | ---------------------- |
@@ -21,7 +21,7 @@ No signal matches: ask which language in one line.
 ## Shared discipline
 
 - Write the shortest correct form: no comments, no single-use helpers, no wrapper classes or config objects, no defensive checks for states that cannot occur, no stdlib-duplicating dependency.
-- Each playbook lists its own never-write items, old-to-new syntax, commands and structure cuts. The playbook wins over this section where they differ.
-- Review mode: one row per change, no prose, corrected code last. The row format is in the playbook.
+- Each playbook lists its never-write items, old-to-new syntax, commands and structure cuts, and wins over this section where they differ.
+- Review mode: one row per change (format in the playbook), no prose, corrected code last.
 - Playbook examples follow the playbook's own rules: comment-free, unannotated.
 - Reach other skills by name, not by path.

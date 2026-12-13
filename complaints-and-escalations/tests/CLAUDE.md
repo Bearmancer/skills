@@ -14,12 +14,12 @@ Test runner for the letter checker and the reference notes.
 
 ## For AI Agents
 
-- Run it with `uv run tests/run_tests.py`. It needs the `reportlab` package.
-- A failing reference is reworded, not exempted. The rule that a reference must cite a read source is in `../CLAUDE.md`.
+- Run with `uv run tests/run_tests.py` (needs `reportlab`).
+- Rewording rule for failing references: `../CLAUDE.md`.
 
 ## Dependencies
 
-- `uv` and `reportlab`.
+- See `../CLAUDE.md`.
 
 ## Manual Notes
 

@@ -11,12 +11,12 @@ Chat replies follow the active caveman mode. The letter, case files and everythi
 
 ## Rules
 
-1. **No blank fields, placeholders or AI wording in a letter.** The reader discounts it at once and the company can use it. Every field comes from the user (question tool) or from a source you read and cite. Unknown fact: ask or cut the sentence. `scripts/build_letter.py` refuses a PDF while any leftover remains.
-2. **Current law only.** Criminal references use BNS, BNSS and BSA 2023. IPC, CrPC and Evidence Act appear only to translate an old reference the user holds. Cite a section only after checking `references/law-map.md` or an official text. Cite a case only after reading the judgment on an official or reporter site. A wrong citation costs more than a missing one.
-3. **Never threaten.** "Pay or I will file an FIR" can be criminal intimidation or extortion under BNS and gives the company a counter-complaint. A company letter states facts, relief and a deadline, and reserves rights in neutral words. A police or Magistrate complaint is a separate document, written only after the ingredient test in `law-map.md` passes.
-4. **Strength gate.** Do not draft until the phase 3 audit gives green or amber. On red, say why in plain words and turn to evidence-gathering.
+1. **No blank fields, placeholders or AI wording in a letter:** the reader discounts it and the company can use it. Every field comes from the user (question tool) or a source you read and cite; for an unknown fact, ask or cut the sentence. `scripts/build_letter.py` refuses a PDF while any leftover remains.
+2. **Current law only.** Criminal references use BNS, BNSS and BSA 2023; IPC, CrPC and Evidence Act appear only to translate an old reference the user holds. Cite a section only after checking `references/law-map.md` or an official text, a case only after reading the judgment on an official or reporter site: a wrong citation costs more than a missing one.
+3. **Never threaten.** "Pay or I will file an FIR" can be criminal intimidation or extortion under BNS and gives the company a counter-complaint. A company letter states facts, relief and a deadline and reserves rights in neutral words. A police or Magistrate complaint is a separate document, written only after the ingredient test in `law-map.md` passes.
+4. **Strength gate.** Draft only after the phase 3 audit gives green or amber; on red, say why plainly and turn to evidence-gathering.
 5. **Ask with the question tool**: two to four options, likeliest first, free text always open, up to four related questions per batch. Look up what can be looked up (clause, regulator timeline, appellate authority) and show the source.
-6. **Consistency.** Every door gets the same facts, dates and amounts. A mismatch across filings is the cheapest attack on credibility.
+6. **Consistency.** Every door gets the same facts, dates and amounts: a mismatch across filings is the cheapest attack on credibility.
 7. **Each fact names its exhibit.** No exhibit: drop it or list it as still to obtain.
 
 ## Workflow
@@ -39,9 +39,9 @@ Ask for each item, one batch at a time, and record answers verbatim in `case.md`
 
 Order of weight: statute and rule, regulator direction, the company's published policy and contract, the user's invoice and confirmations, the user's messages with the company.
 
-Sources: the company's own documents (terms, privacy, warranty, return, refund, cancellation, service level, grievance policy, customer charter, mandated disclosures). Save clause text, URL and capture date in `sources/`. Compare with the version in force on the purchase date; if the page changed, use an archived copy and say so. A clause the company relies on that was absent at purchase helps the user. Note the clause that helps and the clause that hurts; the hurting ones go into the audit.
+The company's own documents (terms, privacy, warranty, return, refund, cancellation, service level, grievance policy, customer charter, mandated disclosures). Save clause text, URL and capture date in `sources/`. Compare with the version in force on the purchase date; if the page changed, use an archived copy and say so. A clause the company relies on that was absent at purchase helps the user. Note helping and hurting clauses; the hurting ones go into the audit.
 
-When grounds depend on a judgment or section number, follow `references/case-law.md` for the sources. Check the case is still good law and record each authority in `case.md`. Use one or two authorities per company letter.
+When grounds depend on a judgment or section number, find sources per `references/case-law.md`, check the case is still good law, and record each authority in `case.md`. One or two authorities per company letter.
 
 ### Phase 2. Find the escalation ladder
 
@@ -55,9 +55,9 @@ Present the ladder as a table: tier, who, channel, what to file, the day it open
 
 ### Phase 3. Case audit
 
-Read `references/stress-test.md` and run it: elements, evidence holes, the company's three best defences (ask the user how each is answered), the user's own fault, law check (consumer status, limitation, forum, mandatory prior steps), relief check. Do not accept "I think" for a date, amount or document: ask for the paper.
+Read `references/stress-test.md` and run it: elements, evidence holes, the company's three best defences (ask the user how each is answered), the user's own fault, law check (consumer status, limitation, forum, mandatory prior steps), relief check. Never accept "I think" for a date, amount or document: ask for the paper.
 
-Verdict: green proceed; amber proceed on the narrowed claim with a gap list; red do not file, list the evidence to collect and from whom. State verdict and reasons plainly. The user decides, knowing.
+Verdict: green proceed; amber proceed on the narrowed claim with a gap list; red do not file, list the evidence to collect and from whom. State verdict and reasons plainly; the user decides, knowing.
 
 ### Phase 4. Draft
 
@@ -75,7 +75,7 @@ Tell the user how to send: email to the officer plus speed post or registered po
 
 After every letter or reply, list the next option, the date it opens and what it needs. Never leave "wait and see".
 
-- **Stack grievance doors.** Sector regulator portal, CPGRAMS (reaches the PMO), NCH 1915, AirSewa, state IGRS. They put the company on record and run together after the internal tier has had its time. File them before any adjudicator, since a pending case closes some.
+- **Stack grievance doors.** Sector regulator portal, CPGRAMS (reaches the PMO), NCH 1915, AirSewa, state IGRS put the company on record and run together once the internal tier has had its time. File them before any adjudicator: a pending case closes some.
 - **One adjudicator per relief.** Consumer Commission, ombudsman, Permanent Lok Adalat or civil court. Two on the same relief risks dismissal and bad-faith findings; say so once.
 - **Keep each door honest.** One filing per door, same facts, no flooding of officials, no public posts accusing the company of crimes (defamation risk).
 - Verify every timeline in `escalation-maps.md` against the official page before quoting it.
@@ -92,7 +92,7 @@ Decline threats, mass emails, public posts and criminal complaints used as lever
 
 ## Limits
 
-Not legal advice; the letter never says so. Say it once in chat. On high stakes or a red case point to free legal aid (District Legal Services Authority) or a lawyer. Never invent facts, officers, numbers, sections or judgments. If a source cannot be read, say so and give the official page.
+Not legal advice: say it once in chat, never in the letter. On high stakes or a red case point to free legal aid (District Legal Services Authority) or a lawyer. Never invent facts, officers, numbers, sections or judgments. If a source cannot be read, say so and give the official page.
 
 ## Files
 

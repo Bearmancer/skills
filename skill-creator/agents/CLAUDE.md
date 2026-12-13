@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Prompts for the subagents that the skill-creator workflow spawns.
+Prompts for the subagents the skill-creator workflow spawns.
 
 ## Key Files
 
@@ -16,8 +16,7 @@ Prompts for the subagents that the skill-creator workflow spawns.
 
 ## For AI Agents
 
-- Keep the `grading.json` expectation fields `text`, `passed` and `evidence` identical across `grader.md`, `../references/schemas.md` and `../eval-viewer/viewer.html`.
-- Do not rename the "Analyzing Benchmark Results" heading in `analyzer.md`. `SKILL.md` points to it by that heading.
+- Field-name and heading rules: `../CLAUDE.md`.
 
 ## Manual Notes
 

@@ -4,24 +4,7 @@
 
 Claim-ledger research skill: fetch, verify, then publish pages to `bearmancer.github.io`. Agents load `SKILL.md` (rules and run commands); decisions are in `references/design.md`.
 
-## Structure
-
-```
-rr.py                  entry point: `uv run <skill dir>/rr.py <command>`
-scripts/cli.py         `rr` commands: start, resume, remove and the tool subcommands (`rr --help`)
-scripts/infer_mode.py  mode routing table (the first phase, registered in `phases/__init__.py`)
-scripts/driver.py      phase order, retries, asks (HandRunner), gates
-scripts/asks.py        ask state store `run/asks.jsonl` and `rr asks` (ADR 0033, 0037)
-scripts/publish.py     in-place commit/push into the site clone, revert on live-check failure
-scripts/remove.py      topic removal (ADR 0030)
-scripts/phases/        discover, ingest, write, verify, ship, common
-scripts/post/          vendor POST scripts, run as `rr vendor <name>`
-scripts/ledger*.py     ledger store and publish gate; workspace.py holds Layout, Config, Ledger, Context
-registry/              registry.yaml (surfaces)
-schema/                claims, lesson, sources JSON schemas
-references/roles.md    role prompts; its `Checking roles:` line names the checking roles
-references/design.md   skill-local decision record
-```
+Entry point: `uv run <skill dir>/rr.py <command>` (`rr --help`). Module map: `scripts/CLAUDE.md`.
 
 ## Subdirectories
 

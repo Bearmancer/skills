@@ -17,12 +17,11 @@ Scripts that find, decrypt and download HLS video from embed streaming sites.
 
 ## For AI Agents
 
-- Point the downloaders at a fresh output folder. Both delete every `seg-*.ts` in the folder after concatenating.
-- Each script prints a `0 ...` line on an empty result and exits non-zero on failure. The two downloaders differ on the segment stub on purpose; `../CLAUDE.md` states the difference.
+- Fresh output folder, `0 ...` failure lines and the stub difference: `../CLAUDE.md`.
 
 ## Dependencies
 
-- `bun` for the `.mjs` scripts, `uv` with `curl_cffi` for `missav-dl.py`, and `ffmpeg` for the mp4 remux.
+- See `../CLAUDE.md`.
 
 ## Manual Notes
 

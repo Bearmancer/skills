@@ -5,7 +5,7 @@ description: "Classical FLAC tagging and MusicBrainz/Discogs release lookup: tag
 
 # audio-tagging
 
-Spec for tagging FLAC with `toolbox audio` (published exe on PATH). Every step is one toolbox command; the skill adds order and checks only.
+Tagging FLAC with `toolbox audio` (published exe on PATH). Each step is one toolbox command; the skill adds only order and checks.
 
 ## Invariants
 
@@ -34,15 +34,15 @@ Spec for tagging FLAC with `toolbox audio` (published exe on PATH). Every step i
 
 Before step 1, **fresh exe**: compare `git -C C:\Users\Lance\Dev\Toolbox log -1 --format=%ci -- src` with the LastWriteTime of `artifacts\publish\src\App\release\toolbox.exe`. If the source is newer, run `dotnet publish C:\Users\Lance\Dev\Toolbox\src\App -c Release`. Check: the exe is newer than the last `src` commit.
 
-Each step ends in a check. A failed check stops the run.
+Each step ends in a check; a failed check stops the run.
 
 1. **Probe.** `toolbox audio probe <path>`. Check: exit 0, file count equals the FLAC count on disk (`fd -e flac . <path>`), no unparseable DISCNUMBER (report and stop).
 2. **Find the MBID.** `toolbox audio search` or `lookup --barcode|--catno|--search`, or `lookup --mbid` to inspect one candidate. Check: one CD release that holds every disc and track the folder has, at the same positions; the release may hold more. With several editions, record which and why. A Discogs-only release uses the Discogs id.
 3. **Dry run.** `toolbox audio tag <path> <release> > dry.txt`. Check: the last line is `Paired N, Errors 0` with N equal to the FLAC count.
-4. **Review.** Read `dry.txt`. Check: no `ERROR` lines. Any Error blocks the whole write: report it to the owner and stop, never work around it. Also tally the changes by key, check LABEL values, check name fields for non-Latin residue (expect none) and confirm DATE changes (normally none).
+4. **Review.** Read `dry.txt`. Check: no `ERROR` lines; any Error blocks the whole write: report it to the owner and stop, never work around it. Tally changes by key, check LABEL values, check name fields for non-Latin residue (expect none), confirm DATE changes (normally none).
 5. **Write.** Rerun step 3 with `--write`. Check: exit 0 and a `Run ID:` line.
 6. **Verify.** `toolbox audio verify <path>`. Check: exit 0 and output is `[]`. Then delete the dry-run and write logs; ask keep-or-delete for anything ambiguous.
-7. **Roll back.** On a failed check or owner request: `toolbox audio untag`. It reverts every run since the last untag in one call, so boxes written in the same stretch revert together. Then `toolbox audio probe <path>` and compare with step 1.
+7. **Roll back.** On a failed check or owner request: `toolbox audio untag`. It reverts every run since the last untag at once, so boxes written in the same stretch revert together. Then `toolbox audio probe <path>` and compare with step 1.
 
 Success: step 6 returns `[]`.
 

@@ -5,13 +5,13 @@ description: "Romanize, transliterate, translate and dedupe non-English song lyr
 
 # Lyric Romanizer
 
-For each unique line: the Romanized original, the native-script line (colored), an English translation, and for Hindustani lyrics, glosses of uncommon words. Repeats are dropped; each line appears once.
+For each unique line, once: the Romanized original, the native-script line (colored), an English translation, and for Hindustani lyrics, glosses of uncommon words.
 
 ## Workflow
 
-1. **Dedupe the original script.** Write the pasted lyrics to a file in the session scratchpad directory (`%TEMP%` when none is given), then run `uv run scripts/dedupe_lyrics.py <absolute-path-to-song.txt>` from the skill dir. Use an absolute path; a relative one resolves against the working directory and usually misfires. Stdin is the fallback. The script keeps the first occurrence of each line, matching through punctuation, case, Urdu vowel marks, Devanagari nukta, Latin accents and a trailing "(x2)", and removes section labels like `[Chorus]`. Dedupe before romanizing, so spelling variants collapse while the text is in one script. Dedupe within one song only: a line shared by two songs belongs in both. Drop credits and metadata (writer, singer, album).
+1. **Dedupe the original script.** Write the pasted lyrics to a file in the session scratchpad directory (`%TEMP%` when none is given), then run `uv run scripts/dedupe_lyrics.py <absolute-path-to-song.txt>` from the skill dir. Use an absolute path (a relative one resolves against the working directory and usually misfires); stdin is the fallback. The script keeps the first occurrence of each line, matching through punctuation, case, Urdu vowel marks, Devanagari nukta, Latin accents and a trailing "(x2)", and removes section labels like `[Chorus]`. Dedupe before romanizing, so spelling variants collapse while the text is in one script, and within one song only: a line shared by two songs belongs in both. Drop credits and metadata (writer, singer, album).
 2. **Romanize** each line not already in Latin script, reading only that language's section of `references/romanization.md`. Pronunciation leads: write what is sung, using doubled vowels, digraphs and the Hindustani capital-letter convention, not accents. Latin input stays as written, except scholarly diacritics, which convert to this scheme.
-3. **Second dedupe pass.** Drop the later of any Romanized lines that now match. This is judgment, not another script run.
+3. **Second dedupe pass.** Drop the later of any Romanized lines that now match, by judgment, not another script run.
 4. **Translate** each line into natural English faithful to meaning and register: idioms by sense, poetic imagery kept, one English line per lyric line. English words inside the lyric stay as they are.
 5. **Gloss** uncommon Hindustani words (below).
 6. **Emit** in order of first appearance, in the format below, then delete the temp file.
@@ -36,11 +36,11 @@ The native-script line uses the song's writing system: Devanagari for Hindi, Urd
 
 ## Glossing uncommon Hindustani words
 
-Gloss a word an ordinary Hindi-Urdu speaker would not use in daily talk: literary, poetic or Persian/Arabic-heavy vocabulary (firaaq, wasl, hijr, saaqi, dasht, sabaa). Everyday words stay unglossed even when Perso-Arabic (dil, pyaar, ishq, zindagi, khwaab, yaad, raat, waqt, intezaar, mohabbat, jaan, aankh, dost, duniya). Test: would a casual speaker use it over chai? If yes, skip it.
+Gloss a word an ordinary Hindi-Urdu speaker would not use in daily talk: literary, poetic or Persian/Arabic-heavy vocabulary (firaaq, wasl, hijr, saaqi, dasht, sabaa). Everyday words stay unglossed even when Perso-Arabic (dil, pyaar, ishq, zindagi, khwaab, yaad, raat, waqt, intezaar, mohabbat, jaan, aankh, dost, duniya). Test: would a casual speaker use it over chai? Then skip it.
 
 - Hindustani only (Urdu, Hindi, Braj/Bhojpuri registers); skip other languages unless asked.
-- One line per word, its etymology on the next: `**word** - definition` then `Etym: ...`. Aim for roughly 25 glossed words per song; each word takes two lines (definition, then etymology). Give the sense the song uses, not the dictionary entry.
-- Gloss each word once, at its first appearance; repeats count as duplicates.
+- Two lines per word: `**word** - definition` then `Etym: ...`. Aim for roughly 25 glossed words per song, giving the sense the song uses, not the dictionary entry.
+- Gloss each word once, at its first appearance.
 - An izafat compound (shab-e-hijr) gets one entry covering its parts.
 - The etymology is one clause on its own line: source language, original form, core sense or root. `references/etymology-sources.md` has the style and worked examples.
 
@@ -60,7 +60,7 @@ Direct hits beat MCP. Use one `execute` call with `Promise.all` over all shortli
 
 ## Speed
 
-Cut round trips, not accuracy: shortlist uncommon words, fetch them in one parallel batch, emit as soon as it lands.
+Cut round trips, not accuracy: shortlist uncommon words, fetch them in one parallel batch, emit when it lands.
 
 ## Example (invented lines, Urdu input)
 

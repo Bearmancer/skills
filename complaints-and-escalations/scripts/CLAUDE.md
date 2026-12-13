@@ -14,13 +14,12 @@ Letter checker and PDF builder for complaint letters.
 
 ## For AI Agents
 
-- Usage: `uv run build_letter.py <letter.md> [police]`. The second argument `police` skips the threat-wording check, for letters to the police or a Magistrate.
-- The checks here restate `references/letter-template.md`. Change the script, the template and the cases in `tests/run_tests.py` together.
+- Usage: `uv run build_letter.py <letter.md> [police]`; `police` skips the threat-wording check, for letters to the police or a Magistrate.
+- Sync rule with the template and tests: `../CLAUDE.md`.
 
 ## Dependencies
 
-- `uv`, and the `reportlab` package.
-- The Nirmala fonts from the Windows fonts folder, so the PDF step runs on Windows only.
+- See `../CLAUDE.md`.
 
 ## Manual Notes
 

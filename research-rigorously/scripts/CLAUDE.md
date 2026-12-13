@@ -18,13 +18,13 @@ Python modules behind the `rr` command. They are imported as the `scripts` packa
 | File                   | Description                                                                                           |
 | ---------------------- | ----------------------------------------------------------------------------------------------------- |
 | `cli.py`               | The `rr` command: `start`, `resume`, `remove`, and the tool subcommands; `rr --help` lists them       |
-| `driver.py`            | Phase order, retries, asks through the hand runner, and gates                                         |
+| `driver.py`            | Phase order, retries, asks through the hand runner (HandRunner), and gates                            |
 | `infer_mode.py`        | Mode routing table; the first phase, registered in `phases/__init__.py`                               |
-| `asks.py`              | Ask state in `run/asks.jsonl`, and `rr asks`                                                          |
+| `asks.py`              | Ask state in `run/asks.jsonl`, and `rr asks` (ADR 0033, 0037)                                         |
 | `workspace.py`         | Layout, Config, Ledger and Context classes; `topic_slug` and state paths                              |
 | `ledger.py`            | Ledger store and publish gate: violations, text normalization and claim hashes                        |
 | `publish.py`           | Commits and pushes in place into the site clone; reverts when a live check fails                      |
-| `remove.py`            | Topic removal                                                                                         |
+| `remove.py`            | Topic removal (ADR 0030)                                                                              |
 | `render.py`            | Renders pages and the page meta record; slug and anchor helpers                                       |
 | `lesson.py`            | Loads, dumps and walks lesson documents                                                               |
 | `registry.py`          | Loads `registry.yaml` into surfaces; raises `RegistryError` on a bad file                             |
@@ -45,9 +45,7 @@ Python modules behind the `rr` command. They are imported as the `scripts` packa
 
 ## For AI Agents
 
-- Every new Python dependency is installed with `uv pip install` and named in `SKILL.md`. The rule and its ADR are in `../CLAUDE.md`.
-- A filter that drops input must report each rejection and its count. Do not drop input silently.
-- Build no path from raw text. Route a topic through `workspace.topic_slug`.
+- Dependency, filter-reporting and path-from-raw-text rules: `../CLAUDE.md`.
 
 ## Manual Notes
 

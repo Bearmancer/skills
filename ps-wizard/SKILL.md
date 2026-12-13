@@ -5,15 +5,15 @@ description: "Build short .ps1 wizards on PsWizard for steps only a human can ta
 
 # PS-Wizard
 
-A wizard is one `.ps1` under pwsh 7 for a procedure needing admin rights or a human action. A job with neither is a plain script: write the smallest `.ps1`, run it on real-sized input, lint it, done. Shell commands failing or quoting wrong: see `shell-gotchas` first. Cmdlet syntax and quoting: consult `powershell-expert`.
+A wizard is one `.ps1` under pwsh 7 for a procedure needing admin rights or a human action. A job with neither is a plain script: the smallest `.ps1`, run on real-sized input, linted. Shell commands failing or quoting wrong: see `shell-gotchas` first. Cmdlet syntax and quoting: consult `powershell-expert`.
 
 Deliver it unasked: any step you cannot do yourself (elevation, a human click or physical action, a human go-ahead before an irreversible live run) becomes a wizard, never a list of manual instructions in chat.
 
-Wizards run start to finish with no pacing pauses, whether the owner or the agent starts them. The only stops are human-only input: a secret, a typed value, or a hands-on step; an interactive run also ends with one ENTER to close the window (`Stop-WizardRun`; skipped when input or output is redirected, as in agent launches). Decisions are settled before the run via the question tool, never mid-run.
+Wizards run start to finish with no pacing pauses, whoever starts them. The only stops are human-only input: a secret, a typed value, or a hands-on step; an interactive run also ends with one ENTER to close the window (`Stop-WizardRun`; skipped when input or output is redirected, as in agent launches). Settle decisions before the run via the question tool, never mid-run.
 
 ## Skeleton
 
-Every wizard is exactly this shape with its steps filled in. No comments, no `param()` block.
+Every wizard is exactly this shape, steps filled in; no comments, no `param()` block.
 
 ```powershell
 #Requires -Version 7.0
@@ -38,7 +38,7 @@ exit $code
 
 ## Toolbox (PsWizard.psm1)
 
-Never read the module into context; `Get-Help <function> -Full` when a detail is needed.
+Never read the module into context; use `Get-Help <function> -Full` for details.
 
 - Run: `Start-WizardRun`, `Invoke-WizardStep`, `Stop-WizardRun`, `Complete-WizardRun` (exit code), `Complete-WizardFailure` (logs, uninstalls registered installs, exit 1)
 - Output: `Write-WizardStatus -Level Info|Step|Ok|Warn|Fail` (screen + log), `Write-WizardLog` (log only)
@@ -51,14 +51,14 @@ Never read the module into context; `Get-Help <function> -Full` when a detail is
 
 `Get-Command <tool>` resolves a `.ps1` shim before the real `.exe` when both are on PATH, and `Invoke-NativeProcess` cannot start a `.ps1` ("not a valid application for this OS platform"). Resolve the executable explicitly with `Get-Command <tool>.exe`, assert that path, and exercise the exact resolution and first native call in a scratch pwsh before delivery; the verifier checks shape, not startup.
 
-A tool that keeps private state may refuse to write because its directory's ACL admits another principal. Read the error, inspect with `icacls`, and fix only that directory: disable inheritance, grant the current user, SYSTEM and Administrators, then reset the children (`icacls "<dir>\*" /reset /T`). Never add `(OI)(CI)` grants with `/T`: `icacls` drops the flags on files and can leave them with an empty DACL. The Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example; `MuseSandboxUsers` and orphan SIDs fail its check.
+A tool keeping private state may refuse to write because its directory's ACL admits another principal. Read the error, inspect with `icacls`, fix only that directory: disable inheritance, grant the current user, SYSTEM and Administrators, then reset the children (`icacls "<dir>\*" /reset /T`). Never add `(OI)(CI)` grants with `/T`: `icacls` drops the flags on files and can leave them with an empty DACL. The Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example; `MuseSandboxUsers` and orphan SIDs fail its check.
 
 ## Authoring
 
 1. Scope: read the machine first (installed programs, registry, env vars, configs, tasks, and any private-state directory the tool guards). Show the owner the ordered stages and each captured value's sink and secrecy; confirm before writing.
 2. Map each stage's journey: exact URL, exact action, where the value lands. Never invent UI steps; check docs or ask.
-3. Fill the skeleton. One backup of exactly the sinks written. Register every install right after it. A failed goal check does not uninstall; only a thrown error does.
-4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>` — fix every FAIL. Then run `pwsh -File scripts/test-launch.ps1` from an elevated shell — smoke: it launches a generated wizard with `pwsh -File` (not the `.ps1` open verb), types a synthetic secret at the hidden prompt, and asserts completion plus the #348 no-trace checks (value absent from `wizard.log`, `transcript.log`, PSReadLine history; present only in the sink). Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
+3. Fill the skeleton: one backup of exactly the sinks written; register every install right after it. A failed goal check does not uninstall; only a thrown error does.
+4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>`, fixing every FAIL. Then smoke with `pwsh -File scripts/test-launch.ps1` from an elevated shell: it launches a generated wizard with `pwsh -File` (not the `.ps1` open verb), types a synthetic secret at the hidden prompt, and asserts completion plus the #348 no-trace checks (value absent from `wizard.log`, `transcript.log`, PSReadLine history; present only in the sink). Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
 
 Judgement rules the verifier cannot check:
 
@@ -68,14 +68,14 @@ Judgement rules the verifier cannot check:
 - Delete exact known paths only, never globs; print the resolved list first. A missing target is not grounds to prune a PATH entry or shortcut (offline share).
 - Run a downloaded installer only after a Valid Authenticode signature from the expected signer, or a SHA-256 published apart from the download.
 - Read existing config before writing it; never hardcode a source the machine already declares.
-- Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable. The analyzer and the hook reject it.
+- Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable (the analyzer and the hook reject it).
 - Mark a reboot only when a disable/install reports it. Scheduled tasks: read `references/windows-task-scheduler.md` first.
 - Never add a port exclusion (`netsh int ipv4 add excludedportrange`) on a port a process already holds. Why: it exits 1 with "being used by another process" (Bazarr held the port). Probe the port first.
 - Never verify secret handling with a real secret; use a synthetic value of the same shape.
 
 ## Run and diagnose
 
-Run: `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` (no arguments). The agent launches it itself (`Start-Process <pwsh> -File <wizard> -Wait`) and reads the run's `wizard.log`; this rig has no UAC prompt, so wizards run unattended. Double-click runs it only where `.ps1` is associated with the PowerShell open verb; check `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ps1\UserChoice`. On a host where it is an editor (VS Code), double-click opens the file — run `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` from an elevated terminal, or ship a launcher. A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a non-elevated run shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1 — read the error there. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
+Run: `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` (no arguments). The agent launches it itself (`Start-Process <pwsh> -File <wizard> -Wait`) and reads the run's `wizard.log`; this rig has no UAC prompt, so wizards run unattended. Double-click runs it only where `.ps1` is associated with the PowerShell open verb; check `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ps1\UserChoice`. Where it is an editor (VS Code), double-click opens the file: run `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` from an elevated terminal, or ship a launcher. A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a non-elevated run shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1; read the error in the window. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
 
 | Symptom                                               | Cause                                                                                                     |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |

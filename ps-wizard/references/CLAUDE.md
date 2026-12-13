@@ -14,7 +14,7 @@ Measured facts about Windows Task Scheduler for wizards that register a task.
 
 ## For AI Agents
 
-- Each shape records how it was measured. Re-measure before you change a claim.
+- Each shape records how it was measured; re-measure before changing a claim.
 
 ## Manual Notes
 

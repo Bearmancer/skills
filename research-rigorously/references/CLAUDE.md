@@ -24,8 +24,7 @@ Decision record, role prompts, layout picker, client-library notes, and the gene
 
 ## For AI Agents
 
-- Do not hand-edit `routing.md`. Change `../registry/registry.yaml`, then regenerate.
-- `ADR 00NN` in this folder names an entry in `design.md`, not a file under `docs/adr/`.
+- Never hand-edit `routing.md`: change `../registry/registry.yaml`, then regenerate. ADR numbering: `../CLAUDE.md`.
 
 ## Manual Notes
 

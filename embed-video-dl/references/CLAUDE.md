@@ -20,7 +20,7 @@ Decision tables for routes to video that yt-dlp cannot handle: downloaders, tran
 
 ## For AI Agents
 
-- The evidence files carry their per-claim sources and test logs. Claims marked UNVERIFIED stay unverified until re-run; re-check a claim before relying on it.
+- The evidence files carry per-claim sources and test logs. UNVERIFIED claims stay so until re-run; re-check a claim before relying on it.
 
 ## Manual Notes
 

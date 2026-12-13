@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Skill for drafting complaint letters and escalation plans against companies and government bodies in India. It holds the workflow, the law and escalation reference notes, a letter-checking PDF builder, and that builder's tests.
+Drafting complaint letters and escalation plans against companies and government bodies in India: workflow, law and escalation notes, a letter-checking PDF builder and its tests.
 
 ## Key Files
 
@@ -14,19 +14,19 @@ Skill for drafting complaint letters and escalation plans against companies and 
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `references/` | Read-on-demand notes: `law-map.md` (sections, limitation, forum values, old-to-new code map), `escalation-maps.md` (ladders per sector), `case-law.md` (how to find and read Acts and judgments), `stress-test.md` (case audit questions), `letter-template.md` (letter layout, writing rules, variants) (see `references/CLAUDE.md`) |
-| `scripts/`    | `build_letter.py`: scans a letter `.md` for leftovers, then renders a PDF beside it (see `scripts/CLAUDE.md`)                                                                                                                                                                                                                         |
-| `tests/`      | `run_tests.py`: checks `build_letter.py` and scans `references/*.md` (see `tests/CLAUDE.md`)                                                                                                                                                                                                                                          |
+| Directory     | Purpose                                           |
+| ------------- | ------------------------------------------------- |
+| `references/` | Read-on-demand notes (see `references/CLAUDE.md`) |
+| `scripts/`    | `build_letter.py` (see `scripts/CLAUDE.md`)       |
+| `tests/`      | `run_tests.py` (see `tests/CLAUDE.md`)            |
 
 ## For AI Agents
 
 - The letter checks live in `scripts/build_letter.py` and are restated in `references/letter-template.md` (no brackets, underscores or placeholder words; a full date, an email and a ten-digit mobile number must be present). Change the script, the template and the cases in `tests/run_tests.py` together.
 - Letters are plain paragraphs and numbered or dashed lists: the scan rejects `|`, `[..]`, `{..}`, `<..>` and links.
 - The threat-wording check is skipped only when the second argument is `police`.
-- `tests/run_tests.py` fails any `references/*.md` that contains `, confirm)`, `unconfirmed`, `not read`, `unread`, or the host `indiacode.nic.in`. Reword such notes; cite `indiacode.gov.in`. Reason: unread or outdated sources must not sit in the references.
-- `build_letter.py` loads Nirmala fonts from the Windows fonts folder, so the PDF step runs on Windows only.
+- `tests/run_tests.py` fails any `references/*.md` that contains `, confirm)`, `unconfirmed`, `not read`, `unread`, or the host `indiacode.nic.in`. Reword such notes, never exempt them; cite `indiacode.gov.in`. Why: unread or outdated sources must not sit in the references.
+- `build_letter.py` loads Nirmala fonts from the Windows fonts folder: the PDF step runs on Windows only.
 - Add a new sector ladder to `references/escalation-maps.md` only after reading it from the regulator's own text, per the file's header.
 
 ## Dependencies

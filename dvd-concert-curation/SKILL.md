@@ -12,15 +12,14 @@ metadata record beside every folder.
 ## Ground rules
 
 - **Only full works are kept.** A whole-disc or whole-title file never stays beside the
-  works cut from it, whatever its name: renaming it after the concert or folder does not
-  make it a work.
-- **Delete in the step that splits.** A source goes in the same run that proves its
-  outputs, never through a separate delete script or watcher.
+  works cut from it; renaming it after the concert or folder does not make it a work.
+- **Delete in the step that splits:** in the run that proves its outputs, never via a
+  separate delete script or watcher.
 - **Coverage before deletion.** Every title and chapter of a source, and its full running
   time, lies in a verified output, or the owner approves the loss by name. A check that
   cannot run is a stop, not a pass. `firstcurate.py` has no approved-drop mechanism: every
-  chapter must sit in exactly one output or the source stays — fold master logos, fades and
-  other trivial tail into the adjacent credits output rather than planning to drop them.
+  chapter sits in exactly one output or the source stays, so fold master logos, fades and
+  other trivial tail into the adjacent credits output.
   An owner-approved loss is applied to the source first, as a named trim (see
   `references/verification.md`, keyframe-at-zero precondition), so the manifest covers what remains.
 - **No sub-minute standalone cuts.** A stream-copy cut starts at the previous keyframe, so
@@ -28,68 +27,59 @@ metadata record beside every folder.
   (measured +2.74 % on an 18 s card; 39 s passed). Fold short cards, bumps and credits into
   the neighbouring work as an extra chapter instead of cutting them standalone.
 - **Stop, don't repair.** The first failure in a folder stops it and keeps every source.
-  Re-running resumes: passing outputs are re-verified, never overwritten.
-  A keyframe-at-zero failure is fixed by an owner-approved source trim made by hand, never by the script.
+  Re-running resumes: passing outputs are re-verified, never overwritten. A
+  keyframe-at-zero failure is fixed by an owner-approved hand trim of the source, never by the script.
 - **Name early.** Every MKV, staged rips and unidentified clips included, gets a
-  descriptive name as soon as it is ripped or sorted: at naming and cut time filename == segment title == global
-  TITLE (a later plain rename leaves the stored title). Describe what is visible rather than guessing a work, performer or date.
+  descriptive name once ripped or sorted: at naming and cut time filename == segment title == global
+  TITLE (a later plain rename leaves the stored title). Describe what is visible; never guess a work, performer or date.
 - **Census recursively.** Every count of discs or files recurses to `VIDEO_TS` folders
   and MKVs; a top-level listing is never evidence.
-- **Library only.** `<library>` is this machine's concert library (per-machine paths
-  below), filed `Classical/` or `Pop/` as the music fits.
-  Finished files live there; no finished work lives on any other disk. Raw
-  discs — whole-disc or whole-title rips pending a split — live in
-  `<library>/Raw/` and nowhere else; a split moves them into their genre folder
-  and deletes the raw in the run that proves coverage. A download volume holds
-  only the untouched source `VIDEO_TS`, never staging or finished work.
+- **Library only.** Finished work lives only in `<library>` (this machine's concert
+  library), filed `Classical/` or `Pop/`. Raw discs (whole-disc or whole-title rips
+  pending a split) live only in `<library>/Raw/`; a split moves them into their genre
+  folder and deletes the raw in the run that proves coverage. A download volume holds
+  only the untouched source `VIDEO_TS`.
 - **Per-machine paths.** `<library>`, `<raw>` (`<library>/Raw`) and `<staging>`
   (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment variables
   when set, else this machine's defaults (library `G:/My Drive/Music/Concerts`,
   staging `%TEMP%/dvd-staging`), and the scripts' raw-disc root from `DVD_SOURCES`
-  (default `D:\DVDs`); MKVToolNix, ffprobe and ffmpeg are found on PATH alone, so
-  a machine puts them on PATH. Another machine sets the variables — no path in
-  this skill is edited to move machines.
+  (default `D:\DVDs`). MKVToolNix, ffprobe and ffmpeg are found on PATH only. Another
+  machine sets the variables; no path in this skill is edited to move machines.
 - **Stage locally, publish once.** Rip, decode-gate, silence-detect and split in
   `<staging>`, then copy verified outputs to `<library>` in one sequential pass.
   The library copy proves itself by SHA-256 equality with the staged file plus
-  EBML/ffprobe spot checks: identical bytes inherit the staged decode gate, so
-  no check is weakened and none is re-run at library speed. A rip is not valid
-  until it opens as Matroska (EBML header, finalized), its ffprobe duration
-  matches the IFO within ±15 s and strict decode windows are clean — size alone
-  is never proof.
+  EBML/ffprobe spot checks: identical bytes inherit the staged decode gate, so no
+  check is weakened or re-run at library speed. A rip is valid only once it opens
+  as Matroska (EBML header, finalized), its ffprobe duration matches the IFO within
+  ±15 s and strict decode windows are clean; size alone is never proof.
 - **One pass per file.** Decode gate and silence detection run in a single
   ffmpeg invocation over one read of the file. Successive discs pipeline across
   volumes (rip disc N+1 while disc N gates while disc N−1 publishes); two heavy
   jobs never share a volume.
 - **Staging discipline (C: is speed, never storage).** `<staging>` is the sole
   fast-disk location: one subfolder per disc, one disc at a time, nothing else
-  ever writes there. `preflight.py` refuses the disc unless the staging volume
-  holds 3× the source size free (rip + outputs + work files), so a run can
-  never fill the disk mid-gate. The run that publishes also purges its staging
-  subfolder — only after the library hash matches — so staging returns to
-  empty after every disc. A staging subfolder left behind is a failed run to
-  resume or purge by name, never a place finished work accumulates, and a full
-  staging volume queues the disc instead of spilling onto another drive:
-  sprawl of locations is the failure this rule exists to prevent.
+  writes there. `preflight.py` refuses the disc unless the staging volume holds
+  3× the source size free (rip + outputs + work files), so a run never fills the
+  disk mid-gate. The publishing run purges its staging subfolder after the library
+  hash matches, so staging is empty after every disc. A leftover subfolder is a
+  failed run to resume or purge by name. A full staging volume queues the disc,
+  never spills onto another drive: location sprawl is what this rule prevents.
 - **One heavy job per volume.** Before any rip, decode or silence pass, run
-  `uv run scripts/preflight.py`; it refuses a second heavy job on a volume that
-  already has one. Rips and gates on different volumes may overlap; two gates on
-  one volume never do.
-- **Script-first.** `curate.py`/`firstcurate.py`/`Run-Batch.ps1` execute the
-  pipeline; the agent supervises, handles exceptions and records decisions. Each
-  pipeline step is one script invocation, never a hand-issued sequence of
-  rip/gate/split commands. Completion is an exit code (`FOLDER PASS`,
-  `namecheck` rc 0), never a prose claim.
+  `uv run scripts/preflight.py`; it refuses a second heavy job on a busy volume.
+  Rips and gates on different volumes may overlap.
+- **Script-first.** `curate.py`/`firstcurate.py`/`Run-Batch.ps1` run the pipeline;
+  the agent supervises, handles exceptions and records decisions. Each step is one
+  script invocation, never hand-issued rip/gate/split commands. Completion is an
+  exit code (`FOLDER PASS`, `namecheck` rc 0), never a prose claim.
 - **Heartbeat.** Any run over 10 minutes writes a progress file (step, file,
-  bytes done) beside its runlog and updates it per output. A supervisor reads
-  that file; it never polls process lists to guess live from dead.
+  bytes done) beside its runlog, updated per output. A supervisor reads that file,
+  never process lists.
 - **Preflight once.** The first worker on a disc writes `preflight.json` (tools,
   free space, lock holder, source census, qB save path read through
-  arr-api-reference); every later worker reads it instead of re-probing.
+  arr-api-reference); later workers read it instead of re-probing.
 - **qBittorrent via arr-api-reference.** All qBittorrent work (add, category,
   save path, state) goes through the `arr-api-reference` skill and its
-  `arr_scripts.py`; this skill never re-derives the qB WebAPI, its endpoints or
-  its credentials.
+  `arr_scripts.py`; never re-derive the qB WebAPI, endpoints or credentials here.
 - **No-clobber rips.** A re-rip writes a NEW file. An existing rip or output is never
   replaced through an auto-answered overwrite prompt; a partial leftover is owner-gated.
 - **Hash twins before ripping.** Two same-size files of one name with different timestamps
@@ -98,18 +88,18 @@ metadata record beside every folder.
   lookups, and is never hand-edited. Corrections go in a `--research` JSON keyed
   `"<title_file>|<chapter>"`.
 - **Disk is truth, tickets are claims.** A ticket status, handoff or comment never
-  stands in for a stat of the file. Before dispatching on a ticket, read its status
+  replaces a stat of the file. Before dispatching on a ticket, read its status
   and run `namecheck.py` on its folder; before marking a ticket Done, run
   `uv run scripts/closecheck.py "<path>=<bytes>" ...` over every file its comment
   names. A Done ticket whose closecheck exits 1 is reopened, never trusted.
 - **One writer per folder**, held by the folder lock.
 - **Folder name is `<recording years> - <DVD title>`**: the years of recording (`1967 to 1970`, `1983-09 to 1984`), then the printed DVD title, so every disc folder sorts by when it was recorded.
 - **Flat unless several DVDs.** A single DVD's works sit directly in its folder. Only a set of several DVD images gets one subfolder per disc, and the years go on the top-level folder only (owner 2026-12-05).
-- **Watch every run to its end.** Starting a background or scheduled run does not finish
-  a step. Read its final result and check the files on disk before reporting.
+- **Watch every run to its end.** Starting a background or scheduled run finishes no
+  step: read its final result and check the files on disk before reporting.
 - **Two classes only: music and spoken.** An intro or outro folds into its work as a
   chapter. A standalone talk, interview, commentary, rehearsal film or documentary is
-  spoken and is filed in the spoken-word library, never beside the works: whole
+  spoken, filed in the spoken-word library, never beside the works: whole
   programmes to `<spoken>/Video/<person>/`, disc bonuses to `<spoken>/Extras/<person>/`,
   interviews to `<spoken>/Interviews/<person>/`, rehearsal films to
   `<spoken>/Rehearsals/`. Keep the filename; only the folder moves. Record each move as
@@ -143,8 +133,8 @@ the title rip) becomes its own named output first.
 
 **Vacuum leftovers.** MakeMKV leaves short authored-title clips (`A1_t00.mkv`) beside
 the main programs. A `firstcurate.py` manifest's optional `"vacuum": "vacuum.json"`
-drops a folder's leftover `_t0N` clips in the run whose strict verify passed, right
-before its verified originals delete. For already-curated folders,
+drops a folder's `_t0N` clips in the run whose strict verify passed, just before its
+verified originals delete. For already-curated folders,
 `uv run scripts/curate.py vacuum plan <root> ... [--manifest m.json ...] --out vacuum.json`
 lists every `.*_t0\d.mkv` filename match case-insensitively per folder and changes
 nothing; `vacuum apply <root> ... --plan vacuum.json --approved-by "<owner ruling>"`
@@ -159,16 +149,15 @@ nothing is archived or moved.
 ## Handoff pointer
 
 A Desktop handoff for this skill is the newest `DVD-curation-handoff-*.md` on the
-Desktop; its first line names the ticket. Read that ticket and the lane's
-handoff issue before any disc work, then re-read every sub-issue status and run
-`namecheck.py` over `<library>` and the spoken-word library: the handoff's state
-section ages, the disk does not. One subagent per disc, each bound to one disc folder end to end.
+Desktop; its first line names the ticket. Before any disc work read that ticket and
+the lane's handoff issue, re-read every sub-issue status and run `namecheck.py` over
+`<library>` and the spoken-word library: the handoff's state ages, the disk does not.
+One subagent per disc, bound to one disc folder end to end.
 
 ## Model tiering
 
 The supervising agent plans, rules on exceptions and writes the tracker. A cheaper
-tier may run script invocations and read heartbeats; it never hand-drives
-pipeline steps or diagnoses a failed gate.
+tier may run scripts and read heartbeats, never hand-drive steps or diagnose a failed gate.
 
 ## Pipeline
 

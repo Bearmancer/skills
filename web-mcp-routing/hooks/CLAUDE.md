@@ -21,7 +21,7 @@ The client side of key rotation, kept in the repo as the source of truth: the Cl
 - A Bash command rotates only when the command itself launches `rotate.py --service S ... --run`. Never widen that to output text: an unrelated command's output once rotated a real key.
 - Every `rotate.py` spawn needs a timeout of at least 25 s (a bad-key verification can take 12 s).
 - The plugin must not throw: an after-hook exception turns the tool call into an error the model sees. OpenCode evaluates the module twice per run, so state lives on `globalThis`.
-- Run `node --test web-mcp-routing/hooks` and `uv run web-mcp-routing/hooks/mcp_gate.py --selftest`; CI runs both.
+- Run `node --test web-mcp-routing/hooks` and `uv run web-mcp-routing/hooks/mcp_gate.py --selftest` (CI runs both).
 - Never put credit-looking text in an ad hoc shell command's output while an installed hook is active: write test output to a file.
 
 ## Manual Notes

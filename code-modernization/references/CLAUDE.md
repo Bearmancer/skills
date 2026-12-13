@@ -21,9 +21,8 @@ The per-language playbooks and their detail notes.
 
 ## For AI Agents
 
-- Read `kotlin/version-gates.md` before choosing a Kotlin form for a target. Refresh its timeline when the target compiler moves.
-- The Kotlin playbook, `kotlin/` notes and the scanner rules describe the same replacements. Change them together.
-- Put Python host measurements in `python/host.md`, not in `python.md`. Re-measure before you edit a claim, and keep the measurement beside it.
+- Read `kotlin/version-gates.md` before choosing a Kotlin form for a target.
+- Sync, refresh and host-measurement rules: `../CLAUDE.md`.
 
 ## Manual Notes
 

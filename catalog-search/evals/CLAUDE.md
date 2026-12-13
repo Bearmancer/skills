@@ -15,7 +15,7 @@ Trigger and task evaluations for the `catalog-search` skill.
 
 ## For AI Agents
 
-- The assertions restate `SKILL.md` and `references/performer-filter.md`. Update them when those rules change.
+- The assertions restate `SKILL.md` and `references/performer-filter.md` (fail-open verdicts, concurrency 1, `/babe/<Slug>` URL form). Update them when those rules change.
 - The fixtures these prompts read are not in this folder.
 
 ## Manual Notes

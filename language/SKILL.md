@@ -10,9 +10,9 @@ uv run "$HOME/.agents/skills/language/scripts/language.py" "<word or phrase>"
 uv run "$HOME/.agents/skills/language/scripts/language.py" "<word>, <word>, ..."
 ```
 
-Run the command bare: the output is already capped at ~41 lines, and piping it through `grep` is guard-blocked.
+Run it bare: output is capped at ~41 lines, and piping through `grep` is guard-blocked.
 
-One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). With `EXA_API_KEY`, each line is the opening of the Etymonline page (all parts of speech run together); a word Etymonline does not serve falls back to Wiktionary and its line is prefixed `WIKTIONARY:`, and "no Etymonline entry" means the site has no page. Fetched lines are cached per word in `~/.cache/language-etym.json` — only uncached words are fetched, in chunks of 10 with one retry; delete the file to force a refetch. Without `EXA_API_KEY`, the output starts `Source: Wiktionary` and each line is that page's English etymology prose, which seldom dates first use. `READ FAILED (<tag>)` and `DATAMUSE FAILED` are failures, not missing entries: any of them exits 1; report what was not read and never call it "no entry". Needs `httpx` (`uv pip install httpx`); `EXA_API_KEY` is optional; never print the key.
+One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). With `EXA_API_KEY`, each line is the opening of the Etymonline page (all parts of speech run together); a word Etymonline does not serve falls back to Wiktionary and its line is prefixed `WIKTIONARY:`, and "no Etymonline entry" means the site has no page. Lines are cached per word in `~/.cache/language-etym.json`; only uncached words are fetched, in chunks of 10 with one retry; delete the file to force a refetch. Without `EXA_API_KEY`, the output starts `Source: Wiktionary` and each line is that page's English etymology prose, which seldom dates first use. `READ FAILED (<tag>)` and `DATAMUSE FAILED` are failures, not missing entries: either exits 1; report what was not read, never "no entry". Needs `httpx` (`uv pip install httpx`); `EXA_API_KEY` is optional; never print the key.
 
 You do the judging: pick the 20 that fit the sense and part of speech asked, order them oldest first by first attestation (archaic words come first), write each etymology as a lineage, and say two words are related only when both entries show the shared root. Take nothing from memory.
 
@@ -30,7 +30,7 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 
 ## A passage that uses the word
 
-When the user asks for a book passage, quotation or attestation of a word, run this instead of the list:
+For a book passage, quotation or attestation of a word, run this instead of the list:
 
 ```
 uv run "$HOME/.agents/skills/language/scripts/language.py" --attest "<word or phrase>"
@@ -40,7 +40,7 @@ It prints up to 5 passages that literally contain the exact form typed, in searc
 
 ## Where a word comes from only
 
-When the user asks only where a word comes from, give one answer, in this order:
+When asked only where a word comes from, answer in this order:
 
 1. A deep dive on that word: its root, each source checked, and dates. Take the word's own line from the same single-word run that feeds the 20-term list. The script cuts each entry to 700 characters, so read the English Etymology section of `en.wiktionary.org/wiki/<word>` in full. Name each source checked, and any you could not read.
 2. The usual 20-term list, as above.

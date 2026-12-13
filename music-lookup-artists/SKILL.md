@@ -5,20 +5,20 @@ description: "Music metadata lookup: recording dates and venues, credits, MBID/D
 
 # music-lookup-artists
 
-The single home for music metadata: where to look, in what order, when to stop, what is banned, and how every search delegation is briefed. Pick the branch, read only its files, and stop at the branch's done line.
+The single home for music metadata: where to look, in what order, when to stop, what is banned, how every search delegation is briefed. Pick the branch, read only its files, stop at its done line.
 
-The decisive rule: **a lookup ends at the first source that answers it** (`references/routing.md`, Stop rule). A booklet-derived page that gives the date and venue is the answer. Do not then go on to query MusicBrainz.
+The decisive rule: **a lookup ends at the first source that answers it** (`references/routing.md`, Stop rule). A booklet-derived page giving the date and venue is the answer; do not go on to MusicBrainz.
 
 ## Environment contract
 
-- **One credential, for one call.** The only credential is the `DISCOGS_TOKEN` environment variable, read for `GET api.discogs.com/releases/<id>` to get a box's `notes` field (`references/tagging.md`). Send it in the Authorization header only; never write it to a file, log, URL, citation or briefing. No scraping API key, no local secret files, no shell assumed. MusicBrainz is an open API (fixed User-Agent `music-lookup-artists/1.0`, never a personal address). Discogs and AllMusic are read as public web pages through the search MCPs.
-- **Tools — MCPs first:** use the connected search and fetch MCPs (**Exa**, **Tavily**, **Firecrawl**, in the order `references/mcp-playbook.md` sets) before the environment's built-in web search and web fetch. The built-ins are the fallback only when an MCP is not connected or its route failed. Tool mechanics (what each server bills, caps and returns) come from the `web-mcp-routing` skill; this skill's owner order, music-site notes and decision ladder are in `references/mcp-playbook.md`, which wins where the two differ.
-- **Host note:** In Claude Chat, Firecrawl is the hosted connector. No other environment difference matters.
+- **One credential, for one call.** The only credential is the `DISCOGS_TOKEN` environment variable, read for `GET api.discogs.com/releases/<id>` to get a box's `notes` field (`references/tagging.md`). Send it in the Authorization header only; never write it to a file, log, URL, citation or briefing. No scraping API key, local secret files or shell assumed. MusicBrainz is an open API (fixed User-Agent `music-lookup-artists/1.0`, never a personal address). Discogs and AllMusic are read as public web pages through the search MCPs.
+- **Tools — MCPs first:** use the connected search and fetch MCPs (**Exa**, **Tavily**, **Firecrawl**, in the order `references/mcp-playbook.md` sets) before the built-in web search and fetch, which are fallbacks only when an MCP is not connected or its route failed. Tool mechanics (billing, caps, returns) come from the `web-mcp-routing` skill; owner order, music-site notes and the decision ladder are in `references/mcp-playbook.md`, which wins where they differ.
+- **Host note:** in Claude Chat, Firecrawl is the hosted connector; no other environment difference matters.
 - **Every search excludes the streaming domains and the banned label sites** (`references/exclusions.md`). A result on a banned site is discarded unread.
 
 ## The failure ledger (mandatory on every MCP delegation)
 
-Keep a running list of every source that failed this lookup, each with its route and reason. **Every call to Exa, Tavily or Firecrawl carries the whole list plus the new sites to try** — template and worked example in `references/mcp-playbook.md`, measured seed failures in `references/failures.md`. Never re-delegate a failed route; a blocked or empty source moves to the next rank and is appended to the ledger.
+Keep a running list of every source that failed this lookup, with route and reason. **Every call to Exa, Tavily or Firecrawl carries the whole list plus the new sites to try** (template and worked example: `references/mcp-playbook.md`; measured seeds: `references/failures.md`). Never re-delegate a failed route; a blocked or empty source moves to the next rank and joins the ledger.
 
 ## Branches
 
@@ -29,7 +29,7 @@ Keep a running list of every source that failed this lookup, each with its route
 2. **Cast sheet** (Composers / Orchestras / Soloists).
    Build it from the source's credits per `references/extract.md` (Cast sheet). In Claude Code write `%USERPROFILE%\Desktop\md-library\<site>\<slug>.md` (`<site>` = literal `musicbrainz`, `discogs` or `allmusic`; `<slug>` = release title lowercased, non-alphanumerics to `-`, cut at 60 chars); in chat, output the same sheet in the reply.
    Three headings, one bare name per line, alphabetized and deduplicated; the heading is the source's release title verbatim, errors included; never a role after a name (`Byron Janis piano` is wrong); an empty group reads `(none found)`.
-   Review against the release page (leak directions in `references/sites.md`). Never hand-edit the sheet (owner rule): when a name is wrong, fix the extraction and regenerate from the source. Sources disagree by design: Discogs under-credits, AllMusic omits composers, MusicBrainz carries the booklet data.
+   Review against the release page (leak directions in `references/sites.md`). Never hand-edit the sheet (owner rule): fix the extraction and regenerate from the source. Sources disagree by design: Discogs under-credits, AllMusic omits composers, MusicBrainz carries the booklet data.
    _Done when:_ every name traces to a credit line, every performer credit is either listed or consciously dropped, and a second source is reconciled.
 
 3. **Tracker extract** (artist rows and the per-disc work list for `file-tracker-request`).
@@ -48,7 +48,7 @@ Keep a running list of every source that failed this lookup, each with its route
 - `references/exclusions.md`: the streaming ban, banned label sites, banned hosts.
 - `references/failures.md`: measured dead routes (the ledger seed).
 - `references/sites.md`: per-site facts, page patterns and traps; the `toolbox audio lookup` recipes; the bulk-query rule.
-- `references/mcp-playbook.md`: owner route order and tally gate, music-site notes for Exa, Tavily and Firecrawl, the decision ladder, the music briefing fields and worked example. Generic tool routing, the ledger rules and the briefing skeleton: the `web-mcp-routing` skill.
+- `references/mcp-playbook.md`: owner route order and tally gate, music-site notes for Exa, Tavily and Firecrawl, decision ladder, music briefing fields and worked example. Generic tool routing, ledger rules, briefing skeleton: the `web-mcp-routing` skill.
 - `references/extract.md`: tracker-extract JSON schema, artist classification, work grouping, cast-sheet rules.
 - `references/tagging.md`: Toolbox FLAC workflow (Claude Code only), the field contract, box MBIDs.
 - `references/dvd-tags-json.md`: tags.json schema, join rule, research method.

@@ -16,8 +16,7 @@ The record format and the gate rules for the ledger skill.
 
 ## For AI Agents
 
-- Renumbering a gate or renaming a section means updating both files, because each cross-references the other.
-- Placement and write-lock rules live only in `SKILL.md`. Edit them there.
+- Cross-reference and single-home rules: `../CLAUDE.md`.
 
 ## Manual Notes
 

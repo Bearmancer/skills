@@ -5,12 +5,12 @@ description: "Extract and download video from embed-based tube sites when yt-dlp
 
 # embed-video-dl
 
-Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at every hop: quote the HTTP status or the matched snippet. Never download the full video unless asked — verify with `--simulate` / `-g` and curl. Manifest tokens rotate per page fetch: extract fresh immediately before downloading; hosts rotate too (observed `apiraw1`/`api` × `streamplay.win`/`videplay.us`).
+Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at every hop: quote the HTTP status or the matched snippet. Never download the full video unless asked; verify with `--simulate` / `-g` and curl. Manifest tokens rotate per page fetch: extract fresh immediately before downloading; hosts rotate too (observed `apiraw1`/`api` × `streamplay.win`/`videplay.us`).
 
 ## 1. Static recon (no browser)
 
 - Fetch page HTML (`curl -A "Mozilla/5.0"`; zenrows scrape for bot-protected pages). Hunt in this order:
-  1. Plain manifest literal: `/https:\/\/[^"']*?[\w-]+\.m3u8\/[A-Za-z0-9+\/=]+/` — player scripts often embed a fallback URL in source (videplay `realembed()`). This alone is usually enough.
+  1. Plain manifest literal: `/https:\/\/[^"']*?[\w-]+\.m3u8\/[A-Za-z0-9+\/=]+/` — player scripts often embed a fallback URL in source (videplay `realembed()`); usually enough alone.
   2. `data:text/javascript;base64,` script attrs (wp-rocket lazy-load) → atob → `var defaultUrl = "https://host/x/<id>"` (retrotube click-to-load embed).
   3. `<video>`, `<source>`, iframe srcs — drop ad domains (whitetrafsa, magsrv, tybacog, tsyndicate, histats, jwpsrv).
   4. Encrypted payloads: `let pox = '<b64>'; let dp = '<b64>'` pair, or `data-mpu="..."` on `#video-player`.
@@ -71,4 +71,4 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 
 ## 8. Report format
 
-Per site: extractor used (static / browser / decrypt), manifest URL, downloader verification line (status + `#EXTM3U` first lines + `--simulate` result). Unverifiable steps are flagged or dropped, never hedged.
+Per site: extractor (static / browser / decrypt), manifest URL, verification line (status + `#EXTM3U` first lines + `--simulate` result). Flag or drop unverifiable steps; never hedge.

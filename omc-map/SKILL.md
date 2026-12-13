@@ -1,30 +1,30 @@
 ---
 name: omc-map
-description: "Routes a task to every applicable oh-my-claudecode skill and runs them one at a time in delivery order. Use whenever a task needs one or more oh-my-claudecode skills and the right ones are unclear, including look-alikes such as plan vs ralplan vs sdd, review vs interrogate vs verify, debug vs trace vs why, or execute vs ralph vs autopilot vs launch. Also use when the user asks to run everything that applies, names omc-map, or asks which skill to use. Use this instead of the native map, which picks one skill per row and never chains."
+description: "Routes a task to every applicable oh-my-claudecode skill and runs them one at a time in delivery order. Use whenever a task needs oh-my-claudecode skills and the right ones are unclear, including look-alikes: plan vs ralplan vs sdd, review vs interrogate vs verify, debug vs trace vs why, execute vs ralph vs autopilot vs launch. Also when the user asks to run everything that applies, names omc-map, or asks which skill to use. Use instead of the native map, which picks one skill per row and never chains."
 ---
 
 # omc-map
 
-Routes a task to the `oh-my-claudecode:` skills it needs and runs them in sequence. This skill decides which skills run and in what order. Each skill's own instructions decide how it runs.
+Routes a task to the `oh-my-claudecode:` skills it needs and runs them in sequence. This skill decides which run and in what order; each skill's own instructions decide how.
 
 ## Procedure
 
-1. **Match.** Scan the Routes tables. List every skill whose Use-when cue the task states. A cue the task only hints at stays on the list tagged unconfirmed. Assume the task is missing information until its goal, scope and done-check are each stated. Why: a wrong skill runs a whole workflow, while a missed one costs one question. Done when: each candidate is one row, tagged with its phase and as confirmed or unconfirmed.
-2. **Filter.** Drop rows whose job the task does not touch. In a substitute group (table below), keep one skill. Keep at most one driver (ralph, autopilot, team, launch, ultragoal) per chain. Drop every skill the kept driver already runs (Drivers table); keep verify. Skip heavy drivers (ralph, autopilot, team, ralplan, launch, self-improve) for a small task unless the user names them. Why: substitutes produce the same output, so running two repeats the job; two drivers in one chain, or a driver plus a skill it runs inside, do the same work twice. Done when: each substitute group holds one skill, each chain holds at most one driver, and no skill follows a driver that already ran it.
+1. **Match.** List every skill in the Routes tables whose Use-when cue the task states; a cue it only hints at stays, tagged unconfirmed. Treat the task as missing information until its goal, scope and done-check are each stated. Why: a wrong skill runs a whole workflow, while a missed one costs one question. Done when: each candidate is one row tagged with phase and confirmed or unconfirmed.
+2. **Filter.** Drop rows whose job the task does not touch. Keep one skill per substitute group (table below). Keep at most one driver (ralph, autopilot, team, launch, ultragoal) per chain. Drop every skill the kept driver already runs (Drivers table); keep verify. Skip heavy drivers (ralph, autopilot, team, ralplan, launch, self-improve) for a small task unless the user names them. Why: two substitutes, two drivers, or a driver plus a skill it runs inside each do the same work twice. Done when: one skill per substitute group, at most one driver per chain, and no skill follows a driver that already ran it.
 3. **Order.** Sort by phase: Intake, Plan, Build, Check, Ship, Close. Keep the row order inside a phase. Why: a later phase consumes the earlier phase's output. Done when: every skill sits after the skill it depends on.
-4. **Confirm.** Before a skill's first call, read its Use_When and Do_Not_Use_When in its own `SKILL.md`. Ask with AskUserQuestion when two skills in a Substitute group both fit, when the goal, scope or done-check is unstated, or when a candidate stays unconfirmed. Why: this file summarizes the sources and can drift from them; the source skill decides. Done when: every skill to run is confirmed by its source or by the user.
-5. **Gate.** Before each skill, check its Needs-first cell on disk or with the user. Missing or unknown: run the fix named there first, or stop. Why: launch, tdd, pr and autoresearch refuse or misfire without their input. Done when: each skill's prerequisite is present or the user has been told it is missing.
-6. **Run one at a time.** Before each step, state the skill and its reason in one line. Make one Skill call named `oh-my-claudecode:<name>`. Follow that skill to its own end state. Then re-check the rest of the list against its result: add a row it revealed, drop a row it made moot. Why: the next skill's input is the previous skill's output, so calls in one message cannot use each other's results. Done when: the skill reports its end state.
-7. **Manual skills.** A skill marked manual cannot be called through the Skill tool. Print its slash command on its own line, for example `/oh-my-claudecode:launch`. Continue only with steps that do not need its output. End the message with the remaining steps on one line, so the user can resume after running the command. Done when: the command is printed, the independent steps are finished, and the resume line is written.
-8. **Stop points.** Halt when a skill reports blocked. plan, ralplan and deep-interview end at a spec or plan marked pending approval: ask with AskUserQuestion before any Build skill runs. Ask the user with AskUserQuestion when a decision is needed. Run an explicit skill only when the user names it. Never run release. Why: those skills forbid execution before approval. Done when: the user has answered, or the blocker is reported.
+4. **Confirm.** Before a skill's first call, read its Use_When and Do_Not_Use_When in its own `SKILL.md`. Ask with AskUserQuestion when two substitutes both fit, the goal, scope or done-check is unstated, or a candidate stays unconfirmed. Why: this file summarizes the sources and can drift; the source skill decides. Done when: every skill to run is confirmed by its source or by the user.
+5. **Gate.** Before each skill, check its Needs-first cell on disk or with the user; if missing or unknown, run the fix named there first, or stop. Why: launch, tdd, pr and autoresearch refuse or misfire without their input. Done when: each prerequisite is present or the user knows it is missing.
+6. **Run one at a time.** State the skill and its reason in one line, make one Skill call named `oh-my-claudecode:<name>`, and follow it to its end state. Then re-check the list against its result: add rows it revealed, drop rows it made moot. Why: each skill's input is the previous one's output, so calls in one message cannot use each other's results. Done when: the skill reports its end state.
+7. **Manual skills.** A manual skill cannot be called through the Skill tool: print its slash command on its own line (for example `/oh-my-claudecode:launch`), continue only with steps that do not need its output, and end with the remaining steps on one line so the user can resume. Done when: the command is printed, the independent steps are finished, and the resume line is written.
+8. **Stop points.** Halt when a skill reports blocked. plan, ralplan and deep-interview end pending approval: ask with AskUserQuestion before any Build skill runs, and whenever a decision is needed. Run an explicit skill only when the user names it. Never run release. Why: those skills forbid execution before approval. Done when: the user has answered, or the blocker is reported.
 9. **No match.** If no row fits, say so in one line and stop. Why: the nearest-sounding skill runs a whole workflow on the wrong job. Done when: the user knows no skill fits.
 
 ## Rules
 
-- Name every call with the `oh-my-claudecode:` prefix. Bare names collide with skills from other families.
-- A `[MAGIC KEYWORD: <NAME>]` or `[MAGIC KEYWORDS DETECTED: <NAMES>]` block tells the model to invoke those skills. Treat them as chain members at their phase: call each one in turn, once. Why: the block asks for every detected skill at once; calling each one in phase order keeps the chain sequential.
-- Phase boundaries (continue, re-enter from disk, hand off, compact) are defined under the "Context hygiene" heading of the `launch` skill. `launch` is manual-only, so find its file with Glob `**/skills/launch/SKILL.md` under the plugin cache, then read that heading's section only.
-- The available-skills list at run time is the source of truth. A name in this file that is missing from that list gets reported and skipped.
+- Name every call with the `oh-my-claudecode:` prefix; bare names collide with other families.
+- A `[MAGIC KEYWORD: <NAME>]` or `[MAGIC KEYWORDS DETECTED: <NAMES>]` block asks for those skills at once: treat them as chain members at their phase and call each once, in phase order, to keep the chain sequential.
+- Phase boundaries (continue, re-enter from disk, hand off, compact) are defined under the "Context hygiene" heading of the `launch` skill. `launch` is manual-only: find it with Glob `**/skills/launch/SKILL.md` under the plugin cache and read only that section.
+- The run-time available-skills list is the source of truth; a name here missing from it is reported and skipped.
 
 ## Manual and never-auto skills
 
@@ -39,7 +39,7 @@ Routes a task to the `oh-my-claudecode:` skills it needs and runs them in sequen
 
 ## Routes
 
-One skill per row. Columns: **Use when** is the one cue that selects it and, after "Not:", the look-alike it is not. **Needs first** is the prerequisite to check (procedure 5). **Then** is the one skill that normally follows, with its condition; `-` means no fixed successor. Tags in parentheses: `(manual)`, `(explicit)`, `(once)`.
+One skill per row. **Use when**: the cue that selects it and, after "Not:", the look-alike it is not. **Needs first**: the prerequisite (procedure 5). **Then**: the skill that normally follows, with its condition; `-` means none fixed. Tags in parentheses: `(manual)`, `(explicit)`, `(once)`.
 
 ### Intake
 
@@ -156,8 +156,6 @@ One skill per row. Columns: **Use when** is the one cue that selects it and, aft
 
 ## Substitute groups (keep one)
 
-Substitutes produce the same output, so one run covers the job.
-
 | Group                                                                 | Pick                                                                                                                                           |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | plan / ralplan / sdd                                                  | plan for known requirements; ralplan when consensus across perspectives is wanted; sdd for spec, acceptance criteria, and test-first execution |
@@ -167,7 +165,7 @@ Substitutes produce the same output, so one run covers the job.
 
 ## Drivers
 
-A driver runs these skills inside itself. Drop them from the chain after it. Keep verify, and keep review only where the driver does not run one.
+A driver runs these inside itself; drop them after it. Keep verify, and review only where the driver runs none.
 
 | Driver    | Already runs                                                          |
 | --------- | --------------------------------------------------------------------- |

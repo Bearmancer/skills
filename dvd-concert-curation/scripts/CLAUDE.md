@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Scripts that run the DVD concert curation pipeline (merge or cut, verify, delete sources), audit the resulting library, and test those checks. Python scripts run with `uv run`; PowerShell scripts need PowerShell 7.
+Run the pipeline (merge or cut, verify, delete sources), audit the library, test the checks. Python runs with `uv run`; PowerShell needs PowerShell 7.
 
 ## Key Files
 
@@ -31,15 +31,15 @@ Scripts that run the DVD concert curation pipeline (merge or cut, verify, delete
 
 ## For AI Agents
 
-- `check.py` runs only `test_namecheck.py`, `test_vacuum.py` and `test_wholedisc.py`; `test_filings.py` is not in its list. Add a new test file to that list or the gate skips it.
+- `check.py` runs only `test_namecheck.py`, `test_vacuum.py` and `test_wholedisc.py`; `test_filings.py` is not in its list. A new test file not added there is skipped.
 - `namecheck.py`, `filings.py` and `firstcurate.py` import from `curate.py`; renaming or changing a helper there breaks them.
 - Each test file is a plain script run with `uv run scripts/<file>`, not a pytest module.
-- `Dvd-Paths.ps1` is the only place PowerShell defaults roots; `Invoke-Merge.ps1`, `Run-Batch.ps1`, `Get-MergeManifest.ps1` and `Apply-Restyle.ps1` dot-source it. Do not hard-code a root elsewhere.
-- `Invoke-Merge.ps1` writes `runlog.json` and its temp XML and lock files beside itself, and `Run-Batch.ps1` defaults `manifest.json` and `batch-console.log` to its own folder. A run leaves those artifacts in this folder.
-- `Run-Batch.ps1` hashes `Invoke-Merge.ps1` and stops the sweep if it changes mid-run; do not edit the driver while a batch runs.
+- `Dvd-Paths.ps1` is the only place PowerShell defaults roots; `Invoke-Merge.ps1`, `Run-Batch.ps1`, `Get-MergeManifest.ps1` and `Apply-Restyle.ps1` dot-source it. Hard-code no root elsewhere.
+- `Invoke-Merge.ps1` writes `runlog.json` and its temp XML and lock files beside itself, and `Run-Batch.ps1` defaults `manifest.json` and `batch-console.log` to its own folder.
+- `Run-Batch.ps1` hashes `Invoke-Merge.ps1` and stops the sweep if it changes mid-run; never edit the driver mid-batch.
 - `merge-manifest.data.psd1` records one batch's owner rulings, not general rules; generator logic belongs in `Get-MergeManifest.ps1`. `Get-MergeManifest.ps1` reads another data file from `-DataPath` or `DVD_MANIFEST_DATA`.
-- Exit codes are the completion signal: `0` clean; `1` findings or a stopped folder; `2` bad input (`namecheck.py`, `filings.py`, `preflight.py`). Keep them when editing.
-- Scripts print a result and a non-zero exit on any failure (stop, don't repair); do not add silent fallbacks.
+- Exit codes are the completion signal: `0` clean; `1` findings or a stopped folder; `2` bad input (`namecheck.py`, `filings.py`, `preflight.py`).
+- Any failure prints a result and exits non-zero (stop, don't repair); add no silent fallbacks.
 
 ## Dependencies
 

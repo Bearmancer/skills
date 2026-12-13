@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Fetches the raw material for a word study: synonym candidates, etymology entries, and attestation passages. The agent judges and orders the results.
+Fetches synonym candidates, etymology entries and attestation passages; the agent judges.
 
 ## Key Files
 
@@ -14,13 +14,11 @@ Fetches the raw material for a word study: synonym candidates, etymology entries
 
 ## For AI Agents
 
-- `SKILL.md` quotes the script's output markers verbatim. Renaming one breaks the skill's failure handling, so change both together.
-- Read failures exit 1 and print a `READ FAILED` line. Report what was not read, never "no entry".
-- Failed reads are left out of the cache, so the next run retries them. The cache path in `SKILL.md` must match the `CACHE` constant.
+- Output-marker, exit-code and cache rules: `../CLAUDE.md`.
 
 ## Dependencies
 
-- `httpx`, the Datamuse word API, the Wiktionary API, and Open Library. Exa is optional and enabled by the `EXA_API_KEY` environment variable.
+- See `../CLAUDE.md`.
 
 ## Manual Notes
 

@@ -3,15 +3,15 @@ name: shell-gotchas
 description: "Fix failing, hanging or misquoting shell commands on Windows (PowerShell, pwsh, git-bash, Bun.$)."
 ---
 
-Known shell foot-guns, verified in this environment. Check this list before debugging a shell error from scratch.
+Shell foot-guns verified in this environment. Check here before debugging a shell error from scratch.
 
 ## Shell working patterns
 
-- **A gotcha is not permission.** These entries record failure modes, not authorisation. Before a command that stops another process, deletes or reconfigures a service, uninstalls a global package, or writes machine or User environment state, name the exact target and effect and get the owner's yes in that turn; probe read-only first.
-- **Measure the input before diagnosing the command.** When a command fails or produces near-nothing on a file, measure the file first with shell tools (byte size, record/packet/frame counts, one full read) before theorizing about flags, codecs, or permissions. A hollow input fails every correct command the same way.
-- **Stop your own background job by PID file.** A launcher started from the shell writes its PID plus its start time to a file; the stop path reads only that file, refuses the current shell's own `$PID`, and re-checks PID + start time + full command line immediately before `Stop-Process` (a stale PID may have been reused). Fallback only when no PID file exists: PID + start time + full command line, all three rechecked immediately before signalling. Name or command-line pattern matching is never the stop method — it matches the shell running the kill, and unrelated processes that share the substring.
+- **A gotcha is not permission.** Entries record failure modes, not authorisation. Before a command that stops another process, deletes or reconfigures a service, uninstalls a global package, or writes machine or User environment state, name the exact target and effect and get the owner's yes in that turn; probe read-only first.
+- **Measure the input before diagnosing the command.** When a command fails or produces near-nothing on a file, measure the file (byte size, record/packet/frame counts, one full read) before theorizing about flags, codecs, or permissions: a hollow input fails every correct command the same way.
+- **Stop your own background job by PID file.** A launcher started from the shell writes its PID plus its start time to a file; the stop path reads only that file, refuses the current shell's own `$PID`, and re-checks PID + start time + full command line immediately before `Stop-Process` (a stale PID may have been reused). Fallback only when no PID file exists: PID + start time + full command line, all three rechecked immediately before signalling. Never stop by name or command-line pattern: it matches the shell running the kill and unrelated processes sharing the substring.
 - **Judge a finished command by its artifact.** When a tool's exit code and its output disagree (a screenshot written with a non-zero exit, a file produced with an error line), check the artifact's presence, size, and timestamp before rerunning; rerunning a succeeded step is how duplicates happen.
-- **Long commands: run in the background.** The shell tool captures output and reports the exit, so no foreground polling. Only need it not to hang: explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`), never an un-timed foreground wait. Process listing is for proving a stop, not for status.
+- **Long commands: run in the background.** The shell tool captures output and reports the exit, so never poll in the foreground (no `sleep N && cat <output>`). Anything long or of unknown duration gets an explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`): an un-timed hang blocks everything queued behind it. Process listing is for proving a stop, not for status.
 - **Find the hardlink owners before deleting a uv venv.** Admin-owned files refuse deletion; never force through a denial — elevation is a human step.
 - **After an interrupted shell, stop the parent, then its children.** An interrupted run left a Python script and its `ffmpeg` child running. Stop the parent first, then the children, and read the process list before relaunching.
 - **Check `git status` in every worktree before a bulk revert.** `git checkout -- .` run across five worktrees without a per-worktree dirty check destroyed uncommitted work. List edit targets with `git ls-files` and never recurse into `.slim\worktrees`.
@@ -23,7 +23,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 
 ## PowerShell
 
-- Parse-check before re-running a failed multi-line probe: parse the file first with `[System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)` (or the repo's own parse script when one exists) and fix every parse error before execution. A probe that failed on quoting (`"$label:"`, here-string mangling, stripped inner quotes) goes red at parse time, not after another live run. Scope: parse-check catches syntax errors only; runtime argument stripping and interpolation failures (several entries below) need the probe run itself, in a file, with `$LASTEXITCODE` read.
+- Parse-check before re-running a failed multi-line probe: `[System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)` (or the repo's own parse script) and fix every parse error first. A quoting failure (`"$label:"`, here-string mangling, stripped inner quotes) then goes red at parse time, not after another live run. Parse-check catches syntax only; runtime argument stripping and interpolation failures (below) need the probe run itself, in a file, with `$LASTEXITCODE` read.
 
 - A native exe needing a literal empty-string argument: pass `''` explicitly and verify with a probe that echoes argv; an omitted empty argument is silently dropped by several native parsers.
 - `$Host` is a read-only auto var (`Cannot overwrite variable Host`). Name the param or var `$ApiHost`.
@@ -35,7 +35,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
   Rename-Item -Path $path -NewName "$leaf.__tmp__"
   Rename-Item -Path "$path.__tmp__" -NewName $newCasedName
   ```
-- Mutating fields piped through `Where-Object` doesn't persist — pipeline output is a copy. `($items | Where-Object {...}).value = "x"` hits the copy, fails silent. Use `foreach ($i in $items) { if (<cond>) { $i.value = "x" } }`.
+- Mutating fields piped through `Where-Object` doesn't persist: `($items | Where-Object {...}).value = "x"` hits a copy, silently. Use `foreach ($i in $items) { if (<cond>) { $i.value = "x" } }`.
 - Building a string with literal double quotes (e.g. `-File "path with spaces"` as one flag value): double-quoted PS strings need escapes (`` `" `` or `""`). Wrap the outer string single-quoted instead — literal, no escaping needed: `'--params=-NoProfile -File "C:\path with spaces\script.ps1"'`. Use double-quote+escape only when the value needs interpolation.
 - Give `-replace` a string pattern: a bool (`$T.Contains(x)`) coerces to `"True"` and deletes every `true` in memory.
 - Native command output assigned to a variable is an ARRAY of lines, not a string: `$b = gh pr view --json body --jq .body` then `$b.Substring(0,300)` throws `Index and length must refer to a location within the string` because `$b` is `Object[]` and `.Length` is the line count. Join first (``$b = ($b -join "`n")``) or write to a file and process that.
@@ -50,7 +50,7 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - Exit code 1 can be an answer (`git merge-base --is-ancestor` on a squash-merged branch). With `$PSNativeCommandUseErrorActionPreference` true under `Stop`, it throws `NativeCommandExitException` even with `2>$null`: set it `$false` around the probe, restore after, branch on `$LASTEXITCODE`.
 - Parenthesize `-f` arguments that are expressions (`'{0}/{1}' -f ($a.Count + 1), ($b -join ',')`), and the whole `-f` expression when it is a parameter value. `-Filter` takes one string; use `fd` or one call per pattern.
 - Don't `2>&1` into `ConvertFrom-Json`: gh's `hint:` text breaks the JSON (`Unexpected character 'h'`). Use `--jq`, or `2>$null`.
-- `try { ... } catch { ... }` catches nothing unless the cmdlet throws a _terminating_ error — most cmdlet failures (missing path, etc.) are non-terminating: the error prints, the catch block never runs, execution continues. Fix: `-ErrorAction Stop` on the guarded call (`try { Get-Item $p -ErrorAction Stop } catch { ... }`).
+- `try { ... } catch { ... }` catches only _terminating_ errors; most cmdlet failures (missing path, etc.) are non-terminating, so the error prints, the catch never runs and execution continues. Fix: `-ErrorAction Stop` on the guarded call (`try { Get-Item $p -ErrorAction Stop } catch { ... }`).
 - The reverse: under `$ErrorActionPreference = 'Stop'`, `Write-Error` is terminating. Inside a `catch` it ends the block on that line, so the cleanup, log line and `throw` after it never run (a wizard's fatal handler logged nothing and uninstalled nothing). Report with `Write-Warning` or a log function, then `throw`.
 - `-ErrorAction SilentlyContinue` on a query (`Get-AppxPackage`, `Get-WindowsOptionalFeature`) returns nothing when the query itself fails, which reads as "not installed". Use `-ErrorAction Stop` in `try`/`catch` and treat the catch as unknown, never as absent.
 - `Select-Object -Unique` does not compare `[pscustomobject]` properties: three distinct objects (`A=1`, `A=2`, `A=3`) came back as one, so a cleanup removed one dead PATH entry of many. Deduplicate by key: `Sort-Object Scope, Entry -Unique` kept all three. Plain strings are fine.
@@ -71,13 +71,13 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 
 - A bare `---` between commands is parsed as the unary `-` operator (`The '--' operator works only on variables or on properties`). A separator between statements must be quoted: `Write-Output '---'`.
 - A path bare in an expression after a variable expansion — `$env:LOCALAPPDATA\npm\pnpm.cmd` — is a ParserError (`Unexpected token '\npm\pnpm.cmd'`). Quote it or build it with `Join-Path $env:LOCALAPPDATA 'npm\pnpm.cmd'`.
-- [This shell tool only] Native stderr arrives wrapped: the shell tool's PowerShell layer turns any bytes a native command writes to stderr into a `NativeCommandError` block that re-echoes the full command line — progress bars (gh clone), rg flag errors, gh usage text all produce a wall that looks like a crash. Harmless: the command still ran; read stdout and `$LASTEXITCODE`.
+- [This shell tool only] The shell tool's PowerShell layer wraps any native stderr bytes in a `NativeCommandError` block re-echoing the command line, so progress bars (gh clone), rg flag errors and gh usage text look like a crash. Harmless: the command ran; read stdout and `$LASTEXITCODE`.
 - [This shell tool only] Any inline interpreter program handed to PowerShell gets parsed by PowerShell itself and dies before the interpreter starts. `python -c "..."` containing `??`, parentheses or f-strings → `Unexpected token '??' in expression or statement` / `An expression was expected after '('`, with the error pointing at `line:1 char:N` of the shell command, not at Python. Same trap for `node -e "..."` and for `gh --jq '{a: .x, b: .y}'` expressions containing spaces: gh then reports `accepts at most 1 arg(s), received 2`. Fix: write the program to a `.py`/`.mjs` file with the file tools and run the file; or pipe raw `--json` output to `ConvertFrom-Json` and handle it in PowerShell.
 - [This shell tool only] A PowerShell here-string (`Add-Content -Value @" ... "@`) passed through the shell tool is rejected before execution: `Portable shell scanner cannot analyze command: invalid-structure`. Fix: append or write file content with the file tools (edit/Write), never a here-string.
 
 ## Bash tool (git-bash on Windows)
 
-- Bash tool cwd doesn't persist a `cd` across calls — each call may reset to the tool's default dir. Use `git -C <dir> <cmd>` or an absolute path per-command, not `cd dir && cmd`.
+- Bash tool cwd may reset between calls: use `git -C <dir> <cmd>` or an absolute path per command, not `cd dir && cmd`.
 - Bash `>` redirect of a command's stdout (git-bash) can add line-ending artifacts: `Invoke-Formatter` threw `Cannot determine line endings as the text probably contain mixed line endings` only on bash-redirected round-trips, never chained inside one `pwsh` session (`$text | Invoke-Formatter`). Reproduce in-process before blaming the tool.
 - Shell `rg` (and `grep`) is denied by the Bash/PowerShell command guard: search with the Grep tool. Where shell `rg` still runs (Code Mode `Bun.spawn`, OpenCode), `rg -c` on zero matches prints nothing and exits 1: that means no match, not a crash.
 - Literal strings and paths are regexes to the Grep tool and `rg`: escape metacharacters, or use `rg -F` where shell `rg` runs. Unescaped path metacharacters cause regex parse errors.
@@ -92,20 +92,18 @@ Known shell foot-guns, verified in this environment. Check this list before debu
 - A `.bat` that counts lines with `for /f %%n in ('find /c /v ""') do ...` hangs when started from git-bash: GNU `find` comes before `find.exe` on the inherited PATH and walks `/c` instead of counting. Count with a `usebackq` loop over the file: `for /f "usebackq delims=" %%l in ("%~1") do set /a c+=1`.
 - Slash-prefixed flags of Windows-native CLIs get path-mangled by MSYS: `schtasks /query /tn X` becomes `Invalid argument/option - 'C:/Program Files/Git/query'`. Double the slashes (`schtasks //query //tn X //fo CSV`) or export `MSYS2_ARG_CONV_EXCL='*'` for the call.
 - `schtasks /query /tn X /xml` prints UTF-16 whose captured stdout is byte-misaligned (`decode("utf-16")` in python dies mid-stream). Export and transform with `Export-ScheduledTask` inside a `.ps1` run via `pwsh -File` (script files allowed, inline pwsh not), saving with `[System.Text.Encoding]::Unicode` for `schtasks /create /xml`.
-- No foreground `sleep N && cat <output>` polling: run the command in the background and use its exit notification.
-- Long or unknown-duration shell work carries an explicit timeout or runs in the background; an un-timed hang blocks everything queued behind it.
 - Repeated state checks (PR/issue checks, file watches) are one background watcher that prints only on change, never per-turn re-polls.
-- One guard-blocked word kills the whole pipeline before it starts, so `git rm ... ; uv run tests | grep FAIL` ran nothing, not just the `grep`: "grep is blocked." Check the rejected word in the error, then re-run the earlier stages in their own call.
+- One guard-blocked word kills the whole pipeline before it starts: `git rm ... ; uv run tests | grep FAIL` ran nothing, not just the `grep` ("grep is blocked."). Read the rejected word in the error, then re-run the earlier stages in their own call.
 
 ## Process and shell blocks
 
 - git-bash has no `pgrep`/`pkill`: list with `tasklist //FI "IMAGENAME eq <exe>.exe"`.
-- Inline `powershell`/`pwsh -c` is guard-blocked: write a `.ps1` file and run `pwsh -File`.
-- `cmd //c` (any `cmd`) is guard-blocked: run the command directly, or as a `.bat` file.
-- Guard-blocked, so never recommend `grep` (including `grep -v`). Use `rg` or the Grep tool.
-- Guard-safe forms: `curl -d @file`, `uv run file.py`, `tasklist //FI`; no inline powershell or cmd //c.
-- Guard-compatible cheat-sheet (use these first): search `rg` not `grep`/`egrep`; list `fd -u <pattern> <path>` not `Get-ChildItem`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
-- Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics; `Get-ChildItem` is guard-blocked, so enumerate with `fd -u` and quote the literal path.
+- Guard-blocked, with the form to use instead:
+  - inline `powershell`/`pwsh -c`: write a `.ps1` file and run `pwsh -File`;
+  - `cmd //c` (any `cmd`): run the command directly, or as a `.bat` file;
+  - `grep`/`egrep` (including `grep -v`), never recommended: `rg` where shell `rg` runs, else the Grep tool;
+  - `Get-ChildItem`: `fd -u <pattern> <path>`. Paths from media or user data can contain brackets or `!` and need `-LiteralPath` semantics: quote the literal path.
+- Guard-safe forms (use these first): `tasklist //FI`; Python: write a `.py` file then `uv run <file.py>` (no `uv run --quiet`, no `uv run python <file>`, no `-c`, no PEP 723); JSON body: write it to a file then `curl -d @file` (inline `-d` JSON gets mangled); FlareSolverr only with `LOG_LEVEL=warn` or `error`. One blocked word kills the whole pipeline before it starts, so split stages into separate calls.
 - `read` refuses binary/NUL files: fall back to a bounded PowerShell line-range dump; verify the end line.
 - Python printing a non-ASCII character (an arrow, a dash) to a piped stdout fails with `UnicodeEncodeError: 'charmap' codec can't encode character`, because a pipe on Windows uses cp1252. Set `PYTHONUTF8=1` for the run, or pass `-X utf8` to the interpreter.
 

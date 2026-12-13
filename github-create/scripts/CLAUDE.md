@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Python helpers for the github-create skill: pre-post checks and repo docs for create mode, and census, rebase, purge and CI inspection for housekeeping mode.
+Pre-post checks and repo docs (create mode); census, rebase, purge and CI inspection (housekeeping).
 
 ## Key Files
 
@@ -20,17 +20,15 @@ Python helpers for the github-create skill: pre-post checks and repo docs for cr
 
 ## For AI Agents
 
-- `preflight.py` writes repo docs under `GITHUB_CREATE_STATE_DIR` when set, else the skill's `repos/` folder. Set the variable for tests or dry runs so nothing lands in the skill.
-- Repo-doc writes are guarded by a `<doc>.lock` file; keep every write inside `locked(...)`, because parallel runs share the folder.
-- A check counts as failed only when its `bucket` is `fail` or `cancel` (`ci_checks.py`); pending is not failure. Do not switch to raw `state`.
-- `rebase.py --push` is only allowed inside a push that lands an executed fix; do not add a standalone freshness-rebase path.
+- `preflight.py` writes repo docs under `GITHUB_CREATE_STATE_DIR` when set, else the skill's `repos/` folder. Set it for tests or dry runs so nothing lands in the skill.
+- Repo-doc writes are guarded by a `<doc>.lock` file; keep every write inside `locked(...)`: parallel runs share the folder.
+- A check counts as failed only when its `bucket` is `fail` or `cancel` (`ci_checks.py`); pending is not failure. Never switch to raw `state`.
+- `rebase.py --push` is only allowed inside a push that lands an executed fix; add no standalone freshness-rebase path.
 - `rebase-gate.py` is a hyphenated name, so it is run as a script, not imported.
 
 ## Dependencies
 
-- `gh` CLI, `git` and `codegraph` called through subprocess
-- `ruamel.yaml` (in `preflight.py`)
-- Standard library only elsewhere
+- See `../CLAUDE.md`; standard library only outside `preflight.py`.
 
 ## Manual Notes
 

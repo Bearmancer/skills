@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Markdown references for the Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr stack: the device-agnostic API reference, credential file names, the procedure to read one machine's live values, and runbooks for a broken stack.
+Markdown references for the arr stack.
 
 ## Key Files
 
@@ -23,8 +23,8 @@ Markdown references for the Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby
 
 ## For AI Agents
 
-- Read `triage.md` only when an app is broken. Confirm the app is serving before you call its API, as its opening section says.
-- Keep device values out of these files. The device documents hold them.
+- Read `triage.md` only when an app is broken; confirm the app is serving before calling its API, as its opening says.
+- Device values stay in `devices/` (`../CLAUDE.md`).
 
 ## Manual Notes
 

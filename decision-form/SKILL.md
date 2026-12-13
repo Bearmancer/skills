@@ -25,7 +25,7 @@ Load `ultracave` skill first. Form text and chat: ultracave only.
 
 Page always draws Fibery taxonomy as tabs: Overview, one tab per project, Labels, Documents. Project tab: tree of initiative, issue, sub-issue, then that project's questions.
 
-Every new round: agent reads live Fibery with the Fibery MCP (query `Dev/Project`, `Dev/Issue`, `Dev/Labels`, `Dev/Document`; page with `q/limit`/`q/offset`), writes `fibery.json` into form folder. Never reuse old file. Never type rows from memory.
+Every round: agent reads live Fibery with the Fibery MCP (query `Dev/Project`, `Dev/Issue`, `Dev/Labels`, `Dev/Document`; page with `q/limit`/`q/offset`), writes `fibery.json` into form folder. Never reuse old file. Never type rows from memory.
 
 ```json
 {

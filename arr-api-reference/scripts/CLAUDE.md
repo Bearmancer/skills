@@ -20,13 +20,18 @@ Python helpers that wrap the arr-stack and Emby HTTP calls, check service and ca
 
 ## For AI Agents
 
-- The rules for these scripts (no device value in code, paramiko instead of the ssh binaries, and the exit-code contract) are in the `For AI Agents` section of `../CLAUDE.md`. Follow them.
-- `backup_arr_stack.py`, `verify_category_wiring.py` and `_list_helpers.py` import `arr_scripts`, so keep them in this folder.
+- `arr_scripts.py` reads ports, binds and paths from the running machine's own config files and hardcodes no device value. Keep it that way (device-value rule: `../CLAUDE.md`).
+- `backup_arr_stack.py`, `verify_category_wiring.py` and `_list_helpers.py` import `arr_scripts`: keep them in this folder.
+- `emby_log.py` exits 1 when a timestamped line fails its header parse. Why: a log-format change must not silently drop lines.
+- `qbt_remote_add.py` uses `paramiko`, not the `ssh`, `scp` or `sftp` CLIs. Why: a host-wide `python-rules` guard blocks those binaries (`../references/api-reference.md`).
+- `verify_service.py` is the Servy service check named in `../references/api-reference.md` and `../references/devices/laptop.md`; it exits 1 on failure.
 
 ## Dependencies
 
-- Python packages `requests` and `paramiko`.
-- Windows tools the scripts call, and the Windows environment variables they read, as listed in `../CLAUDE.md`.
+- Python packages: `requests` (`arr_scripts.py`, `backup_arr_stack.py`, `verify_category_wiring.py`), `paramiko` (`qbt_remote_add.py`).
+- Windows tools: `tasklist` and `GoogleDriveFS.exe` (`backup_arr_stack.py`), `servy-cli` and `netsh` (`verify_service.py`).
+- Windows environment variables `ProgramData`, `APPDATA`, `LOCALAPPDATA` (`arr_scripts.py`) and `ProgramFiles` (`backup_arr_stack.py`).
+- `~/.secrets/*.env` credential files, read by `secrets_env()` in `arr_scripts.py`.
 
 ## Manual Notes
 

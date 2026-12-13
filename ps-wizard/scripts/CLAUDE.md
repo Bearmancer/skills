@@ -15,8 +15,7 @@ Checks a generated wizard against the skill's bar, and smoke-tests the module by
 
 ## For AI Agents
 
-- Add a regex check to `verify-wizard.ps1` whenever `SKILL.md` adds a rule that a regex can catch.
-- `test-launch.ps1` imports the module from the installed skill path, not from this folder. Refresh the installed copy before the smoke test.
+- Regex-check and installed-copy rules: `../CLAUDE.md`.
 
 ## Dependencies
 

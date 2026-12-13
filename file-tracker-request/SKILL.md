@@ -10,8 +10,8 @@ Two Gazelle trackers, one form skeleton, different details:
 - **RED** = `redacted.sh` → `references/redacted.md`
 - **OPS** = `orpheus.network` → `references/orpheus.md`
 
-Read the matching reference before touching the page; trust it over memory for value
-maps and JS quirks. Browser fill mechanics (both sites): `references/browser-fill.md`.
+Read the matching reference before touching the page; it beats memory for value maps
+and JS quirks. Browser fill mechanics (both sites): `references/browser-fill.md`.
 Any other tracker: say these notes do not cover it.
 
 ## Ground rules (rules.php?p=requests)
@@ -21,8 +21,8 @@ Any other tracker: say these notes do not cover it.
 - A request cannot be more specific than the upload rules.
 - Bounty is a reward, not a ransom; no steering to a named filler.
 - Submitting spends upload credit and cannot be undone by editing. Confirm exactly
-  once: read the finished payload back, get a yes, click Create. Defaults below are
-  settled — do not ask about them beforehand.
+  once: read the finished payload back, get a yes, click Create. Never ask about the
+  settled defaults below.
 
 ## Defaults (automatic)
 
@@ -38,13 +38,12 @@ Any other tracker: say these notes do not cover it.
   stay unticked** on both sites — demanding them is more specific than the upload
   rules; tick only on explicit user request.
 - **Year** = edition release year, not recording dates.
-- **Catalogue number is mandatory** (owner ruling 2026-11-18). Every request carries the
-  label's catalogue number — it is what identifies the exact edition, and without it a
-  filler cannot tell which pressing to rip. Do not post with it blank. When the ranked
-  sources have no row, keep going: an allowed label catalogue (`music-lookup-artists/references/exclusions.md`), the retailer listings, the Discogs label page, and the other MCPs (`exa`, `tavily`, `browse`) are all
-  legitimate next steps. A JS-rendered label page that returns an empty shell is not
-  "no catalogue" — render it through the browser or a scraping MCP and read it again.
-  Only stop and ask the owner when every route is exhausted, and say which ones failed.
+- **Catalogue number is mandatory** (owner ruling 2026-11-18): it identifies the exact
+  edition; without it a filler cannot tell which pressing to rip. Never post it blank.
+  When the ranked sources have no row, keep going: an allowed label catalogue (`music-lookup-artists/references/exclusions.md`), the retailer listings, the Discogs label page, and the other MCPs (`exa`, `tavily`, `browse`) are all
+  legitimate. A JS-rendered label page returning an empty shell is not "no catalogue":
+  render it through the browser or a scraping MCP. Ask the owner only when every route
+  is exhausted, naming the ones that failed.
 - **Tags:** `classical` alone (owner ruling 2026-12-05). Never artist or composer
   names as tags — people belong in the artist rows. Never `live` as a tag: RED
   rewrites it to `delete.this.tag` and OPS silently drops it. ≤ 200 chars, dots
@@ -81,9 +80,9 @@ Excellence**, "ME 1031" really **ME1031-36**.
 request still asks for FLAC / Lossless / CD and the body says to split/convert to
 per-track FLAC (owner ruling 2026-11-19). Log, cue and checksum boxes stay unticked.
 
-Skim the Main list for variant spellings of one ensemble (Maazel box: "New
-Philharmonia" vs "New Philharmonic Orchestra") and keep one. MB fetches can die mid-read or return 503 —
-retry with growing delay, and never read a busy reply as a result.
+Keep one spelling per ensemble in the Main list (Maazel box: "New Philharmonia" vs
+"New Philharmonic Orchestra"). MB fetches can die mid-read or return 503: retry with
+growing delay, never read a busy reply as a result.
 
 Work list → description body: `scripts/format_contents.py --extract extract.json
 [--performers performers.json] [--out contents.txt]`. Block shape, the mandatory closing
@@ -108,10 +107,9 @@ opus typos and add any composer the correction introduces to the artist rows.
    covers 1/3/4/6 because OPS holds 2/5/7/9/10. A parent box also covers its subsets:
    RED's Frankfurt complete-symphonies box (1624654) holds Bruckner 1 and 3, so neither
    was requested.
-   `torrents.php?search=` is **silently ignored** on both sites and returns the
-   unfiltered newest-torrents list — it reads like hundreds of hits for any query.
-   Only `searchstr` (and the field filters) actually filter; `requests.php` is the
-   one that takes `search`.
+   `torrents.php?search=` is **silently ignored** on both sites: it returns the
+   unfiltered newest-torrents list, which reads like hundreds of hits. Only `searchstr`
+   (and the field filters) filter; `requests.php` is the one that takes `search`.
    A 16-bit FLAC rip ends the job. If the release exists **only as 24-bit FLAC**, the
    request still goes up — the ask is for the 16-bit CD layer — and the release is
    logged in a standing `24bit-only.md` inventory (tracker, torrent id, title, label,
@@ -152,12 +150,12 @@ comment (`references/description.md`, retrofitting).
 ### Search mechanics — "not found" must be earned
 
 A conductor's surname is a starting point, never proof of absence (owner ruling
-2026-11-18). Record the terms, the pages walked and the distinct-group count per site.
+2026-11-18). Record terms, pages walked and distinct-group count per site.
 
 - **Walk every page.** Results paginate at 50 groups. Follow `&page=N` until a page
   adds no new group ids; a page-1 miss means nothing. Measured: `searchstr=Beethoven`
   on RED fills page 1 and links to page 20+, while `searchstr=Vegh` is 38 groups on one
-  page. If pagination links exist and you did not follow them, you have not searched.
+  page. Unfollowed pagination links mean you have not searched.
 - **Count group links only**: `torrents.php?id=<n>` and
   `requests.php?action=view&id=<n>`. Download, `userid` and `torrentid` links inflate
   the count — OPS `searchstr=Vegh` looks like 134 hits but is 32 groups.
@@ -166,8 +164,8 @@ A conductor's surname is a starting point, never proof of absence (owner ruling
   the pattern against a query you know has a hit (e.g. `search=Maazel` → OPS 83111)
   before trusting any zero.
 - **Surnames collide.** RED `search=Vegh` returns request 204889 "Imrich Végh – Wave
-  Earplug No.4", an electronic artist, not Sándor Végh. Read the titles; a namesake is
-  not your release. Try the accented and ASCII spellings both ways.
+  Earplug No.4", an electronic artist, not Sándor Végh. Read the titles: a namesake is
+  not your release. Try accented and ASCII spellings both ways.
 
 ## Artist credit rules (owner ruling 2026-11-19)
 
@@ -177,15 +175,14 @@ Maazel is the one permitted exception because he genuinely co-composed the twelv
 Lama chansons on the Cleveland CBS box; even there he is filed as Conductor for the set
 and Serge Lama holds the composer credit.
 
-MusicBrainz's dual-credit rule misfiles performers as composers often enough to check
-every time. On the Haitink LPO extract it put **Haitink himself**, the London Philharmonic,
+MusicBrainz's dual-credit rule misfiles performers as composers often: check every time. On the Haitink LPO extract it put **Haitink himself**, the London Philharmonic,
 the Philharmonia, Rodney Friend and Ashkenazy into Composer; all five had to be moved
 (Haitink to Conductor, the rest to Main). On the Bernstein Harvard Lectures it put
 Bernstein in Composer; he is the lecturer/conductor and belongs in Conductor.
 
 Latinize native-script names before filling (Елена Образцова → Elena Obraztsova). RED may
 restore a canonical alias on save — "Seiji Ozawa (小澤征爾)" came back after editing — so
-verify the readback rather than assuming the edit stuck.
+verify the readback.
 
 ## Raising a bounty after posting
 
@@ -197,12 +194,12 @@ it is the form whose hidden `action` is `vote`, with `#amount_box`, `#unit` and 
   page's Calculate does not always re-run on synthetic change events (OPS computed 5 MB
   for a "5 gb" entry until `#amount` was set explicitly).
 - Click `#button` ("Vote!"). **RED fires a confirm dialog** ("Vote on this request for
-  5 GB? Your new stats will be…"); answer it with `dialog action:accept`. OPS may fire
-  none. A blocked dialog pauses the whole tab, so handle it before the next call.
+  5 GB? Your new stats will be…"): answer it with `dialog action:accept`; OPS may fire
+  none. A blocked dialog pauses the whole tab: handle it before the next call.
 - OPS enforces a **minimum vote of 100 MiB**.
 - Verify by reloading: `#total_bounty` and the "Top Contributors" line must show the new
-  total. The "Bounty" label near the vote box is the _entered_ amount, not the total —
-  reading it as the total gives a false "nothing changed".
+  total. The "Bounty" label near the vote box is the _entered_ amount, not the total
+  (reading it as the total gives a false "nothing changed").
 
 ## Failure modes
 

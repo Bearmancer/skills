@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Holds the skill that lists verified shell failure modes on this Windows host (PowerShell, git-bash, Bun, gh, .NET CLI, JSON tools). Agents check it before debugging a shell error from scratch.
+Verified shell failure modes on this Windows host (PowerShell, git-bash, Bun, gh, .NET CLI, JSON tools), checked before debugging a shell error from scratch.
 
 ## Key Files
 
@@ -14,18 +14,17 @@ Holds the skill that lists verified shell failure modes on this Windows host (Po
 
 ## Subdirectories
 
-| Directory | Purpose                                                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ref/`    | `quoting-matrix.md`: measured table of how payloads survive a pass from PowerShell 7 to other runtimes as an argument (see `ref/CLAUDE.md`) |
+| Directory | Purpose                                   |
+| --------- | ----------------------------------------- |
+| `ref/`    | `quoting-matrix.md` (see `ref/CLAUDE.md`) |
 
 ## For AI Agents
 
 - The folder is `ref/`, not `references/`. `SKILL.md` links `ref/quoting-matrix.md` by that name.
-- Each entry records a failure that was observed here, with the error text or result. Add an entry only with the observed evidence, and put the fix beside it.
-- Entries marked `[This shell tool only]` describe the agent shell tool's own parsing layer, not the shells themselves. Keep the marker so they are not read as general PowerShell or bash behavior.
-- The matrix covers only a payload held in a variable and passed as one argument. Inline command-line parsing failures go in the `SKILL.md` sections, not in the matrix.
-- New payload and runtime pairs get new matrix rows. Each row's helper sources are listed at the top of the matrix; keep them exact.
-- The first working-patterns entry says a gotcha is not permission to stop processes or change machine state. Do not weaken it.
+- Add an entry only with observed evidence (error text or result) and its fix beside it.
+- `[This shell tool only]` marks the agent shell tool's own parsing layer; keep it so the entry is not read as general PowerShell or bash behavior.
+- Matrix scope and row rules: `ref/CLAUDE.md`.
+- Never weaken the first working-patterns entry (a gotcha is not permission to stop processes or change machine state).
 
 ## Manual Notes
 
