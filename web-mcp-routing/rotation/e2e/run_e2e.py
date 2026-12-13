@@ -276,7 +276,7 @@ def claude_scenario(root):
         check("claude run1: generation is exactly start+1, active moved A to B, A marked, rotated_at_ms set", state["generation"] == 1 and state["active"] == fx.fps["B"] and state["rotated_at_ms"] > 0 and not [f for f in state["fingerprints"] if f["account"] == "A"][0]["available"])
         check("claude run1: --fingerprints shows B active", [r for r in fx.fingerprints() if r[3] == "active"][0][1] == fx.fps["B"])
         before = {c[1] for c in calls}
-        second = claude_run(fx, "run2", RUN_ONE)
+        claude_run(fx, "run2", RUN_ONE)
         state2 = evidence(fx, "claude run2")
         calls2 = fx.calls()[2:]
         check("claude run2: a fresh child on key B answers ok", len(calls2) == 1 and calls2[0][2] == fx.fps["B"] and calls2[0][3] == "ok" and calls2[0][1] not in before and state2["generation"] == 1, str(calls2))
