@@ -14,12 +14,11 @@ Line-level dedupe for pasted lyrics.
 
 ## For AI Agents
 
-- The `key()` function defines what counts as a repeat: punctuation, case, Arabic marks, Devanagari nukta, and Latin accents. Change `SKILL.md` step 1 when `key()`, `_HEADER` or `_REPEAT_MARK` changes.
-- The script reads a file path argument or stdin. Pass an absolute path when you run it from the skill folder.
+- `key()`, `_HEADER`, `_REPEAT_MARK` and absolute-path rules: `../CLAUDE.md`.
 
 ## Dependencies
 
-- Python standard library only, run with `uv run`.
+- See `../CLAUDE.md`.
 
 ## Manual Notes
 

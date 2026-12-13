@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Romanization schemes and dictionary choices for the lyric-romanizer skill.
+Romanization schemes and dictionary choices.
 
 ## Key Files
 
@@ -15,9 +15,7 @@ Romanization schemes and dictionary choices for the lyric-romanizer skill.
 
 ## For AI Agents
 
-- Keep one top-level section per language, and keep the contents line at the top in step with the sections.
-- The Hindustani scheme uses capital letters only for retroflex sounds. A new rule must not reuse capitals for another meaning.
-- The DSAL lookup URLs also appear in `SKILL.md`. Edit both when a host or URL shape changes.
+- Section, capital-letter and shared-URL rules: `../CLAUDE.md`.
 
 ## Manual Notes
 
