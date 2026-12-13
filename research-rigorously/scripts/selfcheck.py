@@ -4048,6 +4048,69 @@ def _():
         assert "gate_audit" not in d.state.context, "the audit record outlived the gates"
 
 
+def _writing_ctx(tmp, chapters=3):
+    """A context with `chapters` one-claim chapters; claim c<n> is cluster <n>."""
+    ctx = _wave_ctx(tmp)
+    for n in range(1, chapters + 1):
+        claim = add_claim_with(ctx, f"Claim number {n}", [("T1", f"Pub{n}", "supports")], rounds=2)
+        claim["status"], claim["cluster"] = "true", f"K{n}"
+    d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={"chapters": [{"n": n, "title": f"Chapter {n}", "clusters": [f"K{n}"]} for n in range(1, chapters + 1)], "drafts_done": []}), save=lambda: None)
+    return ctx, d
+
+
+def _draft_text(n):
+    return f"```yaml\ntitle: Chapter {n}\nanswer: {{text: Answer {n}., claims: [c{n}]}}\nsentences:\n  - {{text: Sentence {n}., claims: [c{n}], block: plain}}\nerrata: []\n```\n"
+
+
+def _save_drafts(ctx, d):
+    write.drafts_dir(ctx).mkdir(parents=True, exist_ok=True)
+    for ch in d.state.context["chapters"]:
+        draft = write.normalize_draft(agents.parse_reply(_draft_text(ch["n"])))
+        (write.drafts_dir(ctx) / f"ch{ch['n']}.yaml").write_text(yaml.safe_dump({"chapter": ch["n"], **draft}), encoding="utf-8")
+
+
+@check("waves.write-asks-every-chapter-draft-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d = _writing_ctx(Path(tmp))
+        got = _wave_asked(lambda: write.write(ctx, d))
+        assert _wave_steps(got) == ["draft.ch1", "draft.ch2", "draft.ch3"], _wave_steps(got or [])
+        _wave_answer(got[1], _draft_text(2))
+        again = _wave_asked(lambda: write.write(ctx, d))
+        assert _wave_steps(again) == ["draft.ch1", "draft.ch3"] and d.state.context["drafts_done"] == [2], (_wave_steps(again or []), d.state.context)
+        for a, n in zip(again, (1, 3)):
+            _wave_answer(a, _draft_text(n))
+        assert write.write(ctx, d).data == {"chapters": 3} and d.state.context["drafts_done"] == [2, 1, 3]
+
+
+@check("waves.conformance-and-layout-asked-in-one-wave", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d = _writing_ctx(Path(tmp), chapters=2)
+        _save_drafts(ctx, d)
+        got = _wave_asked(lambda: write.conformance(ctx, d))
+        # Both chapters' conformance asks and their first layout asks, which need only the draft.
+        assert _wave_steps(got) == ["conformance.ch1", "conformance.ch2", "layout.ch1", "layout.ch2"], _wave_steps(got or [])
+        done = lambda n: f"```yaml\nsentences:\n  - {{id: s1, matches: [c{n}], new: []}}\n  - {{id: s2, matches: [c{n}], new: []}}\n```\n"
+        for a in got:
+            step = asks.step_name(a)
+            _wave_answer(a, done(int(step[-1])) if step.startswith("conformance") else "```yaml\ntitle: x\n```\n")
+        assert write.conformance(ctx, d).data == {"chapters": 2}
+        # The layout phase finds those replies: its only new asks are the retries of the invalid ones.
+        retry = _wave_asked(lambda: write.layout(ctx, d))
+        assert _wave_steps(retry) == ["layout.ch1.again", "layout.ch2.again"], _wave_steps(retry or [])
+
+
+@check("waves.layout-asks-every-chapter-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d = _writing_ctx(Path(tmp))
+        _save_drafts(ctx, d)
+        got = _wave_asked(lambda: write.layout(ctx, d))
+        assert _wave_steps(got) == ["layout.ch1", "layout.ch2", "layout.ch3"], _wave_steps(got or [])
+        assert "layouts" not in d.state.context
+
+
 # ---------------------------------------------------------------- runner
 
 

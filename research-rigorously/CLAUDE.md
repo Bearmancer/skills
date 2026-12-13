@@ -35,6 +35,7 @@ Entry point: `uv run <skill dir>/rr.py <command>` (`rr --help`). Module map: `sc
 - A new Python dependency is installed with `uv pip install <pkg>` and named in `SKILL.md`; no PEP 723 header anywhere (ADR 0040). Modules under `scripts/` import as the `scripts` package (`from scripts import registry`).
 - Run state lives under the state root (ADR 0038), never here or in the site clone; `scratch/` is ignored in this folder (`workspace.Layout` owns every path).
 - A phase that needs AI writes asks to `ASKS.md` and exits; the agent answers and resumes (ADR 0033).
+- A phase raises every independent ask in one `NeedsAgent` (`driver.gather`); only an ask whose prompt holds an earlier answer waits for it. Why: a phase that stopped at its first missing answer cost one resume per ask.
 - A diff that removes an assert from a `@check` in `scripts/selfcheck.py` names its replacement. The dependency check compares the `rr.py` docstring (`uv pip install ...`) with the imports under `scripts/`.
 - A filter that drops input reports each rejection and its count. Quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
 - `rr --help` and `rr <command> --help` write nothing. Test: list the state root and site clone before and after; expect no diff.
