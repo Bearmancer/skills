@@ -533,7 +533,7 @@ def _safe_role(value):
 # page summary is a `summary:` key inside it, never a line before the fence.
 WORKER_COMMON = "put a one-line `summary:` key inside the YAML stating what the page or search found; write nothing outside the one fenced YAML block; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead."
 WORKER_PROCEDURE = {
-    "default": "read each source before answering; a source file listed under several asks is read once and answers each of them; never emit an empty list without reading; " + WORKER_COMMON,
+    "default": "read each source before answering; a source file listed under several asks is read once and answers each of them; an evidence ask lists several claims for one source: give one verdict row for every claim listed (`verdict: none` when the source says nothing about it); an independence ask lists several claims resting on one set of sources: give one verdict for every claim listed; never emit an empty list without reading; " + WORKER_COMMON,
     VERIFY_DISCOVERY: "each ask is one verification round for one claim: search with only the surfaces the ask lists, save each page's text in the sources dir it names, and report every attempt; the round must add a source from a publisher not already on the claim (the ask lists them), so never return the claim's own pages; when no such source turns up, return `sources: []` with your attempts; " + WORKER_COMMON,
 }
 

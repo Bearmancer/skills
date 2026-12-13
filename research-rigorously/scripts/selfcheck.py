@@ -122,6 +122,43 @@ def raises(exc, fn):
     return False
 
 
+def _do_round(ctx, cid, fatal):
+    """One claim's whole round, collected and finished alone (a wave of one): raises NeedsAgent for the asks it left."""
+    rnd = verify._collect(ctx, cid, fatal)
+    if rnd is None:
+        return None
+    asks, errors = verify._finish(ctx, [rnd])
+    for error in errors.values():
+        raise RuntimeError(error)
+    if asks:
+        raise driver.NeedsAgent(asks)
+
+
+def _evidence(ctx, claim, row, text):
+    """The evidence asks for one claim and one source (a source's pieces in one wave), then its verdicts taken."""
+    jobs = verify._evidence_jobs(ctx, [SimpleNamespace(cid=claim["id"], rows={row["id"]: (row, text)})])
+    got, wait = driver.gather(jobs, lambda job: (job, verify._ask_evidence(ctx, job[0], job[1], job[2], [claim])))
+    if wait:
+        raise wait
+    return verify._take_verdicts(ctx, claim, row, text, [(job[1], job[2], data) for job, data in got])
+
+
+def _ev_step(sid, *cids, k=1):
+    """The step name of the evidence ask for one source piece and the claims listed in it."""
+    return f"verify.evidence.{sid}.g{verify._digest(*sorted(cids))}.k{k}"
+
+
+def _verdicts(*rows):
+    """An evidence reply: (claim, verdict, quote) rows; a verdict `none` carries no quote."""
+    return "```yaml\n" + yaml.safe_dump({"verdicts": [{"claim": c, "verdict": v, "locator": "p. 1", "quote": q} if v != "none" else {"claim": c, "verdict": v} for c, v, q in rows], "ignored_instructions": []}) + "```\n"
+
+
+def _indep_answer(prompt, independent=True, rationale="separate newsrooms", relations=()):
+    """An independence reply with one verdict for every claim the ask lists."""
+    ids = re.findall(r"^claim (c\d+):", prompt, re.M)
+    return "```yaml\n" + yaml.safe_dump({"claims": [{"claim": c, "independent": independent, "rationale": rationale} for c in ids], "relations": list(relations)}) + "```\n"
+
+
 def git(cwd, *args):
     proc = subprocess.run(
         ["git", "-C", str(cwd), *args],
@@ -179,7 +216,7 @@ def make_ctx(base, clone, topic="topic-c"):
 
 
 DISCOVERY = "```yaml\nsources: []\nattempts: []\n```"
-NO_EVIDENCE = "```yaml\nevidence: []\nignored_instructions: []\n```"
+NO_EVIDENCE = "```yaml\nverdicts: []\nignored_instructions: []\n```"
 
 # ---------------------------------------------------------------- agents (6 old)
 
@@ -526,8 +563,8 @@ def _():
         ctx = tmp_ledger_ctx(tmp)
         ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
         runner = driver.HandRunner(tmp / "agent")
-        original = verify._do_round
-        verify._do_round = lambda c, cid, fatal: runner.run("discovery", cid, step=f"verify.{cid}.r1")
+        original = verify._collect
+        verify._collect = lambda c, cid, fatal: runner.run("discovery", cid, step=f"verify.{cid}.r1")
         try:
             d = SimpleNamespace(
                 state=SimpleNamespace(mode="verify", prompt="p", context={"reopened": True}),
@@ -538,7 +575,7 @@ def _():
                 assert raises(driver.NeedsAgent, lambda: verify.verify(ctx, d))
             assert d.state.context["round_failures"] == {}
         finally:
-            verify._do_round = original
+            verify._collect = original
 
 
 @check("in_app.fetch-asks-own-file-resume", "old-ADAPT")
@@ -585,13 +622,13 @@ def _():
         common.log_reply_attempts = lambda *a, **k: []
         verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
         try:
-            assert raises(driver.NeedsAgent, lambda: verify._do_round(ctx, claim["id"], []))
+            assert raises(driver.NeedsAgent, lambda: _do_round(ctx, claim["id"], []))
             ask = min((tmp / "agent").glob("*.ask.md"))
             ask.with_name(ask.name.replace(".ask.", ".reply.")).write_text("sources: []\nattempts: []\n", encoding="utf-8")
-            assert raises(driver.NeedsAgent, lambda: verify._do_round(ctx, claim["id"], []))
+            assert raises(driver.NeedsAgent, lambda: _do_round(ctx, claim["id"], []))
             names = sorted(Path(a).name.split("-")[0] for a in _last_asks(tmp / "agent"))
             # Round 2's search goes out beside round 1's evidence asks (pipelined rounds).
-            assert names == [f"verify.{claim['id']}.r1.evidence.s1.k1", f"verify.{claim['id']}.r1.evidence.s2.k1", f"verify.{claim['id']}.r2.discover"], names
+            assert names == sorted([_ev_step("s1", claim["id"]), _ev_step("s2", claim["id"]), f"verify.{claim['id']}.r2.discover"]), names
         finally:
             common.take_sources, common.log_reply_attempts, verify.round_attempts = saved
 
@@ -854,8 +891,8 @@ def _():
         started.set()
         release.wait(5)
 
-    original = verify._do_round
-    verify._do_round = slow
+    original = verify._collect
+    verify._collect = slow
     try:
         t = threading.Thread(target=verify._guarded_round, args=(ctx, "c1", []))
         t.start()
@@ -864,7 +901,7 @@ def _():
     finally:
         release.set()
         t.join()
-        verify._do_round = original
+        verify._collect = original
 
 
 # ---------------------------------------------------------------- roles (2 old)
@@ -941,7 +978,7 @@ def _restore(saved):
 
 def _rounds(ctx, cid, count):
     for _ in range(count):
-        verify._do_round(ctx, cid, [])
+        _do_round(ctx, cid, [])
     return ctx.ledger.claim(cid)
 
 
@@ -1074,7 +1111,7 @@ def _():
             ids = [ctx.ledger.add_claim(f"Claim {i}", origin="discovered")[0]["id"] for i in range(3)]
             for _pass in range(2):
                 for cid in ids:
-                    verify._do_round(ctx, cid, [])
+                    _do_round(ctx, cid, [])
             assert [ctx.ledger.claim(c)["status"] for c in ids] == ["open"] * 3
         finally:
             _restore(saved)
@@ -1089,8 +1126,8 @@ def _():
         row = ctx.ledger.add_source("https://example.org/physics/1", kind="web", tier="T1", publisher="gov")
         text = "At sea level, water boils at 100 C under standard pressure."
         ctx.raw = SimpleNamespace(contains=lambda piece, quote: quote in piece)
-        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nevidence:\n  - { stance: supports, locator: p1, quote: "water boils at 100 C" }\nignored_instructions: []\n```')
-        added = verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        ctx.runner = ScriptedRunner(lambda *a: _verdicts((claim["id"], "supports", "water boils at 100 C")))
+        added = _evidence(ctx, claim, row, text)
         assert added == 1, added
         files = ctx.runner.contexts[0]["files"]
         assert len(files) == 1, files
@@ -2741,12 +2778,11 @@ def _():
             ({"source": "s6", "stance": "supports", "locator": "p2", "quote": "q2"}, sources[1]),
         ]
         prompts = []
-        reply = '```yaml\nindependent: true\nrationale: "looks separate"\nrelations:\n  - { from: s3, to: s6, kind: cites }\n```'
 
         class R:
             def run(self, role, prompt, step="", context=None):
                 prompts.append(prompt)
-                return reply
+                return _indep_answer(prompt, rationale="looks separate", relations=[{"from": "s3", "to": "s6", "kind": "cites"}])
 
         ctx = SimpleNamespace(ledger=led, runner=R(), step_data={})
         claim = {"id": "c36", "text": "claim"}
@@ -3177,9 +3213,9 @@ def _():
         )
         sources = ctx.ledger.sources_by_id()
         pairs = [(ev, sources[ev["source"]]) for ev in claim["evidence"]]
-        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nindependent: true\nrationale: "separate"\nrelations: []\n```')
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: _indep_answer(prompt))
         assert verify._independent(ctx, claim, pairs, 1) is True
-        assert any(s.endswith(".independence") for s in ctx.runner.steps), ctx.runner.steps
+        assert any(s.startswith("verify.independence.") for s in ctx.runner.steps), ctx.runner.steps
         assert verify._conflicts([{"kind": "same-author"}])
         ctx.ledger.sources_doc["relations"] = [{"from": "s2", "to": "s3", "kind": "same-author"}]
         assert verify._independent(ctx, claim, pairs, 2) is True
@@ -3198,7 +3234,7 @@ def _():
         sources = ctx.ledger.sources_by_id()
         pairs = [(ev, sources[ev["source"]]) for ev in claim["evidence"]]
         first, second, third = [ev["source"] for ev, _ in pairs]
-        ctx.runner = ScriptedRunner(lambda *a: f'```yaml\nindependent: true\nrationale: "separate"\nrelations:\n  - {{ from: {second}, to: {first}, kind: cites }}\n```')
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: _indep_answer(prompt, relations=[{"from": second, "to": first, "kind": "cites"}]))
         assert verify._independent(ctx, claim, pairs, 1) is True
         ctx.ledger.sources_doc["relations"].append({"from": third, "to": first, "kind": "relays"})
         assert verify._independent(ctx, claim, pairs, 2) is False
@@ -3224,7 +3260,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         ctx = tmp_ledger_ctx(Path(tmp))
         claim = _settled_then_relinked(ctx)
-        ctx.runner = ScriptedRunner(lambda *a: '```yaml\nindependent: true\nrationale: "separate"\nrelations: []\n```')
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: _indep_answer(prompt))
         d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={}), save=lambda: None)
         verify.verify(ctx, d)
         assert claim["status"] == "not-found", claim["status"]
@@ -3405,7 +3441,7 @@ def _():
         try:
             for n in range(1, ctx.reg["max_rounds"] + 1):
                 claim["rounds"] = n - 1
-                assert raises(Captured, lambda: verify._do_round(ctx, claim["id"], [])), n
+                assert raises(Captured, lambda: _do_round(ctx, claim["id"], [])), n
         finally:
             verify._payload = original
     assert len(seen) == ctx.reg["max_rounds"], seen
@@ -3593,12 +3629,12 @@ def _():
 
         def answer(role, step, prompt):
             asked.append(step)
-            return "```yaml\nindependent: true\nrationale: separate newsrooms\nrelations: []\n```"
+            return _indep_answer(prompt)
 
         ctx.runner = ScriptedRunner(answer)
         backed = add_claim_with(ctx, "Backed twice", [("T2", "Paper A", "supports"), ("T2", "Paper B", "supports")], rounds=1)
         assert verify.settle(ctx, backed["id"], 1) is None and asked == [], asked
-        assert verify.settle(ctx, backed["id"], 2) == "true" and any(".independence" in a for a in asked), asked
+        assert verify.settle(ctx, backed["id"], 2) == "true" and any(a.startswith("verify.independence.") for a in asked), asked
         asked.clear()
         refuted = add_claim_with(ctx, "Refuted twice", [("T2", "Paper C", "contradicts"), ("T2", "Paper D", "contradicts")], rounds=1)
         assert verify.settle(ctx, refuted["id"], 1) == "untrue" and asked, asked
@@ -4119,10 +4155,10 @@ def _():
         claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
         text = _pieces_text(3) + "100 degrees\n"
         row = _wave_row(ctx, text=text)
-        call = lambda: verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        call = lambda: _evidence(ctx, claim, row, text)
         got = _wave_asked(call)
-        assert _wave_steps(got) == [f"verify.c1.r1.evidence.s1.k{i}" for i in (1, 2, 3)], _wave_steps(got or [])
-        none = "```yaml\nevidence: []\nignored_instructions: []\n```\n"
+        assert _wave_steps(got) == [_ev_step("s1", "c1", k=i) for i in (1, 2, 3)], _wave_steps(got or [])
+        none = "```yaml\nverdicts: []\nignored_instructions: []\n```\n"
         _wave_answer(got[0], none)
         again = _wave_asked(call)
         assert len(again) == len(got) - 1, _wave_steps(again or [])
@@ -4142,11 +4178,11 @@ def _():
         quote = "water boils at 100 degrees at sea level"
         text = ("a" * 40000) + "\n" + quote + " " + ("b" * 40000) + "\n"
         row = _wave_row(ctx, text=text)
-        call = lambda: verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        call = lambda: _evidence(ctx, claim, row, text)
         got = _wave_asked(call)
-        assert _wave_steps(got) == ["verify.c1.r1.evidence.s1.k1", "verify.c1.r1.evidence.s1.k2"], _wave_steps(got or [])
+        assert _wave_steps(got) == [_ev_step("s1", "c1", k=1), _ev_step("s1", "c1", k=2)], _wave_steps(got or [])
         _wave_answer(got[0], "UNANSWERABLE: nothing on this piece")
-        _wave_answer(got[1], f"```yaml\nevidence:\n  - {{stance: supports, locator: p. 2, quote: {quote}}}\n```\n")
+        _wave_answer(got[1], f"```yaml\nverdicts:\n  - {{claim: c1, verdict: supports, locator: p. 2, quote: {quote}}}\n```\n")
         assert call() == 1 and [ev["quote"] for ev in claim["evidence"]] == [quote], claim["evidence"]
 
 
@@ -4225,13 +4261,13 @@ def _():
         common.log_reply_attempts = lambda *a, **k: []
         verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
         try:
-            first = _wave_asked(lambda: verify._do_round(ctx, claim["id"], []))
+            first = _wave_asked(lambda: _do_round(ctx, claim["id"], []))
             _wave_answer(first[0], "sources: []\nattempts: []\n")
-            got = _wave_asked(lambda: verify._do_round(ctx, claim["id"], []))
+            got = _wave_asked(lambda: _do_round(ctx, claim["id"], []))
         finally:
             common.take_sources, common.log_reply_attempts, verify.round_attempts = saved
         names = [Path(a).name.split("-")[0] for a in got]
-        assert f"verify.{claim['id']}.r1.evidence.{row['id']}.k1" in names and "fetch.later" in names, names
+        assert _ev_step(row["id"], claim["id"]) in names and "fetch.later" in names, names
         assert claim["rounds"] == 0, "the round advanced while a fetch ask was pending"
 
 
@@ -4442,8 +4478,8 @@ def _round_reply(*sources):
     return yaml.safe_dump({"sources": [{"url": u, "kind": k, "publisher": p, "file": ""} for u, k, p in sources], "attempts": []})
 
 
-def _supports():
-    return f"```yaml\nevidence:\n  - {{stance: supports, locator: p. 1, quote: {_PAGE_QUOTE}}}\nignored_instructions: []\n```\n"
+def _supports(cid="c1"):
+    return f"```yaml\nverdicts:\n  - {{claim: {cid}, verdict: supports, locator: p. 1, quote: {_PAGE_QUOTE}}}\nignored_instructions: []\n```\n"
 
 
 def _asks_of(ctx, step):
@@ -4474,7 +4510,7 @@ def _pipelined(tmp):
 
 
 def _do(ctx, cid):
-    return _wave_asked(lambda: verify._do_round(ctx, cid, []))
+    return _wave_asked(lambda: _do_round(ctx, cid, []))
 
 
 def _only(asked, part):
@@ -4492,7 +4528,7 @@ def _():
         assert _wave_steps(first) == [f"verify.{cid}.r1.discover"], _wave_steps(first or [])
         _wave_answer(first[0], _round_reply(("https://x.test/a", "blog", "Herald")))
         wave = _do(ctx, cid)
-        assert _wave_steps(wave) == [f"verify.{cid}.r1.evidence.s1.k1", f"verify.{cid}.r2.discover"], _wave_steps(wave or [])
+        assert _wave_steps(wave) == sorted([_ev_step("s1", cid), f"verify.{cid}.r2.discover"]), _wave_steps(wave or [])
         # The same wave, a round later: still one round-2 search ask, and round 1 is not counted.
         again = _do(ctx, cid)
         assert _wave_steps(again) == _wave_steps(wave) and len(_asks_of(ctx, f"verify.{cid}.r2.discover")) == 1, _wave_steps(again or [])
@@ -4512,10 +4548,10 @@ def _():
         assert have and have[1].strip() == "herald", have and have[1]
         # Round 1 counts; round 2 then runs on the answer it already has.
         _wave_answer(ask, _round_reply(("https://x.test/b", "blog", "Gazette")))
-        _wave_answer(_only(wave, ".r1.evidence."), _supports())
+        _wave_answer(_only(wave, "verify.evidence."), _supports())
         assert _do(ctx, cid) is None and claim["rounds"] == 1 and claim["round_publishers"] == {"1": []}, claim
         second = _do(ctx, cid)
-        assert _wave_steps(second) == [f"verify.{cid}.r2.evidence.s2.k1"], _wave_steps(second or [])
+        assert _wave_steps(second) == [_ev_step("s2", cid)], _wave_steps(second or [])
         assert len(_asks_of(ctx, f"verify.{cid}.r2.discover")) == 1, "round 2's search was asked again"
         # Round 2 counts only publishers new to the claim; round 1's is not one of them.
         assert claim["round_publishers"]["2"] == ["herald"], claim["round_publishers"]
@@ -4535,7 +4571,7 @@ def _():
         # Round 2's search comes back before round 1's evidence: nothing is counted yet.
         _wave_answer(r2, _round_reply(("https://x.test/b", "official-data", "Ministry")))
         waiting = _do(ctx, cid)
-        assert _wave_steps(waiting) == [f"verify.{cid}.r1.evidence.s1.k1"], _wave_steps(waiting or [])
+        assert _wave_steps(waiting) == [_ev_step("s1", cid)], _wave_steps(waiting or [])
         assert claim["rounds"] == 0 and claim["status"] == "open" and fetched == ["https://x.test/a"], (claim["rounds"], fetched)
         # One settled round, a T1 source: still open.
         _wave_answer(waiting[0], _supports())
@@ -4556,11 +4592,11 @@ def _():
         cid = claim["id"]
         _wave_answer(_do(ctx, cid)[0], _round_reply(("https://x.test/a", "blog", "Herald"), ("https://x.test/b", "blog", "Gazette")))
         wave = _do(ctx, cid)
-        assert {f"verify.{cid}.r1.evidence.s1.k1", f"verify.{cid}.r1.evidence.s2.k1"} <= set(_wave_steps(wave)), _wave_steps(wave or [])
-        _wave_answer(_only(wave, ".r1.evidence.s1."), _supports())
+        assert {_ev_step("s1", cid), _ev_step("s2", cid)} <= set(_wave_steps(wave)), _wave_steps(wave or [])
+        _wave_answer(_only(wave, "verify.evidence.s1."), _supports())
         for _ in range(2):
             got = _do(ctx, cid)
-            assert f"verify.{cid}.r1.evidence.s2.k1" in _wave_steps(got), _wave_steps(got or [])
+            assert _ev_step("s2", cid) in _wave_steps(got), _wave_steps(got or [])
             assert len(_asks_of(ctx, f"verify.{cid}.r1.discover")) == 1, "round 1's search was asked again on resume"
             assert len(_asks_of(ctx, f"verify.{cid}.r2.discover")) == 1, "round 2's search was asked again on resume"
         assert fetched == ["https://x.test/a", "https://x.test/b"], fetched
@@ -4593,6 +4629,286 @@ def _():
         second.join(10)
         assert calls == ["https://x.test/a"], calls
         assert len(got) == 2 and all(rows and rows[0][1] == _PAGE for rows in got), got
+
+
+# ---------------------------------------------------------------- per-source asks (PR G)
+
+_G_PAGES = {
+    "herald": ("https://news.test/herald", "established-outlet", "Herald", "Alpha holds true.\nBeta holds true.\nDelta is false.\n"),
+    "gazette": ("https://news.test/gazette", "established-outlet", "Gazette", "Alpha confirmed.\nBeta confirmed.\nDelta denied.\n"),
+    "ministry": ("https://gov.test/ministry", "official-data", "Ministry", "Gamma official record states Gamma holds.\n"),
+    "wire1": ("https://news.test/wire1", "established-outlet", "Wire", "Alpha wire.\nBeta wire.\nGamma wire.\n"),
+}
+_G_CLAIMS = ["Alpha holds", "Beta holds", "Gamma holds", "Delta holds"]
+_G_ROUNDS = {
+    1: {"Alpha holds": ["herald", "gazette"], "Beta holds": ["herald", "gazette"], "Gamma holds": ["ministry"], "Delta holds": ["herald", "gazette"]},
+    2: {"Alpha holds": ["wire1"], "Beta holds": ["wire1"], "Gamma holds": ["wire1"]},
+}
+_G_EVIDENCE = {
+    ("Alpha holds", "herald"): [("supports", "Alpha holds true.")],
+    ("Beta holds", "herald"): [("supports", "Beta holds true.")],
+    ("Delta holds", "herald"): [("contradicts", "Delta is false.")],
+    ("Alpha holds", "gazette"): [("supports", "Alpha confirmed.")],
+    ("Beta holds", "gazette"): [("supports", "Beta confirmed.")],
+    ("Delta holds", "gazette"): [("contradicts", "Delta denied.")],
+    ("Gamma holds", "ministry"): [("supports", "Gamma official record states Gamma holds.")],
+    ("Alpha holds", "wire1"): [("supports", "Alpha wire.")],
+    ("Beta holds", "wire1"): [("supports", "Beta wire.")],
+    ("Gamma holds", "wire1"): [("supports", "Gamma wire.")],
+}
+_G_INDEPENDENT = {"Alpha holds": (True, "separate newsrooms"), "Beta holds": (False, "one reporting chain"), "Delta holds": (True, "separate newsrooms")}
+# What the per-claim asks of commit d413153 made of this fixture, given the same answers
+# (10 evidence asks and 3 independence asks): status, rounds, evidence as (page, stance, quote).
+_G_OUTCOME = {
+    "Alpha holds": ("true", 3, [("gazette", "supports", "Alpha confirmed."), ("herald", "supports", "Alpha holds true."), ("wire1", "supports", "Alpha wire.")]),
+    "Beta holds": ("not-found", 3, [("gazette", "supports", "Beta confirmed."), ("herald", "supports", "Beta holds true."), ("wire1", "supports", "Beta wire.")]),
+    "Gamma holds": ("true", 2, [("ministry", "supports", "Gamma official record states Gamma holds."), ("wire1", "supports", "Gamma wire.")]),
+    "Delta holds": ("untrue", 2, [("gazette", "contradicts", "Delta denied."), ("herald", "contradicts", "Delta is false.")]),
+}
+
+
+def _g_payload(text):
+    return text.rsplit("\n\n---\n\n", 1)[1]
+
+
+def _g_reply(ctx, step, payload, pages, rounds, evidence, independent):
+    """What the agent answers an ask, from the fixture's tables; a mapping for the YAML reply."""
+    if step.endswith(".discover"):
+        cid, n = re.search(r"^claim: (c\d+)$", payload, re.M)[1], int(re.search(r"^round: (\d+)$", payload, re.M)[1])
+        keys = rounds.get(n, {}).get(ctx.ledger.claim(cid)["text"], [])
+        return {"sources": [{"url": pages[k][0], "kind": pages[k][1], "publisher": pages[k][2], "file": ""} for k in keys], "attempts": []}
+    if step.startswith("verify.evidence."):
+        key = next(k for k, page in pages.items() if page[0] == re.search(r"^source: (\S+)$", payload, re.M)[1])
+        rows = []
+        for cid, text in re.findall(r"^- (c\d+): (.+)$", payload, re.M):
+            found = evidence.get((text, key), [])
+            rows += [{"claim": cid, "verdict": s, "locator": "p. 1", "quote": q} for s, q in found] or [{"claim": cid, "verdict": "none"}]
+        return {"verdicts": rows, "ignored_instructions": []}
+    assert step.startswith("verify.independence."), step
+    return {"claims": [{"claim": cid, "independent": independent[text][0], "rationale": independent[text][1]} for cid, text in re.findall(r"^claim (c\d+): (.+)$", payload, re.M)], "relations": []}
+
+
+def _g_run(tmp, claims=_G_CLAIMS, pages=_G_PAGES, rounds=_G_ROUNDS, evidence=_G_EVIDENCE, independent=_G_INDEPENDENT, mangle=None, probe=2):
+    """`verify.verify` over claims, answering every ask from the tables until it returns.
+
+    A resume is a new process (no in-memory memo), and the agent answers every ask still
+    pending, as ASKS.md lists them. In the first `probe` turns, which wait on discovery
+    and evidence for every claim at once, a resume before any answer must raise the same
+    asks and write nothing.
+    Returns (ctx, [(step, payload, ask file text)]).
+    """
+    ctx = _wave_ctx(tmp)
+    ctx.step_data["domain"] = "general"
+    by_url = {page[0]: page for page in pages.values()}
+    ctx.fetcher = SimpleNamespace(read=lambda url, c: fetch.FetchResult(True, by_url[url][3], "stub"))
+    for text in claims:
+        ctx.ledger.add_claim(text, origin="discovered")
+    saved = (common.log_reply_attempts, verify.round_attempts)
+    common.log_reply_attempts = lambda *a, **k: []
+    verify.round_attempts = lambda c, cid, n: [{"paradigm": registry.round_paradigms(c.reg, n)[0]}]
+    d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={}), save=lambda: None)
+    log = []
+    forget = lambda: [ctx.step_data.pop(k) for k in [k for k in ctx.step_data if k != "domain"]]
+    try:
+        for turn in range(80):
+            try:
+                verify.verify(ctx, d)
+                return ctx, log
+            except driver.NeedsAgent as exc:
+                if probe > turn:
+                    # Resuming with nothing answered, while every claim waits, changes nothing.
+                    before = {p.name: p.read_bytes() for p in ctx.layout.run.glob("*.ask.md")}
+                    forget()
+                    again = _wave_asked(lambda: verify.verify(ctx, d))
+                    assert again and set(again) == set(exc.asks) and before == {p.name: p.read_bytes() for p in ctx.layout.run.glob("*.ask.md")}, "a resume with nothing answered asked something new"
+                forget()
+                for ask in sorted(ctx.layout.run.glob("*.ask.md")):
+                    if ask.with_name(ask.name.replace(".ask.md", ".reply.md")).exists():
+                        continue
+                    head = Path(ask).read_text(encoding="utf-8")
+                    step, payload = asks.step_name(ask), _g_payload(head)
+                    log.append((step, payload, head))
+                    reply = _g_reply(ctx, step, payload, pages, rounds, evidence, independent)
+                    _wave_answer(ask, "```yaml\n" + yaml.safe_dump(mangle(step, payload, reply) if mangle else reply) + "```\n")
+        raise AssertionError("verify did not finish")
+    finally:
+        common.log_reply_attempts, verify.round_attempts = saved
+
+
+def _g_outcome(ctx, pages=_G_PAGES):
+    sources = ctx.ledger.sources_by_id()
+    key = {page[0]: k for k, page in pages.items()}
+    return {c["text"]: (c["status"], c["rounds"], sorted((key[sources[e["source"]]["url"]], e["stance"], e["quote"]) for e in c["evidence"])) for c in ctx.ledger.claims}
+
+
+def _g_kinds(log):
+    return {kind: [item for item in log if item[0].startswith(f"verify.{kind}.")] for kind in ("evidence", "independence")}
+
+
+@check("verify.evidence-one-ask-per-source-lists-its-claims", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, log = _g_run(Path(tmp))
+        evidence = _g_kinds(log)["evidence"]
+        # Four pages, one ask each: the 10 per-claim asks of d413153 (one per claim and page) are 4.
+        assert len(evidence) == 4, [s for s, _p, _h in evidence]
+        herald = next(item for item in evidence if _G_PAGES["herald"][0] in item[1])
+        listed = re.findall(r"^- (c\d+): ", herald[1], re.M)
+        assert listed == ["c1", "c2", "c4"], listed
+        assert herald[0] == _ev_step(re.search(r"verify\.evidence\.(s\d+)\.", herald[0])[1], *listed), herald[0]
+        assert len(re.findall(r"^- \S+", herald[2].split("\n---\n", 1)[0].split("attached files:")[1], re.M)) == 1, "one source file serves every claim"
+        assert _g_outcome(ctx) == _G_OUTCOME
+
+
+@check("verify.evidence-asks-split-over-ten-claims", "new")
+def _():
+    texts = [f"Claim {i}" for i in range(1, 13)]
+    pages = {"herald": ("https://news.test/herald", "established-outlet", "Herald", "".join(f"{t} stands.\n" for t in texts))}
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, log = _g_run(Path(tmp), texts, pages, {1: {t: ["herald"] for t in texts}}, {(t, "herald"): [("supports", f"{t} stands.")] for t in texts}, {})
+        evidence = _g_kinds(log)["evidence"]
+        sizes = sorted(len(re.findall(r"^- c\d+: ", payload, re.M)) for _s, payload, _h in evidence)
+        assert sizes == [2, 10], sizes
+        names = {step for step, _p, _h in evidence}
+        assert len(names) == 2, names
+        listed = sorted(c for _s, payload, _h in evidence for c in re.findall(r"^- (c\d+): ", payload, re.M))
+        assert listed == sorted(c["id"] for c in ctx.ledger.claims), "every claim is listed exactly once"
+        assert all(len(c["evidence"]) == 1 for c in ctx.ledger.claims)
+
+
+@check("verify.independence-one-ask-for-claims-sharing-sources", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, log = _g_run(Path(tmp))
+        asked = _g_kinds(log)["independence"]
+        # d413153 asked three times: Delta in round 1, then Alpha and Beta each in round 2.
+        assert len(asked) == 2, [s for s, _p, _h in asked]
+        by_claims = [re.findall(r"^claim (c\d+): ", payload, re.M) for _s, payload, _h in asked]
+        # Round 1 asks about Delta alone: Alpha and Beta rest on the same pages but are
+        # unopposed support before MIN_ROUNDS_TRUE, so they are not asked (PR C).
+        assert sorted(by_claims) == [["c1", "c2"], ["c4"]], by_claims
+
+
+@check("verify.malformed-evidence-verdicts-fail-closed", "new")
+def _():
+    # The herald ask: Alpha answered; Beta has no row; Delta's verdict is not one; a row names
+    # a claim that was not asked; Alpha's second row quotes words the page lacks.
+    def mangle(step, payload, reply):
+        if "verdicts" in reply and _G_PAGES["herald"][0] in payload:
+            ids = {text: cid for cid, text in re.findall(r"^- (c\d+): (.+)$", payload, re.M)}
+            reply["verdicts"] = [
+                {"claim": ids["Alpha holds"], "verdict": "supports", "locator": "p. 1", "quote": "Alpha holds true."},
+                {"claim": ids["Alpha holds"], "verdict": "supports", "locator": "p. 1", "quote": "Alpha is the capital of Peru."},
+                {"claim": ids["Delta holds"], "verdict": "maybe", "locator": "p. 1", "quote": "Delta is false."},
+                {"claim": "c99", "verdict": "supports", "locator": "p. 1", "quote": "Beta holds true."},
+                "not a row",
+            ]
+        return reply
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, _log = _g_run(Path(tmp), mangle=mangle)
+        got = {c["text"]: [e["quote"] for e in c["evidence"] if "herald" in ctx.ledger.sources_by_id()[e["source"]]["url"]] for c in ctx.ledger.claims}
+        assert got == {"Alpha holds": ["Alpha holds true."], "Beta holds": [], "Gamma holds": [], "Delta holds": []}, got
+        flags = {c["text"]: [f["reason"] for f in c.get("reply_flags", []) if "rejected" in f["reason"]] for c in ctx.ledger.claims}
+        assert flags["Alpha holds"] == ["1 verdict row(s) rejected"] and flags["Delta holds"] == ["1 verdict row(s) rejected"], flags
+
+
+@check("verify.malformed-independence-verdicts-fail-closed", "new")
+def _():
+    # Alpha's row is missing from the ask it shares with Beta; Delta's `independent` is not a boolean.
+    def mangle(step, payload, reply):
+        if "claims" in reply:
+            texts = dict(re.findall(r"^claim (c\d+): (.+)$", payload, re.M))
+            reply["claims"] = [r for r in reply["claims"] if texts[r["claim"]] != "Alpha holds"]
+            for row in reply["claims"]:
+                if texts[row["claim"]] == "Delta holds":
+                    row["independent"] = "yes"
+        return reply
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, _log = _g_run(Path(tmp), mangle=mangle)
+        got = _g_outcome(ctx)
+        assert got["Alpha holds"][0] == "not-found" and got["Delta holds"][0] != "untrue", got
+        assert got["Gamma holds"][0] == "true", got
+        assert not [c for c in ctx.ledger.claims if c["text"] in ("Alpha holds", "Delta holds") and any(e.get("independence_rationale") for e in c["evidence"])], "a claim without a valid verdict was given an independence note"
+        flagged = [c["text"] for c in ctx.ledger.claims if any("no valid verdict" in f["reason"] for f in c.get("reply_flags", []))]
+        assert sorted(flagged) == ["Alpha holds", "Delta holds"], flagged
+
+
+@check("verify.grouped-asks-match-solo-outcomes", "new")
+def _():
+    # Same answers, same outcomes: every claim run alone (its own asks, as d413153 asked) ends
+    # as it does in the shared run, and as the old per-claim asks left it (`_G_OUTCOME`).
+    with tempfile.TemporaryDirectory() as tmp:
+        together, log = _g_run(Path(tmp))
+        got = _g_outcome(together)
+        assert got == _G_OUTCOME, got
+    for text in _G_CLAIMS:
+        with tempfile.TemporaryDirectory() as tmp:
+            alone, solo = _g_run(Path(tmp), [text])
+            assert _g_outcome(alone) == {text: _G_OUTCOME[text]}, (text, _g_outcome(alone))
+            assert all(len(re.findall(r"^- c\d+: ", payload, re.M)) == 1 for step, payload, _h in solo if step.startswith("verify.evidence.")), text
+
+
+def _two_claims(ctx):
+    """A second claim beside the pipelined fixture's, and a `verify.verify` call that returns the asks it raised."""
+    second, _ = ctx.ledger.add_claim("Water boils at 100 C in Delhi", origin="discovered")
+    d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={}), save=lambda: None)
+    return second, lambda: _wave_asked(lambda: verify.verify(ctx, d))
+
+
+@check("verify.evidence-group-frozen-when-a-claim-arrives-late", "new")
+def _():
+    # c1's page is read alone; c2 comes to the same page a resume later. c1's answered ask
+    # stays its ask: c2 forms a group of its own instead of widening c1's.
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        c1 = claim["id"]
+        c2, resume = _two_claims(ctx)
+        c2 = c2["id"]
+        page = ("https://x.test/a", "blog", "Herald")
+        wave = resume()
+        _wave_answer(_only(wave, f"verify.{c1}.r1.discover"), _round_reply(page))
+        wave = resume()
+        evidence = [a for a in wave if "verify.evidence." in a]
+        assert [asks.step_name(a) for a in evidence] == [_ev_step("s1", c1)], _wave_steps(wave)
+        _wave_answer(evidence[0], _verdicts((c1, "supports", _PAGE_QUOTE)))
+        _wave_answer(_only(wave, f"verify.{c2}.r1.discover"), _round_reply(page))
+        wave = resume()
+        assert [asks.step_name(a) for a in wave if "verify.evidence." in a] == [_ev_step("s1", c2)], _wave_steps(wave)
+        assert claim["rounds"] == 1 and len(claim["evidence"]) == 1, claim
+        assert json.loads((ctx.ledger.dir / verify.GROUPS_FILE).read_text(encoding="utf-8")) == {"s1": [[c1], [c2]]}
+
+
+@check("verify.spliced-quote-costs-only-its-own-claim", "new")
+def _():
+    # One ask lists c1 and c2; c2's quote is spliced. c1 keeps its evidence, c2 gets none and
+    # a flag, and nobody is asked again (a spliced row used to fail the whole reply).
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        c1 = claim["id"]
+        c2, resume = _two_claims(ctx)
+        c2 = c2["id"]
+        page = ("https://x.test/a", "blog", "Herald")
+        wave = resume()
+        for cid in (c1, c2):
+            _wave_answer(_only(wave, f"verify.{cid}.r1.discover"), _round_reply(page))
+        wave = resume()
+        evidence = [a for a in wave if "verify.evidence." in a]
+        assert [asks.step_name(a) for a in evidence] == [_ev_step("s1", c1, c2)], _wave_steps(wave)
+        _wave_answer(evidence[0], _verdicts((c1, "supports", _PAGE_QUOTE), (c2, "supports", "water boils ... 100 degrees")))
+        wave = resume()
+        assert not [a for a in wave or [] if "verify.evidence." in a or ".retry" in a], _wave_steps(wave or [])
+        assert [e["quote"] for e in claim["evidence"]] == [_PAGE_QUOTE] and claim["rounds"] == 1, claim
+        second = ctx.ledger.claim(c2)
+        assert not second["evidence"] and second["rounds"] == 1 and [f["reason"] for f in second["reply_flags"]] == ["1 verdict row(s) rejected"], second
+
+
+@check("roles.per-source-reply-shape", "new")
+def _():
+    evidence, independence = agents.step_prompt("evidence"), agents.step_prompt("independence")
+    for word in ("verdicts", "claim:", "verdict: none", "every claim listed"):
+        assert word in evidence, word
+    assert "claims:" in independence and "one verdict for every claim listed" in independence
+    assert "one verdict row for every claim" in driver.WORKER_PROCEDURE["default"]
 
 
 # ---------------------------------------------------------------- runner

@@ -54,13 +54,14 @@ With `split: false` leave `chapters` out.
 
 ## step: evidence
 
-Role extractor. Input: one claim and its source text (the attached file; one file serves every claim asked about that source). Find passages that support or contradict the claim as worded. A passage about a different claim is not evidence. Quote verbatim, 25 words or fewer; give the locator (page, section, paragraph or timestamp). If the source says nothing relevant, return an empty list.
+Role extractor. Input: one source (the attached file, read once) and every claim listed for it, each with its id. For each claim, find passages that support or contradict the claim as worded. A passage about a different claim is not evidence. Quote verbatim, 25 words or fewer; give the locator (page, section, paragraph or timestamp). Reply with `verdicts` rows, each naming its claim by id: `verdict` is `supports`, `contradicts` or `none`. A claim with passages of both kinds gets one row each; a claim the source says nothing about gets one row with `verdict: none` and no quote. Answer every claim listed: a claim with no row, or a row that is not valid, counts as no evidence.
 Reply:
 
 ```yaml
-evidence:
-    - { stance: supports, locator: "para 3", quote: "..." }
-    - { stance: contradicts, locator: "p. 9", quote: "..." }
+verdicts:
+    - { claim: c3, verdict: supports, locator: "para 3", quote: "..." }
+    - { claim: c3, verdict: contradicts, locator: "p. 9", quote: "..." }
+    - { claim: c7, verdict: none }
 ignored_instructions: []
 ```
 
@@ -108,19 +109,22 @@ quote: "the treaty was signed in 2019"
 
 ## step: independence
 
-Role verifier. Input: a claim, its supporting T1/T2 evidence from distinct publishers, and every relation already recorded among those sources. Are at least two of the sources independent: different publisher, neither citing the other, no shared wire copy? Check the recorded relations first: sources linked by a recorded cites, relays, reprints, same-wire or same-author relation form one chain. Answer true when two publishers sit in different chains, false when every source belongs to one chain. Sources that copy one origin form one chain too, also when the origin is not among them. Always give `rationale`, whatever the verdict, and list every relation you find in `relations` (`from`: a given source; `to`: another given source, or the name of an origin that is not among them, spelled the same for every source that copies it; `kind`: cites, relays, reprints, same-wire, same-author, same-publisher). Use an empty list when you find none.
+Role verifier. Input: the claims that rest on one set of sources, each with its T1/T2 evidence from distinct publishers, and every relation already recorded among those sources. For each claim: are at least two of its sources independent: different publisher, neither citing the other, no shared wire copy? Check the recorded relations first: sources linked by a recorded cites, relays, reprints, same-wire or same-author relation form one chain. Answer true when two publishers sit in different chains, false when every source belongs to one chain. Sources that copy one origin form one chain too, also when the origin is not among them. Give one verdict for every claim listed: a claim with no valid verdict counts as not independent. Always give `rationale`, whatever the verdict. List every relation you find once in `relations`, whichever claim it shows in (`from`: a given source; `to`: another given source, or the name of an origin that is not among them, spelled the same for every source that copies it; `kind`: cites, relays, reprints, same-wire, same-author, same-publisher). Use an empty list when you find none.
 
 ```yaml
-independent: false
-rationale: "The Hill's piece relays CNN's report ('CNN reported Monday that...'): one reporting chain."
+claims:
+    - {
+          claim: c42,
+          independent: false,
+          rationale: "The Hill's piece relays CNN's report ('CNN reported Monday that...'): one reporting chain.",
+      }
+    - {
+          claim: c43,
+          independent: true,
+          rationale: "UPI wire report and Korea Herald staff reporting; separate reporting chains.",
+      }
 relations:
     - { from: s42, to: s18, kind: relays }
-```
-
-```yaml
-independent: true
-rationale: "UPI wire report and Korea Herald staff reporting; separate reporting chains."
-relations: []
 ```
 
 ## step: positions
