@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -2245,7 +2246,8 @@ def _publish_state():
     if _PUB:
         return _PUB
     base = Path(tempfile.mkdtemp(prefix="rr-selfcheck-publish-"))
-    atexit.register(shutil.rmtree, base, True)
+    # Git marks its object files read-only; on Windows a plain rmtree leaves the dir behind.
+    atexit.register(shutil.rmtree, base, onexc=lambda fn, path, _exc: (os.chmod(path, stat.S_IWRITE), fn(path)))
     clone, _remote = setup_clone(base)
     ctx, d = make_ctx(base, clone)
     ctx.publisher = __import__("scripts.publish", fromlist=["GitPublisher"]).GitPublisher(clone, state_root=base / "state")
