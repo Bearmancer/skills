@@ -2002,12 +2002,20 @@ def _():
             pass
 
     round1 = registry.load()["round_order"][0][0]
-    claims = [claim("c1", evidence=[ev()]), claim("c2")]
-    attempts = [{"claim": "c1", "round": 1, "paradigm": round1, "ladder": "discovery"}]
+    round2 = registry.load()["round_order"][1][0]
+    # c1 meets the bar after two rounds; c3 meets it after one round only, so a brake
+    # must not settle it `true` (MIN_ROUNDS_TRUE, owner ruling Fibery #674).
+    claims = [claim("c1", evidence=[ev()]), claim("c2"), claim("c3", evidence=[ev()])]
+    attempts = [
+        {"claim": "c1", "round": 1, "paradigm": round1, "ladder": "discovery"},
+        {"claim": "c1", "round": 2, "paradigm": round2, "ladder": "discovery"},
+        {"claim": "c3", "round": 1, "paradigm": round1, "ladder": "discovery"},
+    ]
     led = FakeLedger(claims, [src()], attempts)
     d = SimpleNamespace(state=SimpleNamespace(context={}), save=lambda: None)
     _settle_ask_budget(SimpleNamespace(ledger=led), d)
-    assert claims[0]["status"] == "true" and claims[1]["status"] == "unchecked", [c["status"] for c in claims]
+    assert [c["status"] for c in claims] == ["true", "unchecked", "unchecked"], [c["status"] for c in claims]
+    assert "1 of the 2 rounds" in claims[2]["unchecked_reason"], claims[2]["unchecked_reason"]
     errors = [str(v) for v in ledger.check(led.claims_doc, led.sources_doc, attempts, publish=True) if v.severity == "error"]
     assert not errors, errors
 
@@ -3369,7 +3377,9 @@ def _():
         # The phase wrapper settles: a claim meeting the bar stays true, the rest are unchecked, and the gate passes.
         ctx = tmp_ledger_ctx(tmp)
         ctx.runner = runner
-        backed = add_claim_with(ctx, "Backed", [("T1", "Archive", "supports")], rounds=1)
+        backed = add_claim_with(ctx, "Backed", [("T1", "Archive", "supports")], rounds=2)
+        # One round short of MIN_ROUNDS_TRUE: a brake leaves it unchecked, however strong.
+        early = add_claim_with(ctx, "One round", [("T1", "Archive", "supports")], rounds=1)
         weak = add_claim_with(ctx, "Weak", [("T3", "Blog", "supports")], rounds=1)
         # A claim the clock stops before any verify round asserts nothing, however strong.
         unverified = add_claim_with(ctx, "Never verified", [("T1", "Archive", "supports")], rounds=0)
@@ -3389,6 +3399,7 @@ def _():
         assert seen == {"gathering": True}
         assert result.data["brake"] == "deadline" and d.state.context["brakes"] == ["deadline"]
         assert backed["status"] == "true" and weak["status"] == "unchecked" and unverified["status"] == "unchecked"
+        assert early["status"] == "unchecked" and "1 of the 2 rounds" in early["unchecked_reason"], early
         assert "deadline brake" in weak["unchecked_reason"] and "deadline brake" in unverified["unchecked_reason"], weak
         assert not ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc, publish=True)
 
@@ -3440,6 +3451,18 @@ def _():
         assert "spawns used 1/12" in (tmp / "run" / "ASKS.md").read_text(encoding="utf-8")
 
 
+@check("budget.spawn-cap-follows-claims", "new")
+def _():
+    # The default spawn cap is sized to two verification rounds of the claim cap (ADR 0052).
+    for claims, want in ((50, 26), (25, 17), (6, 11)):
+        cfg = workspace.Config(max_claims=claims)
+        workspace.apply_budget(cfg, {})
+        assert cfg.max_spawns == want, (claims, cfg.max_spawns)
+    cfg = workspace.Config(max_claims=50)
+    workspace.apply_budget(cfg, {"max_spawns": 12})
+    assert cfg.max_spawns == 12, cfg.max_spawns
+
+
 @check("budget.spawn-cap-refuses-batch", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -3461,8 +3484,14 @@ def _():
         packed = [[("s1", "a1", Path("a1"), "verifier")], [("s2", "a2", Path("a2"), "verifier")], [("s3", "a3", Path("a3"), "challenger")]]
         fitted = d._fit_spawns("gates", packed)
         assert len(fitted) == 2 and sum(len(x) for x in fitted) == 3, fitted
+        # A fold never mixes roles in one batch (ADR 0009).
+        assert all(len({it[3] for it in batch}) == 1 for batch in fitted), fitted
         b.spend(2)
-        assert len(d._fit_spawns("gates", packed)) == 1 and d.state.context["spawn_overflow"] == [{"phase": "gates", "batches": 1}]
+        fitted = d._fit_spawns("gates", packed)
+        assert len(fitted) == 1 and d.state.context["spawn_overflow"] == [{"phase": "gates", "batches": 1}]
+        # With one slot the verifier asks go now and the challenger ask waits for the next wave.
+        assert [it[3] for it in fitted[0]] == ["verifier", "verifier"], fitted
+        assert d.state.context["spawn_deferred"] == [{"phase": "gates", "roles": ["challenger"], "asks": 1}]
 
 
 @check("budget.restart-keeps-clock-and-replays", "new")

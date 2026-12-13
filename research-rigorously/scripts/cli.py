@@ -25,7 +25,7 @@ loaded the skill, which writes the reply file and resumes; `run/asks.jsonl` reco
 caps the ask files a non-ship phase may write; at the ceiling the run keeps the open claims that meet the true
 rule as `true`, marks the rest `unchecked`, and goes on to the gates. The same settlement happens, at once,
 when the topic's wall clock passes `--max-minutes` (default 90) or its fresh-subagent batches reach
-`--max-spawns` (default 12, two kept for the gates). Both count from the topic's first start, live in
+`--max-spawns` (default 8 + 0.36 per claim of `--max-claims`, 26 at 50; two kept for the gates). Both count from the topic's first start, live in
 `<topic>/clock.json`, and survive `--restart`, which also keeps every answered reply in `<topic>/replies/`
 and replays it. `--max-url-attempts` caps the fetch tries per URL across all surfaces (default: every rung).
 Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md).
@@ -148,7 +148,7 @@ def slug_type(value):
 def _brake_flags(parser, extend=False):
     verb = "extend" if extend else "set"
     parser.add_argument("--max-minutes", type=int, help=f"{verb} the wall-clock brake, counted from the topic's first start (default 90; extend only on the user's word)")
-    parser.add_argument("--max-spawns", type=int, help=f"{verb} the fresh-subagent batch cap for the topic (default 12, two kept for the gates; extend only on the user's word)")
+    parser.add_argument("--max-spawns", type=int, help=f"{verb} the fresh-subagent batch cap for the topic (default 8 + 0.36 per claim of --max-claims, 26 at 50; two kept for the gates; extend only on the user's word)")
     parser.add_argument("--max-url-attempts", type=int, help=f"{verb} the fetch tries per URL across all surfaces (default: every rung; a user's 'N attempts' sets it)")
 
 

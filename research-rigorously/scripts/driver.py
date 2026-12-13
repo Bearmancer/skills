@@ -304,6 +304,8 @@ class Driver:
         spawns = f"; spawns used {self.budget.spawns()}/{self.budget.max_spawns}" if self.budget is not None and self.budget.max_spawns is not None else ""
         loose = [a for a in asks if a not in batched and a not in not_pending]
         subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`{spawns})\n" if batch_lines else ""
+        if getattr(self, "_deferred", 0):
+            subagents += f"- Deferred: {self._deferred} asks wait for the next wave (spawn cap; a batch never mixes roles)\n"
         (self.run_dir / "ASKS.md").write_text(
             f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n- Progress: {self._progress(asks)}\n{subagents}\nAnswer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed here: it appears only in its batch file under `## batches`, one fresh subagent per batch file that sees only that batch.\n\n" + "".join(f"- {a}\n" for a in loose) + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
             encoding="utf-8",
@@ -315,7 +317,13 @@ class Driver:
         A gathering wave never reaches here with no slot left: the hand runner
         settles the run first. A gate wave that finds the cap spent still gets one
         batch, so the fail-closed gates can run; the overflow is recorded.
+
+        A fold merges batches of one role only, never across roles: a mixed batch
+        would have a verifier read in the extractor's context (ADR 0009). When the
+        slots are fewer than the roles, the later roles wait for the next wave and
+        are listed in `spawn_deferred`; their asks stay pending and are asked again.
         """
+        self._deferred = 0
         if self.budget is None or not packed:
             return packed
         slots = self.budget.slots(phase in CEILING_PHASES)
@@ -324,9 +332,25 @@ class Driver:
         if slots == 0:
             self.state.context.setdefault("spawn_overflow", []).append({"phase": phase, "batches": 1})
             slots = 1
-        items = [it for batch in packed for it in batch]
-        size = -(-len(items) // slots)
-        return [items[i : i + size] for i in range(0, len(items), size)]
+        by_role = {}
+        for batch in packed:
+            by_role.setdefault(batch[0][3], []).append(batch)
+        kept = list(by_role)[:slots]
+        deferred = [r for r in by_role if r not in kept]
+        if deferred:
+            self._deferred = sum(len(b) for r in deferred for b in by_role[r])
+            self.state.context.setdefault("spawn_deferred", []).append({"phase": phase, "roles": deferred, "asks": self._deferred})
+        # One slot per kept role, the rest to the roles holding the most batches.
+        share = {r: 1 for r in kept}
+        for r in sorted(kept, key=lambda r: -len(by_role[r]))[: slots - len(kept)]:
+            share[r] += 1
+        out = []
+        for r in kept:
+            items = [it for batch in by_role[r] for it in batch]
+            n = min(share[r], len(by_role[r]))
+            size = -(-len(items) // n)
+            out += [items[i : i + size] for i in range(0, len(items), size)]
+        return out
 
     def _progress(self, asks):
         budget = self.state.context.get("budget") or {}

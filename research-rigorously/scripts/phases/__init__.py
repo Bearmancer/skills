@@ -30,7 +30,8 @@ PHASE_FUNCTIONS = {
 def _settle_ask_budget(ctx, d, brake="asks"):
     """At the ask ceiling, the deadline or the spawn cap: stop asking and settle the open claims.
 
-    A claim that meets the ledger's own true rule keeps what it earned; every
+    A claim that meets the ledger's own true rule after `verify.MIN_ROUNDS_TRUE`
+    rounds keeps what it earned; every
     other open claim becomes `unchecked`, which asserts nothing about the
     evidence (ADR 0037). A true or untrue claim that no longer meets the bar
     counts as open.
@@ -43,10 +44,13 @@ def _settle_ask_budget(ctx, d, brake="asks"):
         ledger.sync_rounds(c, attempts)
         if c["status"] != "open":
             continue
-        if ledger.true_violations(c, sources):
+        short = c["rounds"] < verify.MIN_ROUNDS_TRUE
+        if short or ledger.true_violations(c, sources):
             c["status"] = "unchecked"
-            # SKILL.md: `unchecked_reason` names why verification stopped.
-            c["unchecked_reason"] = f"gathering stopped at the {brake} brake before the claim met the bar"
+            # SKILL.md: `unchecked_reason` names why verification stopped. A brake never
+            # settles `true` before MIN_ROUNDS_TRUE rounds, the bar `verify.settle` keeps.
+            why = f"after {c['rounds']} of the {verify.MIN_ROUNDS_TRUE} rounds a true claim needs" if short and not ledger.true_violations(c, sources) else "before the claim met the bar"
+            c["unchecked_reason"] = f"gathering stopped at the {brake} brake {why}"
             settled_unchecked += 1
         else:
             c["status"] = "true"
