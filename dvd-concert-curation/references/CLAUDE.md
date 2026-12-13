@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Detail documents that `SKILL.md` links to, for the DVD concert curation pipeline.
+Detail documents `SKILL.md` links to.
 
 ## Key Files
 
@@ -15,8 +15,7 @@ Detail documents that `SKILL.md` links to, for the DVD concert curation pipeline
 
 ## For AI Agents
 
-- `SKILL.md` points to both files by name. Keep the filenames, or fix the pointers in the same edit.
-- A rule that appears in both `SKILL.md` and a reference must be edited in every copy.
+- Filename and every-copy rules: `../CLAUDE.md`.
 
 ## Manual Notes
 
