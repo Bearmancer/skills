@@ -7,6 +7,7 @@ Runs with: uv run scripts/test_vacuum.py
 """
 
 import json
+import shutil
 import sys
 import tempfile
 from argparse import Namespace
@@ -201,6 +202,64 @@ with tempfile.TemporaryDirectory() as tmp:
     except SystemExit:
         expect("in-run drift stops purge", True)
     expect("drift keeps every source", (f / "A1_t01.mkv").exists() and (f / "B1_t07.mkv").exists() and not F.LOG.exists())
+
+made = []
+
+
+def disc_case(shape):
+    """A passing folder plus an original disc of the given shape; returns (root, folder, disc)."""
+    root = Path(tempfile.mkdtemp())
+    made.append(root)
+    f = root / "Library" / "1955 - Disc"
+    f.mkdir(parents=True)
+    (f / "A1_t01.mkv").write_bytes(b"x" * 10)
+    (f / "Work.mkv").touch()
+    if shape == "video_ts":
+        disc = root / "Downloads" / "Disc" / "VIDEO_TS"
+        disc.mkdir(parents=True)
+        (disc / "VIDEO_TS.IFO").write_bytes(b"i" * 3)
+        (disc / "VTS_01_1.VOB").write_bytes(b"v" * 7)
+    elif shape == "bdmv":
+        disc = root / "Downloads" / "Disc"
+        (disc / "BDMV" / "STREAM").mkdir(parents=True)
+        (disc / "BDMV" / "STREAM" / "00001.m2ts").write_bytes(b"b" * 5)
+    elif shape == "iso":
+        disc = root / "Downloads" / "Disc.iso"
+        disc.parent.mkdir(parents=True)
+        disc.write_bytes(b"s" * 4)
+    elif shape == "not a disc":
+        disc = root / "Downloads" / "Notes"
+        disc.mkdir(parents=True)
+        (disc / "Work.mkv").touch()
+    else:
+        disc = root / "Library"
+    F.LOG = root / "fc-runlog.jsonl"
+    return root, f, disc
+
+
+for shape in ("video_ts", "bdmv", "iso"):
+    root, f, disc = disc_case(shape)
+    F.purge(f, [f / "A1_t01.mkv"], None, str(root / "fc.json"), disc=disc)
+    rows = [json.loads(l) for l in F.LOG.read_text(encoding="utf-8").splitlines()]
+    expect(f"{shape}: original disc deleted after the sources", not disc.exists() and [r["rowType"] for r in rows] == ["source-deleted", "disc-deleted"])
+    expect(f"{shape}: disc-deleted row records bytes", rows[-1]["bytes"] == {"video_ts": 10, "bdmv": 5, "iso": 4}[shape])
+    expect(f"{shape}: works kept", (f / "Work.mkv").exists())
+
+for shape in ("not a disc", "holds the outputs"):
+    root, f, disc = disc_case(shape)
+    try:
+        F.purge(f, [f / "A1_t01.mkv"], None, str(root / "fc.json"), disc=disc)
+        expect(f"{shape}: refused", False)
+    except SystemExit:
+        expect(f"{shape}: refused", True)
+    expect(f"{shape}: refusal keeps every source and the disc", (f / "A1_t01.mkv").exists() and disc.exists() and not F.LOG.exists())
+
+root, f, disc = disc_case("iso")
+disc.unlink()
+F.purge(f, [f / "A1_t01.mkv"], None, str(root / "fc.json"), disc=disc)
+expect("disc already gone: sources still purge, row says so", [json.loads(l)["rowType"] for l in F.LOG.read_text(encoding="utf-8").splitlines()] == ["source-deleted", "disc-already-gone"])
+for r in made:
+    shutil.rmtree(r, ignore_errors=True)
 
 print("FAIL: " + "; ".join(fails) if fails else "PASS")
 sys.exit(bool(fails))

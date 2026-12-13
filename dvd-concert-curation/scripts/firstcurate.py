@@ -22,6 +22,7 @@ Manifest shape:
   ],
   "deleteAfterVerify": ["B1_t02.mkv"],            // clips, deleted only when folder passes
   "vacuum": "vacuum.json",                        // optional: vacuum _t0N leftovers right before the sources go
+  "discSource": "<abs path>",                     // optional: original VIDEO_TS/BDMV folder or .iso, deleted after the sources (owner 2026-12-13)
   "preVerifiedNote": "string",                    // required when outputs is empty: who verified the kept works
   "folderRename": "New Folder Name",              // optional, applied after pass
   "moves": [["old.mkv", "new.mkv"]]               // optional clean relocations
@@ -139,7 +140,26 @@ def checks(folder, o, c):
     return cs, all(x["pass"] for x in cs.values())
 
 
-def purge(folder, sources, vacuum_plan, manifest_path):
+def disc_refusal(folder, disc):
+    """Why `disc` may not be deleted as an original disc, or None: an .iso file, or a folder that is or
+    holds VIDEO_TS/BDMV, has no MKV, and neither holds nor sits inside the outputs folder."""
+    if not disc.exists():
+        return None
+    f, d = folder.resolve(), disc.resolve()
+    if d == f or d in f.parents or f in d.parents:
+        return "holds or sits inside the outputs folder"
+    if d.is_file():
+        return None if d.suffix.lower() == ".iso" else "a file that is not an .iso"
+    if not (d.name.upper() in ("VIDEO_TS", "BDMV") or (d / "VIDEO_TS").is_dir() or (d / "BDMV").is_dir()):
+        return "not a VIDEO_TS or BDMV disc"
+    if any(d.rglob("*.mkv")):
+        return "holds MKV files"
+    return None
+
+
+def purge(folder, sources, vacuum_plan, manifest_path, disc=None):
+    if disc is not None and (why := disc_refusal(folder, Path(disc))):
+        raise SystemExit(f"discSource {disc} refused: {why}; every source kept")
     if vacuum_plan:
         C.vacuum_in_run(folder, vacuum_plan, manifest_path)
     for src in sources:
@@ -147,6 +167,15 @@ def purge(folder, sources, vacuum_plan, manifest_path):
         src.unlink()
         log({"rowType": "source-deleted", "folder": str(folder), "source": src.name, "bytes": sz})
         print(f"    whole-title source deleted: {src.name} ({sz} B)")
+    if disc is not None:
+        d = Path(disc)
+        if not d.exists():
+            log({"rowType": "disc-already-gone", "folder": str(folder), "disc": str(d)})
+            return
+        sz = d.stat().st_size if d.is_file() else sum(p.stat().st_size for p in d.rglob("*") if p.is_file())
+        d.unlink() if d.is_file() else shutil.rmtree(d)
+        log({"rowType": "disc-deleted", "folder": str(folder), "disc": str(d), "bytes": sz})
+        print(f"    original disc deleted: {d} ({sz} B)")
 
 
 def main():
@@ -219,7 +248,7 @@ def main():
         if unproven:
             log({"rowType": "source-kept", "folder": str(folder), "unproven": unproven})
             sys.exit(1)
-        purge(folder, spans, m.get("vacuum"), str(mp))
+        purge(folder, spans, m.get("vacuum"), str(mp), disc=m.get("discSource"))
         if m.get("folderRename"):
             new = folder.parent / m["folderRename"]
             shutil.move(str(folder), str(new))
