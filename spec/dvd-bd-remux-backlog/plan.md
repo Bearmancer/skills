@@ -20,19 +20,19 @@ Spec: `spec.md` (AC-1 to AC-28).
 
 ## Phase 1: Tracker truth and gate code
 
-- [ ] T1: Run #404/#405's done-checks and close both: `test_namecheck.py`, `test_filings.py`, `check.py`, SHA-256 of repo vs installed copy, library-wide `namecheck.py` (AC-1, AC-25). Verify: every command exits 0 and the Fibery state reads Done.
-- [ ] T2: `filings.py` honours the `lossAccepted` flag and reports stale flags. Failing-first cases in `test_filings.py`: a flagged missing title is not listed, a flag naming an existing file is reported, an unflagged missing title is still listed (AC-4, AC-3). Verify: `uv run test_filings.py` exits 1 before the change and 0 after.
-- [ ] T3: `namecheck.py` checks the path budget. Failing-first cases at 239 and 240 (pass) and 241 (finding naming the path) (AC-10, AC-11, AC-12). Verify: `uv run test_namecheck.py` prints `PASS`.
-- [ ] T4: `namecheck.py` flags a top-level folder that fails the year-prefix pattern, a `.vob/.ifo/.bup/.iso/.m2ts` file, and a folder holding only images. Failing-first, with guard cases for the nested multi-DVD folders (ruling D) (AC-5, AC-7). Verify: `test_namecheck.py` `PASS`; `check.py` exit 0.
-- [ ] T5: Docs. Add the `lossAccepted` flag, and rewrite the keep-only-split ruling (original disc deleted after coverage) in place in `SKILL.md`, `references/verification.md` and `references/naming-and-chapters.md`. Refresh the installed copy (AC-4, AC-13). Verify: SHA-256 is equal for every edited file.
-- [ ] T6: Record the accepted losses as `lossAccepted` flags, then cancel each ticket with a `Dev/Comments` line:
+- [ ] T1 (#404 closed 2026-12-14; #405 waits on T8, which renames the Jupiter file): Run #404/#405's done-checks and close both: `test_namecheck.py`, `test_filings.py`, `check.py`, SHA-256 of repo vs installed copy, library-wide `namecheck.py` (AC-1, AC-25). Verify: every command exits 0 and the Fibery state reads Done.
+- [x] T2: `filings.py` honours the `lossAccepted` flag and reports stale flags. Failing-first cases in `test_filings.py`: a flagged missing title is not listed, a flag naming an existing file is reported, an unflagged missing title is still listed (AC-4, AC-3). Verify: `uv run test_filings.py` exits 1 before the change and 0 after.
+- [x] T3: `namecheck.py` checks the path budget. Failing-first cases at 239 and 240 (pass) and 241 (finding naming the path) (AC-10, AC-11, AC-12). Verify: `uv run test_namecheck.py` prints `PASS`.
+- [x] T4: `namecheck.py` flags a top-level folder that fails the year-prefix pattern, a `.vob/.ifo/.bup/.iso/.m2ts` file, and a folder holding only images. Failing-first, with guard cases for the nested multi-DVD folders (ruling D) (AC-5, AC-7). Verify: `test_namecheck.py` `PASS`; `check.py` exit 0.
+- [x] T5: Docs. Add the `lossAccepted` flag, and rewrite the keep-only-split ruling (original disc deleted after coverage) in place in `SKILL.md`, `references/verification.md` and `references/naming-and-chapters.md`. Refresh the installed copy (AC-4, AC-13). Verify: SHA-256 is equal for every edited file.
+- [x] T6: Record the accepted losses as `lossAccepted` flags, then cancel each ticket with a `Dev/Comments` line:
   - #211, #378–#382 (missing works);
   - #403 (sub-120 s titles, one `Media\LEDGER.md` line per disc);
   - the Rossini title cards;
   - Sibelius BD2–3.
 
   (AC-16, AC-25.) Verify: the matching `filings.py` rows are gone and each issue reads Canceled.
-- [ ] T7: Close #692, #694 and the disc lines of #648/#649 as superseded by this spec, and close the #710 Gilels residue item as gone (AC-25). Verify: re-query shows the states.
+- [x] T7: Close #692, #694 and the disc lines of #648/#649 as superseded by this spec, and close the #710 Gilels residue item as gone (AC-25). Verify: re-query shows the states.
 - CHECKPOINT
 
 ## Phase 2: Finish what is already in the library
