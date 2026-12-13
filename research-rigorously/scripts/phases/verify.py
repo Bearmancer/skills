@@ -252,6 +252,10 @@ def settle(ctx, cid, n):
                 claim["positions"] = positions
             return "interpretive"
         return None
+    if sup_c and not con_c and n < MIN_ROUNDS_TRUE and not last:
+        # Support with no credible contradiction can only become `true`, and not before
+        # MIN_ROUNDS_TRUE: an independence ask now would be spent, and asked again then.
+        return None
     if _independent(ctx, claim, sup, n):
         if n >= MIN_ROUNDS_TRUE or last:
             return "true"

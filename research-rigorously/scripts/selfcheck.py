@@ -3278,6 +3278,28 @@ def _():
         assert len(ctx.keys.switches) == 1, ctx.keys.switches
 
 
+@check("verify.round1-support-asks-no-independence", "new")
+def _():
+    # Two T2 supporters at round 1 cannot make the claim `true` before MIN_ROUNDS_TRUE,
+    # so round 1 asks no independence question; round 2 does. A credible contradiction
+    # is still judged at round 1, where `untrue` needs no second round.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        asked = []
+
+        def answer(role, step, prompt):
+            asked.append(step)
+            return "```yaml\nindependent: true\nrationale: separate newsrooms\nrelations: []\n```"
+
+        ctx.runner = ScriptedRunner(answer)
+        backed = add_claim_with(ctx, "Backed twice", [("T2", "Paper A", "supports"), ("T2", "Paper B", "supports")], rounds=1)
+        assert verify.settle(ctx, backed["id"], 1) is None and asked == [], asked
+        assert verify.settle(ctx, backed["id"], 2) == "true" and any(".independence" in a for a in asked), asked
+        asked.clear()
+        refuted = add_claim_with(ctx, "Refuted twice", [("T2", "Paper C", "contradicts"), ("T2", "Paper D", "contradicts")], rounds=1)
+        assert verify.settle(ctx, refuted["id"], 1) == "untrue" and asked, asked
+
+
 @check("resume.rate-limit-asks-again", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
