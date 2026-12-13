@@ -53,6 +53,9 @@ class Layout:
         self.keystate = keystate_file(self.state_root)
         self.publish_lock = publish_lock_file(self.state_root)
         self.link_failures = self.state_root / "link-failures.jsonl"
+        # Kept beside `run/`, so `start --restart` (which wipes `run/`) keeps both (ADR 0052).
+        self.clock = self.root / "clock.json"
+        self.replies = self.root / "replies"
         self.run_yaml = self.run / "run.yaml"
         self.asks = self.run / "ASKS.md"
         self.report = self.run / "REPORT.md"
@@ -78,17 +81,26 @@ class Layout:
 
 
 class Config:
-    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None, providers=None):
+    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None, providers=None, max_minutes=None, max_spawns=None, max_url_attempts=None):
         self.state_root = _root(state_root)
         self.max_source_chunks = max_source_chunks
         self.max_claims = max_claims
         self.max_asks = ASKS_PER_CLAIM * max_claims if max_asks is None else max_asks
+        self.max_minutes = max_minutes
+        self.max_spawns = max_spawns
+        self.max_url_attempts = max_url_attempts
         self.gate_batch = gate_batch
         self.site_url = site_url
         self.providers = list(providers) if providers else None
 
 
-BUDGET_KEYS = ("max_claims", "max_source_chunks", "max_asks")
+BUDGET_KEYS = ("max_claims", "max_source_chunks", "max_asks", "max_minutes", "max_spawns", "max_url_attempts")
+# The run's hard brakes (ADR 0052): wall clock from the first start, and fresh-subagent
+# batches over the whole topic. Both survive `--restart`; only the user extends them.
+DEFAULT_MAX_MINUTES = 90
+DEFAULT_MAX_SPAWNS = 12
+# Batches kept back from the gathering phases for the gate verifier and challenger.
+GATE_SPAWNS = 2
 # Verification costs about 8 asks per claim (the Bernie run: 322 asks, 40 claims).
 ASKS_PER_CLAIM = 8
 
@@ -103,6 +115,81 @@ def apply_budget(cfg, overrides):
     if overrides.get("max_asks") is None:
         # An explicit --max-asks wins; otherwise the ceiling follows the claim cap.
         cfg.max_asks = ASKS_PER_CLAIM * cfg.max_claims
+    if cfg.max_minutes is None:
+        cfg.max_minutes = DEFAULT_MAX_MINUTES
+    if cfg.max_spawns is None:
+        cfg.max_spawns = DEFAULT_MAX_SPAWNS
+
+
+class RunBudget:
+    """The topic's wall clock and spawn count, in `<topic>/clock.json` (ADR 0052).
+
+    The clock starts at the topic's first `start` and is never reset by `--restart`
+    or `resume`; a done run deletes it with the rest of the topic. A spawn is one
+    batch file the driver writes (one fresh subagent): the driver never sees the
+    agent's own spawns, so the batch count is the count code can hold. The gathering
+    phases may use `max_spawns - GATE_SPAWNS`; the rest is kept for the gates.
+    """
+
+    def __init__(self, path, max_minutes=DEFAULT_MAX_MINUTES, max_spawns=DEFAULT_MAX_SPAWNS, clock=None):
+        self.path = Path(path)
+        self.max_minutes = max_minutes
+        self.max_spawns = max_spawns
+        self.clock = clock or (lambda: datetime.now(UTC))
+        self._lock = threading.Lock()
+
+    def _read(self):
+        try:
+            return json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _write(self, data):
+        _atomic_write(self.path, json.dumps(data, sort_keys=True) + "\n")
+
+    def begin(self):
+        """Start the clock unless it already runs; returns the start stamp."""
+        with self._lock:
+            data = self._read()
+            if not data.get("started_at"):
+                data = {"started_at": now_stamp(self.clock), "spawns": 0}
+                self._write(data)
+            return data["started_at"]
+
+    def started_at(self):
+        raw = self._read().get("started_at")
+        return datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) if raw else None
+
+    def minutes_used(self):
+        start = self.started_at()
+        return 0.0 if start is None else (self.clock() - start).total_seconds() / 60
+
+    def expired(self):
+        return self.max_minutes is not None and self.started_at() is not None and self.minutes_used() >= self.max_minutes
+
+    def spawns(self):
+        return int(self._read().get("spawns") or 0)
+
+    def gathering_cap(self):
+        return None if self.max_spawns is None else max(self.max_spawns - GATE_SPAWNS, 1)
+
+    def slots(self, gathering):
+        """Batches still allowed: in the gathering phases, or overall."""
+        if self.max_spawns is None:
+            return None
+        cap = self.gathering_cap() if gathering else self.max_spawns
+        return max(cap - self.spawns(), 0)
+
+    def spend(self, n):
+        with self._lock:
+            data = self._read()
+            data.setdefault("started_at", now_stamp(self.clock))
+            data["spawns"] = int(data.get("spawns") or 0) + n
+            self._write(data)
+
+    def line(self):
+        spawns = f"{self.spawns()}/{self.max_spawns}" if self.max_spawns is not None else str(self.spawns())
+        return f"minutes {self.minutes_used():.0f}/{self.max_minutes} · spawns {spawns}"
 
 
 def now_stamp(clock=None):

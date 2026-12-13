@@ -9,6 +9,9 @@ RULES_STRATEGY = "easiest strategy to win (every claim in it is a matter of inte
 RULES_BASICS = "the essential rules a new player needs, nothing about setup or endgame scoring unless the strategy needs it"
 ASPECTS_PER_PASS = 8
 MAX_MIS_TASKS = 3
+# The user's own inputs may fill at most this share of the claim budget, so a long
+# pasted report cannot crowd out the aspects (ADR 0052).
+INPUT_SHARE = 0.5
 
 
 def _surfaces(ctx):
@@ -36,6 +39,27 @@ def _wave_payload(ctx, d, wave, kind, text):
     return f"topic: {d.state.prompt}\nmode: {d.state.mode}\nclaim: wave{wave}\nround: 1\n{label}: {text}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\nsource kinds: {', '.join(common.source_kinds(ctx.reg))}\n{RULES_AUTHORITY if d.state.mode == 'rules' else ''}\n{domains.prompt_block(ctx.step_data['domain'])}\nsurfaces (use several paradigms):\n{discovery_surface_lines(ctx)}\n{ATTEMPTS_INSTRUCTION}\n"
 
 
+def _crediter(ctx, st, key, label):
+    return lambda claim: _credit(ctx, st, key, label, [claim] if claim else [])
+
+
+def _credit(ctx, st, key, label, claims):
+    """Record which claims a task produced, in run.yaml, so a share holds across resumes.
+
+    A resumed task replays its answered asks and gets its earlier claims back as
+    duplicates; counting only new claims per process gave every resume a fresh share
+    (the Delhi run spent its whole budget on three aspects). Returns the task's total.
+    """
+    with ctx.ledger.lock:
+        ids = st.setdefault("aspect_claims", {}).setdefault(key, [])
+        for c in claims:
+            if c["id"] not in ids:
+                ids.append(c["id"])
+        if label:
+            st.setdefault("claims_by_aspect", {})[label[:60]] = len(ids)
+        return len(ids)
+
+
 def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
     step = f"discover.w{wave}.{name}"
     key = "discover-wave" if kind == "wave" else "discover-misconception"
@@ -52,13 +76,15 @@ def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
                 raise driver.RateLimited()
             if "retry" not in decisions or attempt:
                 break
-        claims = 0
+        st = common.state_ctx(d, "discover", {})
+        key = f"w{wave}.{name}"
+        label = text if kind == "wave" else None
+        credit = _crediter(ctx, st, key, label)
         for row, _text in common.take_sources(ctx, reply):
-            if claims >= max_new:
+            if credit(None) >= max_new:
                 break
-            got = common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new - claims)
-            claims += got.new
-        return {"claims": claims, "rejected_attempts": rejected}
+            common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
+        return {"claims": credit(None), "rejected_attempts": rejected}
     except driver.PoolExhausted as exc:
         exhausted.append(exc)
         raise
@@ -84,8 +110,12 @@ def discover(ctx, d):
     common.bind_domain(ctx, d)
     st = common.state_ctx(d, "discover", {"pass": 0, "mis_done": [], "inputs_done": False})
     if not st["inputs_done"]:
+        cap = max(1, int(ctx.cfg.max_claims * INPUT_SHARE))
+        credit = _crediter(ctx, st, "inputs", "the prompt's own inputs")
         for sid in d.state.context.get("inputs", []):
-            common.extract_input(ctx, d, sid, origin="discovered", step=f"discover.in.{sid}", evidence=True)
+            if credit(None) >= cap:
+                break
+            common.extract_input(ctx, d, sid, origin="discovered", step=f"discover.in.{sid}", evidence=True, max_new=cap, credit=credit)
         st["inputs_done"] = True
         ctx.ledger.save()
     while len(ctx.ledger.claims) < ctx.cfg.max_claims:

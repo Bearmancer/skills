@@ -43,6 +43,9 @@ PHASES = {
 }
 BOOT_PHASES = ["infer_mode"]
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
+# Verification rounds search the web for one claim each; they run in fresh-subagent
+# batches like the checking roles (ADR 0033, 0052). Wave discovery stays `discovery`.
+VERIFY_DISCOVERY = "verify-discovery"
 WAVE_TIMEOUT = 1800.0
 
 DONE, FAILED, SUSPENDED, RUNNING, WAITING = "done", "failed", "suspended", "running", "waiting"
@@ -85,6 +88,20 @@ class AskBudgetExhausted(Exception):
         top = max(self.asks_by_role, key=self.asks_by_role.get) if self.asks_by_role else None
         detail = f"; asks_by_role {self.asks_by_role}" + (f"; largest role {top}" if top else "")
         super().__init__(f"ask budget exhausted: {count} steps asked, limit {max_asks}{detail}")
+
+
+class BudgetSpent(AskBudgetExhausted):
+    """A hard brake fired in a gathering phase: the wall clock or the spawn cap (ADR 0052).
+
+    Settled like the ask ceiling (open claims that meet the true rule stay `true`,
+    the rest become `unchecked`), but at once: asks still waiting for a reply are
+    abandoned, not waited on.
+    """
+
+    def __init__(self, brake, detail=""):
+        self.brake = brake
+        self.count, self.max_asks, self.asks_by_role = 0, 0, {}
+        Exception.__init__(self, f"run budget spent: {brake}" + (f" ({detail})" if detail else ""))
 
 
 class PhaseResult:
@@ -140,11 +157,13 @@ def new_run_id(clock=now):
 
 
 class Driver:
-    def __init__(self, run_dir, state, handlers, clock=now):
+    def __init__(self, run_dir, state, handlers, clock=now, budget=None):
         self.run_dir = run_dir
         self.state = state
         self.handlers = handlers
         self.clock = clock
+        # workspace.RunBudget, or None for no clock and no spawn cap (ADR 0052).
+        self.budget = budget
 
     @classmethod
     def start(cls, run_dir, topic, prompt, handlers, run_id=None, clock=now):
@@ -263,21 +282,44 @@ class Driver:
             grouped.setdefault(role, []).append((step, a, p))
             if role not in order:
                 order.append(role)
+        packed = [[(*it, role) for it in batch] for role in order for batch in _pack_by_load(role, sorted(grouped[role], key=lambda x: x[0]))]
+        packed = self._fit_spawns(phase, packed)
         batch_lines = []
         assignment = {}
-        for role in order:
-            for batch in _pack_by_load(role, sorted(grouped[role], key=lambda x: x[0])):
-                batch_id = _write_batch(batches_dir, role, batch, batch_lines)
-                assignment.update({askstore.ask_name(p): batch_id for _s, _a, p in batch})
+        for batch in packed:
+            batch_id = _write_batch(batches_dir, batch, batch_lines)
+            assignment.update({askstore.ask_name(p): batch_id for _s, _a, p, _r in batch})
         store.batched(assignment)
+        if self.budget is not None and packed:
+            self.budget.spend(len(packed))
         # A checking ask lives only in its batch file; the flat list stays non-checking.
         batched = {a for items in grouped.values() for _, a, _ in items}
+        spawns = f"; spawns used {self.budget.spawns()}/{self.budget.max_spawns}" if self.budget is not None and self.budget.max_spawns is not None else ""
         loose = [a for a in asks if a not in batched and a not in not_pending]
-        subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`)\n" if batch_lines else ""
+        subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`{spawns})\n" if batch_lines else ""
         (self.run_dir / "ASKS.md").write_text(
             f"# Run {st.run_id} waits on the agent\n\n- Phase: {phase}\n- Progress: {self._progress(asks)}\n{subagents}\nAnswer each ask below yourself (the loading agent). A `fresh subagent: yes` ask is not listed here: it appears only in its batch file under `## batches`, one fresh subagent per batch file that sees only that batch.\n\n" + "".join(f"- {a}\n" for a in loose) + ("\n## batches\n" + "\n".join(batch_lines) if batch_lines else ""),
             encoding="utf-8",
         )
+
+    def _fit_spawns(self, phase, packed):
+        """Hold the wave to the batches the spawn cap still allows (ADR 0052).
+
+        A gathering wave never reaches here with no slot left: the hand runner
+        settles the run first. A gate wave that finds the cap spent still gets one
+        batch, so the fail-closed gates can run; the overflow is recorded.
+        """
+        if self.budget is None or not packed:
+            return packed
+        slots = self.budget.slots(phase in CEILING_PHASES)
+        if slots is None or len(packed) <= slots:
+            return packed
+        if slots == 0:
+            self.state.context.setdefault("spawn_overflow", []).append({"phase": phase, "batches": 1})
+            slots = 1
+        items = [it for batch in packed for it in batch]
+        size = -(-len(items) // slots)
+        return [items[i : i + size] for i in range(0, len(items), size)]
 
     def _progress(self, asks):
         budget = self.state.context.get("budget") or {}
@@ -286,7 +328,10 @@ class Driver:
         steps_asked = len(askstore.gathering_steps(view))
         providers = self.state.context.get("providers")
         prov = f" · providers {','.join(providers)}" if providers else ""
-        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')} · asks {steps_asked}/{budget.get('max_asks', 'default')} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{prov}"
+        clock = f" · {self.budget.line()}" if self.budget is not None else ""
+        aspects = (self.state.context.get("discover") or {}).get("claims_by_aspect")
+        by_aspect = f" · claims_by_aspect {dict(sorted(aspects.items()))}" if aspects else ""
+        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')}{by_aspect} · asks {steps_asked}/{budget.get('max_asks', 'default')}{clock} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{prov}"
 
     def _claims_count(self):
         path = self.run_dir / "claims.yaml"
@@ -323,8 +368,10 @@ class Driver:
             "problems": [str(p) for p in problems],
         }
         body = "\n".join(f"- {p}" for p in st.failure["problems"]) or "- (none recorded)"
+        brakes = st.context.get("brakes") or []
+        braked = f"Gathering stopped at a brake ({', '.join(brakes)}): resume cannot gather more. On the user's word, `rr.py start --topic {st.topic} --restart` with a larger `--max-minutes`, `--max-spawns` or `--max-asks` replays every answered ask and keeps the clock.\n" if brakes and phase not in ("live_check", "publish") else ""
         (self.run_dir / "REPORT.md").write_text(
-            f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else "The draft branch keeps the ledger; re-run to resume. If the failed gate is live-check the publish was reverted: start a new run.\n"),
+            f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else ("The publish was reverted: start a new run (`start --restart`; answered replies are replayed).\n" if phase == "live_check" else f"Fix the cause, then `rr.py resume --topic {st.topic}` re-runs phase {phase}; the ledger and every answered ask are kept. Never edit run.yaml or the ledger by hand.\n")) + braked,
             encoding="utf-8",
         )
 
@@ -434,21 +481,35 @@ def _safe_role(value):
     return name or "default"
 
 
-def _write_batch(batches_dir, role, batch, batch_lines):
-    role = _safe_role(role)
-    names = "".join(f"{s}|{a}" for s, a, _ in batch)
+# A reply is one fenced YAML block with nothing outside it (roles.md); the one-line
+# page summary is a `summary:` key inside it, never a line before the fence.
+WORKER_COMMON = "put a one-line `summary:` key inside the YAML stating what the page or search found; write nothing outside the one fenced YAML block; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead."
+WORKER_PROCEDURE = {
+    "default": "read each source before answering; a source file listed under several asks is read once and answers each of them; never emit an empty list without reading; " + WORKER_COMMON,
+    VERIFY_DISCOVERY: "each ask is one verification round for one claim: search with only the surfaces the ask lists, save each page's text in the sources dir it names, and report every attempt; the round must add a source from a publisher not already on the claim (the ask lists them), so never return the claim's own pages; when no such source turns up, return `sources: []` with your attempts; " + WORKER_COMMON,
+}
+
+
+def _write_batch(batches_dir, batch, batch_lines):
+    roles = list(dict.fromkeys(_safe_role(r) for *_x, r in batch))
+    label = roles[0] if len(roles) == 1 else "mixed"
+    names = "".join(f"{s}|{a}" for s, a, _p, _r in batch)
     h = hashlib.sha256(names.encode()).hexdigest()[:8]
-    path = batches_dir / f"{role}-{h}.batch.md"
+    path = batches_dir / f"{label}-{h}.batch.md"
     if path.resolve().parent != batches_dir.resolve():
         raise ValueError(f"batch path escapes {batches_dir}: {path}")
-    lines = [f"# Batch {role} ({len(batch)} asks)\n"]
-    for step, ask, pp in batch:
+    lines = [f"# Batch {label} ({len(batch)} asks)\n"]
+    for step, ask, pp, role in batch:
         reply = str(ask).replace(".ask.md", ".reply.md")
         lines.append(f"- ask: {ask}")
         lines.append(f"  reply: {reply}")
+        if len(roles) > 1:
+            lines.append(f"  role: {role}")
         for f in _attached(ask):
             lines.append(f"  source file: {f}")
-    lines.append("\nWorker procedure: read each source before answering; a source file listed under several asks is read once and answers each of them; start each answer with one line stating what the page is about; never emit an empty list without reading; never script or template replies; if an ask cannot be answered, write `UNANSWERABLE: <reason>` as the first line of its reply instead.")
+    for role in roles:
+        lead = "Worker procedure" if len(roles) == 1 else f"Worker procedure ({role} asks)"
+        lines.append(f"\n{lead}: {WORKER_PROCEDURE.get(role, WORKER_PROCEDURE['default'])}")
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     batch_lines.append(str(path))
     return path.name.removesuffix(".batch.md")
@@ -517,11 +578,16 @@ class HandRunner:
     layer clears `max_asks` for every other phase.
     """
 
-    def __init__(self, dir, checking=(), max_asks=None, model=None):
+    def __init__(self, dir, checking=(), max_asks=None, model=None, budget=None, replies=None):
         self.dir = Path(dir)
         self.checking = set(checking)
         self.max_asks = max_asks
         self.store = askstore.AskStore(self.dir, model)
+        # workspace.RunBudget; its brakes apply while `gathering` is set (ADR 0052).
+        self.budget = budget
+        self.gathering = False
+        # Replies kept by `start --restart` (`<topic>/replies/`), replayed by name.
+        self.replies = Path(replies) if replies else None
 
     def _ask_count(self):
         return len(askstore.gathering_steps(self.store.sync()))
@@ -539,14 +605,45 @@ class HandRunner:
             raise Unanswerable(reason)
         return text
 
+    @staticmethod
+    def _content(path):
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        except OSError:
+            return str(path)
+
+    def _replay(self, name, reply):
+        """A reply kept by `start --restart` for the same step and payload (ADR 0052)."""
+        if self.replies is None:
+            return False
+        kept = self.replies / f"{name}.reply.md"
+        if not kept.is_file():
+            return False
+        self.dir.mkdir(parents=True, exist_ok=True)
+        reply.write_bytes(kept.read_bytes())
+        return True
+
     def run(self, role, prompt, step="", context=None):
         files = [str(f) for f in (context or {}).get("files", ())]
-        digest = hashlib.sha256("\0".join([role, prompt, *files]).encode("utf-8")).hexdigest()[:10]
-        name = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', step) or 'step'}-{digest}"
+        # The digest covers attached files by content, not path: a restart that
+        # renumbers sources still finds the same ask (ADR 0052).
+        digest = hashlib.sha256("\0".join([role, prompt, *map(self._content, files)]).encode("utf-8")).hexdigest()[:10]
+        base = re.sub(r"[^A-Za-z0-9_.-]", "_", step) or "step"
+        name = f"{base}-{digest}"
         reply = self.dir / f"{name}.reply.md"
-        if reply.exists():
+        if reply.exists() or self._replay(name, reply):
             self.store.answered(name, reply)
             return self._answered(reply)
+        # A reply written before content digests (path digest) still answers its ask.
+        legacy = self.dir / f"{base}-{hashlib.sha256(chr(0).join([role, prompt, *files]).encode('utf-8')).hexdigest()[:10]}.reply.md"
+        if files and legacy.exists():
+            self.store.answered(askstore.ask_name(legacy), legacy)
+            return self._answered(legacy)
+        if self.gathering and self.budget is not None:
+            if self.budget.expired():
+                raise BudgetSpent("deadline", f"{self.budget.max_minutes} minutes")
+            if role in self.checking and self.budget.slots(True) == 0:
+                raise BudgetSpent("spawns", f"{self.budget.spawns()} of {self.budget.max_spawns} batches, gate batches kept")
         # The digest covers role, prompt and files, so an identical ask under a
         # different step name reuses this reply instead of asking twice (ADR 0037).
         twins = sorted(self.dir.glob(f"*-{digest}.reply.md"))

@@ -188,6 +188,16 @@
 				"not_found_reason": {
 					"type": "string"
 				},
+				"unchecked_reason": {
+					"type": "string"
+				},
+				"new_publishers": {
+					"type": "array",
+					"items": {
+						"type": "integer",
+						"minimum": 0
+					}
+				},
 				"suspect_empty": {
 					"type": "array",
 					"items": {
