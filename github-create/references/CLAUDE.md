@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Protocol documents that `SKILL.md` reads: the create pipeline, the working method, body layouts, triage, the housekeeping sweep, branch hygiene, the CI table, and a live run record.
+Protocol documents `SKILL.md` reads.
 
 ## Key Files
 
@@ -21,8 +21,7 @@ Protocol documents that `SKILL.md` reads: the create pipeline, the working metho
 
 ## For AI Agents
 
-- `branch-hygiene.md` owns the purge criteria. `sweep.md` points to it, so change the rule there only.
-- After `preflight.py repodoc` refreshes a repository doc, regenerate its row in `ci-harvest.md`.
+- Purge-criteria and `ci-harvest.md` regeneration rules: `../CLAUDE.md`.
 
 ## Manual Notes
 

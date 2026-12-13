@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Skill for filing issues and PRs on third-party GitHub repos, and for sweeping the account's own open PRs, issues and fork branches. It holds the skill entry point, the protocol references, per-repo CI notes and the helper scripts.
+Filing issues and PRs on third-party GitHub repos, and sweeping the account's own open PRs, issues and fork branches.
 
 ## Key Files
 
@@ -16,17 +16,17 @@ Skill for filing issues and PRs on third-party GitHub repos, and for sweeping th
 
 | Directory     | Purpose                                                                                                                                                              |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `references/` | Protocol docs read by SKILL.md: create pipeline, method, body layouts, triage, sweep, branch hygiene, CI harvest table, live e2e record (see `references/CLAUDE.md`) |
+| `references/` | Protocol docs `SKILL.md` reads (see `references/CLAUDE.md`) |
 | `repos/`      | One `<owner>__<repo>.md` per repo the skill has filed against: CI/CD contract and Learnings (see `repos/CLAUDE.md`)                                                  |
-| `scripts/`    | Python helpers run with `uv run`: preflight checks, rebase gate, sweep census, branch purge, rebase and CI status (see `scripts/CLAUDE.md`)                          |
+| `scripts/` | Python helpers run with `uv run` (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 
-- Files in `repos/` are written by `preflight.py repodoc` and `learn`; edit them through those commands, not by hand, because `repodoc` regenerates the CI/CD contract block each run.
+- Files in `repos/` are written by `preflight.py repodoc` and `learn`; edit them through those commands, never by hand: `repodoc` regenerates the CI/CD contract block each run.
 - After `repodoc` changes a repo doc, regenerate its row in `references/ci-harvest.md`; that table is counted from the docs.
-- `references/branch-hygiene.md` is the single home of branch purge criteria; `references/sweep.md` points to it instead of restating them. Change the rules there only.
+- `references/branch-hygiene.md` is the single home of branch purge criteria (`references/sweep.md` points to it).
 - `scripts/preflight.py` imports `scripts/ci_checks.py` by path insert; keep the two in the same folder.
-- Scripts exit non-zero on a failed census, listing or probe (fail closed). Keep that when editing; a partial result must not read as a clean run.
+- Scripts exit non-zero on a failed census, listing or probe (fail closed); a partial result must never read as a clean run.
 - Ref names in REST paths are percent-encoded with `quote(name, safe="/")` in `purge_branches.py` and `preflight.py`, because `gh api` cuts a raw path at `#` and `?`.
 
 ## Dependencies
