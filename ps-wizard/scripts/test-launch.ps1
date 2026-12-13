@@ -25,7 +25,7 @@ $dummy = "SMR-$([guid]::NewGuid().ToString('N').Substring(0,12))"
 $body = @'
 #Requires -Version 7.0
 #Requires -RunAsAdministrator
-Import-Module "$HOME\.agents\skills\ps-wizard\PsWizard.psm1" -Force
+Import-Module (@("$HOME\.agents\skills", "$HOME\.claude\skills") | ForEach-Object { "$_\ps-wizard\PsWizard.psm1" } | Where-Object { Test-Path $_ } | Select-Object -First 1) -Force
 $code = Start-WizardRun -Title 'Smoke wizard' -Steps 3
 try {
     Assert-WizardPrerequisite -Path @('C:\Windows\System32')

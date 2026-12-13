@@ -26,7 +26,7 @@ The PsWizard PowerShell module that generated `.ps1` wizards import, plus script
 - Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1`; unlisted functions are private. Keep its `.SYNOPSIS` help: `SKILL.md` sends readers to `Get-Help`, not the source.
 - `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
 - Never log or print a secret value; `Read-SecretValue` and `Write-PersistedValue` record names only. `test-launch.ps1` fails when the value reaches `wizard.log`, `transcript.log` or PSReadLine history.
-- `test-launch.ps1` and its generated wizard import the module from the installed `$HOME\.agents\skills\ps-wizard` path, not from this folder. Refresh the installed copy first, or the smoke test runs old code.
+- Wizards, `test-launch.ps1` and its generated wizard import the module from the installed copy, `$HOME\.agents\skills\ps-wizard` or else `$HOME\.claude\skills\ps-wizard`, not from this folder. Why: `npx skills` installed it under `.claude\skills` only on one PC, and the `.agents`-only line failed there. Refresh the installed copy first, or the smoke test runs old code.
 - `verify-wizard.ps1` encodes the wizard rules as regex checks (the `$patterns` table and the named checks). When `SKILL.md` adds a regex-catchable rule, add the check there too. It fails any wizard comment, so wizards stay comment-free; the module keeps its help blocks.
 - The module uses tab indentation.
 

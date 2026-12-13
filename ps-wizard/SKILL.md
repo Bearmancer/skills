@@ -18,7 +18,7 @@ Every wizard is exactly this shape, steps filled in; no comments, no `param()` b
 ```powershell
 #Requires -Version 7.0
 #Requires -RunAsAdministrator
-Import-Module "$HOME\.agents\skills\ps-wizard\PsWizard.psm1" -Force
+Import-Module (@("$HOME\.agents\skills", "$HOME\.claude\skills") | ForEach-Object { "$_\ps-wizard\PsWizard.psm1" } | Where-Object { Test-Path $_ } | Select-Object -First 1) -Force
 
 $code = Start-WizardRun -Title '<procedure>' -Steps <n>
 try {
