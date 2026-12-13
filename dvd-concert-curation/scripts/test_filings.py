@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
     tags(lib, "Classical/Substring", {"disc": "Substring", "titles": [{"title_file": "Pablo Talk - Cello (1990).mkv", "chapters": [{"kind": "talk", "seconds": 500}]}], "flags": [{"key": "nonMusicRelocated", "chapters": [1], "detail": "moved to Extras/Pablo/Big Pablo Talk (1990).mkv"}]})
     (spo / "Extras" / "Pablo").mkdir(parents=True)
     (spo / "Extras" / "Pablo" / "Pablo Talk (1990).mkv").touch()
-    filed, dupes, unrecorded, renamed, missing = audit(lib, spo, probe=probe)
+    filed, dupes, unrecorded, renamed, missing, stale = audit(lib, spo, probe=probe)
     expect("talk filed", [p.name for p, _ in filed] == ["talk.mkv"])
     expect("music not filed", all(p.name != "symphony.mkv" for p, _ in filed))
     expect("cross-root dupe", [(a.name, b.name) for a, b in dupes] == [("talk.mkv", "mirror.mkv")])
@@ -84,11 +84,41 @@ with tempfile.TemporaryDirectory() as tmp:
     k = tags(lib, "Classical/Keyed", {"disc": "Keyed", "titles": [{"title_file": "Mahler's Symphony No. 1 in D major - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}, {"title_file": "Dvorak's Symphony No. 9 in E minor “From the New World” - Kubelik (1972).mkv", "chapters": [{"kind": "music", "seconds": 2400}]}, {"title_file": "Bruckner's Symphony No. 9 in D minor - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
     (k / "Mahler's Symphony No. 1 - Tennstedt (1977).mkv").touch()
     (k / "Dvorak's Symphony No. 9 - Kubelik (1972).mkv").touch()
-    *_, renamed, missing = audit(lib, spo, probe=probe)
+    *_, renamed, missing, _ = audit(lib, spo, probe=probe)
     reported = [n for _, n, _ in renamed + missing]
     expect("keyed title_file matches its key-less file", not any("Mahler's Symphony No. 1" in n for n in reported))
     expect("quoted nickname title_file matches its plain file", not any("Dvorak" in n for n in reported))
     expect("another work with a key is still reported", reported == ["Bruckner's Symphony No. 9 in D minor - Tennstedt (1977).mkv"])
+
+with tempfile.TemporaryDirectory() as tmp:
+    lib, spo = Path(tmp) / "Concerts", Path(tmp) / "Spoken Word"
+    spo.mkdir(parents=True)
+    body = {
+        "disc": "Lost",
+        "titles": [
+            {"title_file": "Rossini's Title Card - Solti (1978).mkv", "chapters": [{"kind": "credits", "seconds": 20}]},
+            {"title_file": "Orff's Carmina Burana - Ozawa (1989).mkv", "chapters": [{"kind": "music", "seconds": 3600}]},
+            {"title_file": "Brahms's Symphony No. 2 - Ozawa (1989).mkv", "chapters": [{"kind": "music", "seconds": 2600}]},
+            {"title_file": "Haydn's Symphony No. 94 - Ozawa (1989).mkv", "chapters": [{"kind": "music", "seconds": 1400}]},
+        ],
+        "flags": [
+            "stringFlag",
+            {"key": "lossAccepted", "chapters": [1], "detail": "Rossini's Title Card - Solti (1978).mkv; owner 2026-12-13"},
+            {"key": "lossAccepted", "chapters": [], "detail": "Orff's Carmina Burana - Ozawa (1989).mkv; owner 2026-12-13"},
+            {"key": "lossAccepted", "chapters": [], "detail": "Brahms's Symphony No. 2 - Ozawa (1989).mkv; owner 2026-12-13"},
+        ],
+    }
+    d = tags(lib, "Classical/Lost", body)
+    (d / "Brahms's Symphony No. 2 - Ozawa (1989).mkv").touch()
+    *_, renamed, missing, stale = audit(lib, spo, probe=probe)
+    gone = {n for _, n, _ in missing + renamed}
+    expect("accepted loss not reported missing", not {"Rossini's Title Card - Solti (1978).mkv", "Orff's Carmina Burana - Ozawa (1989).mkv"} & gone)
+    expect("unflagged missing title still reported", gone == {"Haydn's Symphony No. 94 - Ozawa (1989).mkv"})
+    expect("flag on a file that exists is stale", [n for _, n in stale] == ["Brahms's Symphony No. 2 - Ozawa (1989).mkv"])
+    expect("stale flag fails the run", main([str(lib), str(spo)]) == 1)
+    (d / "Haydn's Symphony No. 94 - Ozawa (1989).mkv").touch()
+    (d / "Brahms's Symphony No. 2 - Ozawa (1989).mkv").unlink()
+    expect("only accepted losses left exits 0", main([str(lib), str(spo)]) == 0)
 
 with tempfile.TemporaryDirectory() as tmp:
     expect("exit 2 on missing root", main([str(Path(tmp) / "nope"), str(Path(tmp) / "also")]) == 2)
