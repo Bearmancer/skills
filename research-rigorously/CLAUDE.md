@@ -36,6 +36,7 @@ Entry point: `uv run <skill dir>/rr.py <command>` (`rr --help`). Module map: `sc
 - Run state lives under the state root (ADR 0038), never here or in the site clone; `scratch/` is ignored in this folder (`workspace.Layout` owns every path).
 - A phase that needs AI writes asks to `ASKS.md` and exits; the agent answers and resumes (ADR 0033).
 - A phase raises every independent ask in one `NeedsAgent` (`driver.gather`); only an ask whose prompt holds an earlier answer waits for it. Why: a phase that stopped at its first missing answer cost one resume per ask.
+- An ask several claims share (a source's evidence, a source set's independence) is raised once for them, from the main thread after the wave's threads have collected, and its claim list is read from the ledger, never from thread timing; its step name hashes the sorted claim ids. A reply row that is missing or malformed gives its claim no evidence and no independence. Why: per-claim asks read one source 11 times (ADR 0002).
 - A diff that removes an assert from a `@check` in `scripts/selfcheck.py` names its replacement. The dependency check compares the `rr.py` docstring (`uv pip install ...`) with the imports under `scripts/`.
 - A filter that drops input reports each rejection and its count. Quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
 - `rr --help` and `rr <command> --help` write nothing. Test: list the state root and site clone before and after; expect no diff.
