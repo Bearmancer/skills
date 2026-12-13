@@ -154,6 +154,13 @@ ranges leave no hole over 2 s from start to end. Otherwise the runlog gets a `so
 row naming what is unproven and the run exits 1. A source with no chapters is never
 proven. The census proves the end state on disk.
 
+The original disc (owner, 2026-12-13: keep only the split outputs) deletes in the same
+run, after the whole-title sources, when the manifest names it as `discSource`: a
+`VIDEO_TS` or `BDMV` folder (or one holding either) with no MKV, or an `.iso`. A
+`discSource` of another shape, or one that holds or sits inside the outputs folder,
+stops the purge before anything deletes. Rows: `disc-deleted` (path, bytes) or
+`disc-already-gone`.
+
 ## Whole-title first curation (firstcurate.py)
 
 Cut geometry comes from these two probes; run them before writing the manifest:
@@ -164,7 +171,7 @@ Cut geometry comes from these two probes; run them before writing the manifest:
 Manifest schema: `folder`; `outputs` = one entry per work with `name`, `source`
 (whole-title rip), `chapters` (1-based, contiguous, rising), `chapterNames` (one per
 chapter, applied in order), `title` (filename stem, no `.mkv`); optional
-`deleteAfterVerify` (clip filenames), `moves` (relocations), `folderRename`. A manifest
+`deleteAfterVerify` (clip filenames), `discSource` (the original disc), `moves` (relocations), `folderRename`. A manifest
 with no outputs must carry `preVerifiedNote` saying who verified the kept works; clips
 never delete without it. The six checks are adapted from the merge set: chapters (names
 equal), duration (video-stream packets vs the chapter range, 5% or 2 s), codecs (output

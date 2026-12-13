@@ -38,7 +38,11 @@ metadata record beside every folder.
   library), filed `Classical/` or `Pop/`. Raw discs (whole-disc or whole-title rips
   pending a split) live only in `<library>/Raw/`; a split moves them into their genre
   folder and deletes the raw in the run that proves coverage. A download volume holds
-  only the untouched source `VIDEO_TS`.
+  only the untouched source `VIDEO_TS`, `BDMV` or `.iso` until that run.
+- **Keep only the split outputs** (owner, 2026-12-13). Once a split proves coverage, the
+  original disc goes too: name it as the `firstcurate.py` manifest's `discSource`, and
+  the passing run deletes it after the whole-title sources (`disc-deleted` row). The
+  run refuses a `discSource` that is not a disc or that holds the outputs.
 - **Per-machine paths.** `<library>`, `<raw>` (`<library>/Raw`) and `<staging>`
   (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment variables
   when set, else this machine's defaults (library `G:/My Drive/Music/Concerts`,
@@ -105,7 +109,9 @@ metadata record beside every folder.
   `<spoken>/Rehearsals/`. Keep the filename; only the folder moves. Record each move as
   `flags[]` `{key, chapters, detail}` in the disc's `tags.json` with
   `key: nonMusicRelocated` (or `nonMusicDupesRemoved`, `nonMusicOutputAbsent`), naming the
-  destination path and the proof. Flags are the one hand-written part of `tags.json`; they
+  destination path and the proof. A work the owner accepts as lost is a flag
+  `{key: lossAccepted, detail: "<title_file>; owner <date>"}`: `filings.py` stops listing it
+  as missing and reports the flag if the file turns up. Flags are the one hand-written part of `tags.json`; they
   change its sha256, so a manifest pinned to that folder must be re-planned before a re-cut.
 - **Every media folder is recorded.** A folder holding an MKV carries `tags.json`, in the
   folder or its parent. Media under a folder with no `tags.json` is a filing gap.
@@ -189,13 +195,16 @@ tier may run scripts and read heartbeats, never hand-drive steps or diagnose a f
    ```
    It flags default names, a key or nickname in a filename, titles that differ from
    filenames (key and nickname stripped from both; MKV titles are not edited), files
-   whose chapters repeat two or more siblings, and `VIDEO_TS` folders left behind.
+   whose chapters repeat two or more siblings, `VIDEO_TS` folders and disc image files
+   (`.vob .ifo .bup .iso .m2ts`) left behind, paths over 240 characters, and folders
+   holding only images outside a named art folder (`Scans`, `Booklet`, ...).
    Repeat detection needs chapters, so in a folder with fewer than three videos also
    compare running times by hand.
    _Done when_ it exits 0.
 
 5. **Close out.** Run `closecheck.py` over every kept output, the library-wide
-   `namecheck.py` and `filings.py` (Concerts and Spoken Word); _done when_ all three exit 0
+   `namecheck.py --library <library>/Classical` (every top-level folder then needs its
+   recording years) and `filings.py` (Concerts and Spoken Word); _done when_ all three exit 0
    and a recursive census (`VIDEO_TS` folders and MKVs) of every touched folder finds no file
    a verified output already covers. Any such file fails the close-out.
    Record decisions in the owning LEDGER and report per folder. Purge the
@@ -207,14 +216,14 @@ tier may run scripts and read heartbeats, never hand-drive steps or diagnose a f
 uv run scripts/filings.py [<library> [<spoken>]]
 ```
 
-Roots come from `DVD_LIBRARY`/`DVD_SPOKEN`. It reports five gaps, each an exit 1: a
+Roots come from `DVD_LIBRARY`/`DVD_SPOKEN`. It reports six gaps, each an exit 1: a
 standalone non-music file filed inside the concert library (its `tags.json` title is
 majority `talk`, or its name is spoken-word shaped with no record); the same programme
 filed in both libraries (equal ffprobe duration and stream signature); a folder holding
 media with no `tags.json`; a `tags.json` title whose file sits in either library under
 another name — a relocation without a flag (key and nickname ignored, so a plain
-rename never reports); and a `tags.json` title whose file exists
-nowhere. Source-shaped names (`title NN.mkv`, `A1_t00.mkv`, `*_tNN`, `VTS_NN_N`),
+rename never reports); a `tags.json` title whose file exists
+nowhere, unless a `lossAccepted` flag names it; and a `lossAccepted` flag whose file exists. Source-shaped names (`title NN.mkv`, `A1_t00.mkv`, `*_tNN`, `VTS_NN_N`),
 `(title rip)` variants and a title named after the folder's own `disc` field (the
 whole-disc file, deleted in the run that split it) are inputs, not outputs, and are
 skipped. Reads only.
