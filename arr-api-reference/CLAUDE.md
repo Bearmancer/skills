@@ -14,10 +14,10 @@ Configuring the Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr 
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                                                                                               |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory     | Purpose                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------- |
 | `references/` | API reference, credentials, device fetch, triage, device snapshots (see `references/CLAUDE.md`) |
-| `scripts/` | Python helpers (see `scripts/CLAUDE.md`) |
+| `scripts/`    | Python helpers (see `scripts/CLAUDE.md`)                                                        |
 
 ## For AI Agents
 

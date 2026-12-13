@@ -14,10 +14,10 @@ Turns ripped concert and classical DVD folders into a library of verified, chapt
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `references/` | `naming-and-chapters.md`, `verification.md` (see `references/CLAUDE.md`) |
-| `scripts/` | Python and PowerShell pipeline, audit and test scripts (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                                          |
+| ------------- | -------------------------------------------------------------------------------- |
+| `references/` | `naming-and-chapters.md`, `verification.md` (see `references/CLAUDE.md`)         |
+| `scripts/`    | Python and PowerShell pipeline, audit and test scripts (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 

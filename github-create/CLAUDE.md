@@ -14,11 +14,11 @@ Filing issues and PRs on third-party GitHub repos, and sweeping the account's ow
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                              |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `references/` | Protocol docs `SKILL.md` reads (see `references/CLAUDE.md`) |
-| `repos/`      | One `<owner>__<repo>.md` per repo the skill has filed against: CI/CD contract and Learnings (see `repos/CLAUDE.md`)                                                  |
-| `scripts/` | Python helpers run with `uv run` (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `references/` | Protocol docs `SKILL.md` reads (see `references/CLAUDE.md`)                                                         |
+| `repos/`      | One `<owner>__<repo>.md` per repo the skill has filed against: CI/CD contract and Learnings (see `repos/CLAUDE.md`) |
+| `scripts/`    | Python helpers run with `uv run` (see `scripts/CLAUDE.md`)                                                          |
 
 ## For AI Agents
 

@@ -15,13 +15,13 @@ Creates, evaluates and improves other skills: subagent prompts (grading, compari
 
 ## Subdirectories
 
-| Directory      | Purpose                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `agents/`      | Prompts for the grader, blind comparator and analyzer subagents (see `agents/CLAUDE.md`)                                             |
-| `assets/`      | `eval_review.html`, the template for reviewing trigger eval queries (see `assets/CLAUDE.md`)                                         |
-| `eval-viewer/` | `generate_review.py` and `viewer.html`: the review page for iteration outputs and benchmark (see `eval-viewer/CLAUDE.md`)            |
-| `references/`  | `schemas.md`: JSON shapes for evals, grading, benchmark and related files (see `references/CLAUDE.md`)                               |
-| `scripts/` | Python tools for benchmarking, description optimization, validation and packaging (see `scripts/CLAUDE.md`) |
+| Directory      | Purpose                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `agents/`      | Prompts for the grader, blind comparator and analyzer subagents (see `agents/CLAUDE.md`)                                  |
+| `assets/`      | `eval_review.html`, the template for reviewing trigger eval queries (see `assets/CLAUDE.md`)                              |
+| `eval-viewer/` | `generate_review.py` and `viewer.html`: the review page for iteration outputs and benchmark (see `eval-viewer/CLAUDE.md`) |
+| `references/`  | `schemas.md`: JSON shapes for evals, grading, benchmark and related files (see `references/CLAUDE.md`)                    |
+| `scripts/`     | Python tools for benchmarking, description optimization, validation and packaging (see `scripts/CLAUDE.md`)               |
 
 ## For AI Agents
 

@@ -14,9 +14,9 @@ Verified shell failure modes on this Windows host (PowerShell, git-bash, Bun, gh
 
 ## Subdirectories
 
-| Directory | Purpose                                                                                                                                     |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ref/` | `quoting-matrix.md` (see `ref/CLAUDE.md`) |
+| Directory | Purpose                                   |
+| --------- | ----------------------------------------- |
+| `ref/`    | `quoting-matrix.md` (see `ref/CLAUDE.md`) |
 
 ## For AI Agents
 

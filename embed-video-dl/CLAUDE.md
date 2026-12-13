@@ -14,9 +14,9 @@ Recipe and scripts for finding and downloading HLS video from embed-based sites 
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `scripts/` | `m3u8-hunt.mjs`, `videplay-decrypt.mjs`, `videplay-dl.mjs`, `missav-dl.py` (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| `scripts/`    | `m3u8-hunt.mjs`, `videplay-decrypt.mjs`, `videplay-dl.mjs`, `missav-dl.py` (see `scripts/CLAUDE.md`)       |
 | `references/` | Decision tables and source-cited evidence that `SKILL.md` section 6 points to (see `references/CLAUDE.md`) |
 
 ## For AI Agents

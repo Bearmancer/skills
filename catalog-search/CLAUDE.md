@@ -14,11 +14,11 @@ Finding works in commercial-release catalogs by style rather than tag, and enric
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `references/` | Read-on-demand notes (see `references/CLAUDE.md`) |
-| `scripts/` | Fetch and cross-check scripts (see `scripts/CLAUDE.md`) |
-| `evals/` | Task and trigger evals (see `evals/CLAUDE.md`) |
+| Directory     | Purpose                                                 |
+| ------------- | ------------------------------------------------------- |
+| `references/` | Read-on-demand notes (see `references/CLAUDE.md`)       |
+| `scripts/`    | Fetch and cross-check scripts (see `scripts/CLAUDE.md`) |
+| `evals/`      | Task and trigger evals (see `evals/CLAUDE.md`)          |
 
 ## For AI Agents
 

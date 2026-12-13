@@ -14,10 +14,10 @@ Posting and checking music requests on the RED and OPS Gazelle trackers: rules (
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                      |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `references/` | Per-site form contracts, browser fill, description rules, failure modes (see `references/CLAUDE.md`) |
-| `scripts/` | Payload builder, fill and verify scripts, bundle and payload server, builder test (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `references/` | Per-site form contracts, browser fill, description rules, failure modes (see `references/CLAUDE.md`)        |
+| `scripts/`    | Payload builder, fill and verify scripts, bundle and payload server, builder test (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 

@@ -14,8 +14,8 @@ A measure-first method for cutting slow pytest suites, plus the benchmark script
 
 ## Subdirectories
 
-| Directory  | Purpose                                                                                                                                                                                   |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory  | Purpose                                                   |
+| ---------- | --------------------------------------------------------- |
 | `scripts/` | `bench.py`, the suite benchmark (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents

@@ -14,8 +14,8 @@ Synonyms, etymology, relatedness checks and literary attestation: `scripts/langu
 
 ## Subdirectories
 
-| Directory  | Purpose                                                                                                                                         |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory  | Purpose                                 |
+| ---------- | --------------------------------------- |
 | `scripts/` | `language.py` (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents

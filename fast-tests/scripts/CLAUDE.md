@@ -8,8 +8,8 @@ Benchmark that finds the slow part of a pytest suite.
 
 ## Key Files
 
-| File       | Description                                                                                                                                 |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| File       | Description                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `bench.py` | Process costs, collection time, serial and xdist runs, per-file and per-test rankings, subprocess counts for the slowest tests |
 
 ## For AI Agents

@@ -14,9 +14,9 @@ Builds a clickable tick-box page from `questions.json` and `fibery.json`, serves
 
 ## Subdirectories
 
-| Directory  | Purpose                                                                                                                                                                                                                                       |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `assets/` | `form.html`, the form page (see `assets/CLAUDE.md`) |
+| Directory  | Purpose                                                           |
+| ---------- | ----------------------------------------------------------------- |
+| `assets/`  | `form.html`, the form page (see `assets/CLAUDE.md`)               |
 | `scripts/` | `form.py` server and `host.ps1` wrapper (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents

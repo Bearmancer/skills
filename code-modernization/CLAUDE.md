@@ -16,10 +16,10 @@ Makes Kotlin and Python code use current forms: `SKILL.md` routes by language to
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                            |
-| ------------- | -------------------------------------------------------------------------------------------------- |
-| `references/` | The two playbooks, `kotlin/` detail notes, `python/host.md` (see `references/CLAUDE.md`)           |
-| `scripts/` | `scan_kotlin_antipatterns.py` (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `references/` | The two playbooks, `kotlin/` detail notes, `python/host.md` (see `references/CLAUDE.md`) |
+| `scripts/`    | `scan_kotlin_antipatterns.py` (see `scripts/CLAUDE.md`)                                  |
 
 ## For AI Agents
 

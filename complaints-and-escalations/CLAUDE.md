@@ -14,11 +14,11 @@ Drafting complaint letters and escalation plans against companies and government
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory     | Purpose                                           |
+| ------------- | ------------------------------------------------- |
 | `references/` | Read-on-demand notes (see `references/CLAUDE.md`) |
-| `scripts/` | `build_letter.py` (see `scripts/CLAUDE.md`) |
-| `tests/` | `run_tests.py` (see `tests/CLAUDE.md`) |
+| `scripts/`    | `build_letter.py` (see `scripts/CLAUDE.md`)       |
+| `tests/`      | `run_tests.py` (see `tests/CLAUDE.md`)            |
 
 ## For AI Agents
 

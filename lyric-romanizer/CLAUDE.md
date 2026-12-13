@@ -14,10 +14,10 @@ Turns pasted non-English lyrics into a deduplicated Romanized, translated and gl
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory     | Purpose                                                                |
+| ------------- | ---------------------------------------------------------------------- |
 | `references/` | `romanization.md`, `etymology-sources.md` (see `references/CLAUDE.md`) |
-| `scripts/` | `dedupe_lyrics.py` (see `scripts/CLAUDE.md`) |
+| `scripts/`    | `dedupe_lyrics.py` (see `scripts/CLAUDE.md`)                           |
 
 ## For AI Agents
 

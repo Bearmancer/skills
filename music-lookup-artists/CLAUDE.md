@@ -14,10 +14,10 @@ Music metadata lookups: ranked sources, bans, search-MCP routing, extraction for
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `references/` | The lookup rules (see `references/CLAUDE.md`) |
-| `scripts/` | `mb_release.py`, MusicBrainz query to CSV (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                             |
+| ------------- | ------------------------------------------------------------------- |
+| `references/` | The lookup rules (see `references/CLAUDE.md`)                       |
+| `scripts/`    | `mb_release.py`, MusicBrainz query to CSV (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 

@@ -8,8 +8,8 @@ The single-page decision form that the form server returns.
 
 ## Key Files
 
-| File        | Description                                                                                         |
-| ----------- | --------------------------------------------------------------------------------------------------- |
+| File        | Description                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------- |
 | `form.html` | Form page: loads `form.json`, posts answers to `submit`, keeps unsent drafts in browser storage |
 
 ## For AI Agents

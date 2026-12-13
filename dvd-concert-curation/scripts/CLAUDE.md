@@ -35,10 +35,10 @@ Run the pipeline (merge or cut, verify, delete sources), audit the library, test
 - `namecheck.py`, `filings.py` and `firstcurate.py` import from `curate.py`; renaming or changing a helper there breaks them.
 - Each test file is a plain script run with `uv run scripts/<file>`, not a pytest module.
 - `Dvd-Paths.ps1` is the only place PowerShell defaults roots; `Invoke-Merge.ps1`, `Run-Batch.ps1`, `Get-MergeManifest.ps1` and `Apply-Restyle.ps1` dot-source it. Hard-code no root elsewhere.
-- `Invoke-Merge.ps1` writes `runlog.json` and its temp XML and lock files beside itself, and `Run-Batch.ps1` defaults `manifest.json` and `batch-console.log` to its own folder. 
+- `Invoke-Merge.ps1` writes `runlog.json` and its temp XML and lock files beside itself, and `Run-Batch.ps1` defaults `manifest.json` and `batch-console.log` to its own folder.
 - `Run-Batch.ps1` hashes `Invoke-Merge.ps1` and stops the sweep if it changes mid-run; never edit the driver mid-batch.
 - `merge-manifest.data.psd1` records one batch's owner rulings, not general rules; generator logic belongs in `Get-MergeManifest.ps1`. `Get-MergeManifest.ps1` reads another data file from `-DataPath` or `DVD_MANIFEST_DATA`.
-- Exit codes are the completion signal: `0` clean; `1` findings or a stopped folder; `2` bad input (`namecheck.py`, `filings.py`, `preflight.py`). 
+- Exit codes are the completion signal: `0` clean; `1` findings or a stopped folder; `2` bad input (`namecheck.py`, `filings.py`, `preflight.py`).
 - Any failure prints a result and exits non-zero (stop, don't repair); add no silent fallbacks.
 
 ## Dependencies

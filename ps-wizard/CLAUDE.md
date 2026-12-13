@@ -15,11 +15,11 @@ The PsWizard PowerShell module that generated `.ps1` wizards import, plus script
 
 ## Subdirectories
 
-| Directory     | Purpose                                                                                                                                                                                             |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents/` | `openai.yaml` agent listing (see `agents/CLAUDE.md`) |
-| `references/` | `windows-task-scheduler.md` (see `references/CLAUDE.md`) |
-| `scripts/` | `verify-wizard.ps1`, `test-launch.ps1` (see `scripts/CLAUDE.md`) |
+| Directory     | Purpose                                                          |
+| ------------- | ---------------------------------------------------------------- |
+| `agents/`     | `openai.yaml` agent listing (see `agents/CLAUDE.md`)             |
+| `references/` | `windows-task-scheduler.md` (see `references/CLAUDE.md`)         |
+| `scripts/`    | `verify-wizard.ps1`, `test-launch.ps1` (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 
