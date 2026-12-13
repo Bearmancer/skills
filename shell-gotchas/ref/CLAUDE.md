@@ -14,8 +14,8 @@ Measured reference tables for the shell-gotchas skill.
 
 ## For AI Agents
 
-- Each new payload and runtime pair gets a new matrix row. Keep the helper sources listed at the top of the matrix exact.
-- The matrix covers a payload passed as one argument only. Inline command-line parsing failures belong in the `SKILL.md` sections.
+- Each new payload and runtime pair gets a new row; keep the helper sources at the top of the matrix exact.
+- The matrix covers only a payload held in a variable and passed as one argument; inline command-line parsing failures belong in `SKILL.md`.
 
 ## Manual Notes
 
