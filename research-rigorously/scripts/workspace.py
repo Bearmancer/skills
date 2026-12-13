@@ -125,6 +125,13 @@ class Layout:
     def _host(url):
         return urlparse(url).netloc.lower() if url.startswith(("http://", "https://")) else ""
 
+    def _save_host_routes(self, routes):
+        # Only an order rides on this file: a write that fails must never fail the read that led to it.
+        try:
+            _atomic_write(self.host_routes, json.dumps(routes, sort_keys=True) + "\n")
+        except OSError as exc:
+            print(f"host-routes.json not saved: {self.host_routes}: {exc}", file=sys.stderr)
+
     def host_demoted(self, url):
         """Surfaces that failed for this URL's host in an earlier read, in the order they failed.
 
@@ -142,7 +149,7 @@ class Layout:
             routes = self._host_routes()
             if surface not in routes.setdefault(host, []):
                 routes[host].append(surface)
-                _atomic_write(self.host_routes, json.dumps(routes, sort_keys=True) + "\n")
+                self._save_host_routes(routes)
 
     def clear_host_demotion(self, url, surface):
         """A surface that read the host again is no longer demoted for it."""
@@ -154,7 +161,7 @@ class Layout:
             routes[host].remove(surface)
             if not routes[host]:
                 del routes[host]
-            _atomic_write(self.host_routes, json.dumps(routes, sort_keys=True) + "\n")
+            self._save_host_routes(routes)
 
     def source_file(self, name):
         """The text file for source `name` (`sN`), one file per source."""

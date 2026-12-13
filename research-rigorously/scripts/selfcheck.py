@@ -5000,6 +5000,29 @@ def _():
             path.unlink()
 
 
+@check("fetch.host-routes-write-failure-never-fails-a-read", "new")
+def _():
+    # The file only orders the walk: a save that fails (a locked file on Windows) costs the order, never the page.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        ok.add(("w.test", "tavily.extract"))
+        real = workspace._atomic_write
+
+        def locked(path, text):
+            if path.name == "host-routes.json":
+                raise PermissionError("locked")
+            real(path, text)
+
+        workspace._atomic_write = locked
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://w.test/a", ctx)
+        finally:
+            workspace._atomic_write = real
+        assert res.ok and res.surface == "tavily.extract" and "host-routes.json not saved" in err.getvalue(), (res.error, err.getvalue())
+
+
 @check("fetch.host-routes-thread-safe", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -5070,21 +5093,26 @@ def _():
         doc = yaml.safe_load(fresh.layout.run_yaml.read_text(encoding="utf-8"))
         doc["context"].pop("naming")
         fresh.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
-        _code, ctx = _cli_run(tmp, "resume", "--model", "m1")
-        assert ctx.cfg.naming == 1
         url = "https://www.talkclassical.com/threads/12/"
-        old = f"fetch.tavily.extract.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
-        assert fetch.LadderFetcher()._step_id(ctx, "tavily.extract", url) == old
-        # The marker an old run wrote under that name still answers on resume: one row, no second walk.
-        ctx.topic, ctx.stamp, ctx.sleep = "naming-t", lambda: "2026-12-02T00:00:00Z", lambda _s: None
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
-        surf = registry.surfaces(ctx.reg)["tavily.extract"]
-        fetcher = fetch.LadderFetcher()
-        for _turn in (1, 2):
-            assert not fetcher._agent("tavily.extract", surf, url, ctx, False).ok
-        assert len(list(ctx.ledger.dir.glob(f"{old}-*.logged"))) == 1 and not list(ctx.ledger.dir.glob("fetch.tavily.extract.www-*")), list(ctx.ledger.dir.glob("fetch.*"))
-        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-        assert len([r for r in rows if r["url"] == url]) == 1, rows
+        old = f"fetch.exa.fetch.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+
+        def resume():
+            """A new process: a new Context from run.yaml, the key state kept, an exa fetch that answers 402."""
+            _code, ctx = _cli_run(tmp, "resume", "--model", "m1")
+            assert ctx.cfg.naming == 1, ctx.cfg.naming
+            ctx.topic, ctx.stamp, ctx.sleep, ctx.keys = "naming-t", lambda: "2026-12-02T00:00:00Z", lambda _s: None, km
+            ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nerror: { status: 402, code: "402" }\n' if "surface: exa.fetch" in prompt else "ok: false\n")
+            return ctx
+
+        ctx = resume()
+        assert fetch.LadderFetcher(http_get=_blocked_http)._step_id(ctx, "exa.fetch", url) == old
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok and len(km.switches) == 1, km.switches
+        # The next resume finds the markers written under the old names: no second rotation, no renamed step.
+        again = resume()
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, again).ok
+        assert len(km.switches) == 1, km.switches
+        assert list(again.ledger.dir.glob(f"{old}-*.handled")) and not list(again.ledger.dir.glob("fetch.exa.fetch.www-*")), sorted(p.name for p in again.ledger.dir.glob("fetch.*"))
 
 
 @check("run.yaml-records-batch-concurrency", "new")
