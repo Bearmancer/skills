@@ -295,7 +295,7 @@ class LadderFetcher:
 
     def read_media_file(self, path, ctx, url):
         try:
-            text = ctx.runner.run("media", f"{agents.step_prompt('media')}\n\n---\n\nThe attached file is the recording.", step="ingest.media.file", context={"files": [str(path)]})
+            text = ctx.runner.run("media", f"{agents.step_prompt('media')}\n\n---\n\nThe attached file is the recording.", step=f"ingest.media.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}", context={"files": [str(path)]})
         except agents.Unanswerable as exc:
             return FetchResult(False, error=f"media ask unanswerable: {exc.reason}")
         reason = agents.unanswerable(text)

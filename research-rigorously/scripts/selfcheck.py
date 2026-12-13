@@ -3914,6 +3914,46 @@ def _():
         assert claim["rounds"] == 0, "the round advanced while a fetch ask was pending"
 
 
+@check("waves.ingest-asks-fetches-and-splits-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        long_text = "[00:00:00] intro\n[01:00:00] outro\n"
+
+        def read(url, c):
+            if url.endswith("/ready"):
+                return fetch.FetchResult(True, long_text, "stub")
+            return fetch.FetchResult(True, c.runner.run("discovery", f"fetch {url}", step="fetch.stub.slow"), "stub")
+
+        ctx.fetcher = SimpleNamespace(read=read)
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="learn from https://x.test/ready and https://x.test/slow", context={}), save=lambda: None)
+        got = _wave_asked(lambda: ingest.ingest(ctx, d))
+        # The slow page's fetch and the finished page's split question go out together.
+        assert _wave_steps(got) == ["fetch.stub.slow", "ingest.split.s1"], _wave_steps(got or [])
+        assert "inputs" not in d.state.context, "a waiting phase recorded its inputs"
+        for a in got:
+            _wave_answer(a, "split: false\nreason: one talk\n" if Path(a).name.startswith("ingest.split") else "a long enough page of text")
+        result = ingest.ingest(ctx, d)
+        assert d.state.context["inputs"] == ["s1", "s2"] and result.data["read"] == 2, (d.state.context, result.data)
+
+
+@check("waves.media-asks-do-not-supersede-each-other", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        files = []
+        for name in ("one.mp3", "two.mp3"):
+            (tmp / name).write_bytes(name.encode() * 4)
+            files.append(tmp / name)
+        fetcher = fetch.LadderFetcher()
+        for f in files:
+            assert _wave_asked(lambda f=f: fetcher.read_media_file(f, ctx, str(f)))
+        view = asks.AskStore(ctx.layout.run).sync()
+        assert asks.counts(view) == {"asked": 2, "answered": 0, "superseded": 0}, asks.counts(view)
+
+
 # ---------------------------------------------------------------- runner
 
 
