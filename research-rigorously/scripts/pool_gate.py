@@ -5,8 +5,12 @@ The two-distinct-URL window for unknown failures is counted in memory per run pr
 """
 
 import hashlib
+import json
 import re
+import sys
+import threading
 import time
+from pathlib import Path
 
 from . import registry
 from .driver import PoolExhausted
@@ -29,10 +33,37 @@ def once(run_dir, step, reply, handle, exhausted=None):
     except PoolExhausted:
         if exhausted is None:
             seen.write_text(RETRY, encoding="utf-8")
+            _unpin(run_dir, step)
             raise
         decisions = [exhausted]
     seen.write_text(" ".join(decisions), encoding="utf-8")
+    _unpin(run_dir, step)
     return decisions
+
+
+def _unpin(run_dir, step):
+    # This reply is handled: the step's next ask is raised under the pool as it is now.
+    (Path(run_dir) / f"{step}.gen").unlink(missing_ok=True)
+
+
+def pinned(run_dir, step, read):
+    """The pool generations a step's ask was raised under, kept in `<step>.gen`.
+
+    Read once, when the ask is first raised, and replayed after: a resume that
+    re-reads the generation after an earlier reply rotated the pool would hand
+    `rotate --if-generation` the new value, and one burned key would rotate the
+    pool again for every reply in the wave.
+    """
+    path = Path(run_dir) / f"{step}.gen"
+    if path.exists():
+        try:
+            return {str(k): int(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
+        except (OSError, ValueError, AttributeError) as err:
+            print(f"warning: unreadable {path}, reading generations again: {err}", file=sys.stderr)
+    gens = read()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(gens, sort_keys=True), encoding="utf-8")
+    return gens
 
 
 def _no_evidence(status, code):
@@ -60,6 +91,8 @@ class KeyManager:
         self.sleep = sleep
         self._unkeyed_unknown = set()
         self._unknown_urls = {}
+        # Wave tasks run in threads: the unknown-failure window is read and cut under one lock.
+        self._lock = threading.Lock()
 
     def new_step(self):
         self.client.drop_cache()
@@ -86,12 +119,13 @@ class KeyManager:
             raise PoolExhausted(pool, "every key is inside its reset window")
 
     def _note_unknown(self, pool, signature, url):
-        urls = self._unknown_urls.setdefault((pool, signature), set())
-        urls.add(digest(url))
-        if len(urls) >= UNKNOWN_URLS_TO_ROTATE:
-            del self._unknown_urls[(pool, signature)]
-            return True
-        return False
+        with self._lock:
+            urls = self._unknown_urls.setdefault((pool, signature), set())
+            urls.add(digest(url))
+            if len(urls) >= UNKNOWN_URLS_TO_ROTATE:
+                del self._unknown_urls[(pool, signature)]
+                return True
+            return False
 
     def _rotation_decision(self, server, pool, seen_generation, reason):
         if not self.fingerprints(pool):

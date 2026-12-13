@@ -17,18 +17,11 @@ from collections import namedtuple
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .fetch import UA, http_fetch
+from .fetch import ROBOT_CHECK, SOFT_404, UA, http_fetch
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`|]+")
-SOFT_404 = re.compile(rb"page not found|404 not found|doesn.t exist|no longer available", re.I)
 PLACEHOLDER = re.compile(r"…|\.\.\.|XXXX|<|\{|/example\b|example\.(com|org)|://mcp\.|/mcp(\?|$)|localhost|127\.0\.0\.1")
 JS_SHELL = re.compile(rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.I)
-ROBOT_CHECK = re.compile(
-    rb"just a moment\.\.\.|checking your browser|verify(?:ing)? (?:that )?you(?: are|.{1,8}re) (?:a )?human|are you a (?:robot|human)"
-    rb"|you.{1,10} not a (?:robot|bot)\b|robot (?:check|or human)|unusual traffic from your|complete the security check"
-    rb"|attention required! \| cloudflare|pardon our interruption|access to this page has been denied",
-    re.I,
-)
 HIDDEN = re.compile(rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL | re.I)
 BLOCKED_CODES = (401, 403, 429, 503)
 MAX_BODY = 300_000

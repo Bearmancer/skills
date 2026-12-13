@@ -1465,6 +1465,59 @@ def _blocked_http(url, timeout=30.0):
     return fetch.HttpResponse(403)
 
 
+@check("pool-gate.unknown-window-thread-safe", "new")
+def _():
+    # Wave tasks note unknown failures from threads: every second distinct URL cuts the
+    # window once, with no lost or doubled cut and no KeyError.
+    km = pool_gate.KeyManager(registry.load(), client=None)
+    hits, errors = [], []
+    barrier = threading.Barrier(16)
+
+    def note(i):
+        try:
+            barrier.wait()
+            hits.append(km._note_unknown("exa", "sig", f"https://x.test/{i}"))
+        except Exception as exc:  # noqa: BLE001 - the check reports any failure
+            errors.append(exc)
+
+    threads = [threading.Thread(target=note, args=(i,)) for i in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors and hits.count(True) == 8, (errors, hits.count(True))
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        layout = workspace.Layout(Path(tmp), "t")
+        threads = [threading.Thread(target=layout.record_link_failure, args=({"url": f"https://x.test/{i}", "pad": "y" * 4000},)) for i in range(32)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        rows = [json.loads(x) for x in layout.link_failures.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 32, len(rows)
+
+
+@check("fetch.refusal-page-is-blocked", "new")
+def _():
+    challenge = "Just a moment... Checking your browser before accessing talkclassical.com. " * 3
+    assert fetch.page_refusal(challenge) == "robot-check page"
+    assert fetch.page_refusal("Subscribe to continue reading. Already a subscriber? Sign in.") == "paywall"
+    assert fetch.page_refusal("404 Not Found. The page you asked for is gone.") == "soft 404"
+    # A long article that mentions a challenge page is an article, not a refusal.
+    assert fetch.page_refusal("Cloudflare shows 'Just a moment...' while checking your browser. " + "word " * 500) is None
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        page = f"<html><head><title>Just a moment...</title></head><body>{challenge}</body></html>".encode()
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\nattempts:\n  - {route: mcp, status: 403, code: blocked}\n")
+        res = fetch.LadderFetcher(http_get=lambda url, timeout=30.0: fetch.HttpResponse(200, page, "text/html")).read_url("https://x.test/cf", ctx)
+        assert not res.ok, res
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        direct = [r for r in rows if r["url"] == "https://x.test/cf" and any(rt.get("route") == "http" for rt in r["routes"])]
+        assert any("robot-check page" in json.dumps(r) for r in direct), direct
+
+
 @check("fetch.all-tools-tried-listed", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -3197,6 +3250,32 @@ def _():
         assert "--service tinyfish]" in text, text
     table = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
     assert "| arxiv | `tinyfish` (mcp, cli) |" in table
+
+
+@check("resume.wave-of-credit-errors-rotates-once", "new")
+def _():
+    # Two fetch asks raised under one key both come back out_of_credit. The generation
+    # each ask was raised under is pinned (`<step>.gen`), so replaying both rotates the
+    # pool once; read afresh, the second reply would see the new key and rotate again.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, _d, _surf = _search_run(Path(tmp))
+        fetcher = fetch.LadderFetcher()
+        exa = registry.surfaces(ctx.reg)["exa.fetch"]
+        urls = ("https://x.test/a", "https://x.test/b")
+
+        def read(url):
+            return lambda: fetcher._agent("exa.fetch", exa, url, ctx, False)
+
+        asks = [_asked(read(u)) for u in urls]
+        assert len(list(Path(ctx.ledger.dir).glob("*.gen"))) == 2
+        for a in asks:
+            _answer(a, {"ok": False, "error": {"status": 402}})
+        for u in urls:
+            try:
+                read(u)()
+            except driver.NeedsAgent:
+                pass
+        assert len(ctx.keys.switches) == 1, ctx.keys.switches
 
 
 @check("resume.rate-limit-asks-again", "new")

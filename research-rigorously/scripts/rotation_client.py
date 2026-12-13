@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 SKILL = "web-mcp-routing"
@@ -40,6 +41,9 @@ class Client:
         self._state = None
         self._pools = None
         self._classes = {}
+        # Wave tasks share one client across threads: one lock over the cached state,
+        # so a drop by one thread never lands between another's load and read.
+        self._lock = threading.RLock()
 
     def _call(self, *args):
         script = self._find()
@@ -63,31 +67,36 @@ class Client:
         return out
 
     def drop_cache(self):
-        self._state = None
+        with self._lock:
+            self._state = None
 
     def pools(self):
-        if self._pools is None:
-            self._pools = self._call("pools", "--json")["pools"]
-        return self._pools
+        with self._lock:
+            if self._pools is None:
+                self._pools = self._call("pools", "--json")["pools"]
+            return self._pools
 
     def env_name(self, pool):
         return self.pools()[pool]["env"]
 
     def classify(self, pool, status=None, code=None):
         key = (pool, status, code)
-        if key not in self._classes:
-            args = ["classify", "--service", pool]
-            for flag, value in (("--status", status), ("--code", code)):
-                if value not in (None, "", "-"):
-                    args += [flag, str(value)]
-            self._classes[key] = self._call(*args)["class"]
-        return self._classes[key]
+        with self._lock:
+            if key not in self._classes:
+                args = ["classify", "--service", pool]
+                for flag, value in (("--status", status), ("--code", code)):
+                    if value not in (None, "", "-"):
+                        args += [flag, str(value)]
+                self._classes[key] = self._call(*args)["class"]
+            return self._classes[key]
 
     def state(self, pool):
-        if self._state is None:
-            self._state = self._call("state", "--json", "--service", "all", *self._common())["pools"]
-        return self._state[pool]
+        with self._lock:
+            if self._state is None:
+                self._state = self._call("state", "--json", "--service", "all", *self._common())["pools"]
+            return self._state[pool]
 
     def rotate(self, pool, generation, reason="credit"):
-        self.drop_cache()
-        return self._call("rotate", "--service", pool, "--if-generation", str(int(generation)), "--reason", reason, *self._common())
+        with self._lock:
+            self.drop_cache()
+            return self._call("rotate", "--service", pool, "--if-generation", str(int(generation)), "--reason", reason, *self._common())

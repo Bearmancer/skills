@@ -2,7 +2,7 @@ import hashlib
 import re
 import threading
 
-from .. import agents, domains, driver, ledger, registry, workspace
+from .. import agents, domains, driver, ledger, pool_gate, registry, workspace
 from ..driver import GateFailed, PhaseResult
 from . import common, discover
 
@@ -311,7 +311,7 @@ def _do_round(ctx, cid, fatal):
         paradigms = registry.round_paradigms(ctx.reg, n)
         variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
         surfaces = registry.search_surfaces(ctx.reg, paradigms)
-        gens = common.pool_generations(ctx, surfaces)
+        gens = pool_gate.pinned(ctx.ledger.dir, f"verify.{cid}.r{n}.discover", lambda: common.pool_generations(ctx, surfaces))
         rows = {}
         rejected = []
         with ctx.ledger.lock:

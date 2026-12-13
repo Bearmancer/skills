@@ -131,6 +131,42 @@ def pages_text(text):
     return "\n\n".join(marked), len(pages)
 
 
+SOFT_404 = re.compile(rb"page not found|404 not found|doesn.t exist|no longer available", re.I)
+ROBOT_CHECK = re.compile(
+    rb"just a moment\.\.\.|checking your browser|verify(?:ing)? (?:that )?you(?: are|.{1,8}re) (?:a )?human|are you a (?:robot|human)"
+    rb"|you.{1,10} not a (?:robot|bot)\b|robot (?:check|or human)|unusual traffic from your|complete the security check"
+    rb"|attention required! \| cloudflare|pardon our interruption|access to this page has been denied",
+    re.I,
+)
+PAYWALL = re.compile(
+    r"subscribe to (?:continue|keep) reading|to continue reading,? (?:please )?(?:subscribe|log ?in|sign ?in)"
+    r"|this (?:article|story|content) is (?:only )?(?:available )?(?:to|for) (?:paid )?(?:subscribers|members)"
+    r"|already a subscriber\?|create a free account to (?:continue|read)",
+    re.I,
+)
+# A refusal page is short: a long page that mentions a robot check or a paywall is an article about one.
+REFUSAL_MAX_WORDS = 400
+
+
+def page_refusal(text):
+    """Why a fetched page is a refusal and not the page asked for, or None (ADR 0015).
+
+    A robot or challenge page, a paywall, or a soft 404 saved as page text would
+    otherwise be admitted as the source: the ladder treats it as blocked and moves on.
+    """
+    words = len(text.split())
+    if words >= REFUSAL_MAX_WORDS:
+        return None
+    raw = text.encode("utf-8", errors="replace")
+    if ROBOT_CHECK.search(raw):
+        return "robot-check page"
+    if PAYWALL.search(text):
+        return "paywall"
+    if words < 150 and SOFT_404.search(raw[:4000]):
+        return "soft 404"
+    return None
+
+
 def vendor_failure(text, url):
     try:
         data = json.loads(text)
@@ -379,6 +415,10 @@ class LadderFetcher:
         if len(text.strip()) < self.min_chars:
             self._log(ctx, "direct.fetch", "http", url, "empty", reason="no readable text")
             return FetchResult(False, error="page has no readable text (script shell?)")
+        refusal = page_refusal(text)
+        if refusal:
+            self._log(ctx, "direct.fetch", "http", url, "blocked", "blocked", reason=refusal)
+            return FetchResult(False, error=refusal)
         self._log(ctx, "direct.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "direct.fetch")
 
@@ -399,6 +439,10 @@ class LadderFetcher:
             status = "error" if resp.status != 200 else "empty"
             self._log(ctx, "wayback.fetch", "http", url, status, reason=f"HTTP {resp.status}" if resp.status != 200 else "no readable text")
             return FetchResult(False, error="archived snapshot unreadable")
+        refusal = page_refusal(text)
+        if refusal:
+            self._log(ctx, "wayback.fetch", "http", url, "blocked", "blocked", reason=refusal)
+            return FetchResult(False, error=refusal)
         self._log(ctx, "wayback.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "wayback.fetch")
 
@@ -418,7 +462,8 @@ class LadderFetcher:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if ctx.keys is not None:
             ctx.keys.new_step()
-        gen = ctx.keys.generation(surf.pool) if surf.pool and ctx.keys is not None else 0
+        # Pinned when the ask is first raised, so a replay never reads a pool an earlier reply rotated.
+        gen = pool_gate.pinned(ctx.ledger.dir, step, lambda: {surf.pool: ctx.keys.generation(surf.pool)})[surf.pool] if surf.pool and ctx.keys is not None else 0
         route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
         head = f"url: {url}\nsurface: {sid}\nthe key switched: retry only through these routes, a running MCP server keeps the old key:\n" if switched else f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n"
         payload = f"{head}{route_lines}\nsave the page text to: {dest}\n"
@@ -445,6 +490,11 @@ class LadderFetcher:
                 if fresh:
                     self._log(ctx, sid, route, url, "error", "unknown", reason="exa stub fetch (~1000 chars) recorded failed")
                 return FetchResult(False, error="exa stub fetch (~1000 chars) recorded failed")
+            refusal = page_refusal(text) if text.strip() else None
+            if refusal:
+                if fresh:
+                    self._log(ctx, sid, route, url, "blocked", "blocked", reason=refusal)
+                return FetchResult(False, error=refusal)
             # A usable agent fetch settles the URL however short the text is;
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():

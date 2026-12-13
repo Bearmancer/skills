@@ -1,6 +1,6 @@
 import re
 
-from .. import agents, domains, driver, ledger, registry
+from .. import agents, domains, driver, ledger, pool_gate, registry
 from ..driver import PhaseResult
 from . import common
 
@@ -65,7 +65,7 @@ def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
     key = "discover-wave" if kind == "wave" else "discover-misconception"
     try:
         surfaces = _surfaces(ctx)
-        gens = common.pool_generations(ctx, surfaces)
+        gens = pool_gate.pinned(ctx.ledger.dir, step, lambda: common.pool_generations(ctx, surfaces))
         reply = {}
         rejected = []
         for attempt in range(2):
