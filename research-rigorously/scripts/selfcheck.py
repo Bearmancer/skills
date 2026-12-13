@@ -4657,7 +4657,7 @@ _G_EVIDENCE = {
     ("Gamma holds", "wire1"): [("supports", "Gamma wire.")],
 }
 _G_INDEPENDENT = {"Alpha holds": (True, "separate newsrooms"), "Beta holds": (False, "one reporting chain"), "Delta holds": (True, "separate newsrooms")}
-# What the per-claim asks of commit 494be6d made of this fixture, given the same answers
+# What the per-claim asks of commit d413153 made of this fixture, given the same answers
 # (10 evidence asks and 3 independence asks): status, rounds, evidence as (page, stance, quote).
 _G_OUTCOME = {
     "Alpha holds": ("true", 3, [("gazette", "supports", "Alpha confirmed."), ("herald", "supports", "Alpha holds true."), ("wire1", "supports", "Alpha wire.")]),
@@ -4750,7 +4750,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         ctx, log = _g_run(Path(tmp))
         evidence = _g_kinds(log)["evidence"]
-        # Four pages, one ask each: the 10 per-claim asks of 494be6d (one per claim and page) are 4.
+        # Four pages, one ask each: the 10 per-claim asks of d413153 (one per claim and page) are 4.
         assert len(evidence) == 4, [s for s, _p, _h in evidence]
         herald = next(item for item in evidence if _G_PAGES["herald"][0] in item[1])
         listed = re.findall(r"^- (c\d+): ", herald[1], re.M)
@@ -4781,7 +4781,7 @@ def _():
     with tempfile.TemporaryDirectory() as tmp:
         ctx, log = _g_run(Path(tmp))
         asked = _g_kinds(log)["independence"]
-        # 494be6d asked three times: Delta in round 1, then Alpha and Beta each in round 2.
+        # d413153 asked three times: Delta in round 1, then Alpha and Beta each in round 2.
         assert len(asked) == 2, [s for s, _p, _h in asked]
         by_claims = [re.findall(r"^claim (c\d+): ", payload, re.M) for _s, payload, _h in asked]
         # Round 1 asks about Delta alone: Alpha and Beta rest on the same pages but are
@@ -4837,7 +4837,7 @@ def _():
 
 @check("verify.grouped-asks-match-solo-outcomes", "new")
 def _():
-    # Same answers, same outcomes: every claim run alone (its own asks, as 494be6d asked) ends
+    # Same answers, same outcomes: every claim run alone (its own asks, as d413153 asked) ends
     # as it does in the shared run, and as the old per-claim asks left it (`_G_OUTCOME`).
     with tempfile.TemporaryDirectory() as tmp:
         together, log = _g_run(Path(tmp))
@@ -4848,6 +4848,58 @@ def _():
             alone, solo = _g_run(Path(tmp), [text])
             assert _g_outcome(alone) == {text: _G_OUTCOME[text]}, (text, _g_outcome(alone))
             assert all(len(re.findall(r"^- c\d+: ", payload, re.M)) == 1 for step, payload, _h in solo if step.startswith("verify.evidence.")), text
+
+
+def _two_claims(ctx):
+    """A second claim beside the pipelined fixture's, and a `verify.verify` call that returns the asks it raised."""
+    second, _ = ctx.ledger.add_claim("Water boils at 100 C in Delhi", origin="discovered")
+    d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={}), save=lambda: None)
+    return second, lambda: _wave_asked(lambda: verify.verify(ctx, d))
+
+
+@check("verify.evidence-group-frozen-when-a-claim-arrives-late", "new")
+def _():
+    # c1's page is read alone; c2 comes to the same page a resume later. c1's answered ask
+    # stays its ask: c2 forms a group of its own instead of widening c1's.
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        c1 = claim["id"]
+        c2, resume = _two_claims(ctx)
+        c2 = c2["id"]
+        page = ("https://x.test/a", "blog", "Herald")
+        wave = resume()
+        _wave_answer(_only(wave, f"verify.{c1}.r1.discover"), _round_reply(page))
+        wave = resume()
+        evidence = [a for a in wave if "verify.evidence." in a]
+        assert [asks.step_name(a) for a in evidence] == [_ev_step("s1", c1)], _wave_steps(wave)
+        _wave_answer(evidence[0], _verdicts((c1, "supports", _PAGE_QUOTE)))
+        _wave_answer(_only(wave, f"verify.{c2}.r1.discover"), _round_reply(page))
+        wave = resume()
+        assert [asks.step_name(a) for a in wave if "verify.evidence." in a] == [_ev_step("s1", c2)], _wave_steps(wave)
+        assert claim["rounds"] == 1 and len(claim["evidence"]) == 1, claim
+        assert json.loads((ctx.ledger.dir / verify.GROUPS_FILE).read_text(encoding="utf-8")) == {"s1": [[c1], [c2]]}
+
+
+@check("verify.spliced-quote-costs-only-its-own-claim", "new")
+def _():
+    # One ask lists c1 and c2; c2's quote is spliced. c1 keeps its evidence, c2 gets none and
+    # a flag, and nobody is asked again (a spliced row used to fail the whole reply).
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        c1 = claim["id"]
+        c2, resume = _two_claims(ctx)
+        c2 = c2["id"]
+        page = ("https://x.test/a", "blog", "Herald")
+        wave = resume()
+        for cid in (c1, c2):
+            _wave_answer(_only(wave, f"verify.{cid}.r1.discover"), _round_reply(page))
+        wave = resume()
+        evidence = [a for a in wave if "verify.evidence." in a]
+        assert [asks.step_name(a) for a in evidence] == [_ev_step("s1", c1, c2)], _wave_steps(wave)
+        _wave_answer(evidence[0], _verdicts((c1, "supports", _PAGE_QUOTE), (c2, "supports", "water boils ... 100 degrees")))
+        wave = resume()
+        assert not [a for a in wave or [] if "verify.evidence." in a or ".retry" in a], _wave_steps(wave or [])
+        assert [e["quote"] for e in claim["evidence"]] == [_PAGE_QUOTE] and claim["rounds"] == 1, claim
+        second = ctx.ledger.claim(c2)
+        assert not second["evidence"] and second["rounds"] == 1 and [f["reason"] for f in second["reply_flags"]] == ["1 verdict row(s) rejected"], second
 
 
 @check("roles.per-source-reply-shape", "new")

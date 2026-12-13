@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import sys
 import threading
@@ -13,6 +14,7 @@ MIN_ROUNDS_TRUE = 2
 # One evidence ask lists at most this many claims for its source (ADR 0002, per-source asks).
 MAX_CLAIMS_PER_ASK = 10
 STANCES = ("supports", "contradicts")
+GROUPS_FILE = "evidence-groups.json"
 MISSING = object()
 # Two rounds in a row that add no source from a new publisher end a claim that
 # does not already meet the bar (ADR 0052); it becomes `unchecked`, never `not-found`
@@ -61,13 +63,6 @@ def _rows(data, key):
     return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
-def _check_quotes(data):
-    for ev in _rows(data, "verdicts"):
-        q = str(ev.get("quote", ""))
-        if "..." in q or "\u2026" in q:
-            raise agents.AgentReplyError(f"spliced quote: {q[:40]!r}")
-
-
 def _numeric_tokens(text):
     return [m.replace(",", "").rstrip(".") for m in _NUM_RE.findall(text)]
 
@@ -90,23 +85,41 @@ def _ask_evidence(ctx, row, i, piece, claims):
     payload = f"source: {row['url']}\nsource text: the attached file, read once for all the claims below\nclaims:\n{listed}\n"
     step = f"verify.evidence.{row['id']}.g{_digest(*sorted(c['id'] for c in claims))}.k{i}"
     try:
-        return agents.call(ctx.runner, "extractor", "evidence", payload, step, {"files": [_piece_file(ctx, row, i, piece)]}, required=("verdicts",), strict=True, check=_check_quotes)
+        return agents.call(ctx.runner, "extractor", "evidence", payload, step, {"files": [_piece_file(ctx, row, i, piece)]}, required=("verdicts",), strict=True)
     except agents.Unanswerable:
         return None  # no evidence from this source
 
 
 def _evidence_jobs(ctx, rounds):
-    """The evidence asks of a wave: per source and piece, its claims in chunks of at most MAX_CLAIMS_PER_ASK."""
+    """The evidence asks of a wave: per source and piece, one for each frozen group of claims that read the source.
+
+    A source's claims are grouped the first time they are met, at most MAX_CLAIMS_PER_ASK
+    to a group, and the groups are kept in `evidence-groups.json` (as `pool_gate.pinned`
+    keeps key generations). A claim already in a group keeps it, so a resume, or a claim
+    that comes to the source later, never changes a pending ask or the chunks of the rest:
+    the later claim forms a group of its own.
+    """
     by_source = {}
     for rnd in rounds:
         for sid, (row, text) in rnd.rows.items():
             by_source.setdefault(sid, (row, text, []))[2].append(rnd.cid)
-    jobs = []
-    for row, text, cids in by_source.values():
+    path = ctx.ledger.dir / GROUPS_FILE
+    try:
+        frozen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        frozen = {}
+    jobs, grew = [], False
+    for sid, (row, text, cids) in by_source.items():
+        groups = frozen.setdefault(sid, [])
+        fresh = [c for c in cids if not any(c in group for group in groups)]
+        groups += [fresh[start : start + MAX_CLAIMS_PER_ASK] for start in range(0, len(fresh), MAX_CLAIMS_PER_ASK)]
+        grew = grew or bool(fresh)
         pieces = list(enumerate(common.pieces(ctx, row, text), 1))
-        for start in range(0, len(cids), MAX_CLAIMS_PER_ASK):
-            chunk = tuple(cids[start : start + MAX_CLAIMS_PER_ASK])
-            jobs += [(row, i, piece, chunk) for i, piece in pieces]
+        for group in groups:
+            if any(c in group for c in cids):
+                jobs += [(row, i, piece, tuple(group)) for i, piece in pieces]
+    if grew:
+        workspace._atomic_write(path, json.dumps(frozen, sort_keys=True))
     return jobs
 
 
@@ -114,8 +127,9 @@ def _take_verdicts(ctx, claim, row, text, pieces):
     """Add the evidence one claim got from one source; `pieces` is [(i, piece, reply)] for it.
 
     A claim with no row in a reply, or a row that is malformed, gets no evidence from it:
-    only a `supports` or `contradicts` row with a locator and a quote found in the
-    piece counts (fail closed).
+    only a `supports` or `contradicts` row with a locator and a spliced-free quote found in
+    the piece counts (fail closed). Each row stands alone: one claim's bad row costs the
+    other claims of the ask nothing.
     """
     added = 0
     for i, piece, data in pieces:
@@ -130,7 +144,7 @@ def _take_verdicts(ctx, claim, row, text, pieces):
                 continue
             quote = " ".join(str(ev.get("quote", "")).split())
             locator = str(ev.get("locator") or "").strip()
-            if ev.get("verdict") not in STANCES or not locator or not quote or len(quote.split()) > common.MAX_QUOTE_WORDS or not ctx.raw.contains(piece, quote):
+            if ev.get("verdict") not in STANCES or not locator or not quote or "..." in quote or "\u2026" in quote or len(quote.split()) > common.MAX_QUOTE_WORDS or not ctx.raw.contains(piece, quote):
                 rejected += 1
             elif ctx.ledger.add_evidence(claim["id"], row["id"], ev["verdict"], locator, quote):
                 added += 1
