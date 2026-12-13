@@ -47,13 +47,19 @@ def _load(path):
     return yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def _minutes(clock, last_snap):
-    """Wall clock from the topic's first start to the last snapshot."""
+def _minutes(clock, log):
+    """Wall clock from the topic's first start to the last phase the run logged.
+
+    The phase log, not the snapshot time: a run left waiting (a usage limit, a
+    host outage) must not count the idle hours.
+    """
     start = clock.get("started_at")
-    if not start:
+    stamps = [row["at"] for row in log if row.get("at")]
+    if not start or not stamps:
         return None
-    began = datetime.strptime(start, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-    ended = datetime.fromtimestamp((last_snap / "exit").stat().st_mtime, UTC)
+    fmt = "%Y-%m-%dT%H:%M:%SZ"
+    began = datetime.strptime(start, fmt).replace(tzinfo=UTC)
+    ended = max(datetime.strptime(str(t), fmt).replace(tzinfo=UTC) for t in stamps)
     return round((ended - began).total_seconds() / 60)
 
 
@@ -85,7 +91,7 @@ def summarize(run_dir):
         "config": meta.get("config", ""),
         "mode": run.get("mode"),
         "exit": exit_code,
-        "minutes": _minutes(clock, snaps[-1]),
+        "minutes": _minutes(clock, log),
         "spawns": clock.get("spawns"),
         "claims": total,
         **{s: by_status[s] for s in STATUSES},

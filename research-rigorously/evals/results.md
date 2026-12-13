@@ -5,7 +5,7 @@ Partial. Two of four evals at the ADR 0052 defaults; no default changed yet. n=1
 | eval | config | mode | exit | min | spawns | claims | true | untrue | interpretive | not-found | unchecked | open | settled | brakes | published |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | factcheck-list-verify-50 | 90 min / 12 spawns / share 0.5 / barren 2 | verify | 0 | 21 | 11 | 6 | 1 | 2 | 0 | 0 | 3 | 0 | 50% | spawns | yes |
-| beethoven-ninth-answer-50 | 90 min / 12 spawns / share 0.5 / barren 2 | answer | 1 | 335 | 14 | 50 | 13 | 0 | 0 | 0 | 37 | 0 | 26% | spawns | no |
+| beethoven-ninth-answer-50 | 90 min / 12 spawns / share 0.5 / barren 2 | answer | 1 | 35 | 14 | 50 | 13 | 0 | 0 | 0 | 37 | 0 | 26% | spawns | no |
 
 e4 failed closed at the gates (exit 1): the spawn brake settled c17 `true` by the ledger's true rule, and the gate verifier, re-asked once, rejected it because half the claim rests on one T2 source. Nothing published.
 
