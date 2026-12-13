@@ -5,7 +5,7 @@ description: "Speed up slow or flaky tests: measure the bottleneck first (suite 
 
 # Fast tests
 
-Bench first: measuring costs less than guessing.
+Bench first; measuring beats guessing.
 
 ```
 uv run <this skill>/scripts/bench.py <suite-dir> [--with <pkg>] [--workers N] [--slow N]
@@ -17,7 +17,7 @@ It prints process costs, collection time, serial and xdist wall time, per-file a
 
 ## Cost model
 
-The unit is a **spawn**: each launch costs 0.1-0.25 s on this Windows box (`git push` 0.25, `taskkill` 0.15, `uv run` 0.08, Python start 0.05), while in-process work costs about nothing. Suspect any test with more than ~10 spawns.
+The unit is a **spawn**: 0.1-0.25 s each on this Windows box (`git push` 0.25, `taskkill` 0.15, `uv run` 0.08, Python start 0.05); in-process work is about free. Suspect any test with more than ~10 spawns.
 
 ## Cuts, by measured payoff
 
@@ -40,10 +40,9 @@ Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `s
 - timeout or sleep simulation of a failure
 - unmocked external tools in unit tests
 - per-test `uv` launches, or a hook launching `uv` per tool call (~95 ms each)
-- duplicated helpers (see "One helper, one home")
 - asserts that cannot fail (`or True`, broad `raises(Exception)`, no mutation proof)
 - test counts that differ between runs (functions versus parametrized items: 137 versus 184)
 
 ## Guardrails
 
-Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. A test gets faster by doing less setup, never by being deleted, skipped or weakened: its assertions stay whole. Tests that touch the host (scheduled tasks, services, temp dirs) isolate and clean up in teardown; a leaked task or 80 temp dirs is a test bug. Run `python -W error` through `uv`.
+Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. Speed comes from less setup, never from deleting, skipping or weakening a test. Tests that touch the host (scheduled tasks, services, temp dirs) isolate and clean up in teardown; a leaked task or 80 temp dirs is a test bug. Run `python -W error` through `uv`.

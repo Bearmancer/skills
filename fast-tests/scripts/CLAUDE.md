@@ -4,18 +4,18 @@
 
 ## Purpose
 
-The suite benchmark that finds the slow part of a pytest suite.
+Benchmark that finds the slow part of a pytest suite.
 
 ## Key Files
 
 | File       | Description                                                                                                                                 |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bench.py` | Measures process costs, collection time, serial and xdist runs, per-file and per-test rankings, and subprocess counts for the slowest tests |
+| `bench.py` | Process costs, collection time, serial and xdist runs, per-file and per-test rankings, subprocess counts for the slowest tests |
 
 ## For AI Agents
 
 - Usage: `uv run scripts/bench.py [suite] [--slow N] [--workers auto] [--no-serial] [--no-xdist]`.
-- Keep it stdlib only. It installs pytest and pytest-xdist itself through `uv pip install`. The rules for the spy mode and the failure output are in `../CLAUDE.md`.
+- Stdlib-only, spy-mode and failure-output rules: `../CLAUDE.md`.
 
 ## Dependencies
 
