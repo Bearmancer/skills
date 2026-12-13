@@ -27,7 +27,7 @@ Stale queue entries with `status: downloadClientUnavailable` stay after the clie
 
 ## Cloudflare-gated indexer sites
 
-Probe with `GET` only. Never login-POST a site that counts failed logins (RuTracker): dummy-credential probes feed its failed-login counter and worsen the lockout. A Cloudflare solve (FlareSolverr) clears the bot gate only; a per-session login captcha is a second gate Prowlarr cannot pass (`RuTrackerSettings` has no captcha or cookie field, and indexer save/test runs a live login).
+Probe with `GET` only. Never login-POST a site that counts failed logins (RuTracker): dummy-credential probes feed its failed-login counter and worsen the lockout. A Cloudflare solve clears the bot gate only; a per-session login captcha is a second gate Prowlarr cannot pass (`RuTrackerSettings` has no captcha or cookie field, and indexer save/test runs a live login).
 
 ## Indexers failing or missing after a sync
 
