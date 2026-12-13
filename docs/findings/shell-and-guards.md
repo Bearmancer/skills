@@ -247,3 +247,9 @@ edit target not exact. Rule: re-read target before a literal replace. recurring.
 Issue 595 · Shared · OpenCode · verified 2026-12-03
 
 gh prints a 'hint: if you need to wait...' block on stderr; 2>&1 merged it into the JSON. Rule: never merge stderr into stdout before ConvertFrom-Json; use --jq or 2>$null. recorded.
+
+## Python write_text writes CRLF under the repo's LF rule
+
+Issue 647 · Shared · Skills · verified 2026-12-13
+
+`.gitattributes` sets `* text=auto eol=lf`, and the skill guards measure byte budgets against LF bytes. Python `write_text` on Windows writes CRLF. Rule: write bytes (`write_bytes`) or pass `newline="\n"` when a script writes a repo file.

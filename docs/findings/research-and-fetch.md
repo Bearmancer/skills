@@ -289,3 +289,9 @@ no authenticated session. Rule: do not fetch authenticated Drive pages; use the 
 Issue 614 · Shared · OpenCode · verified 2026-12-03
 
 login-gated or unsupported source. Rule: use a public source (forum page) and check extracted text matches the target. recorded.
+
+## ceiling.reask breaks when a fresh ask and a twin-digest reply are both reused
+
+Issue 647 · Specific · research-rigorously · verified 2026-12-13
+
+The `ceiling.reask` selfcheck breaks when a pending fresh ask and a reply with the same digest are both reused. Rule: answer fresh asks, and give a new step a different prompt.
