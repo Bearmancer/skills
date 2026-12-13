@@ -50,6 +50,10 @@ CLAIM_PHASES = ("discover", "extract")
 # batches like the checking roles (ADR 0033, 0052). Wave discovery stays `discovery`.
 VERIFY_DISCOVERY = "verify-discovery"
 WAVE_TIMEOUT = 1800.0
+# The loading agent's policy for a wave's batch subagents, stated in ASKS.md and kept in
+# run.yaml; no driver code starts them (ADR 0033).
+BATCH_CONCURRENCY = 4
+BATCH_MODEL = "haiku"
 
 DONE, FAILED, SUSPENDED, RUNNING, WAITING = "done", "failed", "suspended", "running", "waiting"
 EXIT = {DONE: 0, FAILED: 1, SUSPENDED: 2, WAITING: 3}
@@ -303,7 +307,7 @@ class Driver:
         batched = {a for items in grouped.values() for _, a, _ in items}
         spawns = f"; spawns used {self.budget.spawns()}/{self.budget.max_spawns}" if self.budget is not None and self.budget.max_spawns is not None else ""
         loose = [a for a in asks if a not in batched and a not in not_pending]
-        subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`{spawns})\n" if batch_lines else ""
+        subagents = f"- Subagents: {len(batch_lines)} (one per batch file under `## batches`{spawns}); run at most {BATCH_CONCURRENCY} at a time, each on {BATCH_MODEL.capitalize()}\n" if batch_lines else ""
         if getattr(self, "_deferred", 0):
             subagents += f"- Deferred: {self._deferred} asks wait for the next wave (spawn cap; a batch never mixes roles)\n"
         (self.run_dir / "ASKS.md").write_text(

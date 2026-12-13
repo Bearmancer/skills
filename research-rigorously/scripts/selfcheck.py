@@ -4911,6 +4911,223 @@ def _():
     assert "one verdict row for every claim" in driver.WORKER_PROCEDURE["default"]
 
 
+# ---------------------------------------------------------------- PR H: surface, host routes, naming, concurrency
+
+
+@check("fetch.link-failure-row-carries-surface", "new")
+def _():
+    # R3: a row names the surface that failed (and its server), not only the route kinds it tried.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
+        url = "https://x.test/surface"
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok
+        rows = [r for r in map(json.loads, ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()) if r["url"] == url]
+        assert rows and all(r.get("surface") for r in rows), rows
+        tav = next(r for r in rows if r["surface"] == "tavily.extract")
+        assert tav["server"] == "tavily", tav
+        assert {"direct.fetch", "firecrawl.fetch"} <= {r["surface"] for r in rows}, [r["surface"] for r in rows]
+
+
+def _direct_http(state):
+    page = b"<html><body>" + b"page text long enough " * 20 + b"</body></html>"
+    return lambda url, timeout=30.0: fetch.HttpResponse(200, page, "text/html") if state["direct"] else fetch.HttpResponse(403)
+
+
+@check("fetch.host-routes-demote-never-remove", "new")
+def _():
+    # R2: a surface that failed for a host in an earlier run is tried last in the next, never dropped (ADR 0048).
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        first, ok = _pair_ctx(tmp / "one")
+        state = {"direct": False}
+        ok.add(("h.test", "tavily.extract"))
+        assert fetch.LadderFetcher(http_get=_direct_http(state)).read_url("https://h.test/1", first).ok
+        assert json.loads(first.layout.host_routes.read_text(encoding="utf-8")) == {"h.test": ["direct.fetch"]}
+        # A new run (no winners.json) on the same state root: direct is demoted for h.test, and no other host.
+        second, _ok2 = _pair_ctx(tmp / "two")
+        second.layout = first.layout
+        state["direct"] = True
+        assert fetch.LadderFetcher(http_get=_direct_http(state)).read_url("https://other.test/1", second).tried == ["direct.fetch"]
+        got = fetch.LadderFetcher(http_get=_direct_http(state)).read_url("https://h.test/2", second)
+        # Every other rung failed, so the demoted one was still tried, last, and it read the page.
+        assert got.ok and got.surface == "direct.fetch" and got.tried[0] != "direct.fetch" and got.tried[-1] == "direct.fetch", got.tried
+        assert len(got.tried) == len(set(got.tried)) >= 5, got.tried
+        # The read lifted direct's demotion and demoted the rungs that failed in its place; none was removed from the walk.
+        after = json.loads(first.layout.host_routes.read_text(encoding="utf-8"))["h.test"]
+        assert "direct.fetch" not in after and "tavily.extract" in after, after
+
+
+@check("fetch.host-routes-only-host-faults-demote", "new")
+def _():
+    # A missing tool or a rate limit says nothing about the host: only blocks, empty pages and unknown failures demote.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        url = "https://m.test/a"
+        fetcher._log(ctx, "tavily.extract", "mcp", url, "error", registry.UNAVAILABLE, reason="not available in session")
+        fetcher._log(ctx, "exa.fetch", "post", url, "error", "rate_limit", reason="429")
+        fetcher._log(ctx, "zenrows.fetch", "cli", url, "error", reason="pool exhausted, skipped")
+        assert ctx.layout.host_demoted(url) == []
+        fetcher._log(ctx, "tinyfish.fetch", "cli", url, "blocked", "blocked", reason="403")
+        fetcher._log(ctx, "brightdata.scrape", "cli", url, "empty", reason="no readable text")
+        fetcher._log(ctx, "firecrawl.fetch", "cli", url, "error", "unknown", reason="boom")
+        assert ctx.layout.host_demoted(url) == ["tinyfish.fetch", "brightdata.scrape", "firecrawl.fetch"]
+        # A page that reads again lifts the demotion; the others stay.
+        ctx.layout.clear_host_demotion(url, "brightdata.scrape")
+        assert ctx.layout.host_demoted(url) == ["tinyfish.fetch", "firecrawl.fetch"]
+
+
+@check("fetch.host-routes-corrupt-file-ignored", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        layout = workspace.Layout(Path(tmp) / "shared", "t")
+        path = layout.host_routes
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for n, junk in enumerate(('{"c.test": ["dire', "[1, 2]", '{"c.test": "direct.fetch", "d.test": [7, "x"]}')):
+            # A new run each time (no winners.json) on the one state root.
+            ctx, ok = _pair_ctx(Path(tmp) / f"run{n}")
+            ctx.layout = layout
+            ok.add(("c.test", "tavily.extract"))
+            path.write_text(junk, encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://c.test/a", ctx)
+            assert res.ok, (junk, res.error)
+            assert ("host-routes.json" in err.getvalue()) == (junk != '{"c.test": "direct.fetch", "d.test": [7, "x"]}'), (junk, err.getvalue())
+            # The next save rewrites the file whole, and it reads back.
+            assert isinstance(json.loads(path.read_text(encoding="utf-8")), dict)
+            path.unlink()
+
+
+@check("fetch.host-routes-write-failure-never-fails-a-read", "new")
+def _():
+    # The file only orders the walk: a save that fails (a locked file on Windows) costs the order, never the page.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, ok = _pair_ctx(Path(tmp))
+        ok.add(("w.test", "tavily.extract"))
+        real = workspace._atomic_write
+
+        def locked(path, text):
+            if path.name == "host-routes.json":
+                raise PermissionError("locked")
+            real(path, text)
+
+        workspace._atomic_write = locked
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(err):
+                res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://w.test/a", ctx)
+        finally:
+            workspace._atomic_write = real
+        assert res.ok and res.surface == "tavily.extract" and "host-routes.json not saved" in err.getvalue(), (res.error, err.getvalue())
+
+
+@check("fetch.host-routes-thread-safe", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        layout = workspace.Layout(Path(tmp), "t")
+        barrier = threading.Barrier(32)
+
+        def note(i):
+            barrier.wait()
+            layout.demote_host_route(f"https://h{i % 4}.test/p", f"surface.{i}")
+
+        threads = [threading.Thread(target=note, args=(i,)) for i in range(32)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        got = json.loads(layout.host_routes.read_text(encoding="utf-8"))
+        assert sorted(s for sids in got.values() for s in sids) == sorted(f"surface.{i}" for i in range(32)), got
+        assert not list(Path(tmp).glob("*.tmp")), list(Path(tmp).iterdir())
+
+
+def _naming_services(root, reg, cfg):
+    return cli.Services(None, SimpleNamespace(read=lambda source, ctx: fetch.FetchResult(False, error="offline")), None, None, None)
+
+
+def _cli_run(tmp, *argv):
+    """`rr start|resume` against offline services; returns (exit code, the run's Context)."""
+    seen, built, publisher = [], cli.build_context, cli.make_publisher
+    cli.build_context = lambda *a, **k: seen.append(built(*a, **k)) or seen[-1]
+    cli.make_publisher = lambda main_root, cfg=None: None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cli.run_main([argv[0], "--topic", "naming-t", "--state-root", str(tmp / "state"), *argv[1:]], services=_naming_services)
+    finally:
+        cli.build_context, cli.make_publisher = built, publisher
+    assert seen, out.getvalue()
+    return code, seen[-1]
+
+
+def _naming_start(tmp):
+    (tmp / "site" / ".git").mkdir(parents=True)
+    return _cli_run(tmp, "start", "--site-root", str(tmp / "site"), "--mode", "answer", "--model", "m1", "why is the sky blue")
+
+
+@check("naming.fresh-run-gets-naming-2-and-readable-names", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        code, ctx = _naming_start(tmp)
+        assert code == 3 and ctx.cfg.naming == workspace.NAMING == 2, (code, ctx.cfg.naming)
+        assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"]["naming"] == 2
+        url = "https://www.talkclassical.com/threads/12/"
+        tag = hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
+        fetcher = fetch.LadderFetcher()
+        assert fetcher._step_id(ctx, "tavily.extract", url) == f"fetch.tavily.extract.www-talkclassical-com.{tag}"
+        assert workspace.ids_tag(["c1", "c4"], 2) == "c1-c4" and workspace.ids_tag([f"c{n}" for n in range(1, 40)], 2) == workspace.ids_tag([f"c{n}" for n in range(1, 40)], 1)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\nverdicts: []\n```")
+        verify._ask_evidence(ctx, {"id": "s1", "url": "https://x.test/a"}, 1, "page", [{"id": "c1", "text": "t"}, {"id": "c4", "text": "u"}])
+        assert ctx.runner.steps == ["verify.evidence.s1.gc1-c4.k1"], ctx.runner.steps
+
+
+@check("naming.old-run-keeps-old-names-and-never-rereplays", "new")
+def _():
+    # A run made before naming 2 has no `naming` key: resume keeps every step name, so the
+    # `.logged` and `.handled` markers written under them still match and no rotation replays.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        _code, fresh = _naming_start(tmp)
+        doc = yaml.safe_load(fresh.layout.run_yaml.read_text(encoding="utf-8"))
+        doc["context"].pop("naming")
+        fresh.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        url = "https://www.talkclassical.com/threads/12/"
+        old = f"fetch.exa.fetch.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+
+        def resume():
+            """A new process: a new Context from run.yaml, the key state kept, an exa fetch that answers 402."""
+            _code, ctx = _cli_run(tmp, "resume", "--model", "m1")
+            assert ctx.cfg.naming == 1, ctx.cfg.naming
+            ctx.topic, ctx.stamp, ctx.sleep, ctx.keys = "naming-t", lambda: "2026-12-02T00:00:00Z", lambda _s: None, km
+            ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nerror: { status: 402, code: "402" }\n' if "surface: exa.fetch" in prompt else "ok: false\n")
+            return ctx
+
+        ctx = resume()
+        assert fetch.LadderFetcher(http_get=_blocked_http)._step_id(ctx, "exa.fetch", url) == old
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok and len(km.switches) == 1, km.switches
+        # The next resume finds the markers written under the old names: no second rotation, no renamed step.
+        again = resume()
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, again).ok
+        assert len(km.switches) == 1, km.switches
+        assert list(again.ledger.dir.glob(f"{old}-*.handled")) and not list(again.ledger.dir.glob("fetch.exa.fetch.www-*")), sorted(p.name for p in again.ledger.dir.glob("fetch.*"))
+
+
+@check("run.yaml-records-batch-concurrency", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        _code, ctx = _naming_start(tmp)
+        context = yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"]
+        assert context["concurrency"] == {"batch_subagents": 4, "model": "haiku"}, context
+        text, _batches = _wait(tmp / "w", [_ask(tmp / "w", f"c{i}.ask.md", "verifier", f"verify.c{i}.r5.gate") for i in range(3)])
+        assert "at most 4 at a time, each on Haiku" in text, text
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        assert "up to four batch subagents at a time, each on Haiku" in skill and "at most two batch subagents" not in skill
+
+
 # ---------------------------------------------------------------- runner
 
 

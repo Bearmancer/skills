@@ -3,6 +3,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -39,6 +40,31 @@ def publish_lock_file(state_root=None):
 
 
 _LINK_FAILURE_LOCK = threading.Lock()
+_HOST_ROUTES_LOCK = threading.Lock()
+
+# Step names of a fresh run are readable (host and claim ids beside the hash); a run made
+# before this has no `naming` key and keeps its names, so the `.logged`, `.handled` and
+# pinned-generation markers keyed by step name never replay a rotation (ADR 0053).
+NAMING = 2
+
+
+def naming_of(ctx):
+    return getattr(getattr(ctx, "cfg", None), "naming", 1)
+
+
+def url_tag(url, naming=1):
+    """The part of a step name that stands for a URL: its hash, and from naming 2 its host first."""
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
+    host = re.sub(r"[^a-z0-9]+", "-", (urlparse(url).hostname or "").lower()).strip("-")[:30] if naming >= 2 else ""
+    return f"{host}.{digest}" if host else digest
+
+
+def ids_tag(ids, naming=1):
+    """The part of a step name that stands for a set of claim or source ids: a hash, and from naming 2 the ids themselves when they are few."""
+    joined = "-".join(ids)
+    if naming >= 2 and len(joined) <= 40:
+        return joined
+    return hashlib.sha256("\0".join(ids).encode("utf-8")).hexdigest()[:8]
 
 
 class Layout:
@@ -57,6 +83,7 @@ class Layout:
         self.keystate = keystate_file(self.state_root)
         self.publish_lock = publish_lock_file(self.state_root)
         self.link_failures = self.state_root / "link-failures.jsonl"
+        self.host_routes = self.state_root / "host-routes.json"
         # Kept beside `run/`, so `start --restart` (which wipes `run/`) keeps both (ADR 0052).
         self.clock = self.root / "clock.json"
         self.replies = self.root / "replies"
@@ -81,14 +108,70 @@ class Layout:
         with _LINK_FAILURE_LOCK, self.link_failures.open("a", encoding="utf-8") as fh:
             fh.write(line)
 
+    def _host_routes(self):
+        """The host -> demoted surfaces map; an unreadable file counts as empty, with a stderr line (ADR 0048)."""
+        try:
+            data = json.loads(self.host_routes.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            print(f"host-routes.json unreadable, starting with no demotions: {self.host_routes}: {exc}", file=sys.stderr)
+            return {}
+        return {host: [s for s in sids if isinstance(s, str)] for host, sids in data.items() if isinstance(sids, list)}
+
+    @staticmethod
+    def _host(url):
+        return urlparse(url).netloc.lower() if url.startswith(("http://", "https://")) else ""
+
+    def _save_host_routes(self, routes):
+        # Only an order rides on this file: a write that fails must never fail the read that led to it.
+        try:
+            _atomic_write(self.host_routes, json.dumps(routes, sort_keys=True) + "\n")
+        except OSError as exc:
+            print(f"host-routes.json not saved: {self.host_routes}: {exc}", file=sys.stderr)
+
+    def host_demoted(self, url):
+        """Surfaces that failed for this URL's host in an earlier read, in the order they failed.
+
+        A memory across runs, built from the failure rows: the ladder tries these last for the host, never
+        skips them, and never drops them (ADR 0048).
+        """
+        with _HOST_ROUTES_LOCK:
+            return list(self._host_routes().get(self._host(url), []))
+
+    def demote_host_route(self, url, surface):
+        host = self._host(url)
+        if not host:
+            return
+        with _HOST_ROUTES_LOCK:
+            routes = self._host_routes()
+            if surface not in routes.setdefault(host, []):
+                routes[host].append(surface)
+                self._save_host_routes(routes)
+
+    def clear_host_demotion(self, url, surface):
+        """A surface that read the host again is no longer demoted for it."""
+        host = self._host(url)
+        with _HOST_ROUTES_LOCK:
+            routes = self._host_routes()
+            if surface not in routes.get(host, []):
+                return
+            routes[host].remove(surface)
+            if not routes[host]:
+                del routes[host]
+            self._save_host_routes(routes)
+
     def source_file(self, name):
         """The text file for source `name` (`sN`), one file per source."""
         return self.sources / f"{name}.txt"
 
 
 class Config:
-    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None, providers=None, max_minutes=None, max_spawns=None, max_url_attempts=None):
+    def __init__(self, gate_batch=10, site_url=None, max_source_chunks=None, max_claims=50, max_asks=None, state_root=None, providers=None, max_minutes=None, max_spawns=None, max_url_attempts=None, naming=1):
         self.state_root = _root(state_root)
+        self.naming = naming
         self.max_source_chunks = max_source_chunks
         self.max_claims = max_claims
         self.max_asks = ASKS_PER_CLAIM * max_claims if max_asks is None else max_asks

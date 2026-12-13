@@ -83,7 +83,7 @@ def _ask_evidence(ctx, row, i, piece, claims):
     """One ask per source piece, listing every claim of the wave that read the source (ADR 0002, per-source asks)."""
     listed = "\n".join(f"- {c['id']}: {c['text']}" for c in claims)
     payload = f"source: {row['url']}\nsource text: the attached file, read once for all the claims below\nclaims:\n{listed}\n"
-    step = f"verify.evidence.{row['id']}.g{_digest(*sorted(c['id'] for c in claims))}.k{i}"
+    step = f"verify.evidence.{row['id']}.g{workspace.ids_tag(sorted(c['id'] for c in claims), workspace.naming_of(ctx))}.k{i}"
     try:
         return agents.call(ctx.runner, "extractor", "evidence", payload, step, {"files": [_piece_file(ctx, row, i, piece)]}, required=("verdicts",), strict=True)
     except agents.Unanswerable:
@@ -286,7 +286,8 @@ def _ask_independence(ctx, claim, credible, allowed, n, memo_sig):
     listed = _relation_lines(ctx, set(ids))
     blocks = "\n".join(f"claim {c['id']}: {c['text']}\n{_evidence_rows(c, sources, rows)}" for c, rows in members)
     payload = f"claims that rest on these sources, each with its T1/T2 evidence from distinct publishers:\n{blocks}\nrecorded relations among these sources:\n{listed or '- none recorded'}\nSources that share one origin count once, also when the origin is not listed here: name it in `relations` (`from`: each of those sources, `to`: the origin's name, the same text each time). For each claim, `independent` is true when two or more separate origins remain among its sources.\n"
-    step = f"verify.independence.{_digest(*ids)}.g{_digest(*sorted(c['id'] for c, _ in members))}"
+    naming = workspace.naming_of(ctx)
+    step = f"verify.independence.{workspace.ids_tag(ids, naming)}.g{workspace.ids_tag(sorted(c['id'] for c, _ in members), naming)}"
     replies = ctx.step_data.setdefault("independence_replies", {})
     key = _digest(step, payload)
     if key not in replies:
