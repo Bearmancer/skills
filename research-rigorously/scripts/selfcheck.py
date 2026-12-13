@@ -2969,7 +2969,8 @@ def _():
 
 @check("live-check.one-policy", "new")
 def _():
-    assert (ship.LIVE_ATTEMPTS, ship.LIVE_DELAY) == (12, 20.0)
+    # Replaces the old (12, 20.0) assert: a 5 s poll over the same 240 s window.
+    assert (ship.LIVE_ATTEMPTS, ship.LIVE_DELAY) == (48, 5.0)
     assert not hasattr(remove, "LIVE_DELAY") and not hasattr(remove, "LIVE_ATTEMPTS")
     assert "live_check_until" in (SKILL / "scripts" / "remove.py").read_text(encoding="utf-8")
 
@@ -3952,6 +3953,99 @@ def _():
             assert _wave_asked(lambda f=f: fetcher.read_media_file(f, ctx, str(f)))
         view = asks.AskStore(ctx.layout.run).sync()
         assert asks.counts(view) == {"asked": 2, "answered": 0, "superseded": 0}, asks.counts(view)
+
+
+@check("waves.live-check-polls-every-five-seconds", "new")
+def _():
+    sleeps = []
+    problems, attempts = ship.live_check_until(lambda url: (404, b""), "http://x.test", {"a.html": b"a"}, sleep=sleeps.append)
+    assert problems and attempts == ship.LIVE_ATTEMPTS and set(sleeps) == {5.0}, (attempts, set(sleeps))
+    assert sum(sleeps) >= 235, sum(sleeps)  # the window the 12 x 20 s policy gave
+    calls = []
+
+    def late(url):
+        calls.append(url)
+        return (200, b"a") if len(calls) >= 3 else (404, b"")
+
+    sleeps.clear()
+    problems, attempts = ship.live_check_until(late, "http://x.test", {"a.html": b"a"}, sleep=sleeps.append)
+    assert not problems and attempts == 3 and sleeps == [5.0, 5.0], (attempts, sleeps)
+
+
+@check("waves.urlaudit-fetches-in-parallel", "new")
+def _():
+    barrier = threading.Barrier(2, timeout=2)
+    page = b"<html><body>" + b"word " * 200 + b"</body></html>"
+
+    def fetch_one(url):
+        barrier.wait()  # both fetches must be in flight at once
+        return urlaudit.Fetched(200, url, page)
+
+    urls = ["https://a.test/one/x", "https://a.test/two/y"]
+    got = urlaudit.audit(urls, fetch=fetch_one)
+    assert [r.url for r in got] == urls and all(r.ok for r in got), got
+
+
+@check("waves.gates-ask-verifier-challenger-and-urls-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp, gate_batch=2)
+        c1 = add_claim_with(ctx, "First claim", [("T1", "PubA", "supports")], rounds=2)
+        c2 = add_claim_with(ctx, "Second claim", [("T2", "PubB", "supports"), ("T2", "PubC", "contradicts")], rounds=2)
+        c3 = add_claim_with(ctx, "Third claim", [("T1", "PubE", "supports")], rounds=2)
+        c1["status"], c2["status"], c3["status"] = "true", "interpretive", "true"
+        ctx.audit_urls = lambda urls: [SimpleNamespace(ok=False, flag="BROKEN", url=u, code=404) for u in urls]
+        walks = []
+
+        def read_url(url, c, allow_mcp=True):
+            c.runner.run("discovery", f"ladder {url}", step=f"fetch.stub.{hashlib.sha256(url.encode()).hexdigest()[:8]}")
+            walks.append(url)
+            return fetch.FetchResult(False, error="gone")
+
+        ctx.fetcher = SimpleNamespace(read_url=read_url)
+        d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={"pages": [], "chapters": []}), save=lambda: None)
+        run = lambda: ship.gates(ctx, d)
+
+        def reply_all(got, only=()):
+            for a in got:
+                step = asks.step_name(a)
+                if only and not any(step.startswith(o) for o in only):
+                    continue
+                if step.startswith("gate.urlaudit"):
+                    _wave_answer(a, "ok: false\nerror: {code: gone}\n")
+                elif step.startswith("fetch.stub"):
+                    _wave_answer(a, "no page")
+                elif step.startswith("challenge"):
+                    _wave_answer(a, "verdict: holds\n")
+                elif step.endswith(".recheck"):
+                    _wave_answer(a, f"verdicts:\n  - {{claim: {step.split('.')[1]}, verdict: agree}}\n")
+                else:
+                    rows = {"gate.b1": [("c1", "disagree"), ("c2", "agree")], "gate.b2": [("c3", "agree")]}[step]
+                    _wave_answer(a, "verdicts:\n" + "".join(f"  - {{claim: {c}, verdict: {v}, note: n}}\n" for c, v in rows))
+
+        got = _wave_asked(run)
+        names = _wave_steps(got)
+        # The verifier batches, the challenge and every URL's ladder go out together.
+        assert [n for n in names if n.startswith("gate.b")] == ["gate.b1", "gate.b2"], names
+        assert "challenge.c2" in names and sum(".stub." in n for n in names) == 4, names
+        # Batch 1 answered (c1 disputed): its recheck is asked beside the rest, not after batch 2.
+        reply_all(got, only=("gate.b1",))
+        got = _wave_asked(run)
+        names = _wave_steps(got)
+        assert "gate.c1.recheck" in names and "gate.b2" in names and "challenge.c2" in names, names
+        reply_all(got)
+        got = _wave_asked(run)
+        names = _wave_steps(got)
+        # The ladders are answered and not walked again; each URL now waits on its one MCP ask.
+        assert sorted(n.rsplit(".", 1)[0] for n in names) == ["gate.urlaudit"] * 4, names
+        assert len(walks) == 4, walks
+        reply_all(got)
+        assert raises(driver.GateFailed, run)
+        assert len(walks) == 4, walks
+        rows = (ctx.cfg.state_root / "link-failures.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(rows) == 4, rows
+        assert "gate_audit" not in d.state.context, "the audit record outlived the gates"
 
 
 # ---------------------------------------------------------------- runner

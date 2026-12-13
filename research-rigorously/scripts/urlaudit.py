@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request  # noqa: F401 - selfcheck patches urlopen through urlaudit.urllib
 from collections import namedtuple
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -75,10 +76,21 @@ def extract_urls(text):
     return [u for u in urls if urlparse(u).netloc and not PLACEHOLDER.search(u)]
 
 
+AUDIT_WORKERS = 8
+
+
 def audit(urls, fetch=default_fetch, recheck=None):
+    """Classify every URL, fetching up to AUDIT_WORKERS at a time; results keep the input order.
+
+    The fetches are independent HTTP reads; `recheck` runs afterwards, one URL at a time.
+    """
+    urls = list(dict.fromkeys(urls))
+    if not urls:
+        return []
+    with ThreadPoolExecutor(max_workers=min(AUDIT_WORKERS, len(urls))) as pool:
+        classified = list(pool.map(lambda url: classify(url, fetch(url)), urls))
     results = []
-    for url in dict.fromkeys(urls):
-        res = classify(url, fetch(url))
+    for url, res in zip(urls, classified):
         if res.flag in ("BLOCKED", "JS?") and recheck is not None and recheck(url):
             res = UrlResult(url, res.code, "OK(recheck)", res.final)
         results.append(res)
