@@ -4,13 +4,14 @@
 
 ## Purpose
 
-Specification documents for skills in this repository. It holds one spec: the V1 link-failure record for `research-rigorously`.
+Specification documents for skills in this repository: the V1 link-failure record for `research-rigorously`, and one SDD folder per feature (`<slug>/spec.md`, `<slug>/plan.md`).
 
 ## Key Files
 
 | File                                        | Description                                                                                                       |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `SPEC-research-rigorously-link-failures.md` | Proposed V1 spec for recording link failures in `research-rigorously`; covers one GitHub issue and defers another |
+| `dvd-bd-remux-backlog/`                     | SDD spec and plan closing every open DVD, BD and BD-A Fibery item for `dvd-concert-curation` and `audio-tagging`  |
 
 ## For AI Agents
 
