@@ -25,7 +25,8 @@ from pathlib import Path
 import yaml
 
 STATUSES = ("true", "untrue", "interpretive", "not-found", "unchecked", "open")
-KEPT = ("run/run.yaml", "run/claims.yaml", "run/REPORT.md", "clock.json")
+# asks.jsonl names the batch (one fresh subagent) of every checking ask.
+KEPT = ("run/run.yaml", "run/claims.yaml", "run/REPORT.md", "run/asks.jsonl", "clock.json")
 
 
 def snapshot(state_root, topic, out, exit_code):
@@ -92,7 +93,8 @@ def summarize(run_dir):
         "unchecked_reasons": dict(reasons),
         "brakes": ctx.get("brakes") or [],
         "written": "write" in phases_done,
-        "published": exit_code == 0 and "live_check" in phases_done,
+        # Exit 0 is reached only after publish and the live check pass.
+        "published": exit_code == 0,
         "phase": run.get("phase"),
     }
 
