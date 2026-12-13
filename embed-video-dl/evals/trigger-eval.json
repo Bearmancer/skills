@@ -1,0 +1,22 @@
+[
+	{
+		"query": "yt-dlp says 'Unsupported URL' on https://javcc.me/watch/abc-123, get the video anyway",
+		"should_trigger": true
+	},
+	{ "query": "download the video from this bestjavporn.com page, yt-dlp can't extract it", "should_trigger": true },
+	{
+		"query": "the player is a videplay iframe with a JWPlayer HLS stream — find the m3u8 and download it",
+		"should_trigger": true
+	},
+	{
+		"query": "I have the m3u8 and the AES-128 key, which downloader should I use and how do I check the result plays?",
+		"should_trigger": true
+	},
+	{
+		"query": "the page's /api/play returns a CryptoJS {ct,iv,s} payload; decrypt it to get the stream URL",
+		"should_trigger": true
+	},
+	{ "query": "download this YouTube playlist as mp3", "should_trigger": false },
+	{ "query": "find all films by this performer on JAVBus", "should_trigger": false },
+	{ "query": "re-encode this mkv to h265 with ffmpeg at crf 22", "should_trigger": false }
+]
