@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Python and browser-JS tools that turn an album spec into RED and OPS request payloads, fill the request form, and check the posted request.
+Turn an album spec into RED and OPS payloads, fill the request form, check the posted request.
 
 ## Key Files
 
@@ -20,17 +20,16 @@ Python and browser-JS tools that turn an album spec into RED and OPS request pay
 
 ## For AI Agents
 
-- `make_bundle.py` reads `fill_request.js` and `verify_request.js` from its own directory by those names, and refuses a payload without `tag_list`. Renaming either script or bypassing `build_payload.py` breaks the bundle.
-- `fill_request.js` repeats the tag, `classical` and artist-name lint from `build_payload.py` so a hand-made payload fails in the browser too. Change a lint rule in both.
-- `format_contents.py` reads `works[].cd` and `works[].works[].composer/work`, the shape defined in `../../music-lookup-artists/references/extract.md`. Change the shape in both places.
+- `make_bundle.py` reads `fill_request.js` and `verify_request.js` from its own directory by those names, and refuses a payload without `tag_list`. Renaming either or bypassing `build_payload.py` breaks the bundle.
+- `fill_request.js` repeats the tag, `classical` and artist-name lint from `build_payload.py` so a hand-made payload fails in the browser too; change a lint rule in both.
+- `format_contents.py` reads `works[].cd` and `works[].works[].composer/work`, the shape defined in `../../music-lookup-artists/references/extract.md`. Change both.
 - `test_build_payload.py` imports `bounty_bytes`, `check`, `norm_tag`, `payload` and `tag_string` from `build_payload.py`; renaming any breaks it.
 - `serve_payload.py` reads the file once at start, so restart it after a rebuild; the reason is in `../references/browser-fill.md`.
 - Scripts run as `uv run <file.py> <args>` and write files through `pathlib`; the host blocks raw `open()` and other run forms (`../references/browser-fill.md`).
 
 ## Dependencies
 
-- Python standard library only.
-- The JS files run in the page's browser context, through the `browse` tool.
+- See `../CLAUDE.md`; the JS files run in the page through the `browse` tool.
 
 ## Manual Notes
 

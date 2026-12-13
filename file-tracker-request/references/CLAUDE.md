@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Form contracts, browser mechanics, and failure history for posting requests on the RED and OPS trackers.
+Form contracts, browser mechanics and failure history for RED and OPS requests.
 
 ## Key Files
 
@@ -19,7 +19,7 @@ Form contracts, browser mechanics, and failure history for posting requests on t
 ## For AI Agents
 
 - Read `failure-modes.md` before filling, and when a fill, search or submit misbehaves.
-- Site value maps appear in both the site file and `scripts/build_payload.py`. Change them together, as the parent `CLAUDE.md` states.
+- Site value maps: change with `scripts/build_payload.py` (`../CLAUDE.md`).
 
 ## Manual Notes
 
