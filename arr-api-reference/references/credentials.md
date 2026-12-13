@@ -26,18 +26,18 @@ Python: `arr_scripts.secrets_env()`. The key getters (`get_arr_api_key`, `get_sa
 
 `<ProgramData>` is `%ProgramData%`, `<APPDATA>` is `%APPDATA%`, `<LOCALAPPDATA>` is `%LOCALAPPDATA%`.
 
-| File                | Must contain                                                         | Live value comes from                                                                |
-| ------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `Sonarr.env`        | `SONARR_API_KEY=<32-hex>`                                            | `<ProgramData>\Sonarr\config.xml` `ApiKey`                                           |
-| `Radarr.env`        | `RADARR_API_KEY=<32-hex>`                                            | `<ProgramData>\Radarr\config.xml` `ApiKey`                                           |
-| `Prowlarr.env`      | `PROWLARR_API_KEY=<32-hex>`                                          | `<ProgramData>\Prowlarr\config.xml` `ApiKey`                                         |
-| `SABnzbd.env`       | `SABNZBD_API_KEY=<32-hex>`                                           | `api_key` in `[misc]` of `sabnzbd.ini` (`device-fetch.md` step 4)                    |
-| `qBittorrent.env`   | `QBITTORRENT_USERNAME=<name>`                                        | `web_ui_username` from `GET /api/v2/app/preferences`                                 |
-| `Bazarr.env`        | `BAZARR_API_KEY=<32-hex>`                                            | `auth.apikey` in `<ProgramData>\Bazarr\config\config.yaml`                           |
-| `Emby.env`          | `EMBY_API_KEY=<32-hex>`                                              | `Tokens_2.AccessToken` in `<APPDATA>\Emby-Server\programdata\data\authentication.db` |
-| `OpenSubtitles.env` | `OPENSUBTITLES_USERNAME=<name>`, `OPENSUBTITLES_PASSWORD=<password>` | provider account (Bazarr `opensubtitlescom`)                                         |
-| `Addic7ed.env`      | `ADDIC7ED_USERNAME=<name>`, `ADDIC7ED_PASSWORD=<password>`           | provider account (Bazarr, provider disabled)                                         |
-| `SubDL.env`         | `SUBDL_API_KEY=<key>`                                                | provider account (Bazarr `subdl`)                                                    |
+| File                | Must contain                                                         | Live value comes from                                                 |
+| ------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Sonarr.env`        | `SONARR_API_KEY=<32-hex>`                                            | `<ProgramData>\Sonarr\config.xml` `ApiKey`                            |
+| `Radarr.env`        | `RADARR_API_KEY=<32-hex>`                                            | `<ProgramData>\Radarr\config.xml` `ApiKey`                            |
+| `Prowlarr.env`      | `PROWLARR_API_KEY=<32-hex>`                                          | `<ProgramData>\Prowlarr\config.xml` `ApiKey`                          |
+| `SABnzbd.env`       | `SABNZBD_API_KEY=<32-hex>`                                           | `api_key` in `[misc]` of `sabnzbd.ini` (`device-fetch.md` step 4)     |
+| `qBittorrent.env`   | `QBITTORRENT_USERNAME=<name>`                                        | `web_ui_username` from `GET /api/v2/app/preferences`                  |
+| `Bazarr.env`        | `BAZARR_API_KEY=<32-hex>`                                            | `auth.apikey` in `<ProgramData>\Bazarr\config\config.yaml`            |
+| `Emby.env`          | `EMBY_API_KEY=<32-hex>`                                              | `Tokens_2.AccessToken` in `<EMBY>\programdata\data\authentication.db` |
+| `OpenSubtitles.env` | `OPENSUBTITLES_USERNAME=<name>`, `OPENSUBTITLES_PASSWORD=<password>` | provider account (Bazarr `opensubtitlescom`)                          |
+| `Addic7ed.env`      | `ADDIC7ED_USERNAME=<name>`, `ADDIC7ED_PASSWORD=<password>`           | provider account (Bazarr, provider disabled)                          |
+| `SubDL.env`         | `SUBDL_API_KEY=<key>`                                                | provider account (Bazarr `subdl`)                                     |
 
 ## Checks
 

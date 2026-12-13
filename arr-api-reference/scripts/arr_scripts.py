@@ -96,7 +96,10 @@ def sab_base():
 
 def emby_url():
     """Emby base URL from `HttpServerPortNumber` in this machine's Emby system.xml."""
-    system = APPDATA / "Emby-Server" / "programdata" / "config" / "system.xml"
+    root = Path(r"E:\Programs\Emby-Server")  # desktop; other machines keep %APPDATA%
+    if not root.exists():
+        root = APPDATA / "Emby-Server"
+    system = root / "programdata" / "config" / "system.xml"
     port = ET.parse(system).getroot().findtext("HttpServerPortNumber")
     if not port:
         raise ValueError(f"HttpServerPortNumber not found in {system}")
