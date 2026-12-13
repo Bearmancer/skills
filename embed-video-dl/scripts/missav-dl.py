@@ -1,5 +1,5 @@
 from pathlib import Path
-import json, re, sys, concurrent.futures
+import re, sys, concurrent.futures
 from curl_cffi import requests
 
 page_url = sys.argv[1] if len(sys.argv) > 1 else ""

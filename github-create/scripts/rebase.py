@@ -56,7 +56,6 @@ def main():
     pr_info = json.loads(res.stdout)
     head_branch = pr_info["headRefName"]
     base_branch = pr_info["baseRefName"]
-    fork_owner = pr_info["headRepositoryOwner"]["login"]
     fork_repo = pr_info["headRepository"]["nameWithOwner"]
 
     print(f"Rebasing {args.repo}#{args.pr}: {fork_repo}:{head_branch} -> upstream/{base_branch}")
