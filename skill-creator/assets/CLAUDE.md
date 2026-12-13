@@ -14,7 +14,7 @@ Template for reviewing trigger-eval queries.
 
 ## For AI Agents
 
-- Keep all three placeholder tokens. The fill step replaces each one.
+- Keep all three placeholder tokens; the fill step replaces each.
 
 ## Manual Notes
 

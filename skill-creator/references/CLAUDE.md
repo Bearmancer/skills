@@ -4,7 +4,7 @@
 
 ## Purpose
 
-JSON shapes for the files the skill-creator workflow reads and writes.
+JSON shapes for the files the workflow reads and writes.
 
 ## Key Files
 
@@ -14,7 +14,7 @@ JSON shapes for the files the skill-creator workflow reads and writes.
 
 ## For AI Agents
 
-- The `grading.json` field names are shared with `../agents/grader.md` and `../eval-viewer/viewer.html`. Change all three together.
+- `grading.json` field names: change with `../agents/grader.md` and `../eval-viewer/viewer.html` (`../CLAUDE.md`).
 
 ## Manual Notes
 

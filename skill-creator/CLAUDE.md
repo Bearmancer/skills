@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The skill for creating, evaluating and improving other skills. It bundles the grading, comparison and analysis subagent prompts, the review viewer, the benchmark and description-optimization scripts, and the packager.
+Creates, evaluates and improves other skills: subagent prompts (grading, comparison, analysis), review viewer, benchmark and description-optimization scripts, packager.
 
 ## Key Files
 
@@ -21,14 +21,13 @@ The skill for creating, evaluating and improving other skills. It bundles the gr
 | `assets/`      | `eval_review.html`, the template for reviewing trigger eval queries (see `assets/CLAUDE.md`)                                         |
 | `eval-viewer/` | `generate_review.py` and `viewer.html`: the review page for iteration outputs and benchmark (see `eval-viewer/CLAUDE.md`)            |
 | `references/`  | `schemas.md`: JSON shapes for evals, grading, benchmark and related files (see `references/CLAUDE.md`)                               |
-| `scripts/`     | Python tools for benchmarking, description optimization, validation and packaging; see `scripts/CLAUDE.md` (see `scripts/CLAUDE.md`) |
+| `scripts/` | Python tools for benchmarking, description optimization, validation and packaging (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 
 - Keep the `grading.json` expectation fields `text`, `passed`, `evidence` identical in `agents/grader.md`, `references/schemas.md` and `eval-viewer/viewer.html`; the viewer reads those exact names.
-- `agents/analyzer.md` holds two prompts: the post-hoc analyzer and "Analyzing Benchmark Results". `SKILL.md` points to the second by heading, so do not rename it.
+- `agents/analyzer.md` holds two prompts: the post-hoc analyzer and "Analyzing Benchmark Results". `SKILL.md` points to the second by heading; never rename it.
 - `assets/eval_review.html` is filled by replacing `__EVAL_DATA_PLACEHOLDER__`, `__SKILL_NAME_PLACEHOLDER__` and `__SKILL_DESCRIPTION_PLACEHOLDER__`; keep all three.
-- `eval-viewer/generate_review.py` skips run directories named `skill` or `inputs` and hides `transcript.md`, `user_notes.md` and `metrics.json` from output listings; do not give real outputs those names.
 - SKILL.md frontmatter must pass `scripts/quick_validate.py`: only `name`, `description`, `license`, `allowed-tools`, `metadata`, `compatibility`; description under 1024 characters with no angle brackets. Packaging fails otherwise.
 
 ## Dependencies
