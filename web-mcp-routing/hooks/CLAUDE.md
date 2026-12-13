@@ -8,14 +8,14 @@ The client side of key rotation and of the Firecrawl-last order, kept in the rep
 
 ## Key Files
 
-| File                     | Description                                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `key-rotate.mjs`         | Claude Code hook (Pre, Post, PostToolUseFailure): classifies a failure and calls `rotate.py handle-failure`                                                  |
-| `key-rotate.test.mjs`    | `node --test` fixtures, including the locator and the Bash regression (output text never rotates)                                                            |
-| `ladder-gate.mjs`        | Claude Code PreToolUse hook: denies the session's first Firecrawl call until a built-in web tool and another provider have returned (`fc-ok`, `FC_GATE=off`) |
-| `ladder-gate.test.mjs`   | `node --test` fixtures: deny, allow, per-URL, first call only, opt-outs, subagent, unreadable transcript                                                     |
-| `opencode-key-rotate.js` | OpenCode plugin: the same decision on `execute.after` with `status: "error"`; edits `event.error.message`                                                    |
-| `mcp_gate.py`            | Host gate: every keyed MCP entry must launch through `rotate.py --run`; `--strict` and `--only` also need `--follow`; `--selftest`                           |
+| File                     | Description                                                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key-rotate.mjs`         | Claude Code hook (Pre, Post, PostToolUseFailure): classifies a failure and calls `rotate.py handle-failure`                                                                       |
+| `key-rotate.test.mjs`    | `node --test` fixtures, including the locator and the Bash regression (output text never rotates)                                                                                 |
+| `ladder-gate.mjs`        | Claude Code PreToolUse hook: denies the session's first Firecrawl call until a built-in web tool and another provider have returned (`fc-ok`, `FC_GATE=off`)                      |
+| `ladder-gate.test.mjs`   | `node --test` fixtures: deny, allow, per-URL, first call only, opt-outs, subagent, unreadable transcript                                                                          |
+| `opencode-key-rotate.js` | OpenCode plugin: the same decision on `execute.after` with `status: "error"`; edits `event.error.message`                                                                         |
+| `mcp_gate.py`            | Host gate: every keyed MCP entry must launch through `rotate.py --run`, directly (stdio) or through the shared broker; `--strict` and `--only` also need `--follow`; `--selftest` |
 
 ## For AI Agents
 

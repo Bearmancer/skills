@@ -28,6 +28,7 @@ Generic routing for the web-data MCP servers (Firecrawl, TinyFish, Tavily, Exa, 
 - `research-rigorously` keeps its own surface registry, fetch ladder and generated routing table (round paradigms, failure-class actions). Pools, env vars, resets and vendor error signatures live here (`rotation/pools.json`); it reaches them through `rotate.py` over a JSON contract, never an import or a relative path. That order is the pipeline's own and wins inside a run; this skill holds the per-server mechanics it points to.
 - Keep the goal table and the ladder in `SKILL.md` in step: a tool moved on one moves on the other.
 - Run the full check bar, never a subset: `uv run web-mcp-routing/rotate.py selfcheck`, plus the hook checks in `hooks/CLAUDE.md`. CI (`.github/workflows/web-mcp-routing-selfcheck.yml`) runs all on ubuntu and windows.
+- Invariant: every keyed MCP server launches through `rotate.py`, either directly (stdio) or through the shared broker; `hooks/mcp_gate.py` enforces it.
 - Never print, log or paste a key value. A test uses temp fixtures and a `ROTATE_PROFILE` file store, never the real registry or `~/.rigor/keystate.json`. A check that touches the environment or a temp folder cleans it up on failure too.
 
 ## Dependencies
