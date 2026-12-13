@@ -1465,6 +1465,26 @@ def _blocked_http(url, timeout=30.0):
     return fetch.HttpResponse(403)
 
 
+@check("fetch.refusal-page-is-blocked", "new")
+def _():
+    challenge = "Just a moment... Checking your browser before accessing talkclassical.com. " * 3
+    assert fetch.page_refusal(challenge) == "robot-check page"
+    assert fetch.page_refusal("Subscribe to continue reading. Already a subscriber? Sign in.") == "paywall"
+    assert fetch.page_refusal("404 Not Found. The page you asked for is gone.") == "soft 404"
+    # A long article that mentions a challenge page is an article, not a refusal.
+    assert fetch.page_refusal("Cloudflare shows 'Just a moment...' while checking your browser. " + "word " * 500) is None
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        page = f"<html><head><title>Just a moment...</title></head><body>{challenge}</body></html>".encode()
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\nattempts:\n  - {route: mcp, status: 403, code: blocked}\n")
+        res = fetch.LadderFetcher(http_get=lambda url, timeout=30.0: fetch.HttpResponse(200, page, "text/html")).read_url("https://x.test/cf", ctx)
+        assert not res.ok, res
+        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        direct = [r for r in rows if r["url"] == "https://x.test/cf" and any(rt.get("route") == "http" for rt in r["routes"])]
+        assert any("robot-check page" in json.dumps(r) for r in direct), direct
+
+
 @check("fetch.all-tools-tried-listed", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .. import agents, domains, driver, ledger, log_attempt, pool_gate, registry, urlaudit
-from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult
+from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult, page_refusal
 from ..workspace import normalize_url, source_kinds, tier_for
 
 INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
@@ -219,7 +219,7 @@ def take_sources(ctx, reply):
         res = ctx.fetcher.read(url, ctx)
         if not res.ok:
             ctx.step_data.setdefault("fetch_failures", []).append({"url": url, "routes": res.failures or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
-        if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS:
+        if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS and not page_refusal(text):
             res, kind = FetchResult(True, text, "agent"), "unknown"
         row = store_source(ctx, url, res, kind=kind, publisher=publisher, language=src.get("language"), authority=authority)
         if row["status"] == "read":
