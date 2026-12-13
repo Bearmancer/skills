@@ -54,7 +54,7 @@ def _payload(ctx, claim, n, paradigms, variant, surfaces):
     lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) + registry.key_note(ctx.reg, s) for s in surfaces)
     kept = (claim.get("steer_publishers") or {}).get(str(n))
     have = ", ".join(_claim_publishers(ctx, claim) if kept is None else kept) or "none yet"
-    return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\nsource kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
+    return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, f'verify.{claim["id"]}.r{n}.discover')}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
 
 
 def _rows(data, key):

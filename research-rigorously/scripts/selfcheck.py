@@ -4602,6 +4602,28 @@ def _():
         assert fetched == ["https://x.test/a", "https://x.test/b"], fetched
 
 
+@check("rounds.search-ask-lists-read-pages-frozen", "new")
+def _():
+    # A searcher is told which pages the run already read, so it cites them instead of
+    # fetching them again (ADR 0015, Fibery #711); the list is fixed at the first build,
+    # so the ask's hash, and the reply found for it, hold while the wave reads more pages.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _wave_ctx(Path(tmp))
+        ctx.step_data["domain"] = "general"
+        calls = []
+        ctx.fetcher = SimpleNamespace(read=lambda url, c: calls.append(url) or fetch.FetchResult(True, _PAGE, "stub"))
+        common.take_sources(ctx, _sources_reply("https://x.test/a"))
+        first = common.read_urls_line(ctx, "verify.c1.r2.discover")
+        assert "- https://x.test/a\n" in first and "never fetch or save" in first, first
+        common.take_sources(ctx, _sources_reply("https://x.test/b"))
+        assert common.read_urls_line(ctx, "verify.c1.r2.discover") == first
+        assert "- https://x.test/b\n" in common.read_urls_line(ctx, "verify.c1.r3.discover")
+        # The searcher cites a listed page by url alone: the driver reuses it, no fetch.
+        got = common.take_sources(ctx, {"sources": [{"url": "https://x.test/a", "kind": "web", "publisher": "X"}]})
+        assert calls == ["https://x.test/a", "https://x.test/b"], calls
+        assert got and got[0][1] == _PAGE
+
+
 @check("rounds.in-flight-url-fetched-once", "new")
 def _():
     # Two overlapping rounds list one URL: the second waits for the first read, then reuses it.

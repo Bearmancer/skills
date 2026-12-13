@@ -1,11 +1,12 @@
 import contextlib
+import json
 import re
 import sys
 import threading
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .. import agents, domains, driver, ledger, log_attempt, pool_gate, registry, urlaudit
+from .. import agents, domains, driver, ledger, log_attempt, pool_gate, registry, urlaudit, workspace
 from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult, page_refusal
 from ..workspace import normalize_url, source_kinds, tier_for
 
@@ -207,6 +208,30 @@ def valid_drop_path(ctx, value):
     except (ValueError, OSError):
         return None
     return path if path.is_file() else None
+
+
+READ_LIST_MAX = 100
+
+
+def read_urls_line(ctx, step):
+    """The payload line naming pages this run already read, so a searcher cites them and never fetches them again (ADR 0015).
+
+    The list is fixed when the step's ask is first built (as `verify._steer`): pages read
+    later in the wave would otherwise change the ask's hash, and its reply would never be
+    found. At most READ_LIST_MAX, most recent first.
+    """
+    if getattr(ctx, "ledger", None) is None:
+        return ""
+    path = ctx.ledger.dir / "read-lists" / f"{step}.json"
+    try:
+        urls = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        with ctx.ledger.lock:
+            urls = list(dict.fromkeys(s["url"] for s in reversed(ctx.ledger.sources) if s.get("status") == "read"))[:READ_LIST_MAX]
+        workspace._atomic_write(path, json.dumps(urls))
+    if not urls:
+        return ""
+    return "pages this run already read (to cite one, list its url in `sources` with no `file`; never fetch or save these again):\n" + "\n".join(f"- {u}" for u in urls) + "\n"
 
 
 _IN_FLIGHT = set()
