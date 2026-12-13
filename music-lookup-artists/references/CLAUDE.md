@@ -4,7 +4,7 @@
 
 ## Purpose
 
-The rules behind each music metadata lookup: routing, bans, search-MCP playbook, extraction formats, tagging, and the failure ledger.
+Rules behind each music metadata lookup.
 
 ## Key Files
 
@@ -21,9 +21,7 @@ The rules behind each music metadata lookup: routing, bans, search-MCP playbook,
 
 ## For AI Agents
 
-- Each rule has one home. The decision ladder and owner route order live in `mcp-playbook.md`, the banned domains in `exclusions.md`. Generic MCP routing is in the `web-mcp-routing` skill. Do not restate any of them elsewhere.
-- `tagging.md` names the `audio-tagging` skill as the home of the tagging procedure. Add no steps there.
-- Only the `DISCOGS_TOKEN` credential is allowed, for one call. Do not add another credential to any reference or script.
+- Single-home, tagging and credential rules: `../CLAUDE.md`.
 
 ## Manual Notes
 

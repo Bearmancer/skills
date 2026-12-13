@@ -15,7 +15,7 @@ One MusicBrainz helper that turns Lucene queries into CSV rows of recordings.
 ## For AI Agents
 
 - The script sets its own User-Agent to `music-lookup-artists` and paces its requests. Keep both.
-- `SKILL.md` routes MusicBrainz lookups through `toolbox audio lookup`. Use this script only where `SKILL.md` names it.
+- MusicBrainz lookups go through `toolbox audio lookup`; use this script only where `SKILL.md` names it.
 
 ## Dependencies
 
