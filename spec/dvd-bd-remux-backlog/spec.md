@@ -16,13 +16,14 @@ Finish every open DVD, Blu-ray, BD-A and SACD item in Fibery so that `G:\My Driv
 - #404 and #405 have landed on disk: commits `bcc6d58` and `036e736`, and the Pastoral file is renamed. They close only after their own done-check gates run green.
 - The ralph `c7d8f419` left no stories: its session folder holds only HUD state, and `~/.omc/prd.json` is a blank stub. Its intent lives in `convert-disc-specs.md`, which stays as this spec's evidence base. The run's state is purged, and #692 and #694 close as superseded.
 - `Raw\The Art of Gilels\work\` no longer exists, so that #710 item closes as gone.
+- Fibery re-audit (2026-12-13) found one item that is not in #710: the 3sat styriarte 2014 disc. Its 10.98 GB whole-concert MKV still sits in a second folder (`2014 - Mozart styriarte (Harnoncourt, Concentus Musicus Wien)`) beside the three split symphonies. It is the same byte total, so the split is likely complete. The earlier "accepted loss" for its `tags.json` (#673) is superseded by AC-9 once the owner confirms.
+- Out of this spec, found by the audit: #414/#667 (Emby box art for CD boxes) and the CD box tagging in #648. The disc-artwork ralph `c31a804d` has no state on disk.
 - Disk is truth: a ticket or plan item changes state only on a gate's exit code or output read from disk.
 - Existing skill rules hold unchanged: stage locally and publish once, no sub-minute standalone cuts, the 240-character path budget, filename == title at cut time, and a work is never guessed.
 - BD-A/SACD tagging lives in the `audio-tagging` skill. ADR 0019 (the CD-only `audio tag` rule) is in the Tagging project's repository, which the plan locates first.
-- **Open, owner to answer before the plan:**
-  - Sibelius/Lintu BD2 and BD3 have no source on any drive. Only a `.torrent` file is in Downloads.
-  - The 3 Rossini title cards (#210) were never cut, and the whole-disc file is gone.
-  - Whether the Karajan 1953–69 ISOs fall under "keep only split" (delete after extraction) or are kept.
+- Sibelius/Lintu: only BD1 is processed. BD2 and BD3 are accepted losses (owner, 2026-12-13), because no source exists on any drive.
+- Rossini/Solti: the 3 uncut title cards (ch 1, 8, 17) are accepted losses (owner, 2026-12-13).
+- Karajan Live in Berlin 1953–69: each ISO is deleted in the run that proves its FLACs (owner, 2026-12-13). This is the same "keep only split" rule as the DVDs.
 
 ## Out of scope
 
@@ -53,14 +54,16 @@ Per-disc processing:
 - AC-13: When a split's outputs pass verification (Matroska opens, duration within ±15 s of the source, decode windows clean, every chapter in exactly one output), the run shall delete that disc's whole-disc MKV and original source in the same run.
 - AC-14: If any output of a disc fails verification, then the run shall stop that disc, keep every source and every passing output, and write the failure to the disc's LEDGER. Deletion is all-or-nothing per disc, and no output is overwritten on re-run.
 - AC-15: When the unsplit discs (Gilels BoMB 033-663, Bernstein DG 073 4514, Salzburg C Major 7.29204) are processed, each folder shall hold one MKV per work and no multi-work MKV.
-- AC-16: When Tchaikovsky Festival (and Sibelius/Lintu, per the owner's answer) is processed, its works shall be published under `Classical` with a `tags.json`.
+- AC-16: When Tchaikovsky Festival and Sibelius/Lintu BD1 are processed, their works shall be published under `Classical` with a `tags.json`. Sibelius BD2–3 and the Rossini title cards shall carry accepted-loss flags (AC-4).
 - AC-17: When an agent proposes a work identity for an unidentified part, the proposal shall cite at least one evidence source (booklet, catalogue entry, or chapter-length match). No merge or rename shall run until the owner approves that disc's mapping.
 - AC-18: If no evidence identifies a part, then the agent shall leave the part named descriptively and report it, and shall not invent a work.
+- AC-27: When the 3sat styriarte 2014 disc is closed, `closecheck.py` shall prove that the three Symphony 39–41 MKVs cover the 10.98 GB `Unidentified Mozart concert` MKV, and the run shall delete that whole-concert MKV and the empty `Raw\3sat_styriarte_2014` folder. If coverage fails, then both shall stay.
+- AC-28: When the two styriarte folders are reconciled, the library shall hold one folder for that concert.
 - AC-19: When the Mehta/Uchida chapters 13–17, the Mehta specials and the Samson B1 piece are resolved, the music shall be filed under `Classical` and spoken word under `Spoken Word`, each with a `tags.json`.
 
 Audio discs (Karajan BD-A and SACD):
 
-- AC-20: When Karajan Live in Berlin 1953–69 discs 2–24 are extracted, each disc shall yield FLAC files whose count equals its ISO track count. Each ISO's SHA-256, recorded before extraction, shall be unchanged after.
+- AC-20: When Karajan Live in Berlin 1953–69 discs 2–24 are extracted, each disc shall yield FLAC files whose count equals its ISO track count. Each ISO's SHA-256, recorded before extraction, shall be unchanged until verification passes. The same run shall then delete that ISO. If verification fails, then the ISO shall stay.
 - AC-21: While any earlier disc in the queue is open, the Karajan 1970–79 SACD shall not be processed.
 - AC-22: When the Karajan 1970–79 SACD (20 FLAC discs) is processed, every track shall carry tags from the `audio-tagging` non-CD route, and the folder shall pass AC-5 and AC-9.
 - AC-23: When `audio-tagging` is given a BD-A, SACD or Digital Media box, the skill shall state how to choose the release, lay out the discs and feed rows to the tag command. The Karajan Tchaikovsky BD-A shall be tagged through it.
@@ -69,4 +72,4 @@ Audio discs (Karajan BD-A and SACD):
 Tracker:
 
 - AC-25: When an item lands, its Fibery issue shall be set Done (or Canceled for accepted losses), with a `Dev/Comments` line naming the gate output or the loss. `Dev/Description` is not rewritten.
-- AC-26: When the backlog is done, no Dev/Issue covered by this spec (#210, #211, #378–#384, #403–#405, #411, #671, #692, #694, #710) shall be in state Todo, and no open issue shall describe an SACD as deferred or excluded.
+- AC-26: When the backlog is done, no Dev/Issue covered by this spec (#210, #211, #378–#384, #403–#405, #411, #648 (its disc lines), #671, #692, #694, #710) shall be in state Todo, and no open issue shall describe an SACD as deferred or excluded.
