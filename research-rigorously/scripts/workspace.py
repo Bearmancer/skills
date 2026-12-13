@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -98,7 +99,19 @@ BUDGET_KEYS = ("max_claims", "max_source_chunks", "max_asks", "max_minutes", "ma
 # The run's hard brakes (ADR 0052): wall clock from the first start, and fresh-subagent
 # batches over the whole topic. Both survive `--restart`; only the user extends them.
 DEFAULT_MAX_MINUTES = 90
-DEFAULT_MAX_SPAWNS = 12
+# The spawn cap follows the claim cap: two verification rounds cost about
+# SPAWNS_PER_CLAIM batches a claim on top of SPAWN_BASE for discovery, gates and
+# conformance (measured 2026-12-13, evals/results.md: e4 round 1 took 9 batches
+# for 50 claims, e3 about 3 a round for 6). 50 claims give 26.
+SPAWN_BASE = 8
+SPAWNS_PER_CLAIM = 0.36
+
+
+def spawns_for_claims(max_claims):
+    return SPAWN_BASE + math.ceil(SPAWNS_PER_CLAIM * max_claims)
+
+
+DEFAULT_MAX_SPAWNS = spawns_for_claims(50)
 # Batches kept back from the gathering phases for the gate verifier and challenger.
 GATE_SPAWNS = 2
 # Discovery and extraction stop making claims once they have used this share of the
@@ -121,7 +134,7 @@ def apply_budget(cfg, overrides):
     if cfg.max_minutes is None:
         cfg.max_minutes = DEFAULT_MAX_MINUTES
     if cfg.max_spawns is None:
-        cfg.max_spawns = DEFAULT_MAX_SPAWNS
+        cfg.max_spawns = spawns_for_claims(cfg.max_claims)
 
 
 class RunBudget:
