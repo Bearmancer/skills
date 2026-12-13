@@ -1500,6 +1500,45 @@ def _():
         assert first and second and second[0][1]
 
 
+@check("fetch.concurrent-url-read-once", "new")
+def _():
+    # Two wave threads citing one URL: the second waits for the first read, then reuses it (ADR 0015, #711).
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = workspace.Context(
+            site_root=tmp / "site",
+            main_root=tmp / "clone",
+            topic="t",
+            reg=registry.load(),
+            runner=None,
+            fetcher=None,
+            publisher=None,
+            cfg=workspace.Config(state_root=tmp / "state"),
+        )
+        calls = []
+        entered = threading.Event()
+
+        class Fetcher:
+            def read(self, url, ctx):
+                calls.append(url)
+                entered.set()
+                time.sleep(0.2)
+                return fetch.FetchResult(True, "page text long enough " * 20, "surf")
+
+        ctx.fetcher = Fetcher()
+        reply = {"sources": [{"url": "https://x.test/a", "kind": "web", "publisher": "X"}]}
+        results = []
+        first = threading.Thread(target=lambda: results.append(common.take_sources(ctx, reply)))
+        first.start()
+        assert entered.wait(5)
+        second = threading.Thread(target=lambda: results.append(common.take_sources(ctx, reply)))
+        second.start()
+        first.join(5)
+        second.join(5)
+        assert calls == ["https://x.test/a"], calls
+        assert len(results) == 2 and all(r and r[0][1] for r in results), results
+
+
 # ---------------------------------------------------------------- fetch try-all (ADR 0048)
 
 
