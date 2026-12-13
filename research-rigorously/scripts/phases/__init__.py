@@ -45,6 +45,8 @@ def _settle_ask_budget(ctx, d, brake="asks"):
             continue
         if ledger.true_violations(c, sources):
             c["status"] = "unchecked"
+            # SKILL.md: `unchecked_reason` names why verification stopped.
+            c["unchecked_reason"] = f"gathering stopped at the {brake} brake before the claim met the bar"
             settled_unchecked += 1
         else:
             c["status"] = "true"

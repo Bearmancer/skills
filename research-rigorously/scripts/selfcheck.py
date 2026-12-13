@@ -3389,6 +3389,7 @@ def _():
         assert seen == {"gathering": True}
         assert result.data["brake"] == "deadline" and d.state.context["brakes"] == ["deadline"]
         assert backed["status"] == "true" and weak["status"] == "unchecked" and unverified["status"] == "unchecked"
+        assert "deadline brake" in weak["unchecked_reason"] and "deadline brake" in unverified["unchecked_reason"], weak
         assert not ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc, publish=True)
 
 
