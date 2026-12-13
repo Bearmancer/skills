@@ -75,7 +75,7 @@ def _add_evidence(ctx, claim, row, text, step):
     added = 0
     for (i, piece), data in zip(kept, replies):
         if data is None:
-            break
+            continue  # no evidence from this piece; the others were asked in the same wave
         if data.get("_flags"):
             with ctx.ledger.lock:
                 claim.setdefault("reply_flags", []).append({"source": row["id"], "piece": i, "reason": data["_flags"][0]})

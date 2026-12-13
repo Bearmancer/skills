@@ -3830,6 +3830,23 @@ def _():
         assert _wave_asked(call) is None and claim.get("suspect_empty") == [row["id"]], claim
 
 
+@check("waves.evidence-keeps-pieces-after-an-unanswerable-one", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        quote = "water boils at 100 degrees at sea level"
+        text = ("a" * 40000) + "\n" + quote + " " + ("b" * 40000) + "\n"
+        row = _wave_row(ctx, text=text)
+        call = lambda: verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        got = _wave_asked(call)
+        assert _wave_steps(got) == ["verify.c1.r1.evidence.s1.k1", "verify.c1.r1.evidence.s1.k2"], _wave_steps(got or [])
+        _wave_answer(got[0], "UNANSWERABLE: nothing on this piece")
+        _wave_answer(got[1], f"```yaml\nevidence:\n  - {{stance: supports, locator: p. 2, quote: {quote}}}\n```\n")
+        assert call() == 1 and [ev["quote"] for ev in claim["evidence"]] == [quote], claim["evidence"]
+
+
 def _fetch_stub():
     """A fetcher whose read asks the agent once per URL."""
 

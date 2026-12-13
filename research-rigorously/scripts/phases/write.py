@@ -281,7 +281,8 @@ def conformance(ctx, d):
             waits += exc.asks  # every chapter is asked in one wave
     if problems and not waits:
         raise GateFailed("conformance", problems)
-    waits += _ask_layouts_early(ctx, d)
+    if not problems:
+        waits += _ask_layouts_early(ctx, d)  # answers a failing conformance would waste are not asked
     if waits:
         raise NeedsAgent(waits)
     return PhaseResult(data={"chapters": len(d.state.context["chapters"])})
