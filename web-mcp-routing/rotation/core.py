@@ -987,7 +987,12 @@ def handle_failure(
 
 CLIENT_FILES = {
     "gate": (("mcp_gate.py", ".mcp-servers/mcp_gate.py"),),
-    "hooks": (("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"), ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs")),
+    "hooks": (
+        ("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"),
+        ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs"),
+        ("ladder-gate.mjs", ".claude/hooks/ladder-gate.mjs"),
+        ("ladder-gate.test.mjs", ".claude/hooks/ladder-gate.test.mjs"),
+    ),
     "plugin": (("opencode-key-rotate.js", ".config/opencode/plugins/mcp-key-rotate.js"),),
 }
 
