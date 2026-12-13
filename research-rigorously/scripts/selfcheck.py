@@ -50,7 +50,7 @@ from . import (
 )
 from . import publish as publishing
 from . import phases as phases_pkg
-from .phases import common, discover, ship, verify
+from .phases import common, discover, ingest, ship, verify, write
 
 SKILL = registry.ROOT
 CHECKS = []
@@ -573,7 +573,7 @@ def _():
         ctx.runner = driver.HandRunner(tmp / "agent")
         rows = [({"id": f"s{i}", "url": f"https://x.test/{i}"}, f"text {i}") for i in (1, 2)]
         saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
-        common.take_sources = lambda c, reply: rows
+        common.take_sources = lambda c, reply, pending=None: rows
         common.log_reply_attempts = lambda *a, **k: []
         verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
         try:
@@ -920,7 +920,7 @@ def _wire_rounds(ctx, rows):
     ctx.raw = SimpleNamespace(contains=lambda text, quote: True)
     ctx.runner = ScriptedRunner(lambda role, step, prompt: NO_EVIDENCE if ".evidence." in step else DISCOVERY)
     saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
-    common.take_sources = lambda c, reply: rows
+    common.take_sources = lambda c, reply, pending=None: rows
     common.log_reply_attempts = lambda *a, **k: []
     verify.round_attempts = lambda c, cid, n: [{"paradigm": registry.round_paradigms(ctx.reg, n)[0]}]
     return saved
@@ -1297,7 +1297,7 @@ def _():
         ctx.runner = ScriptedRunner(answer)
         rows = [({"id": "s1", "url": "https://x.test/a", "kind": "web", "status": "read", "tier": "T2", "publisher": "X"}, "text")]
         saved = (common.take_sources, common.log_reply_attempts)
-        common.take_sources = lambda c, reply: rows
+        common.take_sources = lambda c, reply, pending=None: rows
         common.log_reply_attempts = lambda *a, **k: []
         try:
             discover.discover(ctx, d)
@@ -3709,6 +3709,209 @@ def _():
     assert "`summary:` key inside the YAML" in roles
     skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     assert "start each answer with one line" not in skill and "starts each answer with one line" not in skill
+
+
+# ---------------------------------------------------------------- whole waves (PR D)
+
+
+def _wave_ctx(tmp, **cfg):
+    """A real Context whose runner is a HandRunner: a missing reply raises NeedsAgent."""
+    ctx = workspace.Context(site_root=tmp / "site", main_root=tmp / "clone", topic="t", reg=registry.load(), runner=None, fetcher=None, publisher=None, cfg=workspace.Config(state_root=tmp / "state", **cfg))
+    ctx.runner = driver.HandRunner(ctx.layout.run, checking=agents.checking_roles())
+    ctx.stamp = lambda: "2026-12-13T00:00:00Z"
+    return ctx
+
+
+def _wave_asked(fn):
+    """The ask files a call raised, or None when it finished."""
+    try:
+        fn()
+    except driver.NeedsAgent as exc:
+        return exc.asks
+    return None
+
+
+def _wave_steps(ask_files):
+    return sorted(asks.step_name(a) for a in ask_files)
+
+
+def _wave_answer(ask_file, text="```yaml\nclaims: []\n```\n"):
+    Path(ask_file).with_name(Path(ask_file).name.replace(".ask.md", ".reply.md")).write_text(text, encoding="utf-8")
+
+
+def _pieces_text(n):
+    # One long line per piece: `common.chunks` cuts at line breaks, so n lines make n pieces.
+    # The pieces differ, since asks with identical content are one ask.
+    return "".join((chr(97 + i) * 40000) + "\n" for i in range(n))
+
+
+def _wave_row(ctx, url="https://x.test/a", text="some page text"):
+    row = ctx.ledger.add_source(url, kind="web", tier="T2", publisher="X")
+    row["raw_path"], _ = ctx.raw.put(row["id"], text)
+    return row
+
+
+@check("waves.extract-asks-every-piece-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        row = _wave_row(ctx)
+        call = lambda: common.extract_claims(ctx, row, origin="discovered", step="discover.w1.a1.s1", evidence=True, text=_pieces_text(3))
+        got = _wave_asked(call)
+        assert _wave_steps(got) == [f"discover.w1.a1.s1.k{i}" for i in (1, 2, 3)], _wave_steps(got or [])
+        # A resume after a partial reply asks only for what is still missing.
+        _wave_answer(next(a for a in got if ".k2-" in a))
+        files_before = sorted(p.name for p in ctx.layout.run.glob("*.ask.md"))
+        again = _wave_asked(call)
+        assert _wave_steps(again) == ["discover.w1.a1.s1.k1", "discover.w1.a1.s1.k3"], _wave_steps(again or [])
+        assert sorted(p.name for p in ctx.layout.run.glob("*.ask.md")) == files_before, "an answered ask was asked again"
+        for a in again:
+            _wave_answer(a)
+        assert _wave_asked(call) is None
+
+
+@check("waves.extract-input-asks-every-chapter-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        row = _wave_row(ctx)
+        chapters = [{"source": row["id"], "n": n, "raw_path": ctx.raw.put(f"{row['id']}c{n}", f"chapter {n} text")[0], "claim_ids": []} for n in (1, 2, 3)]
+        d = SimpleNamespace(state=SimpleNamespace(context={"media_chapters": chapters}))
+        got = _wave_asked(lambda: common.extract_input(ctx, d, row["id"], origin="x", step="extract.s1", evidence=False))
+        assert _wave_steps(got) == [f"extract.s1.ch{n}.k1" for n in (1, 2, 3)], _wave_steps(got or [])
+
+
+@check("waves.extract-phase-asks-every-input-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        rows = [_wave_row(ctx, f"https://x.test/{i}", f"input {i}") for i in (1, 2, 3)]
+        d = SimpleNamespace(state=SimpleNamespace(mode="verify", prompt="p", context={"inputs": [r["id"] for r in rows]}), save=lambda: None)
+        got = _wave_asked(lambda: ingest.extract(ctx, d))
+        assert _wave_steps(got) == ["extract.s1.k1", "extract.s2.k1", "extract.s3.k1"], _wave_steps(got or [])
+        assert "skipped" not in d.state.context, "a waiting phase recorded its result"
+
+
+@check("waves.discover-inputs-ask-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        rows = [_wave_row(ctx, f"https://x.test/{i}", f"input {i}") for i in (1, 2)]
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="p", context={"inputs": [r["id"] for r in rows]}), save=lambda: None)
+        got = _wave_asked(lambda: discover.discover(ctx, d))
+        assert _wave_steps(got) == ["discover.in.s1.k1", "discover.in.s2.k1"], _wave_steps(got or [])
+        assert d.state.context["discover"]["inputs_done"] is False, "inputs marked done while asks are pending"
+
+
+@check("waves.evidence-asks-every-piece-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        text = _pieces_text(3) + "100 degrees\n"
+        row = _wave_row(ctx, text=text)
+        call = lambda: verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        got = _wave_asked(call)
+        assert _wave_steps(got) == [f"verify.c1.r1.evidence.s1.k{i}" for i in (1, 2, 3)], _wave_steps(got or [])
+        none = "```yaml\nevidence: []\nignored_instructions: []\n```\n"
+        _wave_answer(got[0], none)
+        again = _wave_asked(call)
+        assert len(again) == len(got) - 1, _wave_steps(again or [])
+        # A page with asks still pending is not "empty": no suspect_empty flag yet.
+        assert not claim.get("suspect_empty"), claim
+        for a in again:
+            _wave_answer(a, none)
+        assert _wave_asked(call) is None and claim.get("suspect_empty") == [row["id"]], claim
+
+
+def _fetch_stub():
+    """A fetcher whose read asks the agent once per URL."""
+
+    def read(url, ctx):
+        text = ctx.runner.run("discovery", f"fetch {url}", step=f"fetch.stub.{hashlib.sha256(url.encode()).hexdigest()[:8]}")
+        return fetch.FetchResult(True, text, "stub")
+
+    return SimpleNamespace(read=read)
+
+
+def _sources_reply(*urls):
+    return {"sources": [{"url": u, "kind": "blog", "publisher": "P", "file": ""} for u in urls], "failed": []}
+
+
+@check("waves.take-sources-asks-every-fetch-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        ctx.fetcher = _fetch_stub()
+        urls = [f"https://x.test/{i}" for i in (1, 2, 3)]
+        reply = _sources_reply(*urls)
+        drop = ctx.drop_dir / "agent-copy.txt"
+        drop.write_text("the agent's copy of page one " * 20, encoding="utf-8")
+        reply["sources"][0]["file"] = str(drop)
+        got = _wave_asked(lambda: common.take_sources(ctx, reply))
+        assert len(got) == 3 and all(".stub." in a for a in got), got
+        assert drop.exists(), "the agent's drop file was deleted while its fetch ask was pending"
+        # Answer one: the others stay pending, the answered one is returned, nothing is asked twice.
+        _wave_answer(got[1], "page two text")
+        pending = []
+        rows = common.take_sources(ctx, reply, pending=pending)
+        assert [r[0]["url"] for r in rows] == [urls[1]] and len(pending) == 2, (rows, pending)
+        assert set(pending) == {got[0], got[2]}, pending
+
+
+@check("waves.discover-task-asks-extractions-beside-fetches", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        ctx.step_data["domain"] = "general"
+        urls = [f"https://x.test/{i}" for i in (1, 2, 3)]
+        # Pages one and two are already read; page three still needs its fetch ask.
+        for i, url in enumerate(urls[:2], 1):
+            _wave_row(ctx, url, f"page {i} text")
+        ctx.fetcher = _fetch_stub()
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="p", context={}), save=lambda: None)
+        first = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9, []))
+        assert _wave_steps(first) == ["discover.w1.a1"], first
+        _wave_answer(first[0], yaml.safe_dump({"sources": _sources_reply(*urls)["sources"], "attempts": []}))
+        got = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9, []))
+        names = _wave_steps(got)
+        assert sum(".stub." in n for n in names) == 1, names
+        assert {"discover.w1.a1.s1.k1", "discover.w1.a1.s2.k1"} <= set(names), names
+
+
+@check("waves.round-asks-fetches-beside-evidence", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        row = _wave_row(ctx, text="water boils at 100 degrees")
+        saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
+
+        def partial(c, reply, pending=None):
+            if pending is not None:
+                pending.append(str(tmp / "fetch.later-0123456789.ask.md"))
+            return [(row, "water boils at 100 degrees")]
+
+        common.take_sources = partial
+        common.log_reply_attempts = lambda *a, **k: []
+        verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
+        try:
+            first = _wave_asked(lambda: verify._do_round(ctx, claim["id"], []))
+            _wave_answer(first[0], "sources: []\nattempts: []\n")
+            got = _wave_asked(lambda: verify._do_round(ctx, claim["id"], []))
+        finally:
+            common.take_sources, common.log_reply_attempts, verify.round_attempts = saved
+        names = [Path(a).name.split("-")[0] for a in got]
+        assert f"verify.{claim['id']}.r1.evidence.{row['id']}.k1" in names and "fetch.later" in names, names
+        assert claim["rounds"] == 0, "the round advanced while a fetch ask was pending"
 
 
 # ---------------------------------------------------------------- runner

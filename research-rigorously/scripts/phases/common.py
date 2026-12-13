@@ -120,13 +120,26 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
     room = room_left(credit(None) if credit else None)
     if room <= 0:
         return out
-    for i, piece in enumerate(pieces(ctx, row, text), 1):
+    # The pieces are independent: every one is asked in one wave, and no claim is
+    # taken until all have answered, so the order claims are added in never depends
+    # on which answer came first.
+    kept = list(enumerate(pieces(ctx, row, text), 1))
+
+    def ask_piece(item):
+        i, piece = item
+        try:
+            return agents.call(ctx.runner, "extractor", "claims", agents.source_block(piece), f"{step}.k{i}", required=("claims",))
+        except agents.Unanswerable:
+            return None  # no evidence from this source piece
+
+    replies, wait = driver.gather(kept, ask_piece)
+    if wait:
+        raise wait
+    for (_i, piece), data in zip(kept, replies):
         if room <= 0:
             break
-        try:
-            data = agents.call(ctx.runner, "extractor", "claims", agents.source_block(piece), f"{step}.k{i}", required=("claims",))
-        except agents.Unanswerable:
-            continue  # no evidence from this source piece
+        if data is None:
+            continue
         skipped = data.get("skipped") or {}
         out.opinions += _count(skipped.get("opinions"))
         out.predictions += _count(skipped.get("predictions"))
@@ -163,10 +176,15 @@ def extract_input(ctx, d, sid, *, origin, step, evidence, max_new=None, credit=N
     if not chapters:
         return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence, max_new=max_new, credit=credit)
     total = Extracted()
+    waits = []
     for ch in chapters:
         if credit and max_new is not None and credit(None) >= max_new:
             break
-        got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit)
+        try:
+            got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit)
+        except driver.NeedsAgent as exc:
+            waits += exc.asks  # the other chapters are asked in the same wave
+            continue
         ch["claim_ids"] = list(dict.fromkeys([*ch["claim_ids"], *(c["id"] for c in got.claims)]))
         total.claims += got.claims
         total.new += got.new
@@ -174,6 +192,8 @@ def extract_input(ctx, d, sid, *, origin, step, evidence, max_new=None, credit=N
         total.predictions += got.predictions
         total.dropped += got.dropped
         total.ignored += got.ignored
+    if waits:
+        raise driver.NeedsAgent(waits)
     return total
 
 
@@ -187,9 +207,16 @@ def valid_drop_path(ctx, value):
     return path if path.is_file() else None
 
 
-def take_sources(ctx, reply):
+def take_sources(ctx, reply, pending=None):
+    """Read every source a reply lists; returns (row, text) for each that was read.
+
+    A fetch still waiting for the agent's answer skips only its own source: the others
+    are read in the same pass (whole waves). Its asks go to `pending` when the caller
+    has more asks to raise beside them, else they are raised once the rest is done.
+    """
     kinds = set(source_kinds(ctx.reg))
     out = []
+    waits = []
     for src in (reply.get("sources") or [])[:MAX_SOURCES_PER_ROUND]:
         if not isinstance(src, dict):
             continue
@@ -209,14 +236,19 @@ def take_sources(ctx, reply):
                 # Already read: no refetch and no further surface (ADR 0015).
                 out.append((settled, stored))
                 continue
-        text = ""
+        text, path = "", None
         if src.get("file"):
             path = valid_drop_path(ctx, str(src["file"]))
             text = path.read_text(encoding="utf-8", errors="replace") if path else ""
-            if path:
-                path.unlink(missing_ok=True)
         text = text or str(src.get("text") or "")
-        res = ctx.fetcher.read(url, ctx)
+        try:
+            res = ctx.fetcher.read(url, ctx)
+        except driver.NeedsAgent as exc:
+            # The drop file stays: the agent's own copy is still needed when this fetch fails.
+            waits += exc.asks
+            continue
+        if path:
+            path.unlink(missing_ok=True)
         if not res.ok:
             ctx.step_data.setdefault("fetch_failures", []).append({"url": url, "routes": res.failures or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
         if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS and not page_refusal(text):
@@ -230,6 +262,10 @@ def take_sources(ctx, reply):
         url = str(bad.get("url") or "").strip()
         if url:
             store_source(ctx, url, FetchResult(False, error=str(bad.get("reason") or "unspecified")), kind="unknown", publisher=host_of(url))
+    if waits:
+        if pending is None:
+            raise driver.NeedsAgent(waits)
+        pending.extend(waits)
     return out
 
 

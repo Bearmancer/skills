@@ -57,13 +57,25 @@ def _piece_file(ctx, row, i, piece):
 
 
 def _add_evidence(ctx, claim, row, text, step):
-    added = 0
-    for i, piece in enumerate(common.pieces(ctx, row, text), 1):
+    # The pieces are independent: every one is asked in one wave, and no evidence is
+    # taken (nor a page flagged empty) until all have answered.
+    kept = list(enumerate(common.pieces(ctx, row, text), 1))
+
+    def ask_piece(item):
+        i, piece = item
         payload = f"claim: {claim['text']}\nsource: {row['url']}\nsource text: the attached file, one copy for every claim asked about this source\n"
         try:
-            data = agents.call(ctx.runner, "extractor", "evidence", payload, f"{step}.k{i}", {"files": [_piece_file(ctx, row, i, piece)]}, required=("evidence",), strict=True, check=_check_quotes)
+            return agents.call(ctx.runner, "extractor", "evidence", payload, f"{step}.k{i}", {"files": [_piece_file(ctx, row, i, piece)]}, required=("evidence",), strict=True, check=_check_quotes)
         except agents.Unanswerable:
-            break  # no evidence from this source
+            return None  # no evidence from this source
+
+    replies, wait = driver.gather(kept, ask_piece)
+    if wait:
+        raise wait
+    added = 0
+    for (i, piece), data in zip(kept, replies):
+        if data is None:
+            break
         if data.get("_flags"):
             with ctx.ledger.lock:
                 claim.setdefault("reply_flags", []).append({"source": row["id"], "piece": i, "reason": data["_flags"][0]})
@@ -318,6 +330,7 @@ def _do_round(ctx, cid, fatal):
         gens = pool_gate.pinned(ctx.ledger.dir, f"verify.{cid}.r{n}.discover", lambda: common.pool_generations(ctx, surfaces))
         rows = {}
         rejected = []
+        waits = []
         with ctx.ledger.lock:
             # The publishers on the claim when this round first started, kept in the
             # ledger: a resumed round re-adds its own evidence, and a page the claim
@@ -331,9 +344,11 @@ def _do_round(ctx, cid, fatal):
             reply = agents.call(ctx.runner, driver.VERIFY_DISCOVERY, "discover-round", payload + note, step, {"sources": str(ctx.drop_dir), "claim": cid, "round": n}, required=("sources",))
             rejected += common.log_reply_attempts(ctx, reply, cid, n, allowed=set(paradigms), earlier=earlier)
             decisions = common.handle_errors(ctx, reply, gens, step)
-            for row, text in common.take_sources(ctx, reply):
+            for row, text in common.take_sources(ctx, reply, pending=waits):
                 rows[row["id"]] = (row, text)
-            if "rate_limited" in decisions and not rows:
+            if waits and attempt == 0 and "retry" in decisions:
+                raise driver.NeedsAgent(waits)  # finish these fetches before the round is run again
+            if "rate_limited" in decisions and not rows and not waits:
                 (ctx.ledger.dir / f"{step}.limited").touch()
                 raise driver.RateLimited()
             if round_attempts(ctx, cid, n) and not (attempt == 0 and "retry" in decisions):
@@ -345,7 +360,9 @@ def _do_round(ctx, cid, fatal):
         bad = [f"{cid} round {n}: paradigm {p} is outside {paradigms}" for p in sorted(used - set(paradigms))] + [f"{cid} round {n}: paradigm {p} repeats an earlier round" for p in sorted(used & earlier)]
         if bad:
             raise GateFailed("rotation", bad)
-        asks = []
+        # Fetches still waiting and the evidence asks of the pages already read go
+        # out in one wave; the round is not counted until all have answered.
+        asks = list(waits)
         for sid, (row, text) in rows.items():
             try:
                 _add_evidence(ctx, claim, row, text, f"verify.{cid}.r{n}.evidence.{sid}")

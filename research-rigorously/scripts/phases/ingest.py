@@ -1,5 +1,5 @@
 from .. import agents, ledger, media
-from ..driver import PhaseResult
+from ..driver import NeedsAgent, PhaseResult
 from ..fetch import FetchResult, is_local
 from ..workspace import normalize_url
 from . import common
@@ -92,11 +92,18 @@ def ingest(ctx, d):
 def extract(ctx, d):
     common.guard_pools(ctx)
     totals = {k: 0 for k in SKIP_KEYS}
+    waits = []
     for sid in d.state.context.get("inputs", []):
-        got = common.extract_input(ctx, d, sid, origin="extracted-from-input", step=f"extract.{sid}", evidence=False)
+        try:
+            got = common.extract_input(ctx, d, sid, origin="extracted-from-input", step=f"extract.{sid}", evidence=False)
+        except NeedsAgent as exc:
+            waits += exc.asks  # every input is asked in one wave
+            continue
         for k in SKIP_KEYS:
             totals[k] += getattr(got, k)
     ctx.ledger.save()
+    if waits:
+        raise NeedsAgent(waits)
     d.state.context["skipped"] = totals
     if not ctx.ledger.claims:
         raise RuntimeError("verify mode: the extractor found no factual claims in the input")
