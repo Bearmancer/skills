@@ -16,7 +16,10 @@ args = sys.argv[1:]
 grep = re.compile(args.pop(args.index("--grep") + 1), re.I) if "--grep" in args else None
 args = [a for a in args if a != "--grep"]
 since = datetime.datetime.now() - datetime.timedelta(hours=int(args[0]) if args else 96)
-logs = pathlib.Path(os.environ["APPDATA"]) / "Emby-Server" / "programdata" / "logs"
+root = pathlib.Path(r"E:\Programs\Emby-Server")  # desktop; other machines keep %APPDATA%
+if not root.exists():
+    root = pathlib.Path(os.environ["APPDATA"]) / "Emby-Server"
+logs = root / "programdata" / "logs"
 stamp = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d+ ")
 head = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\.\d+ (\w+) (\S+?): (.*)$")
 resp = re.compile(r"Response (\d{3}) to .*?Time: \d+ms\. (\w+) \S+?(/emby/[^?\s]*)")

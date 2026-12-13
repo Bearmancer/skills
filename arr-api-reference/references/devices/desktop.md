@@ -18,7 +18,7 @@ Snapshot of live state, 2026-11-23. The live value wins: re-fetch with `../devic
 | Prowlarr    | Windows service `Prowlarr`, Automatic, `LocalService`, `C:\ProgramData\Prowlarr\bin\Prowlarr.Console.exe`                                                                                   | 9696                           | `*`                | none, `External`                                                             | 3.0.2.5780  |
 | SABnzbd     | Windows service `SABnzbd`, Automatic, `LocalSystem`, `"C:\Program Files\SABnzbd\SABnzbd.exe" -f C:\Users\Lance\AppData\Local\sabnzbd\sabnzbd.ini`                                           | 8080                           | `::` (dual-stack)  | none, `username = ""`                                                        | 5.1.3       |
 | qBittorrent | user process `C:\Program Files\qBittorrent\qbittorrent.exe`, autostart `HKCU\...\Run`                                                                                                       | 8085                           | wildcard           | bypassed for localhost, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`; user `lance` | 5.3.0       |
-| Emby        | user process `%AppData%\Emby-Server\system\EmbyServer.exe` and `embytray`, Startup-folder shortcut `Emby Server.lnk`                                                                        | 8096 (also 8920 TLS, UDP 7359) | wildcard           | kept                                                                         | 4.10.2.0    |
+| Emby        | user process `E:\Programs\Emby-Server\system\EmbyServer.exe` (portable build, `programdata` beside `system`) and `embytray`, Startup-folder shortcut `Emby Server.lnk`                      | 8096 (also 8920 TLS, UDP 7359) | wildcard           | kept                                                                         | 4.10.3.0    |
 | Bazarr      | Windows service `Bazarr`, Automatic, `LocalSystem`, Servy running `D:\Bazarr\WinPython\python-3.13.11.1\python.exe "D:\Bazarr\bazarr.py" --release-update --config "C:\ProgramData\Bazarr"` | 6767                           | `*` (`general.ip`) | none, `auth.type` empty; API key still required                              | 1.6.2       |
 
 Notes:
@@ -35,15 +35,15 @@ Notes:
 
 ## Data dirs, logs, config files
 
-| App         | Config                                                                              | Logs                                                                          |
-| ----------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Sonarr      | `C:\ProgramData\Sonarr\config.xml`                                                  | `C:\ProgramData\Sonarr\logs\sonarr.*.txt` (`sonarr.debug.*.txt` when verbose) |
-| Radarr      | `C:\ProgramData\Radarr\config.xml`                                                  | `C:\ProgramData\Radarr\logs\radarr*.txt`                                      |
-| Prowlarr    | `C:\ProgramData\Prowlarr\config.xml`, `prowlarr.db`                                 | `C:\ProgramData\Prowlarr\logs\prowlarr*.txt`                                  |
-| SABnzbd     | `C:\Users\Lance\AppData\Local\sabnzbd\sabnzbd.ini`                                  | `C:\Users\Lance\AppData\Local\sabnzbd\logs\sabnzbd.log`                       |
-| qBittorrent | `C:\Users\Lance\AppData\Roaming\qBittorrent\qBittorrent.ini`                        | app log in its profile                                                        |
-| Bazarr      | `C:\ProgramData\Bazarr\config\config.yaml`                                          | `C:\ProgramData\Bazarr\log\bazarr.log`                                        |
-| Emby        | `%AppData%\Emby-Server\programdata\config\system.xml`, `...\data\authentication.db` | `%AppData%\Emby-Server\programdata\logs\embyserver.txt`                       |
+| App         | Config                                                                                | Logs                                                                          |
+| ----------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Sonarr      | `C:\ProgramData\Sonarr\config.xml`                                                    | `C:\ProgramData\Sonarr\logs\sonarr.*.txt` (`sonarr.debug.*.txt` when verbose) |
+| Radarr      | `C:\ProgramData\Radarr\config.xml`                                                    | `C:\ProgramData\Radarr\logs\radarr*.txt`                                      |
+| Prowlarr    | `C:\ProgramData\Prowlarr\config.xml`, `prowlarr.db`                                   | `C:\ProgramData\Prowlarr\logs\prowlarr*.txt`                                  |
+| SABnzbd     | `C:\Users\Lance\AppData\Local\sabnzbd\sabnzbd.ini`                                    | `C:\Users\Lance\AppData\Local\sabnzbd\logs\sabnzbd.log`                       |
+| qBittorrent | `C:\Users\Lance\AppData\Roaming\qBittorrent\qBittorrent.ini`                          | app log in its profile                                                        |
+| Bazarr      | `C:\ProgramData\Bazarr\config\config.yaml`                                            | `C:\ProgramData\Bazarr\log\bazarr.log`                                        |
+| Emby        | `E:\Programs\Emby-Server\programdata\config\system.xml`, `...\data\authentication.db` | `E:\Programs\Emby-Server\programdata\logs\embyserver.txt`                     |
 
 ## Paths and wiring
 

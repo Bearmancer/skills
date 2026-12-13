@@ -25,7 +25,7 @@ Never print a value from `~\.secrets` or from an app's key field (`ApiKey`, `api
    - SABnzbd: `sc.exe qc SABnzbd` shows the `-f` ini path in `BINARY_PATH_NAME`; with no `-f`, the ini is `$env:LOCALAPPDATA\sabnzbd\sabnzbd.ini`. Read the `[misc]` block only: `host`, `port`, `inet_exposure`, `local_ranges`, `host_whitelist`, `download_dir`, `complete_dir`, `dirscan_dir`. `[[servers]]` blocks also carry `host`/`port` (Usenet providers); skip them.
    - qBittorrent: `Select-String -Path "$env:APPDATA\qBittorrent\qBittorrent.ini" -Pattern 'Port=|Address=|SavePath=|TempPath=|bypass_auth'`
    - Bazarr: read the `general:` block only (`ip`, `port`) from `$env:ProgramData\Bazarr\config\config.yaml`. Do not print `auth:`.
-   - Emby: `Select-String -Path "$env:APPDATA\Emby-Server\programdata\config\system.xml" -Pattern 'HttpServerPortNumber>'`
+   - Emby: `Select-String -Path "$((Get-Process EmbyServer).Path | Split-Path | Split-Path)\programdata\config\system.xml" -Pattern 'HttpServerPortNumber>'`
      Done when every running app's port, bind and log level is noted.
 5. Read the paths the apps use. Use the APIs with the key from `credentials.md`:
    - Root folders: `GET /api/v3/rootfolder` (Sonarr, Radarr).
