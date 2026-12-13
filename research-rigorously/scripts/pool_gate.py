@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -90,6 +91,8 @@ class KeyManager:
         self.sleep = sleep
         self._unkeyed_unknown = set()
         self._unknown_urls = {}
+        # Wave tasks run in threads: the unknown-failure window is read and cut under one lock.
+        self._lock = threading.Lock()
 
     def new_step(self):
         self.client.drop_cache()
@@ -116,12 +119,13 @@ class KeyManager:
             raise PoolExhausted(pool, "every key is inside its reset window")
 
     def _note_unknown(self, pool, signature, url):
-        urls = self._unknown_urls.setdefault((pool, signature), set())
-        urls.add(digest(url))
-        if len(urls) >= UNKNOWN_URLS_TO_ROTATE:
-            del self._unknown_urls[(pool, signature)]
-            return True
-        return False
+        with self._lock:
+            urls = self._unknown_urls.setdefault((pool, signature), set())
+            urls.add(digest(url))
+            if len(urls) >= UNKNOWN_URLS_TO_ROTATE:
+                del self._unknown_urls[(pool, signature)]
+                return True
+            return False
 
     def _rotation_decision(self, server, pool, seen_generation, reason):
         if not self.fingerprints(pool):

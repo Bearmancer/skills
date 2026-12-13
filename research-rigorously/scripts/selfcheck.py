@@ -1465,6 +1465,39 @@ def _blocked_http(url, timeout=30.0):
     return fetch.HttpResponse(403)
 
 
+@check("pool-gate.unknown-window-thread-safe", "new")
+def _():
+    # Wave tasks note unknown failures from threads: every second distinct URL cuts the
+    # window once, with no lost or doubled cut and no KeyError.
+    km = pool_gate.KeyManager(registry.load(), client=None)
+    hits, errors = [], []
+    barrier = threading.Barrier(16)
+
+    def note(i):
+        try:
+            barrier.wait()
+            hits.append(km._note_unknown("exa", "sig", f"https://x.test/{i}"))
+        except Exception as exc:  # noqa: BLE001 - the check reports any failure
+            errors.append(exc)
+
+    threads = [threading.Thread(target=note, args=(i,)) for i in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors and hits.count(True) == 8, (errors, hits.count(True))
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        layout = workspace.Layout(Path(tmp), "t")
+        threads = [threading.Thread(target=layout.record_link_failure, args=({"url": f"https://x.test/{i}", "pad": "y" * 4000},)) for i in range(32)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        rows = [json.loads(x) for x in layout.link_failures.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 32, len(rows)
+
+
 @check("fetch.refusal-page-is-blocked", "new")
 def _():
     challenge = "Just a moment... Checking your browser before accessing talkclassical.com. " * 3

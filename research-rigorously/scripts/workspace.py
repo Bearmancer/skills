@@ -38,6 +38,9 @@ def publish_lock_file(state_root=None):
     return _root(state_root) / "publish.lock"
 
 
+_LINK_FAILURE_LOCK = threading.Lock()
+
+
 class Layout:
     """The one place that maps a topic to the paths of its state.
 
@@ -73,8 +76,10 @@ class Layout:
 
     def record_link_failure(self, row):
         self.link_failures.parent.mkdir(parents=True, exist_ok=True)
-        with self.link_failures.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=True) + "\n")
+        line = json.dumps(row, ensure_ascii=True) + "\n"
+        # Wave tasks log from threads: one write per row, never two interleaved.
+        with _LINK_FAILURE_LOCK, self.link_failures.open("a", encoding="utf-8") as fh:
+            fh.write(line)
 
     def source_file(self, name):
         """The text file for source `name` (`sN`), one file per source."""
