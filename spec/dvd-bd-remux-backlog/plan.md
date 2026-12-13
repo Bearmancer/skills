@@ -20,7 +20,7 @@ Spec: `spec.md` (AC-1 to AC-28).
 
 ## Phase 1: Tracker truth and gate code
 
-- [ ] T1 (#404 closed 2026-12-14; #405 waits on T8, which renames the Jupiter file): Run #404/#405's done-checks and close both: `test_namecheck.py`, `test_filings.py`, `check.py`, SHA-256 of repo vs installed copy, library-wide `namecheck.py` (AC-1, AC-25). Verify: every command exits 0 and the Fibery state reads Done.
+- [x] T1 (#404 and #405 closed 2026-12-14): Run #404/#405's done-checks and close both: `test_namecheck.py`, `test_filings.py`, `check.py`, SHA-256 of repo vs installed copy, library-wide `namecheck.py` (AC-1, AC-25). Verify: every command exits 0 and the Fibery state reads Done.
 - [x] T2: `filings.py` honours the `lossAccepted` flag and reports stale flags. Failing-first cases in `test_filings.py`: a flagged missing title is not listed, a flag naming an existing file is reported, an unflagged missing title is still listed (AC-4, AC-3). Verify: `uv run test_filings.py` exits 1 before the change and 0 after.
 - [x] T3: `namecheck.py` checks the path budget. Failing-first cases at 239 and 240 (pass) and 241 (finding naming the path) (AC-10, AC-11, AC-12). Verify: `uv run test_namecheck.py` prints `PASS`.
 - [x] T4: `namecheck.py` flags a top-level folder that fails the year-prefix pattern, a `.vob/.ifo/.bup/.iso/.m2ts` file, and a folder holding only images. Failing-first, with guard cases for the nested multi-DVD folders (ruling D) (AC-5, AC-7). Verify: `test_namecheck.py` `PASS`; `check.py` exit 0.
@@ -47,12 +47,12 @@ Spec: `spec.md` (AC-1 to AC-28).
 - [ ] T9: Split Gilels BoMB 033-663 (Grieg + Tchaikovsky PC1) (AC-15, AC-13, AC-14). Verify: `closecheck.py` exit 0; one MKV per work.
 - [ ] T10: Split Bernstein DG 073 4514 (3 works) (AC-15, AC-13). Verify: as T9.
 - [ ] T11: Split Salzburg C Major 7.29204 (5 works). Cut the B2_t00/B3_t01 bonuses if their source exists, else flag them `lossAccepted`. Close #384 and #210 (AC-15, AC-13, AC-25). Verify: as T9, and `filings.py` shows no Salzburg row.
-- [ ] T12: Stray folders:
+- [x] T12: Stray folders:
   - `Mehta_Uchida`, `The Art Of Gilels` and `L. Bernstein … medici arts` hold only covers or scans; move those images into their works' folders.
   - Move `Tchaikovsky Festival` (a flat VIDEO_TS) to `Raw`.
 
   (AC-7, AC-5.) Verify: T4's checks report no finding for these folders.
-- [ ] T13: #383: write a researched `tags.json` for each of the 8 folders, then close #383 (AC-9). Verify: the `filings.py` "folder with media and no tags.json" section shows 0.
+- [x] T13: #383: write a researched `tags.json` for each of the 8 folders, then close #383 (AC-9). Verify: the `filings.py` "folder with media and no tags.json" section shows 0.
 - CHECKPOINT
 
 ## Phase 3: Rip, identify and publish the queue
