@@ -1,6 +1,6 @@
 ---
 name: arr-api-reference
-description: "Configure Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby or Bazarr via HTTP API or on-disk paths."
+description: "Configure and run the Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr stack through its HTTP API or on-disk paths: indexers and sync, download clients, categories and save paths, adding .torrent files, Emby library paths, Bazarr wiring, backups, and triage when an app is down or a download lands in the wrong folder. Use whenever the user mentions any of these apps, an arr stack, an API key, or wants a config change checked, even if they do not ask for the API. For subtitle fixes, use subtitle-triage."
 ---
 
 Configure the stack through HTTP APIs or on-disk locations, not UI clicks. PowerShell pitfalls: `shell-gotchas`; web research: `research-rigorously`.
