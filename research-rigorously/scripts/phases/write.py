@@ -4,7 +4,7 @@ from pathlib import Path
 import yaml
 
 from .. import agents, domains, ledger, lesson, render, site
-from ..driver import GateFailed, PhaseResult
+from ..driver import GateFailed, NeedsAgent, PhaseResult
 from ..workspace import normalize_url
 
 PUBLISHABLE = ("true", "interpretive", "untrue")
@@ -169,6 +169,30 @@ def _claim_rows(ctx, claims):
     return "\n".join(rows)
 
 
+def _draft_chapter(ctx, d, ch, by_cluster):
+    st = d.state.context
+    claims = [c for c in publishable(ctx) if c["id"] in ch["claim_ids"]] if "claim_ids" in ch else [c for name in ch["clusters"] for c in by_cluster.get(name, [])]
+    if not claims:
+        raise GateFailed("write", [f"chapter {ch['n']} has no publishable claims"])
+    ids = {c["id"] for c in claims}
+    problems = []
+    draft = {}
+    for attempt in range(2):
+        note = "" if not problems else "\nYour draft was rejected:\n" + "\n".join(f"- {p}" for p in problems) + "\nWrite it again.\n"
+        payload = f"topic: {d.state.prompt}\nmode: {d.state.mode}\nchapter: {ch['title']}\nclaims:\n{_claim_rows(ctx, claims)}\n{note}"
+        data = agents.call(ctx.runner, "author", "draft", payload, f"draft.ch{ch['n']}" + ("" if attempt == 0 else ".again"), required=("answer",))
+        draft = normalize_draft(data)
+        draft["title"] = draft["title"] or ch["title"]
+        problems = draft_problems(ctx, draft, ids)
+        if not problems:
+            break
+    if problems:
+        raise GateFailed("write", [f"chapter {ch['n']}: {p}" for p in problems])
+    (drafts_dir(ctx) / f"ch{ch['n']}.yaml").write_text(yaml.safe_dump({"chapter": ch["n"], "topic": ctx.topic, "mode": d.state.mode, **draft}, sort_keys=False, allow_unicode=True, width=100), encoding="utf-8")
+    st["drafts_done"].append(ch["n"])
+    d.save()
+
+
 def write(ctx, d):
     st = d.state.context
     if "chapters" not in st:
@@ -181,29 +205,18 @@ def write(ctx, d):
     by_cluster = {}
     for c in publishable(ctx):
         by_cluster.setdefault(c.get("cluster") or "General", []).append(c)
+    # The chapters are independent: every draft is asked in one wave. A chapter's
+    # rewrite waits only for its own first draft.
+    waits = []
     for ch in st["chapters"]:
         if ch["n"] in st["drafts_done"]:
             continue
-        claims = [c for c in publishable(ctx) if c["id"] in ch["claim_ids"]] if "claim_ids" in ch else [c for name in ch["clusters"] for c in by_cluster.get(name, [])]
-        if not claims:
-            raise GateFailed("write", [f"chapter {ch['n']} has no publishable claims"])
-        ids = {c["id"] for c in claims}
-        problems = []
-        draft = {}
-        for attempt in range(2):
-            note = "" if not problems else "\nYour draft was rejected:\n" + "\n".join(f"- {p}" for p in problems) + "\nWrite it again.\n"
-            payload = f"topic: {d.state.prompt}\nmode: {d.state.mode}\nchapter: {ch['title']}\nclaims:\n{_claim_rows(ctx, claims)}\n{note}"
-            data = agents.call(ctx.runner, "author", "draft", payload, f"draft.ch{ch['n']}" + ("" if attempt == 0 else ".again"), required=("answer",))
-            draft = normalize_draft(data)
-            draft["title"] = draft["title"] or ch["title"]
-            problems = draft_problems(ctx, draft, ids)
-            if not problems:
-                break
-        if problems:
-            raise GateFailed("write", [f"chapter {ch['n']}: {p}" for p in problems])
-        (drafts_dir(ctx) / f"ch{ch['n']}.yaml").write_text(yaml.safe_dump({"chapter": ch["n"], "topic": ctx.topic, "mode": d.state.mode, **draft}, sort_keys=False, allow_unicode=True, width=100), encoding="utf-8")
-        st["drafts_done"].append(ch["n"])
-        d.save()
+        try:
+            _draft_chapter(ctx, d, ch, by_cluster)
+        except NeedsAgent as exc:
+            waits += exc.asks
+    if waits:
+        raise NeedsAgent(waits)
     return PhaseResult(data={"chapters": len(st["chapters"])})
 
 
@@ -211,31 +224,67 @@ def load_draft(ctx, n):
     return yaml.safe_load((drafts_dir(ctx) / f"ch{n}.yaml").read_text(encoding="utf-8"))
 
 
-def conformance(ctx, d):
-    by_id = {c["id"]: c for c in ctx.ledger.claims}
+def _conform_chapter(ctx, ch, by_id):
     problems = []
+    draft = load_draft(ctx, ch["n"])
+    sentences = draft_sentences(draft)
+    mapped = sorted({cid for s in sentences for cid in s["claims"]})
+    payload = "final sentences:\n" + "\n".join(f"- {s['id']}: {s['text']}" for s in sentences) + "\nledger claims:\n" + "\n".join(f"- {cid}: {by_id[cid]['text']}" for cid in mapped if cid in by_id) + "\n"
+    data = agents.call(ctx.runner, "extractor", "conformance", payload, f"conformance.ch{ch['n']}", required=("sentences",))
+    seen = {}
+    for item in data["sentences"] or []:
+        if isinstance(item, dict) and item.get("id"):
+            seen[str(item["id"])] = item
+    for s in sentences:
+        item = seen.get(s["id"])
+        if item is None:
+            problems.append(f"ch{ch['n']} {s['id']}: the extractor returned no verdict for this sentence")
+            continue
+        extra = [m for m in (item.get("matches") or []) if m not in s["claims"]]
+        if extra:
+            problems.append(f"ch{ch['n']} {s['id']}: asserts {extra} but maps only {s['claims']}")
+        missing = ledger.prose_claims_missing([str(t) for t in (item.get("new") or [])], ctx.ledger.claims_doc)
+        problems += [f"ch{ch['n']} {s['id']}: assertion not in the ledger: {t}" for t in missing]
+    return problems
+
+
+def _layout_payload(ctx, d, ch, draft, table, allowed, problems=()):
+    note = "" if not problems else "\nYour lesson source was rejected:\n" + "\n".join(f"- {p}" for p in problems) + "\nReply again.\n"
+    return f"mode: {d.state.mode}\ntopic: {ctx.topic}\nchapter: {ch['n']}\nlayouts allowed in this mode: {allowed}\n{table}\nexisting subjects: {', '.join(site.existing_subjects(ctx.main_root)) or 'none'}\ndraft:\n{yaml.safe_dump({k: draft[k] for k in ('title', 'answer', 'sentences', 'errata')}, sort_keys=False, allow_unicode=True)}{note}"
+
+
+def _ask_layouts_early(ctx, d):
+    """Raise the first layout ask of every chapter now: it needs only the draft, so it
+    can go out in the conformance wave. The layout phase builds the same prompt and so
+    finds the reply; a reply that does not parse is the layout phase's to reject."""
+    table = LAYOUTS_MD.read_text(encoding="utf-8")
+    allowed = ", ".join(lesson.MODE_LAYOUTS[d.state.mode])
+    waits = []
     for ch in d.state.context["chapters"]:
         draft = load_draft(ctx, ch["n"])
-        sentences = draft_sentences(draft)
-        mapped = sorted({cid for s in sentences for cid in s["claims"]})
-        payload = "final sentences:\n" + "\n".join(f"- {s['id']}: {s['text']}" for s in sentences) + "\nledger claims:\n" + "\n".join(f"- {cid}: {by_id[cid]['text']}" for cid in mapped if cid in by_id) + "\n"
-        data = agents.call(ctx.runner, "extractor", "conformance", payload, f"conformance.ch{ch['n']}", required=("sentences",))
-        seen = {}
-        for item in data["sentences"] or []:
-            if isinstance(item, dict) and item.get("id"):
-                seen[str(item["id"])] = item
-        for s in sentences:
-            item = seen.get(s["id"])
-            if item is None:
-                problems.append(f"ch{ch['n']} {s['id']}: the extractor returned no verdict for this sentence")
-                continue
-            extra = [m for m in (item.get("matches") or []) if m not in s["claims"]]
-            if extra:
-                problems.append(f"ch{ch['n']} {s['id']}: asserts {extra} but maps only {s['claims']}")
-            missing = ledger.prose_claims_missing([str(t) for t in (item.get("new") or [])], ctx.ledger.claims_doc)
-            problems += [f"ch{ch['n']} {s['id']}: assertion not in the ledger: {t}" for t in missing]
-    if problems:
+        try:
+            ctx.runner.run("author", agents.prompt_for("layout", _layout_payload(ctx, d, ch, draft, table, allowed)), f"layout.ch{ch['n']}")
+        except NeedsAgent as exc:
+            waits += exc.asks
+        except agents.Unanswerable:
+            pass
+    return waits
+
+
+def conformance(ctx, d):
+    by_id = {c["id"]: c for c in ctx.ledger.claims}
+    problems, waits = [], []
+    for ch in d.state.context["chapters"]:
+        try:
+            problems += _conform_chapter(ctx, ch, by_id)
+        except NeedsAgent as exc:
+            waits += exc.asks  # every chapter is asked in one wave
+    if problems and not waits:
         raise GateFailed("conformance", problems)
+    if not problems:
+        waits += _ask_layouts_early(ctx, d)  # answers a failing conformance would waste are not asked
+    if waits:
+        raise NeedsAgent(waits)
     return PhaseResult(data={"chapters": len(d.state.context["chapters"])})
 
 
@@ -243,35 +292,43 @@ def _signature(sentences):
     return {(s["id"], s["text"], tuple(s["claims"]), s.get("block", "plain")) for s in sentences}
 
 
+def _layout_chapter(ctx, d, ch, table, allowed):
+    draft = load_draft(ctx, ch["n"])
+    want = _signature(draft_sentences(draft))
+    problems = []
+    doc = {}
+    for attempt in range(2):
+        payload = _layout_payload(ctx, d, ch, draft, table, allowed, problems)
+        doc = agents.call(ctx.runner, "author", "layout", payload, f"layout.ch{ch['n']}" + ("" if attempt == 0 else ".again"))
+        doc.update(schema=1, topic=ctx.topic, mode=d.state.mode)
+        if d.state.context.get("subject"):
+            doc["subject"] = d.state.context["subject"]
+        doc.setdefault("title", draft["title"])
+        if d.state.mode == "learn":
+            doc["chapter"] = ch["n"]
+        problems = lesson.validate(doc)
+        if not problems:
+            got = _signature(lesson.sentences(doc))
+            problems = [f"sentence changed or dropped: {x[0]}" for x in sorted(want - got)] + [f"sentence added: {x[0]}" for x in sorted(got - want)]
+        if not problems:
+            break
+    if problems:
+        raise GateFailed("layout", [f"chapter {ch['n']}: {p}" for p in problems])
+    (lessons_dir(ctx) / f"ch{ch['n']}.yaml").write_text(lesson.dump(doc), encoding="utf-8")
+    return doc["layout"]
+
+
 def layout(ctx, d):
     lessons_dir(ctx).mkdir(parents=True, exist_ok=True)
     table = LAYOUTS_MD.read_text(encoding="utf-8")
     allowed = ", ".join(lesson.MODE_LAYOUTS[d.state.mode])
-    chosen = {}
+    chosen, waits = {}, []
     for ch in d.state.context["chapters"]:
-        draft = load_draft(ctx, ch["n"])
-        want = _signature(draft_sentences(draft))
-        problems = []
-        doc = {}
-        for attempt in range(2):
-            note = "" if not problems else "\nYour lesson source was rejected:\n" + "\n".join(f"- {p}" for p in problems) + "\nReply again.\n"
-            payload = f"mode: {d.state.mode}\ntopic: {ctx.topic}\nchapter: {ch['n']}\nlayouts allowed in this mode: {allowed}\n{table}\nexisting subjects: {', '.join(site.existing_subjects(ctx.main_root)) or 'none'}\ndraft:\n{yaml.safe_dump({k: draft[k] for k in ('title', 'answer', 'sentences', 'errata')}, sort_keys=False, allow_unicode=True)}{note}"
-            doc = agents.call(ctx.runner, "author", "layout", payload, f"layout.ch{ch['n']}" + ("" if attempt == 0 else ".again"))
-            doc.update(schema=1, topic=ctx.topic, mode=d.state.mode)
-            if d.state.context.get("subject"):
-                doc["subject"] = d.state.context["subject"]
-            doc.setdefault("title", draft["title"])
-            if d.state.mode == "learn":
-                doc["chapter"] = ch["n"]
-            problems = lesson.validate(doc)
-            if not problems:
-                got = _signature(lesson.sentences(doc))
-                problems = [f"sentence changed or dropped: {x[0]}" for x in sorted(want - got)] + [f"sentence added: {x[0]}" for x in sorted(got - want)]
-            if not problems:
-                break
-        if problems:
-            raise GateFailed("layout", [f"chapter {ch['n']}: {p}" for p in problems])
-        (lessons_dir(ctx) / f"ch{ch['n']}.yaml").write_text(lesson.dump(doc), encoding="utf-8")
-        chosen[ch["n"]] = doc["layout"]
+        try:
+            chosen[ch["n"]] = _layout_chapter(ctx, d, ch, table, allowed)
+        except NeedsAgent as exc:
+            waits += exc.asks  # every chapter is asked in one wave
+    if waits:
+        raise NeedsAgent(waits)
     d.state.context["layouts"] = chosen
     return PhaseResult(data={"layouts": chosen})

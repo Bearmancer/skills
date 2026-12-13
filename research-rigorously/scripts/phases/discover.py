@@ -80,10 +80,18 @@ def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
         key = f"w{wave}.{name}"
         label = text if kind == "wave" else None
         credit = _crediter(ctx, st, key, label)
-        for row, _text in common.take_sources(ctx, reply):
+        # Fetches still waiting and the extractions of the pages already read go out
+        # in one wave (whole waves, ADR 0033).
+        waits = []
+        for row, _text in common.take_sources(ctx, reply, pending=waits):
             if credit(None) >= max_new:
                 break
-            common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
+            try:
+                common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
+            except driver.NeedsAgent as exc:
+                waits += exc.asks
+        if waits:
+            raise driver.NeedsAgent(waits)
         return {"claims": credit(None), "rejected_attempts": rejected}
     except driver.PoolExhausted as exc:
         exhausted.append(exc)
@@ -112,10 +120,17 @@ def discover(ctx, d):
     if not st["inputs_done"]:
         cap = max(1, int(ctx.cfg.max_claims * INPUT_SHARE))
         credit = _crediter(ctx, st, "inputs", "the prompt's own inputs")
+        waits = []
         for sid in d.state.context.get("inputs", []):
             if credit(None) >= cap:
                 break
-            common.extract_input(ctx, d, sid, origin="discovered", step=f"discover.in.{sid}", evidence=True, max_new=cap, credit=credit)
+            try:
+                common.extract_input(ctx, d, sid, origin="discovered", step=f"discover.in.{sid}", evidence=True, max_new=cap, credit=credit)
+            except driver.NeedsAgent as exc:
+                waits += exc.asks  # every input is asked in one wave
+        if waits:
+            ctx.ledger.save()
+            raise driver.NeedsAgent(waits)
         st["inputs_done"] = True
         ctx.ledger.save()
     while len(ctx.ledger.claims) < ctx.cfg.max_claims:

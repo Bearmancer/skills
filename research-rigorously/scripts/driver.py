@@ -497,13 +497,30 @@ class NeedsAgent(Exception):
     """AI steps the loading agent has not answered yet. The run waits; nothing is retried."""
 
     def __init__(self, asks):
-        self.asks = [str(a) for a in asks]
+        self.asks = list(dict.fromkeys(str(a) for a in asks))
         super().__init__(f"waiting on the agent for {len(self.asks)} step(s)")
 
 
 def waiting(results):
     asks = [a for r in results.values() for a in (r.waiting or [])]
-    return NeedsAgent(dict.fromkeys(asks)) if asks else None
+    return NeedsAgent(asks) if asks else None
+
+
+def gather(items, fn):
+    """`fn(item)` for every item, going on past a NeedsAgent: whole waves.
+
+    An independent ask never waits for another's answer. Returns (values, wait): the
+    values of the calls that finished and one NeedsAgent naming every ask the others
+    raised, or None. Only NeedsAgent is caught; a failure still stops the caller. A
+    caller that must not act on a partial set raises `wait` before using `values`.
+    """
+    values, asks = [], []
+    for item in items:
+        try:
+            values.append(fn(item))
+        except NeedsAgent as exc:
+            asks += exc.asks
+    return values, (NeedsAgent(asks) if asks else None)
 
 
 def _safe_role(value):

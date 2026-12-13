@@ -77,6 +77,11 @@ def step_prompt(key):
     return f"{prompt}\nReader profile: {_reader_profile()}" if key in AUTHOR_STEPS else prompt
 
 
+def prompt_for(key, payload):
+    """The prompt of a step: its role text, then the payload (the text an ask's hash covers)."""
+    return f"{step_prompt(key)}\n\n---\n\n{payload}"
+
+
 def source_block(text):
     return "<source>\n" + text.replace("</source>", r"<\/source>") + "\n</source>"
 
@@ -107,7 +112,7 @@ def call(
     strict=False,
     check=None,
 ):
-    prompt = f"{step_prompt(key)}\n\n---\n\n{payload}"
+    prompt = prompt_for(key, payload)
     last = None
     for attempt in range(2):
         text = runner.run(

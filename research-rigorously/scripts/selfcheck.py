@@ -50,7 +50,7 @@ from . import (
 )
 from . import publish as publishing
 from . import phases as phases_pkg
-from .phases import common, discover, ship, verify
+from .phases import common, discover, ingest, ship, verify, write
 
 SKILL = registry.ROOT
 CHECKS = []
@@ -573,7 +573,7 @@ def _():
         ctx.runner = driver.HandRunner(tmp / "agent")
         rows = [({"id": f"s{i}", "url": f"https://x.test/{i}"}, f"text {i}") for i in (1, 2)]
         saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
-        common.take_sources = lambda c, reply: rows
+        common.take_sources = lambda c, reply, pending=None: rows
         common.log_reply_attempts = lambda *a, **k: []
         verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
         try:
@@ -920,7 +920,7 @@ def _wire_rounds(ctx, rows):
     ctx.raw = SimpleNamespace(contains=lambda text, quote: True)
     ctx.runner = ScriptedRunner(lambda role, step, prompt: NO_EVIDENCE if ".evidence." in step else DISCOVERY)
     saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
-    common.take_sources = lambda c, reply: rows
+    common.take_sources = lambda c, reply, pending=None: rows
     common.log_reply_attempts = lambda *a, **k: []
     verify.round_attempts = lambda c, cid, n: [{"paradigm": registry.round_paradigms(ctx.reg, n)[0]}]
     return saved
@@ -1297,7 +1297,7 @@ def _():
         ctx.runner = ScriptedRunner(answer)
         rows = [({"id": "s1", "url": "https://x.test/a", "kind": "web", "status": "read", "tier": "T2", "publisher": "X"}, "text")]
         saved = (common.take_sources, common.log_reply_attempts)
-        common.take_sources = lambda c, reply: rows
+        common.take_sources = lambda c, reply, pending=None: rows
         common.log_reply_attempts = lambda *a, **k: []
         try:
             discover.discover(ctx, d)
@@ -2969,7 +2969,8 @@ def _():
 
 @check("live-check.one-policy", "new")
 def _():
-    assert (ship.LIVE_ATTEMPTS, ship.LIVE_DELAY) == (12, 20.0)
+    # Replaces the old (12, 20.0) assert: a 5 s poll over the same 240 s window.
+    assert (ship.LIVE_ATTEMPTS, ship.LIVE_DELAY) == (48, 5.0)
     assert not hasattr(remove, "LIVE_DELAY") and not hasattr(remove, "LIVE_ATTEMPTS")
     assert "live_check_until" in (SKILL / "scripts" / "remove.py").read_text(encoding="utf-8")
 
@@ -3709,6 +3710,422 @@ def _():
     assert "`summary:` key inside the YAML" in roles
     skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     assert "start each answer with one line" not in skill and "starts each answer with one line" not in skill
+
+
+# ---------------------------------------------------------------- whole waves (PR D)
+
+
+def _wave_ctx(tmp, **cfg):
+    """A real Context whose runner is a HandRunner: a missing reply raises NeedsAgent."""
+    ctx = workspace.Context(site_root=tmp / "site", main_root=tmp / "clone", topic="t", reg=registry.load(), runner=None, fetcher=None, publisher=None, cfg=workspace.Config(state_root=tmp / "state", **cfg))
+    ctx.runner = driver.HandRunner(ctx.layout.run, checking=agents.checking_roles())
+    ctx.stamp = lambda: "2026-12-13T00:00:00Z"
+    return ctx
+
+
+def _wave_asked(fn):
+    """The ask files a call raised, or None when it finished."""
+    try:
+        fn()
+    except driver.NeedsAgent as exc:
+        return exc.asks
+    return None
+
+
+def _wave_steps(ask_files):
+    return sorted(asks.step_name(a) for a in ask_files)
+
+
+def _wave_answer(ask_file, text="```yaml\nclaims: []\n```\n"):
+    Path(ask_file).with_name(Path(ask_file).name.replace(".ask.md", ".reply.md")).write_text(text, encoding="utf-8")
+
+
+def _pieces_text(n):
+    # One long line per piece: `common.chunks` cuts at line breaks, so n lines make n pieces.
+    # The pieces differ, since asks with identical content are one ask.
+    return "".join((chr(97 + i) * 40000) + "\n" for i in range(n))
+
+
+def _wave_row(ctx, url="https://x.test/a", text="some page text"):
+    row = ctx.ledger.add_source(url, kind="web", tier="T2", publisher="X")
+    row["raw_path"], _ = ctx.raw.put(row["id"], text)
+    return row
+
+
+@check("waves.extract-asks-every-piece-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        row = _wave_row(ctx)
+        call = lambda: common.extract_claims(ctx, row, origin="discovered", step="discover.w1.a1.s1", evidence=True, text=_pieces_text(3))
+        got = _wave_asked(call)
+        assert _wave_steps(got) == [f"discover.w1.a1.s1.k{i}" for i in (1, 2, 3)], _wave_steps(got or [])
+        # A resume after a partial reply asks only for what is still missing.
+        _wave_answer(next(a for a in got if ".k2-" in a))
+        files_before = sorted(p.name for p in ctx.layout.run.glob("*.ask.md"))
+        again = _wave_asked(call)
+        assert _wave_steps(again) == ["discover.w1.a1.s1.k1", "discover.w1.a1.s1.k3"], _wave_steps(again or [])
+        assert sorted(p.name for p in ctx.layout.run.glob("*.ask.md")) == files_before, "an answered ask was asked again"
+        for a in again:
+            _wave_answer(a)
+        assert _wave_asked(call) is None
+
+
+@check("waves.extract-input-asks-every-chapter-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        row = _wave_row(ctx)
+        chapters = [{"source": row["id"], "n": n, "raw_path": ctx.raw.put(f"{row['id']}c{n}", f"chapter {n} text")[0], "claim_ids": []} for n in (1, 2, 3)]
+        d = SimpleNamespace(state=SimpleNamespace(context={"media_chapters": chapters}))
+        got = _wave_asked(lambda: common.extract_input(ctx, d, row["id"], origin="x", step="extract.s1", evidence=False))
+        assert _wave_steps(got) == [f"extract.s1.ch{n}.k1" for n in (1, 2, 3)], _wave_steps(got or [])
+
+
+@check("waves.extract-phase-asks-every-input-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        rows = [_wave_row(ctx, f"https://x.test/{i}", f"input {i}") for i in (1, 2, 3)]
+        d = SimpleNamespace(state=SimpleNamespace(mode="verify", prompt="p", context={"inputs": [r["id"] for r in rows]}), save=lambda: None)
+        got = _wave_asked(lambda: ingest.extract(ctx, d))
+        assert _wave_steps(got) == ["extract.s1.k1", "extract.s2.k1", "extract.s3.k1"], _wave_steps(got or [])
+        assert "skipped" not in d.state.context, "a waiting phase recorded its result"
+
+
+@check("waves.discover-inputs-ask-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        rows = [_wave_row(ctx, f"https://x.test/{i}", f"input {i}") for i in (1, 2)]
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="p", context={"inputs": [r["id"] for r in rows]}), save=lambda: None)
+        got = _wave_asked(lambda: discover.discover(ctx, d))
+        assert _wave_steps(got) == ["discover.in.s1.k1", "discover.in.s2.k1"], _wave_steps(got or [])
+        assert d.state.context["discover"]["inputs_done"] is False, "inputs marked done while asks are pending"
+
+
+@check("waves.evidence-asks-every-piece-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        text = _pieces_text(3) + "100 degrees\n"
+        row = _wave_row(ctx, text=text)
+        call = lambda: verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        got = _wave_asked(call)
+        assert _wave_steps(got) == [f"verify.c1.r1.evidence.s1.k{i}" for i in (1, 2, 3)], _wave_steps(got or [])
+        none = "```yaml\nevidence: []\nignored_instructions: []\n```\n"
+        _wave_answer(got[0], none)
+        again = _wave_asked(call)
+        assert len(again) == len(got) - 1, _wave_steps(again or [])
+        # A page with asks still pending is not "empty": no suspect_empty flag yet.
+        assert not claim.get("suspect_empty"), claim
+        for a in again:
+            _wave_answer(a, none)
+        assert _wave_asked(call) is None and claim.get("suspect_empty") == [row["id"]], claim
+
+
+@check("waves.evidence-keeps-pieces-after-an-unanswerable-one", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        quote = "water boils at 100 degrees at sea level"
+        text = ("a" * 40000) + "\n" + quote + " " + ("b" * 40000) + "\n"
+        row = _wave_row(ctx, text=text)
+        call = lambda: verify._add_evidence(ctx, claim, row, text, "verify.c1.r1.evidence.s1")
+        got = _wave_asked(call)
+        assert _wave_steps(got) == ["verify.c1.r1.evidence.s1.k1", "verify.c1.r1.evidence.s1.k2"], _wave_steps(got or [])
+        _wave_answer(got[0], "UNANSWERABLE: nothing on this piece")
+        _wave_answer(got[1], f"```yaml\nevidence:\n  - {{stance: supports, locator: p. 2, quote: {quote}}}\n```\n")
+        assert call() == 1 and [ev["quote"] for ev in claim["evidence"]] == [quote], claim["evidence"]
+
+
+def _fetch_stub():
+    """A fetcher whose read asks the agent once per URL."""
+
+    def read(url, ctx):
+        text = ctx.runner.run("discovery", f"fetch {url}", step=f"fetch.stub.{hashlib.sha256(url.encode()).hexdigest()[:8]}")
+        return fetch.FetchResult(True, text, "stub")
+
+    return SimpleNamespace(read=read)
+
+
+def _sources_reply(*urls):
+    return {"sources": [{"url": u, "kind": "blog", "publisher": "P", "file": ""} for u in urls], "failed": []}
+
+
+@check("waves.take-sources-asks-every-fetch-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        ctx.fetcher = _fetch_stub()
+        urls = [f"https://x.test/{i}" for i in (1, 2, 3)]
+        reply = _sources_reply(*urls)
+        drop = ctx.drop_dir / "agent-copy.txt"
+        drop.write_text("the agent's copy of page one " * 20, encoding="utf-8")
+        reply["sources"][0]["file"] = str(drop)
+        got = _wave_asked(lambda: common.take_sources(ctx, reply))
+        assert len(got) == 3 and all(".stub." in a for a in got), got
+        assert drop.exists(), "the agent's drop file was deleted while its fetch ask was pending"
+        # Answer one: the others stay pending, the answered one is returned, nothing is asked twice.
+        _wave_answer(got[1], "page two text")
+        pending = []
+        rows = common.take_sources(ctx, reply, pending=pending)
+        assert [r[0]["url"] for r in rows] == [urls[1]] and len(pending) == 2, (rows, pending)
+        assert set(pending) == {got[0], got[2]}, pending
+
+
+@check("waves.discover-task-asks-extractions-beside-fetches", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        ctx.step_data["domain"] = "general"
+        urls = [f"https://x.test/{i}" for i in (1, 2, 3)]
+        # Pages one and two are already read; page three still needs its fetch ask.
+        for i, url in enumerate(urls[:2], 1):
+            _wave_row(ctx, url, f"page {i} text")
+        ctx.fetcher = _fetch_stub()
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="p", context={}), save=lambda: None)
+        first = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9, []))
+        assert _wave_steps(first) == ["discover.w1.a1"], first
+        _wave_answer(first[0], yaml.safe_dump({"sources": _sources_reply(*urls)["sources"], "attempts": []}))
+        got = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9, []))
+        names = _wave_steps(got)
+        assert sum(".stub." in n for n in names) == 1, names
+        assert {"discover.w1.a1.s1.k1", "discover.w1.a1.s2.k1"} <= set(names), names
+
+
+@check("waves.round-asks-fetches-beside-evidence", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+        row = _wave_row(ctx, text="water boils at 100 degrees")
+        saved = (common.take_sources, common.log_reply_attempts, verify.round_attempts)
+
+        def partial(c, reply, pending=None):
+            if pending is not None:
+                pending.append(str(tmp / "fetch.later-0123456789.ask.md"))
+            return [(row, "water boils at 100 degrees")]
+
+        common.take_sources = partial
+        common.log_reply_attempts = lambda *a, **k: []
+        verify.round_attempts = lambda c, cid, n: [{"paradigm": "keyword"}]
+        try:
+            first = _wave_asked(lambda: verify._do_round(ctx, claim["id"], []))
+            _wave_answer(first[0], "sources: []\nattempts: []\n")
+            got = _wave_asked(lambda: verify._do_round(ctx, claim["id"], []))
+        finally:
+            common.take_sources, common.log_reply_attempts, verify.round_attempts = saved
+        names = [Path(a).name.split("-")[0] for a in got]
+        assert f"verify.{claim['id']}.r1.evidence.{row['id']}.k1" in names and "fetch.later" in names, names
+        assert claim["rounds"] == 0, "the round advanced while a fetch ask was pending"
+
+
+@check("waves.ingest-asks-fetches-and-splits-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        long_text = "[00:00:00] intro\n[01:00:00] outro\n"
+
+        def read(url, c):
+            if url.endswith("/ready"):
+                return fetch.FetchResult(True, long_text, "stub")
+            return fetch.FetchResult(True, c.runner.run("discovery", f"fetch {url}", step="fetch.stub.slow"), "stub")
+
+        ctx.fetcher = SimpleNamespace(read=read)
+        d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="learn from https://x.test/ready and https://x.test/slow", context={}), save=lambda: None)
+        got = _wave_asked(lambda: ingest.ingest(ctx, d))
+        # The slow page's fetch and the finished page's split question go out together.
+        assert _wave_steps(got) == ["fetch.stub.slow", "ingest.split.s1"], _wave_steps(got or [])
+        assert "inputs" not in d.state.context, "a waiting phase recorded its inputs"
+        for a in got:
+            _wave_answer(a, "split: false\nreason: one talk\n" if Path(a).name.startswith("ingest.split") else "a long enough page of text")
+        result = ingest.ingest(ctx, d)
+        assert d.state.context["inputs"] == ["s1", "s2"] and result.data["read"] == 2, (d.state.context, result.data)
+
+
+@check("waves.media-asks-do-not-supersede-each-other", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp)
+        files = []
+        for name in ("one.mp3", "two.mp3"):
+            (tmp / name).write_bytes(name.encode() * 4)
+            files.append(tmp / name)
+        fetcher = fetch.LadderFetcher()
+        for f in files:
+            assert _wave_asked(lambda f=f: fetcher.read_media_file(f, ctx, str(f)))
+        view = asks.AskStore(ctx.layout.run).sync()
+        assert asks.counts(view) == {"asked": 2, "answered": 0, "superseded": 0}, asks.counts(view)
+
+
+@check("waves.live-check-polls-every-five-seconds", "new")
+def _():
+    sleeps = []
+    problems, attempts = ship.live_check_until(lambda url: (404, b""), "http://x.test", {"a.html": b"a"}, sleep=sleeps.append)
+    assert problems and attempts == ship.LIVE_ATTEMPTS and set(sleeps) == {5.0}, (attempts, set(sleeps))
+    assert sum(sleeps) >= 235, sum(sleeps)  # the window the 12 x 20 s policy gave
+    calls = []
+
+    def late(url):
+        calls.append(url)
+        return (200, b"a") if len(calls) >= 3 else (404, b"")
+
+    sleeps.clear()
+    problems, attempts = ship.live_check_until(late, "http://x.test", {"a.html": b"a"}, sleep=sleeps.append)
+    assert not problems and attempts == 3 and sleeps == [5.0, 5.0], (attempts, sleeps)
+
+
+@check("waves.urlaudit-fetches-in-parallel", "new")
+def _():
+    barrier = threading.Barrier(2, timeout=2)
+    page = b"<html><body>" + b"word " * 200 + b"</body></html>"
+
+    def fetch_one(url):
+        barrier.wait()  # both fetches must be in flight at once
+        return urlaudit.Fetched(200, url, page)
+
+    urls = ["https://a.test/one/x", "https://a.test/two/y"]
+    got = urlaudit.audit(urls, fetch=fetch_one)
+    assert [r.url for r in got] == urls and all(r.ok for r in got), got
+
+
+@check("waves.gates-ask-verifier-challenger-and-urls-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _wave_ctx(tmp, gate_batch=2)
+        c1 = add_claim_with(ctx, "First claim", [("T1", "PubA", "supports")], rounds=2)
+        c2 = add_claim_with(ctx, "Second claim", [("T2", "PubB", "supports"), ("T2", "PubC", "contradicts")], rounds=2)
+        c3 = add_claim_with(ctx, "Third claim", [("T1", "PubE", "supports")], rounds=2)
+        c1["status"], c2["status"], c3["status"] = "true", "interpretive", "true"
+        ctx.audit_urls = lambda urls: [SimpleNamespace(ok=False, flag="BROKEN", url=u, code=404) for u in urls]
+        walks = []
+
+        def read_url(url, c, allow_mcp=True):
+            c.runner.run("discovery", f"ladder {url}", step=f"fetch.stub.{hashlib.sha256(url.encode()).hexdigest()[:8]}")
+            walks.append(url)
+            return fetch.FetchResult(False, error="gone")
+
+        ctx.fetcher = SimpleNamespace(read_url=read_url)
+        d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={"pages": [], "chapters": []}), save=lambda: None)
+        run = lambda: ship.gates(ctx, d)
+
+        def reply_all(got, only=()):
+            for a in got:
+                step = asks.step_name(a)
+                if only and not any(step.startswith(o) for o in only):
+                    continue
+                if step.startswith("gate.urlaudit"):
+                    _wave_answer(a, "ok: false\nerror: {code: gone}\n")
+                elif step.startswith("fetch.stub"):
+                    _wave_answer(a, "no page")
+                elif step.startswith("challenge"):
+                    _wave_answer(a, "verdict: holds\n")
+                elif step.endswith(".recheck"):
+                    _wave_answer(a, f"verdicts:\n  - {{claim: {step.split('.')[1]}, verdict: agree}}\n")
+                else:
+                    rows = {"gate.b1": [("c1", "disagree"), ("c2", "agree")], "gate.b2": [("c3", "agree")]}[step]
+                    _wave_answer(a, "verdicts:\n" + "".join(f"  - {{claim: {c}, verdict: {v}, note: n}}\n" for c, v in rows))
+
+        got = _wave_asked(run)
+        names = _wave_steps(got)
+        # The verifier batches, the challenge and every URL's ladder go out together.
+        assert [n for n in names if n.startswith("gate.b")] == ["gate.b1", "gate.b2"], names
+        assert "challenge.c2" in names and sum(".stub." in n for n in names) == 4, names
+        # Batch 1 answered (c1 disputed): its recheck is asked beside the rest, not after batch 2.
+        reply_all(got, only=("gate.b1",))
+        got = _wave_asked(run)
+        names = _wave_steps(got)
+        assert "gate.c1.recheck" in names and "gate.b2" in names and "challenge.c2" in names, names
+        reply_all(got)
+        got = _wave_asked(run)
+        names = _wave_steps(got)
+        # The ladders are answered and not walked again; each URL now waits on its one MCP ask.
+        assert sorted(n.rsplit(".", 1)[0] for n in names) == ["gate.urlaudit"] * 4, names
+        assert len(walks) == 4, walks
+        reply_all(got)
+        assert raises(driver.GateFailed, run)
+        assert len(walks) == 4, walks
+        rows = (ctx.cfg.state_root / "link-failures.jsonl").read_text(encoding="utf-8").splitlines()
+        assert len(rows) == 4, rows
+        assert "gate_audit" not in d.state.context, "the audit record outlived the gates"
+
+
+def _writing_ctx(tmp, chapters=3):
+    """A context with `chapters` one-claim chapters; claim c<n> is cluster <n>."""
+    ctx = _wave_ctx(tmp)
+    for n in range(1, chapters + 1):
+        claim = add_claim_with(ctx, f"Claim number {n}", [("T1", f"Pub{n}", "supports")], rounds=2)
+        claim["status"], claim["cluster"] = "true", f"K{n}"
+    d = SimpleNamespace(state=SimpleNamespace(mode="answer", prompt="p", context={"chapters": [{"n": n, "title": f"Chapter {n}", "clusters": [f"K{n}"]} for n in range(1, chapters + 1)], "drafts_done": []}), save=lambda: None)
+    return ctx, d
+
+
+def _draft_text(n):
+    return f"```yaml\ntitle: Chapter {n}\nanswer: {{text: Answer {n}., claims: [c{n}]}}\nsentences:\n  - {{text: Sentence {n}., claims: [c{n}], block: plain}}\nerrata: []\n```\n"
+
+
+def _save_drafts(ctx, d):
+    write.drafts_dir(ctx).mkdir(parents=True, exist_ok=True)
+    for ch in d.state.context["chapters"]:
+        draft = write.normalize_draft(agents.parse_reply(_draft_text(ch["n"])))
+        (write.drafts_dir(ctx) / f"ch{ch['n']}.yaml").write_text(yaml.safe_dump({"chapter": ch["n"], **draft}), encoding="utf-8")
+
+
+@check("waves.write-asks-every-chapter-draft-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d = _writing_ctx(Path(tmp))
+        got = _wave_asked(lambda: write.write(ctx, d))
+        assert _wave_steps(got) == ["draft.ch1", "draft.ch2", "draft.ch3"], _wave_steps(got or [])
+        _wave_answer(got[1], _draft_text(2))
+        again = _wave_asked(lambda: write.write(ctx, d))
+        assert _wave_steps(again) == ["draft.ch1", "draft.ch3"] and d.state.context["drafts_done"] == [2], (_wave_steps(again or []), d.state.context)
+        for a, n in zip(again, (1, 3)):
+            _wave_answer(a, _draft_text(n))
+        assert write.write(ctx, d).data == {"chapters": 3} and d.state.context["drafts_done"] == [2, 1, 3]
+
+
+@check("waves.conformance-and-layout-asked-in-one-wave", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d = _writing_ctx(Path(tmp), chapters=2)
+        _save_drafts(ctx, d)
+        got = _wave_asked(lambda: write.conformance(ctx, d))
+        # Both chapters' conformance asks and their first layout asks, which need only the draft.
+        assert _wave_steps(got) == ["conformance.ch1", "conformance.ch2", "layout.ch1", "layout.ch2"], _wave_steps(got or [])
+        done = lambda n: f"```yaml\nsentences:\n  - {{id: s1, matches: [c{n}], new: []}}\n  - {{id: s2, matches: [c{n}], new: []}}\n```\n"
+        for a in got:
+            step = asks.step_name(a)
+            _wave_answer(a, done(int(step[-1])) if step.startswith("conformance") else "```yaml\ntitle: x\n```\n")
+        assert write.conformance(ctx, d).data == {"chapters": 2}
+        # The layout phase finds those replies: its only new asks are the retries of the invalid ones.
+        retry = _wave_asked(lambda: write.layout(ctx, d))
+        assert _wave_steps(retry) == ["layout.ch1.again", "layout.ch2.again"], _wave_steps(retry or [])
+
+
+@check("waves.layout-asks-every-chapter-at-once", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d = _writing_ctx(Path(tmp))
+        _save_drafts(ctx, d)
+        got = _wave_asked(lambda: write.layout(ctx, d))
+        assert _wave_steps(got) == ["layout.ch1", "layout.ch2", "layout.ch3"], _wave_steps(got or [])
+        assert "layouts" not in d.state.context
 
 
 # ---------------------------------------------------------------- runner

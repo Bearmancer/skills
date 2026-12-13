@@ -1,5 +1,5 @@
 from .. import agents, ledger, media
-from ..driver import PhaseResult
+from ..driver import NeedsAgent, PhaseResult
 from ..fetch import FetchResult, is_local
 from ..workspace import normalize_url
 from . import common
@@ -68,21 +68,28 @@ def ingest(ctx, d):
         wanted = [pasted_url(d.state.prompt)]
     failed = []
     ids = []
+    waits = []
     for source in wanted:
         key = normalize_url(source)
         row = next((s for s in ctx.ledger.sources if normalize_url(s["url"]) == key and s["status"] == "read" and ctx.raw.get(s.get("raw_path")) is not None), None)
-        if row is None:
-            res = FetchResult(True, d.state.prompt, "prompt") if pasted else ctx.fetcher.read(source, ctx)
-            local = pasted or is_local(source)
-            row = common.store_source(ctx, source, res, kind=_kind(d, source), publisher="user-supplied" if local else common.host_of(source))
-            if row["status"] == "failed":
-                failed.append({"source": source, "reason": res.error})
-            elif not pasted and (info := {k: v for k, v in (("duration", res.duration), ("chapters", res.chapters), ("description", res.description)) if v}):
-                row["media"] = info
-        if row["status"] == "read":
-            ids.append(row["id"])
-            _split_media(ctx, d, row)
+        try:
+            if row is None:
+                res = FetchResult(True, d.state.prompt, "prompt") if pasted else ctx.fetcher.read(source, ctx)
+                local = pasted or is_local(source)
+                row = common.store_source(ctx, source, res, kind=_kind(d, source), publisher="user-supplied" if local else common.host_of(source))
+                if row["status"] == "failed":
+                    failed.append({"source": source, "reason": res.error})
+                elif not pasted and (info := {k: v for k, v in (("duration", res.duration), ("chapters", res.chapters), ("description", res.description)) if v}):
+                    row["media"] = info
+            if row["status"] == "read":
+                ids.append(row["id"])
+                _split_media(ctx, d, row)
+        except NeedsAgent as exc:
+            # Every input is read in one wave: the others go on while this one waits.
+            waits += exc.asks
     ctx.ledger.save()
+    if waits:
+        raise NeedsAgent(waits)
     d.state.context["inputs"] = ids
     if (d.state.mode == "verify" or wanted) and not ids:
         raise RuntimeError(f"{d.state.mode} mode: no input could be read: " + "; ".join(f"{f['source']} ({f['reason']})" for f in failed))
@@ -92,11 +99,18 @@ def ingest(ctx, d):
 def extract(ctx, d):
     common.guard_pools(ctx)
     totals = {k: 0 for k in SKIP_KEYS}
+    waits = []
     for sid in d.state.context.get("inputs", []):
-        got = common.extract_input(ctx, d, sid, origin="extracted-from-input", step=f"extract.{sid}", evidence=False)
+        try:
+            got = common.extract_input(ctx, d, sid, origin="extracted-from-input", step=f"extract.{sid}", evidence=False)
+        except NeedsAgent as exc:
+            waits += exc.asks  # every input is asked in one wave
+            continue
         for k in SKIP_KEYS:
             totals[k] += getattr(got, k)
     ctx.ledger.save()
+    if waits:
+        raise NeedsAgent(waits)
     d.state.context["skipped"] = totals
     if not ctx.ledger.claims:
         raise RuntimeError("verify mode: the extractor found no factual claims in the input")

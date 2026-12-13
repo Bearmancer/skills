@@ -21,9 +21,10 @@ def default_live_fetch(url):
     return r.status, r.body
 
 
-# One policy for publish and remove (ADR 0039): 12 attempts, 20 s apart.
-LIVE_ATTEMPTS = 12
-LIVE_DELAY = 20.0
+# One policy for publish and remove (ADR 0039, 0043): a 5 s poll over a 240 s window,
+# so a page that is live early is seen early and a slow deploy still has its minutes.
+LIVE_ATTEMPTS = 48
+LIVE_DELAY = 5.0
 
 
 def live_problems(fetch, base, expected, removed=()):
@@ -114,25 +115,25 @@ def _gate_call(ctx, claims, step):
 def verifier_problems(ctx):
     # `unchecked` claims assert nothing, so there is no verdict to give them.
     claims = [c for c in ctx.ledger.claims if c["status"] != "unchecked"]
-    verdicts, asks = {}, []
+    verdicts, asks, answered = {}, [], []
     for i in range(0, len(claims), ctx.cfg.gate_batch):
         batch = claims[i : i + ctx.cfg.gate_batch]
         step = f"gate.b{i // ctx.cfg.gate_batch + 1}"
         try:
             verdicts.update(_gate_call(ctx, batch, step))
+            answered += batch
         except NeedsAgent as exc:
             asks.extend(exc.asks)
-    if asks:
-        # Every missing batch ask goes out in one wave: one resume answers the lot.
-        raise NeedsAgent(asks)
-    disputed = [c for c in claims if (verdicts.get(c["id"]) or {}).get("verdict") != "agree"]
-    asks = []
+    # A recheck depends only on its own batch's verdict, so it is asked as soon as that
+    # batch is answered, in the same wave as the batches still waiting.
+    disputed = [c for c in answered if (verdicts.get(c["id"]) or {}).get("verdict") != "agree"]
     for c in disputed:
         try:
             verdicts.update(_gate_call(ctx, [c], f"gate.{c['id']}.recheck"))
         except NeedsAgent as exc:
             asks.extend(exc.asks)
     if asks:
+        # Every missing ask goes out in one wave: one resume answers the lot.
         raise NeedsAgent(asks)
     problems = []
     agree = 0
@@ -304,27 +305,38 @@ def recheck_refusal(ctx, url, text):
     return None
 
 
-def recheck_url(ctx, url):
+def _recheck_ladder(ctx, url):
+    """The non-MCP walk of a blocked cited URL: (route rows, whether it passed)."""
+    routes = []
+    if ctx.fetcher is None:
+        return routes, False
+    result = None
+    try:
+        result = ctx.fetcher.read_url(url, ctx, allow_mcp=False)
+    except NeedsAgent:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a vendor failure is a failed route, not a crash
+        routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
+    if result is not None:
+        if result.ok and (why := recheck_refusal(ctx, url, result.text)):
+            result.ok, result.error = False, why
+        routes.append({"route": "ladder-nonmcp", "status": "ok" if result.ok else "error", "code": (result.error or "")[:200], "tried": list(result.tried)})
+    return routes, bool(result is not None and result.ok)
+
+
+def recheck_url(ctx, url, memo=None):
     """A blocked cited URL's second chance: the non-MCP ladder, then one MCP ask.
 
-    Returns (ok, routes) where routes records what was tried.
+    Returns (ok, routes) where routes records what was tried. `memo` is the URL's entry
+    in the gate record: a resume that still waits on the MCP ask finds the ladder's
+    outcome there and does not walk it, or log it, again.
     """
-    routes = []
-    result = None
-    if ctx.fetcher is not None:
-        try:
-            result = ctx.fetcher.read_url(url, ctx, allow_mcp=False)
-        except NeedsAgent:
-            raise
-        except Exception as exc:  # noqa: BLE001 - a vendor failure is a failed route, not a crash
-            result = None
-            routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
-        if result is not None:
-            if result.ok and (why := recheck_refusal(ctx, url, result.text)):
-                result.ok, result.error = False, why
-            routes.append({"route": "ladder-nonmcp", "status": "ok" if result.ok else "error", "code": (result.error or "")[:200], "tried": list(result.tried)})
-        if result is not None and result.ok:
-            return True, routes
+    memo = {} if memo is None else memo
+    if "ladder" not in memo:
+        memo["ladder"], memo["ladder_ok"] = _recheck_ladder(ctx, url)
+    routes = list(memo["ladder"])
+    if memo["ladder_ok"]:
+        return True, routes
     tools = mcp_fetch_tools(ctx.reg)
     if tools and ctx.runner is not None:
         step = "gate.urlaudit." + hashlib.sha256(url.encode()).hexdigest()[:10]
@@ -352,21 +364,50 @@ def record_link_failure(ctx, url, routes):
     workspace.Layout(ctx.cfg.state_root, ctx.topic).record_link_failure({"url": url, "topic": ctx.topic, "date": ctx.stamp(), "source": "gate", "routes": routes})
 
 
-def audit_problems(ctx):
+def audit_problems(ctx, record=None):
+    """Audit every cited URL; each blocked or failed one gets its second chance (ADR 0042).
+
+    The second chances are asked together: a URL still waiting never fails and is never
+    logged, and the others go on. `record` is the gate's audit record in the run state
+    (a URL's final outcome, so a resume does not audit, walk or log it twice); without
+    one, every call starts afresh.
+    """
     if ctx.audit_urls is None:
         return [], "skipped: no auditor configured"
+    record = {} if record is None else record
     by_id = ctx.ledger.sources_by_id()
     urls = list(dict.fromkeys(by_id[ev["source"]]["url"] for c in ctx.ledger.claims if c["status"] in write.PUBLISHABLE for ev in c["evidence"] if ev["source"] in by_id and by_id[ev["source"]]["url"].startswith(("http://", "https://"))))
+    fresh = [u for u in urls if u not in record]
+    for r in ctx.audit_urls(fresh) if fresh else []:
+        record[r.url] = {"ok": True} if r.ok else {"ok": False, "flag": r.flag, "code": r.code}
     bad = []
-    for r in ctx.audit_urls(urls):
-        if r.ok:
+    asks = []
+    for url in urls:
+        entry = record.get(url)
+        if entry is None or entry["ok"]:
             continue
-        passed, routes = recheck_url(ctx, r.url)
-        if passed:
-            continue
-        record_link_failure(ctx, r.url, routes)
-        bad.append(f"url audit: {r.flag} {r.url} (HTTP {r.code})")
+        if "passed" not in entry:
+            try:
+                entry["passed"], routes = recheck_url(ctx, url, entry)
+            except NeedsAgent as exc:
+                asks.extend(exc.asks)
+                continue
+            if not entry["passed"]:
+                record_link_failure(ctx, url, routes)
+        if not entry["passed"]:
+            bad.append(f"url audit: {entry['flag']} {url} (HTTP {entry['code']})")
+    if asks:
+        raise NeedsAgent(asks)
     return bad, f"{len(urls) - len(bad)}/{len(urls)} ok"
+
+
+def _stage(asks, fn, *args):
+    """One gate's result, or None once its asks are in `asks`: independent gates ask in one wave."""
+    try:
+        return fn(*args)
+    except NeedsAgent as exc:
+        asks.extend(exc.asks)
+        return None
 
 
 def gates(ctx, d):
@@ -378,10 +419,25 @@ def gates(ctx, d):
     errors = [str(v) for v in found if v.severity == "error"]
     verdicts["ledger_check"] = {"errors": len(errors), "warnings": len(found) - len(errors)}
     problems += errors
-    v_problems, v_counts = verifier_problems(ctx)
+    # The verifier batches, the challenges and the URL rechecks do not depend on one
+    # another: their asks go out in one wave, and only the rechecks of a disputed
+    # claim wait for their batch's verdict (ADR 0042, 0049).
+    asks = []
+    record = d.state.context.setdefault("gate_audit", {})
+    try:
+        verifier = _stage(asks, verifier_problems, ctx)
+        challenge = _stage(asks, challenge_problems, ctx)
+        audit = _stage(asks, audit_problems, ctx, record)
+    except Exception:
+        d.state.context.pop("gate_audit", None)
+        raise
+    if asks:
+        raise NeedsAgent(asks)
+    d.state.context.pop("gate_audit", None)
+    v_problems, v_counts = verifier
     verdicts["verifier"] = {**v_counts, "disagreements": len(v_problems)}
     problems += v_problems
-    ch_problems, ch_counts = challenge_problems(ctx)
+    ch_problems, ch_counts = challenge
     verdicts["challenge"] = {**ch_counts, "breaks": len(ch_problems)}
     problems += ch_problems
     l_problems = lesson_problems(ctx, d)
@@ -393,7 +449,7 @@ def gates(ctx, d):
     c_problems = course_problems(ctx, d) + url_problems(ctx)
     verdicts["course"] = {"problems": len(c_problems)}
     problems += c_problems
-    a_problems, summary = audit_problems(ctx)
+    a_problems, summary = audit
     verdicts["url_audit"] = {"result": summary, "problems": len(a_problems)}
     problems += a_problems
     d.state.context["gates"] = verdicts
