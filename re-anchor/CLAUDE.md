@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Admin cleanup skill that works across every repository under `$DEV`. It consolidates scattered handoff documents into one per repository, checked against git, reconciles tracker documents with repository documents, migrates repositories to the drydock harness, prunes every branch and worktree so only `master` remains, then plans the remaining work for autopilot.
+Admin cleanup across every repository under `$DEV`: one git-checked handoff per repository, tracker docs reconciled with repo docs, drydock migration, every branch and worktree pruned to `master`, remaining work planned for autopilot.
 
 ## Key Files
 
@@ -22,9 +22,9 @@ Admin cleanup skill that works across every repository under `$DEV`. It consolid
 
 ## For AI Agents
 
-- Spawned agents report progress in their final reply, not in messages. `references/briefs.md` states why.
-- Each fact has exactly one home, decided by `references/placement.md`. A tracker document that mirrors a repository file is a duplicate.
-- The skill runs on Haiku and Sonnet only, as its description states.
+- Spawned agents report progress in their final reply, not in messages (`references/briefs.md` says why).
+- `references/placement.md` gives each fact one home; a tracker document mirroring a repository file is a duplicate.
+- Haiku and Sonnet only.
 
 ## Dependencies
 
