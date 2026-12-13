@@ -16,8 +16,8 @@ One snapshot document per machine that runs part of the arr stack. Each holds th
 ## For AI Agents
 
 - A snapshot is a lead, not current state. Re-fetch with `../device-fetch.md` before a change that depends on a value.
-- A new device document follows the layout of `desktop.md` and carries a snapshot date, as `device-fetch.md` requires.
-- Each document lists its own values. Do not copy a value from one device document into another.
+- A new device document follows the layout of `desktop.md` and carries a snapshot date (`../device-fetch.md` step 9).
+- Never copy a value from one device document into another.
 
 ## Manual Notes
 
