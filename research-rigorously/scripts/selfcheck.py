@@ -64,6 +64,14 @@ def check(name, source):
     return deco
 
 
+def _offline_run(argv, **kwargs):
+    """The fetcher's default command runner here: no vendor CLI or POST script runs in a check (no network, no key)."""
+    raise FileNotFoundError(argv[0])
+
+
+fetch.DEFAULT_RUN = _offline_run
+
+
 # ---------------------------------------------------------------- helpers
 
 
@@ -1151,6 +1159,7 @@ _STUB_CLASSES = {
     "exa": {"bad_key": ("401",), "out_of_credit": ("402",), "blocked": ("source_not_available",), "rate_limit": ("429",)},
     "scrapegraph": {"bad_key": ("401", "auth_invalid_key"), "out_of_credit": ("402", "insufficient_credits"), "rate_limit": ("429", "rate_limited")},
     "tavily": {"blocked": ("failed to fetch url",)},
+    "apify": {"out_of_credit": ("402",)},
 }
 
 
@@ -1165,6 +1174,11 @@ class StubRotation:
         assert cmd[1] == "-I" and kwargs["timeout"] >= 25, (cmd, kwargs)
         args = cmd[3:]
         self.calls.append(args)
+        if "--text-stdin" in args:
+            # Failure text arrives on stdin, never in argv.
+            text = kwargs["input"]
+            assert text and text not in " ".join(args), args
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"class": "credit" if "insufficient credits" in text.lower() else "unknown"}), stderr="")
         out = getattr(self, "_" + args[0].replace("-", "_"))(args[1:])
         return SimpleNamespace(returncode=0, stdout=json.dumps(out), stderr="")
 
@@ -1465,6 +1479,29 @@ def _blocked_http(url, timeout=30.0):
     return fetch.HttpResponse(403)
 
 
+def _rung_cmd(replies):
+    """A `run_cmd` for the driver's fetch rungs; no vendor runs. `replies` maps a rung ("tvly", "post-exa", ...) to
+    (returncode, stdout, stderr) tuples handed out in order, the last one repeating; a rung with no entry is not installed."""
+    calls = []
+
+    def run(argv, **kwargs):
+        rung = argv[argv.index("--run") + 1] if "--run" in argv else "post-" + argv[argv.index("vendor") + 1] if "vendor" in argv else argv[0]
+        calls.append((rung, argv))
+        queue = replies.get(rung)
+        if queue is None:
+            raise FileNotFoundError(rung)
+        rc, out, err = queue.pop(0) if len(queue) > 1 else queue[0]
+        return SimpleNamespace(returncode=rc, stdout=out, stderr=err)
+
+    run.calls = calls
+    return run
+
+
+_PAGE = "page text long enough " * 20
+_TVLY_PAGE = json.dumps({"results": [{"url": "u", "raw_content": _PAGE}], "failed_results": []})
+_EXA_PAGE = json.dumps({"results": [{"url": "u", "text": _PAGE}]})
+
+
 @check("pool-gate.unknown-window-thread-safe", "new")
 def _():
     # Wave tasks note unknown failures from threads: every second distinct URL cuts the
@@ -1558,8 +1595,10 @@ def _():
             return "ok: true\nroute: cli\n"
 
         ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
-        assert res.ok and res.surface == "tavily.extract", (res.ok, res.surface)
+        # apify.rag-web-browser keeps its CLI route in the ask (the driver runs no CLI for it): mcp then cli.
+        surf = registry.surfaces(ctx.reg)["apify.rag-web-browser"]
+        res = fetch.LadderFetcher(http_get=_blocked_http)._agent("apify.rag-web-browser", surf, url, ctx, False)
+        assert res.ok and res.surface == "apify.rag-web-browser", (res.ok, res.surface)
         rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
         assert any(r["url"] == url and any(x["route"] == "mcp" and x["code"] == "not reported by agent" for x in r["routes"]) for r in rows), rows
 
@@ -1813,6 +1852,184 @@ def _():
 
 @check("fetch.account-switch-retries-cli", "new")
 def _():
+    # The driver runs exa's POST rung before any ask: a 402 rotates the pool and the retry
+    # runs in this process with the new key, so no ask follows and none carries a POST route.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
+        run = _rung_cmd({"post-exa": [(1, "", '{"status": 402, "code": "402", "message": "insufficient credits"}'), (0, _EXA_PAGE, "")]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/sw", ctx)
+        assert res.ok and res.surface == "exa.fetch", (res.error, res.tried)
+        assert [c[0] for c in run.calls].count("post-exa") == 2, run.calls
+        assert ("rotate", "exa", "credit") in km.switches and all(s[0] == "rotate" for s in km.switches), km.switches
+        assert not any("surface: exa.fetch" in p for p in prompts)
+        assert "API_KEY" not in json.dumps([res.failures, res.error])
+
+
+@check("fetch.driver-runs-cli-rung", "new")
+def _():
+    # Tavily's CLI rung runs in this process, through rotate.py --run, before any ask: the page
+    # is read with no MCP ask, and the attempt is logged on the cli route.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
+        run = _rung_cmd({"tvly": [(0, _TVLY_PAGE, "TAVILY_API_KEY: set\n")]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/cli", ctx)
+        assert res.ok and res.surface == "tavily.extract" and res.text.startswith("page text"), (res.ok, res.surface, res.error)
+        assert not prompts, prompts
+        argv = run.calls[0][1]
+        assert "--service" in argv and argv[argv.index("--service") + 1] == "tavily" and argv[-4:-1] == ["tvly", "extract", "https://x.test/cli"], argv
+        row = next(a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract")
+        assert row["route"] == "cli" and row["status"] == "ok", row
+
+
+@check("fetch.driver-runs-post-rung", "new")
+def _():
+    # With Tavily's CLI missing, its MCP ask goes out; exa's POST rung then runs in this process.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        prompts = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
+        run = _rung_cmd({"post-exa": [(0, _EXA_PAGE, "")]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/post", ctx)
+        assert res.ok and res.surface == "exa.fetch", (res.ok, res.surface, res.error)
+        assert len(prompts) == 1 and "surface: tavily.extract" in prompts[0], prompts
+        argv = next(a for rung, a in run.calls if rung == "post-exa")
+        assert argv[argv.index("vendor") : argv.index("vendor") + 4] == ["vendor", "exa", "POST", "/contents"], argv
+        assert "https://x.test/post" in argv[-1], argv
+        row = next(a for a in ctx.ledger.attempts() if a["surface"] == "exa.fetch")
+        assert row["route"] == "post" and row["status"] == "ok", row
+
+
+@check("fetch.ask-lists-only-mcp-routes", "new")
+def _():
+    # What the driver ran is not asked again: a surface whose CLI or POST rung ran is asked for its MCP route only.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        prompts = {}
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.update({re.search(r"surface: (\S+)", prompt)[1]: prompt}) or "ok: false\n")
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/mcp", ctx)
+        assert not res.ok
+        for sid in ("tavily.extract", "exa.fetch", "zenrows.fetch", "tinyfish.fetch", "brightdata.scrape", "firecrawl.fetch"):
+            assert "- mcp:" in prompts[sid] and "- cli:" not in prompts[sid] and "- post:" not in prompts[sid], (sid, prompts[sid])
+        assert "- cli:" in prompts["apify.rag-web-browser"], prompts["apify.rag-web-browser"]
+
+
+@check("fetch.driver-rungs-match-registry", "new")
+def _():
+    reg = registry.load()
+    surfaces = registry.surfaces(reg)
+    for sid, (kind, build) in fetch.LOCAL_RUNGS.items():
+        assert sid in reg["fetch_ladder"] and surfaces[sid].wired and kind in surfaces[sid].routes, sid
+        argv = build("https://x.test/a")
+        assert isinstance(argv, list) and all(isinstance(a, str) for a in argv) and "https://x.test/a" in " ".join(argv), (sid, argv)
+    # Every ladder surface with a CLI or POST route and no driver rung is named here, so a new one is a decision.
+    left = {sid for sid in reg["fetch_ladder"] if sid not in fetch.LOCAL_RUNGS and {"cli", "post"} & set(surfaces[sid].routes)}
+    assert left == {"apify.rag-web-browser"}, left
+
+
+@check("fetch.driver-rung-refusal-blocked", "new")
+def _():
+    # A challenge page on a driver rung is a block, as on every other rung (ADR 0015): never stored as the page.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+        challenge = "Just a moment... Checking your browser before accessing x.test. " * 5
+        run = _rung_cmd({"zenrows": [(0, challenge, "")]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/cf", ctx)
+        assert not res.ok, res
+        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "zenrows.fetch"]
+        assert len(rows) == 1 and rows[0]["status"] == "error", rows
+        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(x["code"] == "robot-check page" for r in links for x in r["routes"] if x["route"] == "cli"), links
+
+
+@check("fetch.driver-rung-classifies-full-error", "new")
+def _():
+    # The class comes from the whole error text. Exa's 402 sits past character 200 of the message:
+    # a cut at 200 reads it as unknown. The pool rotates, the retry runs in process, and a key
+    # switch leaves no MCP ask for the surface (a running MCP server keeps its old key).
+    long_error = "x" * 400 + " HTTP 402 insufficient credits"
+    assert len(fetch.vendor_failure(json.dumps({"error": long_error}), "u")) == len(long_error)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        prompts = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
+        fail = (1, "", json.dumps({"status": "-", "code": "http_error", "message": long_error}))
+        run = _rung_cmd({"post-exa": [fail, fail]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/402", ctx)
+        assert not res.ok
+        assert km.switches == [("rotate", "exa", "credit")], km.switches
+        assert [c[0] for c in run.calls].count("post-exa") == 2, run.calls
+        assert not any("surface: exa.fetch" in p for p in prompts), "a switched key must not be asked through MCP"
+        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(x["route"] == "post" for r in links for x in r["routes"]), links
+
+
+@check("fetch.driver-rung-cli-credit-text-rotates", "new")
+def _():
+    # A CLI prints no status or code: its text is read as text, whole and on stdin. A credit phrase
+    # past any cut rotates the pool and the retry runs in process.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+        run = _rung_cmd({"tvly": [(1, "", "TAVILY_API_KEY: set\n" + "banner " * 200 + "Error: insufficient credits"), (0, _TVLY_PAGE, "")]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/credit", ctx)
+        assert res.ok and res.surface == "tavily.extract", (res.error, res.tried)
+        assert km.switches == [("rotate", "tavily", "credit")], km.switches
+
+
+@check("fetch.driver-rung-unknown-failures-do-not-rotate", "new")
+def _():
+    # Unknown failures rotate a pool only when two URLs fail with the same vendor signature (ADR 0017).
+    # A POST script's signature is its vendor code, not the printed line; a CLI that prints only text has
+    # no signature at all. Different codes, or bare "Error:" lines, on different URLs never rotate.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx = _ladder_ctx(tmp, km)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+        fail = lambda code: (1, "", json.dumps({"status": 500, "code": code, "message": f"{code}: the vendor failed"}))
+        run = _rung_cmd({"post-exa": [fail("upstream_error"), fail("upstream_error"), fail("bad_gateway"), fail("bad_gateway")], "tvly": [(1, "", "Error: boom one"), (1, "", "Error: boom two")]})
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
+        for n in range(2):
+            fetcher.read_url(f"https://x.test/u{n}", ctx)
+        assert not km.switches, km.switches
+        assert [c[0] for c in run.calls].count("tvly") == 2, "a CLI failure with no vendor code is not retried"
+
+
+@check("fetch.driver-rung-short-output-is-empty", "new")
+def _():
+    # Raw stdout has no agent behind it: a one-line message with exit 0 is no page and settles nothing.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+        run = _rung_cmd({"zenrows": [(0, "ok", "")]})
+        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/short", ctx)
+        assert not res.ok and "zenrows.fetch" in res.tried
+        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert any(x["route"] == "cli" and x["status"] == "empty" for r in links for x in r["routes"]), links
+
+
+@check("fetch.switched-retry-asks-cli-only", "new")
+def _():
+    # Replaces the retry-ask asserts of fetch.account-switch-retries-cli, which now covers the driver's
+    # own retry: a surface the driver runs no rung for (apify) still retries through its CLI route in the
+    # ask, after a switch, and the retry ask drops the MCP route.
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         km = FakeKM(registry.load(), tmp / "keystate.json")
@@ -1821,21 +2038,105 @@ def _():
 
         def answer(role, step, prompt):
             prompts.append((step, prompt))
-            if "surface: exa.fetch" in prompt:
-                return 'ok: false\nattempts:\n  - {route: mcp, status: 402, code: "402"}\n'
-            return "ok: false\n"
+            return 'ok: false\nattempts:\n  - {route: mcp, status: 402, code: "402"}\n'
 
         ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/sw", ctx)
+        surf = registry.surfaces(ctx.reg)["apify.rag-web-browser"]
+        res = fetch.LadderFetcher(http_get=_blocked_http)._agent("apify.rag-web-browser", surf, "https://x.test/ap", ctx, False)
         assert not res.ok
-        sw = [p for p in prompts if "surface: exa.fetch" in p[1]]
-        assert len(sw) == 2 and sw[1][0].endswith(".retry"), sw
-        assert "tools.exa.web_fetch_exa" in sw[0][1]
-        assert "tools.exa.web_fetch_exa" not in sw[1][1]
-        assert "vendor exa POST /contents" in sw[1][1]
-        assert ("rotate", "exa", "credit") in km.switches
-        assert all(s[0] == "rotate" for s in km.switches), km.switches
-        assert "API_KEY" not in json.dumps([res.failures, res.error])
+        assert len(prompts) == 2 and prompts[1][0].endswith(".retry"), prompts
+        assert "tools.apify" in prompts[0][1] and "tools.apify" not in prompts[1][1]
+        assert "apify actors call" in prompts[1][1]
+        assert ("rotate", "apify", "credit") in km.switches, km.switches
+
+
+@check("fetch.driver-rung-rate-limit-raises", "new")
+def _():
+    # A rate limit on a driver rung raises RateLimited, so the wave halves and runs the task again;
+    # nothing is kept, so the second run calls the rung again and reads the page.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+        limited = (1, "", json.dumps({"status": 429, "code": "429", "message": "too many requests"}))
+        km = FakeKM(registry.load(), tmp / "keystate.json")
+        ctx.keys = km
+        run = _rung_cmd({"post-exa": [limited, (0, _EXA_PAGE, "")]})
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
+        assert raises(driver.RateLimited, lambda: fetcher.read_url("https://x.test/rl", ctx))
+        results, size = driver.run_wave({"a": "https://x.test/rl"}, lambda url: fetcher.read_url(url, ctx), size=4)
+        assert results["a"].ok and results["a"].value.surface == "exa.fetch" and not km.switches, (results["a"].error, km.switches)
+
+
+@check("fetch.driver-rung-failure-kept-across-resume", "new")
+def _():
+    # A driver rung that failed is not run, counted or logged again while the MCP ask that follows it
+    # waits; the surface then has one failed attempt, with the rung's failure in its link-failure row.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp)
+        ctx.runner = driver.HandRunner(tmp / "agent")
+        run = _rung_cmd({"tvly": [(1, "", "failed to fetch url")]})
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
+        url = "https://x.test/keep"
+        surf = registry.surfaces(ctx.reg)["tavily.extract"]
+        ask = None
+        for _round in range(3):
+            try:
+                fetcher._try("tavily.extract", surf, url, ctx)
+            except driver.NeedsAgent as exc:
+                ask = Path(exc.asks[0])
+        assert [c[0] for c in run.calls] == ["tvly"], run.calls
+        reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
+        reply.write_text('ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
+        res = fetcher._try("tavily.extract", surf, url, ctx)
+        assert not res.ok and [c[0] for c in run.calls] == ["tvly"]
+        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
+        assert len(rows) == 1, rows
+        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if "/keep" in x]
+        assert len(links) == 1 and [r["route"] for r in links[0]["routes"]] == ["cli", "mcp"], links
+
+
+@check("fetch.driver-rungs-threaded", "new")
+def _():
+    # Wave tasks read pages from threads: every read lands, and winners.json, the attempt log and the
+    # link-failure log stay whole.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        ctx = _ladder_ctx(tmp, FakeKM(registry.load(), tmp / "keystate.json"))
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+        run = _rung_cmd({"tvly": [(0, _TVLY_PAGE, "")]})
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
+        urls = [f"https://h{i % 3}.test/{i}" for i in range(24)]
+        results, _size = driver.run_wave({u: u for u in urls}, lambda url: fetcher.read_url(url, ctx), size=24)
+        assert all(r.ok and r.value.ok for r in results.values()), [r.error for r in results.values() if not r.ok]
+        assert len([a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract" and a["status"] == "ok"]) == 24
+        winners = json.loads((ctx.ledger.dir / "winners.json").read_text(encoding="utf-8"))
+        assert set(winners.values()) == {"tavily.extract"} and len(winners) == 3, winners
+
+
+@check("ingest.rate-limited-input-waits-once", "new")
+def _():
+    # An input read outside a wave waits out one driver-rung rate limit, then reads; a second one fails the read.
+    class Limited:
+        rate_limit_wait = 1.0
+
+        def __init__(self, limits):
+            self.limits = limits
+
+        def read(self, source, ctx):
+            if self.limits:
+                self.limits -= 1
+                raise driver.RateLimited()
+            return fetch.FetchResult(True, _PAGE, "stub")
+
+    slept = []
+    ctx = SimpleNamespace(sleep=slept.append)
+    ctx.fetcher = Limited(1)
+    assert ingest._read(ctx, "https://x.test/a").ok and slept == [1.0], slept
+    ctx.fetcher = Limited(2)
+    res = ingest._read(ctx, "https://x.test/a")
+    assert not res.ok and res.error == "rate limited", res.error
 
 
 @check("fetch.switched-no-cli-listed", "new")
@@ -1938,9 +2239,10 @@ def _():
         ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         res = fetcher.read_url("https://x.test/re", ctx)
-        assert not res.ok and len(km.switches) == 2, (res.error, km.switches)
+        # One switch: the driver ran exa's POST rung before the ask, so no retry ask follows the rotation.
+        assert not res.ok and len(km.switches) == 1, (res.error, km.switches)
         fetcher.read_url("https://x.test/re", ctx)
-        assert len(km.switches) == 2, km.switches
+        assert len(km.switches) == 1, km.switches
 
 
 @check("fetch.try-limit-counts-last-surface", "new")

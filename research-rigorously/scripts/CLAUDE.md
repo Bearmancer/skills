@@ -33,9 +33,9 @@ Python modules behind the `rr` command. They are imported as the `scripts` packa
 | `urlaudit.py`          | Audits every cited URL before a page publishes; each must resolve to real content                     |
 | `agents.py`            | Subagent reply handling: `AgentReplyError`, `Unanswerable` and `unanswerable()`                       |
 | `domains.py`           | Picks the domain for a mode and prompt, and builds the prompt block from the domain references        |
-| `fetch.py`             | HTTP fetch with retries and waits (`http_fetch`, `FetchResult`)                                       |
+| `fetch.py`             | HTTP fetch with retries and waits; the driver's CLI and POST rungs (`LOCAL_RUNGS`)                    |
 | `footnotes.py`         | Footnote notes and escaping helpers (`Notes`, `esc`, `safe_url`)                                      |
-| `rotation_client.py`   | Calls `web-mcp-routing`'s `rotate.py` by skill name over JSON (locator, `run=` seam, cached state)    |
+| `rotation_client.py`   | Calls `web-mcp-routing`'s `rotate.py` by skill name over JSON (locator, `run=` seam, cache, `launch`) |
 | `pool_gate.py`         | Run-state key policy: retry, next surface, rate-limit wait, give-up, `once()`; asks `rotation_client` |
 | `locks.py`             | The `publish.lock` file lock, a copy by design (ADR 0051)                                             |
 | `log_attempt.py`       | Appends one attempt record to `attempts.jsonl`; `failed_tries` and `build_record`                     |

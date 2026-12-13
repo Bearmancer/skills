@@ -137,11 +137,28 @@ class KeyManager:
         self.guard(server)
         return RETRY
 
-    def on_failure(self, server, *, status=None, code=None, url="", seen_generation=0):
+    MAX_ARGV_TEXT = 6000  # a classify argument stays far inside the Windows command-line limit
+
+    def classify_text(self, server, text):
+        """The class of failure text with no status or code, such as a CLI's output.
+
+        Credit and bad-key phrases are read over the whole text (stdin); the pool's other
+        patterns over as much as one argument can carry.
+        """
         pool = self._pool(server)
-        if _no_evidence(status, code):
-            return NEXT_SURFACE
-        cls = self.classify(server, status, code)
+        if pool is None:
+            return local_class(None, text)
+        got = self.client.classify_text(pool, text)
+        if got in ("credit", "bad_key"):
+            return "out_of_credit" if got == "credit" else got
+        return self.client.classify(pool, None, text[: self.MAX_ARGV_TEXT])
+
+    def on_failure(self, server, *, status=None, code=None, url="", seen_generation=0, cls=None):
+        pool = self._pool(server)
+        if cls is None:
+            if _no_evidence(status, code):
+                return NEXT_SURFACE
+            cls = self.classify(server, status, code)
         if cls in (registry.UNAVAILABLE, "blocked"):
             return NEXT_SURFACE
         if cls == "rate_limit":
