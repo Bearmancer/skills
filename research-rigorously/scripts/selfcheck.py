@@ -3199,6 +3199,32 @@ def _():
     assert "| arxiv | `tinyfish` (mcp, cli) |" in table
 
 
+@check("resume.wave-of-credit-errors-rotates-once", "new")
+def _():
+    # Two fetch asks raised under one key both come back out_of_credit. The generation
+    # each ask was raised under is pinned (`<step>.gen`), so replaying both rotates the
+    # pool once; read afresh, the second reply would see the new key and rotate again.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, _d, _surf = _search_run(Path(tmp))
+        fetcher = fetch.LadderFetcher()
+        exa = registry.surfaces(ctx.reg)["exa.fetch"]
+        urls = ("https://x.test/a", "https://x.test/b")
+
+        def read(url):
+            return lambda: fetcher._agent("exa.fetch", exa, url, ctx, False)
+
+        asks = [_asked(read(u)) for u in urls]
+        assert len(list(Path(ctx.ledger.dir).glob("*.gen"))) == 2
+        for a in asks:
+            _answer(a, {"ok": False, "error": {"status": 402}})
+        for u in urls:
+            try:
+                read(u)()
+            except driver.NeedsAgent:
+                pass
+        assert len(ctx.keys.switches) == 1, ctx.keys.switches
+
+
 @check("resume.rate-limit-asks-again", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:

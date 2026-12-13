@@ -418,7 +418,8 @@ class LadderFetcher:
         dest.parent.mkdir(parents=True, exist_ok=True)
         if ctx.keys is not None:
             ctx.keys.new_step()
-        gen = ctx.keys.generation(surf.pool) if surf.pool and ctx.keys is not None else 0
+        # Pinned when the ask is first raised, so a replay never reads a pool an earlier reply rotated.
+        gen = pool_gate.pinned(ctx.ledger.dir, step, lambda: {surf.pool: ctx.keys.generation(surf.pool)})[surf.pool] if surf.pool and ctx.keys is not None else 0
         route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
         head = f"url: {url}\nsurface: {sid}\nthe key switched: retry only through these routes, a running MCP server keeps the old key:\n" if switched else f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n"
         payload = f"{head}{route_lines}\nsave the page text to: {dest}\n"
