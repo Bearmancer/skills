@@ -37,7 +37,7 @@ Never print a value from `~\.secrets` or from an app's key field (`ApiKey`, `api
    ```powershell
    Get-NetFirewallRule -Enabled True -Direction Inbound | ForEach-Object {
        [pscustomobject]@{ Rule = $_.DisplayName; Action = $_.Action; Port = ($_ | Get-NetFirewallPortFilter).LocalPort; Remote = ($_ | Get-NetFirewallAddressFilter).RemoteAddress }
-   } | Where-Object Rule -match 'arr|NzbDrone|SABnzbd|qbt|qBittorrent|Bazarr|Emby|Tailscale|block|flaresolverr'
+   } | Where-Object Rule -match 'arr|NzbDrone|SABnzbd|qbt|qBittorrent|Bazarr|Emby|Tailscale|block'
    ```
    Done when every rule touching an app port is noted with its action and remote scope. A block beats an allow on the same port.
 7. Read auth and `allowedHosts`: `GET /api/v3/config/host` (Sonarr, Radarr) and `GET /api/v1/config/host` (Prowlarr). Note `authenticationMethod`, `username` and `allowedHosts`. Never note `password`. Done when all three apps are noted.
