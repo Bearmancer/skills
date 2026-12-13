@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Holds the ledger skill: an append-only event log (`LEDGER.md`) that stops blind retries, re-argued decisions and spec flip-flopping. `SKILL.md` covers placement, the write lock and the lifecycle; the references define the record format and the gate rules.
+An append-only event log (`LEDGER.md`) that stops blind retries, re-argued decisions and spec flip-flopping.
 
 ## Key Files
 
@@ -16,14 +16,14 @@ Holds the ledger skill: an append-only event log (`LEDGER.md`) that stops blind 
 
 | Directory     | Purpose                                                                                                                                                                                                                                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `references/` | `record.md` (section layout and entry formats), `gates.md` (the six gates, new-evidence test, re-entry protocol) and `lock-churn-spec.md` (spec for fewer lock create/remove calls and own-lock release; no implementation yet) (see `references/CLAUDE.md`) |
+| `references/` | `record.md`, `gates.md`, `lock-churn-spec.md` (see `references/CLAUDE.md`) |
 
 ## For AI Agents
 
-- Placement and write-lock rules live only in `SKILL.md`; `references/record.md` points back to them. Edit them there, not in the references, so one meaning keeps one home.
-- `references/gates.md` and `references/record.md` cross-reference gates by number (for example Gate 5 and the spec change log). Renumbering or renaming a gate or section means updating both files.
-- The section names in the `record.md` layout (Established facts, Hypotheses, Attempts, Decisions, Spec change log, Resume point, Artifacts to revert) are the names the gates read. Change them in both files together.
-- `SKILL.md` says to link each ledger section from its EPIC item and to promote lasting facts into the EPIC's Current truths. Do not move EPIC content into the ledger: the split keeps plans short and logs honest.
+- Placement and write-lock rules live only in `SKILL.md` (`references/record.md` points back); edit them there.
+- `references/gates.md` and `references/record.md` cross-reference gates by number (for example Gate 5 and the spec change log): renumber or rename in both.
+- The gates read the `record.md` section names (Established facts, Hypotheses, Attempts, Decisions, Spec change log, Resume point, Artifacts to revert); change them in both files.
+- Never move EPIC content into the ledger (see `SKILL.md`).
 
 ## Manual Notes
 

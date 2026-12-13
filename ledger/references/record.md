@@ -1,12 +1,12 @@
 # The Record
 
-What a ledger captures and how. Its job is a faithful, current, maximal-detail account of the work, so the gates (`gates.md`) have something true to enforce. A record that is stale, paraphrased, thin on reasons, or missing its change history cannot stop a deathloop.
+A faithful, current, maximal-detail account of the work, so the gates (`gates.md`) have something true to enforce. A stale, paraphrased or reason-thin record, or one missing its change history, cannot stop a deathloop.
 
-Where the file lives and how the write lock works are defined once, in `SKILL.md` ("Where it lives", "Write lock").
+Placement and the write lock: `SKILL.md` ("Where it lives", "Write lock").
 
 ## Layout: one file, one section per unit of work
 
-A repo (or no-repo concern) has one `LEDGER.md`. Each unit of work is its own `##` section, so several pieces of work can share the file and one closing never seals another.
+One `LEDGER.md` per repo or no-repo concern; each unit of work is its own `##` section, so closing one never seals another.
 
 ```
 # Ledger - <repo or concern>
@@ -60,7 +60,7 @@ Every attempt to change or verify the outcome, as a full diagnostic trace:
   - QUARANTINED (on failure)
 ```
 
-The **why** is the load-bearing field: it lets a later turn judge whether a retry is justified. A failure without a reason cannot be quarantined meaningfully. The entry should be enough to **reproduce** the result: the command or input, and the observed output.
+The **why** is load-bearing: it lets a later turn judge whether a retry is justified; a failure without a reason cannot be quarantined. The entry must be enough to **reproduce** the result (command or input, observed output).
 
 ### Decisions
 
@@ -78,7 +78,7 @@ Every change to the spec, requirements or a decision, chronological, so oscillat
 - [C1] <ISO> spec: <from> -> <to> - reason: <stated reason>
 ```
 
-Record every change, even reversals. A reversal is appended, so A->B->A stays visible.
+Append every change, reversals included, so A->B->A stays visible.
 
 ### Resume point
 
@@ -98,14 +98,14 @@ Transient things created (scratch scripts, instrumentation, temp files), journal
 
 ## Writing rules
 
-- **Real-time.** Write the outcome the moment an attempt or decision happens. Batching leaves a window where compaction loses state and the deathloops re-open.
-- **Maximal detail.** The exact command or input, the verbatim output, the complete reasoning, timestamps, and from->to for every change. Detail on substance; purge only noise.
-- **Verbatim evidence.** Copy the raw value with its source. "It seemed to fail" is not evidence; the actual error is.
-- **Reasons, not just results.** Why an attempt failed, why a decision was made. The reason prevents blind retry and re-litigation.
-- **Append.** Attempts and decisions are a log: add entries and mark status changes; keep what happened.
+- **Real-time.** Write the outcome as it happens; batching leaves a window where compaction loses state.
+- **Maximal detail.** Exact command or input, verbatim output, complete reasoning, timestamps, from->to for every change; purge only noise.
+- **Verbatim evidence.** The raw value with its source; "it seemed to fail" is not evidence.
+- **Reasons, not just results.** The reason prevents blind retry and re-litigation.
+- **Append.** Add entries and mark status changes; keep what happened.
 - **Moot-purge carefully.** Remove stale or duplicate noise, but keep every quarantined failure and settled decision: they are the anti-deathloop memory.
 - **Redact secrets.** Write `<REDACTED>`; keys stay in env vars, not the ledger.
 
 ## What the Record is not
 
-Not a narrative report, not a plan, not a place to re-derive facts. It is the account of what happened, what was decided and what changed. The work itself is done by whatever skill or harness is running; the ledger holds its trace and leaves its logic alone.
+Not a narrative report, a plan, or a place to re-derive facts. The running skill or harness does the work; the ledger holds its trace and leaves its logic alone.

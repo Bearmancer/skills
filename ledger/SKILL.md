@@ -5,11 +5,9 @@ description: "Record non-trivial debugging, migrations and builds, or re-enter a
 
 # Ledger
 
-A ledger is the event log of a unit of work: what happened, in order, and why. It answers "what was tried, what failed, why, and what did we decide", so the agent that picks the work back up builds on it instead of repeating it. Its main reader is an agent re-entering the work after compaction, a new turn, or a hand-off.
+A ledger is the event log of a unit of work: what was tried, what failed, why, and what was decided, in order, so an agent re-entering after compaction, a new turn or a hand-off builds on it instead of repeating it. It only records, beside the work, never merged into it.
 
-It only records. It runs beside other work and never merges into it.
-
-What is still to do lives in the concern's EPIC. The ledger records how the work went; the EPIC says what is next. Keeping them apart keeps plans short and logs honest.
+What is still to do lives in the concern's EPIC: the ledger says how the work went, the EPIC what is next. Keeping them apart keeps plans short and logs honest.
 
 ## Where it lives
 
@@ -17,19 +15,19 @@ What is still to do lives in the concern's EPIC. The ledger records how the work
   - If the repo's `.gitignore` whitelists paths, add `!LEDGER.md`.
   - Every repo keeps its ledger, public ones included: a repo that publishes its files, such as the GitHub Pages site `Dev\bearmancer.github.io`, commits `LEDGER.md` at the root like any other (owner ruling 2026-11-22).
 - **Work with no repo** (host config, cross-cutting chores): `C:\Users\Lance\.agents\ledgers\<concern>\LEDGER.md`. A concern that owns a repo keeps its log in that repo instead: Lance-Cmdlets (lance-cmdlets) at the `Documents\PowerShell\Modules` root, Toolbox (toolbox) at the Toolbox root, Skills (skills) likewise.
-- Keep the ledger in one of those two places, where discovery finds it; temp folders get purged and take the evidence with them.
+- Only those two places: discovery finds them, and temp folders get purged with the evidence.
 - One file per repo or concern, one `##` section per unit of work (layout in `references/record.md`). `Status: done` seals that section only.
 - Every dispatched helper's brief names this skill and the ledger path it writes to.
 
 ## Write lock
 
-The lock stops two sessions interleaving entries. One session holds it for the whole chat: acquire once at the first write, release once at the end. Concurrent units of work in one repo simply take turns.
+The lock stops two sessions interleaving entries. A session holds it for the whole chat: acquire at the first write, release at the end. Concurrent units of work in one repo take turns.
 
 1. When this session first writes to the ledger, check `LEDGER.md.lock` beside the file (`session: <id>`, `at: <ISO UTC>`).
    - Absent: create it.
    - Yours: continue.
    - Another session's: wait and re-check. After 10 minutes, ask Lance through the question tool whether to clear it, with the holder and its age; only he clears a foreign lock.
-2. While the lock is yours, every later append continues: check it still names your session, append, no create or delete per write.
+2. While the lock is yours, each append checks it still names your session, then appends; no create or delete per write.
 3. At the end of the chat, release: remove the lock only when its `session` is your id, then verify it is gone. The release runs whether the last writes succeeded, failed, or were no-ops; a failed append still reports `LEDGER.md` state honestly.
 4. List `LEDGER.md.lock` in the repo's `.git/info/exclude` so it is never committed.
 
@@ -47,17 +45,17 @@ Session id: the Claude Code session id, or `claude-<ISO start>` when it is not e
 
 ## Why it exists
 
-It stops three loops:
+It stops three loops, all from acting without reading the record:
 
 1. **Blind retry:** a failed approach is run again because nobody wrote down why it failed.
 2. **Re-litigation:** a settled decision is argued again instead of built on.
 3. **Flip-flopping:** the spec reverses back and forth and nobody notices the pattern.
 
-All three come from acting without reading the record. So the ledger is authoritative (it wins over memory), read before acting, and written right after acting.
+So the ledger is authoritative (it wins over memory), read before acting, and written right after acting.
 
 ## What to record
 
-Write the Outcome field after the call returns, never before: a row written first records an outcome that never happened if the call fails. The fields:
+Write Outcome after the call returns, never before: a row written first records an outcome that never happened if the call fails. Fields:
 
 - **Step / action:** the exact command or input.
 - **Hypothesis:** what you believe and how you will test it.
@@ -68,7 +66,7 @@ Write the Outcome field after the call returns, never before: a row written firs
 - **Next-step rationale:** why the next step follows from this outcome.
 - **User decision:** Lance's answer verbatim, dated, with the question it settled.
 
-`references/record.md` has the section layout and entry formats; read it when opening or writing a ledger. `references/gates.md` holds the rules that govern retries, decisions and spec changes (read before act, write after act, quarantine, settled decisions, flip-flop detection, mechanical guards); read it before acting on in-flight work.
+Read `references/record.md` (section layout, entry formats) when opening or writing a ledger, and `references/gates.md` (read before act, write after act, quarantine, settled decisions, flip-flop detection, mechanical guards) before acting on in-flight work.
 
 ## Lifecycle
 

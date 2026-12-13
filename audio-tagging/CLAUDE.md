@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Skill for tagging classical FLAC folders with the `toolbox audio` command, and for finding MusicBrainz and Discogs release IDs. The skill adds the order of steps and the checks; each step is one `toolbox` command.
+Tagging classical FLAC folders with `toolbox audio` and finding MusicBrainz and Discogs release IDs.
 
 ## Key Files
 
@@ -14,9 +14,7 @@ Skill for tagging classical FLAC folders with the `toolbox audio` command, and f
 
 ## For AI Agents
 
-- Every tag value comes from toolbox code. Do not edit a tag by hand, guess a disc layout, or fix a value that toolbox wrote.
-- Only `toolbox audio tag <folder> <release> --write` writes tags. `probe`, `verify`, `lookup`, `search` and `tag` without `--write` write nothing.
-- After any edit to a Toolbox `.cs` file, run `dotnet publish src/App -c Release` first. Otherwise the old executable runs without any error.
+- The invariants (toolbox derives every tag value, only `--write` writes, republish after a `.cs` edit) live in `SKILL.md` § Invariants.
 
 ## Dependencies
 
