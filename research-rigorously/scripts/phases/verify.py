@@ -31,9 +31,22 @@ def _claim_publishers(ctx, claim, exclude=()):
     return sorted({sources[ev["source"]]["publisher"].strip().lower() for ev in evidence if ev["source"] in sources})
 
 
+def _steer(ctx, claim, n, found=()):
+    """The publishers a round-n search is told to avoid, kept in the claim from the first ask.
+
+    A round n+1 search can be asked beside round n's evidence asks (`_prime_next`), when
+    the claim holds no evidence from round n yet: `found` adds the publishers round n's
+    reply listed. The list is fixed when first built, so the ask is the same one whenever
+    it is asked again, and the reply it got is found.
+    """
+    with ctx.ledger.lock:
+        return claim.setdefault("steer_publishers", {}).setdefault(str(n), sorted({*_claim_publishers(ctx, claim), *(p.strip().lower() for p in found)}))
+
+
 def _payload(ctx, claim, n, paradigms, variant, surfaces):
     lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) + registry.key_note(ctx.reg, s) for s in surfaces)
-    have = ", ".join(_claim_publishers(ctx, claim)) or "none yet"
+    kept = (claim.get("steer_publishers") or {}).get(str(n))
+    have = ", ".join(_claim_publishers(ctx, claim) if kept is None else kept) or "none yet"
     return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\nsource kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
 
 
@@ -313,6 +326,41 @@ def _stalled(ctx, claim, n):
     return not (ledger.meets_bar(ledger.supporting(claim, sources)) or ledger.meets_bar(ledger.contradicting(claim, sources)))
 
 
+def _search_ask(ctx, claim, n, found=()):
+    """What a round-n search ask is built from: its paradigms, the key generations pinned for it, its prompt."""
+    paradigms = registry.round_paradigms(ctx.reg, n)
+    variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
+    surfaces = registry.search_surfaces(ctx.reg, paradigms)
+    gens = pool_gate.pinned(ctx.ledger.dir, f"verify.{claim['id']}.r{n}.discover", lambda: common.pool_generations(ctx, surfaces))
+    _steer(ctx, claim, n, found)
+    return paradigms, gens, _payload(ctx, claim, n, paradigms, variant, surfaces)
+
+
+def _prime_next(ctx, claim, n, reply):
+    """Ask round n+1's search now, beside round n's evidence asks (ADR 0002, pipelined rounds).
+
+    Only while round n+1 almost surely runs: a claim cannot be `true` before MIN_ROUNDS_TRUE
+    rounds, so round 2 follows round 1 unless round 1 settles it `untrue` or `interpretive`
+    (that search is then unused); round 3 is asked only once round 2 left the claim
+    unsettled. Only the search is early: round n+1's pages are read, and its
+    round started, after round n is counted, so a claim's rounds still count one at a time.
+    The ask is the one round n+1 would raise itself (same step, same prompt, same pinned key
+    generations), so a resume finds its reply. Returns the asks still pending; a reply
+    that is wrong, or a spent budget, is left for round n+1 to meet.
+    """
+    if n >= MIN_ROUNDS_TRUE:
+        return []
+    found = [str(src.get("publisher") or common.host_of(str(src.get("url") or ""))) for src in (reply.get("sources") or [])[: common.MAX_SOURCES_PER_ROUND] if isinstance(src, dict)]
+    _paradigms, _gens, payload = _search_ask(ctx, claim, n + 1, found)
+    try:
+        agents.call(ctx.runner, driver.VERIFY_DISCOVERY, "discover-round", payload, f"verify.{claim['id']}.r{n + 1}.discover", {"sources": str(ctx.drop_dir), "claim": claim["id"], "round": n + 1}, required=("sources",))
+    except driver.NeedsAgent as exc:
+        return exc.asks
+    except (driver.AskBudgetExhausted, agents.AgentReplyError, agents.Unanswerable):
+        return []
+    return []
+
+
 def _do_round(ctx, cid, fatal):
     try:
         claim = ctx.ledger.claim(cid)
@@ -324,10 +372,6 @@ def _do_round(ctx, cid, fatal):
             ctx.ledger.save()
             return status
         n = claim["rounds"] + 1
-        paradigms = registry.round_paradigms(ctx.reg, n)
-        variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
-        surfaces = registry.search_surfaces(ctx.reg, paradigms)
-        gens = pool_gate.pinned(ctx.ledger.dir, f"verify.{cid}.r{n}.discover", lambda: common.pool_generations(ctx, surfaces))
         rows = {}
         rejected = []
         waits = []
@@ -336,7 +380,7 @@ def _do_round(ctx, cid, fatal):
             # ledger: a resumed round re-adds its own evidence, and a page the claim
             # already had (from discovery or an earlier round) is never new.
             claim.setdefault("round_publishers", {}).setdefault(str(n), _claim_publishers(ctx, claim))
-        payload = _payload(ctx, claim, n, paradigms, variant, surfaces)
+        paradigms, gens, payload = _search_ask(ctx, claim, n)
         earlier = {a["paradigm"] for a in ctx.ledger.attempts() if a["claim"] == cid and a.get("ladder") == "discovery" and int(a["round"]) < n}
         for attempt in range(2):
             note = "" if attempt == 0 else "\n\nThe previous pass reported no valid attempt for this round or hit a key rotation" + (f" (rejected: {'; '.join(rejected)[:600]})" if rejected else "") + ". Run the round again with only this round's surfaces and report every attempt.\n"
@@ -369,7 +413,7 @@ def _do_round(ctx, cid, fatal):
             except driver.NeedsAgent as exc:
                 asks += exc.asks
         if asks:
-            raise driver.NeedsAgent(asks)
+            raise driver.NeedsAgent(asks + _prime_next(ctx, claim, n, reply))
         with ctx.ledger.lock:
             claim["rounds"] = n
             tried = sorted(ctx.ledger.attempts(), key=lambda a: int(a["round"]))

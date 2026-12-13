@@ -590,7 +590,8 @@ def _():
             ask.with_name(ask.name.replace(".ask.", ".reply.")).write_text("sources: []\nattempts: []\n", encoding="utf-8")
             assert raises(driver.NeedsAgent, lambda: verify._do_round(ctx, claim["id"], []))
             names = sorted(Path(a).name.split("-")[0] for a in _last_asks(tmp / "agent"))
-            assert names == [f"verify.{claim['id']}.r1.evidence.s1.k1", f"verify.{claim['id']}.r1.evidence.s2.k1"], names
+            # Round 2's search goes out beside round 1's evidence asks (pipelined rounds).
+            assert names == [f"verify.{claim['id']}.r1.evidence.s1.k1", f"verify.{claim['id']}.r1.evidence.s2.k1", f"verify.{claim['id']}.r2.discover"], names
         finally:
             common.take_sources, common.log_reply_attempts, verify.round_attempts = saved
 
@@ -4428,6 +4429,170 @@ def _():
         got = _wave_asked(lambda: write.layout(ctx, d))
         assert _wave_steps(got) == ["layout.ch1", "layout.ch2", "layout.ch3"], _wave_steps(got or [])
         assert "layouts" not in d.state.context
+
+
+# ---------------------------------------------------------------- pipelined rounds (PR F)
+
+_PAGE = "At sea level water boils at 100 degrees Celsius under standard pressure.\n"
+_PAGE_QUOTE = "water boils at 100 degrees"
+
+
+def _round_reply(*sources):
+    """A discovery reply listing (url, kind, publisher) sources."""
+    return yaml.safe_dump({"sources": [{"url": u, "kind": k, "publisher": p, "file": ""} for u, k, p in sources], "attempts": []})
+
+
+def _supports():
+    return f"```yaml\nevidence:\n  - {{stance: supports, locator: p. 1, quote: {_PAGE_QUOTE}}}\nignored_instructions: []\n```\n"
+
+
+def _asks_of(ctx, step):
+    """Every ask file written for a step (one per prompt)."""
+    return sorted(ctx.layout.run.glob(f"{step}-*.ask.md"))
+
+
+@contextlib.contextmanager
+def _pipelined(tmp):
+    """A real HandRunner and ledger for rounds; every page fetch is counted, none asks the agent."""
+    ctx = _wave_ctx(tmp)
+    ctx.step_data["domain"] = "general"
+    fetched = []
+
+    def read(url, c):
+        fetched.append(url)
+        return fetch.FetchResult(True, _PAGE, "stub")
+
+    ctx.fetcher = SimpleNamespace(read=read)
+    claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
+    saved = (common.log_reply_attempts, verify.round_attempts)
+    common.log_reply_attempts = lambda *a, **k: []
+    verify.round_attempts = lambda c, cid, n: [{"paradigm": registry.round_paradigms(c.reg, n)[0]}]
+    try:
+        yield ctx, claim, fetched
+    finally:
+        common.log_reply_attempts, verify.round_attempts = saved
+
+
+def _do(ctx, cid):
+    return _wave_asked(lambda: verify._do_round(ctx, cid, []))
+
+
+def _only(asked, part):
+    found = [a for a in asked or [] if part in a]
+    assert len(found) == 1, (part, _wave_steps(asked or []))
+    return found[0]
+
+
+@check("rounds.pipelined-search-asked-in-evidence-wave", "new")
+def _():
+    # Round 2's search goes out in the wave that carries round 1's evidence asks.
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        cid = claim["id"]
+        first = _do(ctx, cid)
+        assert _wave_steps(first) == [f"verify.{cid}.r1.discover"], _wave_steps(first or [])
+        _wave_answer(first[0], _round_reply(("https://x.test/a", "blog", "Herald")))
+        wave = _do(ctx, cid)
+        assert _wave_steps(wave) == [f"verify.{cid}.r1.evidence.s1.k1", f"verify.{cid}.r2.discover"], _wave_steps(wave or [])
+        # The same wave, a round later: still one round-2 search ask, and round 1 is not counted.
+        again = _do(ctx, cid)
+        assert _wave_steps(again) == _wave_steps(wave) and len(_asks_of(ctx, f"verify.{cid}.r2.discover")) == 1, _wave_steps(again or [])
+        assert claim["rounds"] == 0, "round 1 was counted while its evidence was pending"
+
+
+@check("rounds.pipelined-search-steered-by-round-1-publishers", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        cid = claim["id"]
+        _wave_answer(_do(ctx, cid)[0], _round_reply(("https://x.test/a", "blog", "Herald")))
+        wave = _do(ctx, cid)
+        ask = _only(wave, f"verify.{cid}.r2.discover")
+        # Round 1 has produced no evidence yet, so only the reply can name its publisher.
+        assert not claim["evidence"], claim["evidence"]
+        have = re.search(r"publishers already on this claim \([^)]*\): (.+)", Path(ask).read_text(encoding="utf-8"))
+        assert have and have[1].strip() == "herald", have and have[1]
+        # Round 1 counts; round 2 then runs on the answer it already has.
+        _wave_answer(ask, _round_reply(("https://x.test/b", "blog", "Gazette")))
+        _wave_answer(_only(wave, ".r1.evidence."), _supports())
+        assert _do(ctx, cid) is None and claim["rounds"] == 1 and claim["round_publishers"] == {"1": []}, claim
+        second = _do(ctx, cid)
+        assert _wave_steps(second) == [f"verify.{cid}.r2.evidence.s2.k1"], _wave_steps(second or [])
+        assert len(_asks_of(ctx, f"verify.{cid}.r2.discover")) == 1, "round 2's search was asked again"
+        # Round 2 counts only publishers new to the claim; round 1's is not one of them.
+        assert claim["round_publishers"]["2"] == ["herald"], claim["round_publishers"]
+        _wave_answer(second[0], _supports())
+        _do(ctx, cid)
+        assert claim["rounds"] == 2 and claim["new_publishers"] == [1, 1], (claim["rounds"], claim["new_publishers"])
+        assert fetched == ["https://x.test/a", "https://x.test/b"], fetched
+
+
+@check("rounds.pipelined-never-true-before-two-settled-rounds", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        cid = claim["id"]
+        _wave_answer(_do(ctx, cid)[0], _round_reply(("https://x.test/a", "official-data", "Archive")))
+        wave = _do(ctx, cid)
+        r2 = _only(wave, f"verify.{cid}.r2.discover")
+        # Round 2's search comes back before round 1's evidence: nothing is counted yet.
+        _wave_answer(r2, _round_reply(("https://x.test/b", "official-data", "Ministry")))
+        waiting = _do(ctx, cid)
+        assert _wave_steps(waiting) == [f"verify.{cid}.r1.evidence.s1.k1"], _wave_steps(waiting or [])
+        assert claim["rounds"] == 0 and claim["status"] == "open" and fetched == ["https://x.test/a"], (claim["rounds"], fetched)
+        # One settled round, a T1 source: still open.
+        _wave_answer(waiting[0], _supports())
+        _do(ctx, cid)
+        assert claim["rounds"] == 1 and claim["status"] == "open", (claim["rounds"], claim["status"])
+        second = _do(ctx, cid)
+        assert claim["rounds"] == 1 and claim["status"] == "open"
+        _wave_answer(second[0], _supports())
+        _do(ctx, cid)
+        assert claim["rounds"] == 2 and claim["status"] == "true", (claim["rounds"], claim["status"])
+
+
+@check("rounds.pipelined-resume-asks-the-same-search", "new")
+def _():
+    # A resume with one page's evidence in and another's still out used to word round 1's
+    # search afresh (the claim then listed that page's publisher), so it was asked again.
+    with tempfile.TemporaryDirectory() as tmp, _pipelined(Path(tmp)) as (ctx, claim, fetched):
+        cid = claim["id"]
+        _wave_answer(_do(ctx, cid)[0], _round_reply(("https://x.test/a", "blog", "Herald"), ("https://x.test/b", "blog", "Gazette")))
+        wave = _do(ctx, cid)
+        assert {f"verify.{cid}.r1.evidence.s1.k1", f"verify.{cid}.r1.evidence.s2.k1"} <= set(_wave_steps(wave)), _wave_steps(wave or [])
+        _wave_answer(_only(wave, ".r1.evidence.s1."), _supports())
+        for _ in range(2):
+            got = _do(ctx, cid)
+            assert f"verify.{cid}.r1.evidence.s2.k1" in _wave_steps(got), _wave_steps(got or [])
+            assert len(_asks_of(ctx, f"verify.{cid}.r1.discover")) == 1, "round 1's search was asked again on resume"
+            assert len(_asks_of(ctx, f"verify.{cid}.r2.discover")) == 1, "round 2's search was asked again on resume"
+        assert fetched == ["https://x.test/a", "https://x.test/b"], fetched
+
+
+@check("rounds.in-flight-url-fetched-once", "new")
+def _():
+    # Two overlapping rounds list one URL: the second waits for the first read, then reuses it.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _wave_ctx(Path(tmp))
+        ctx.step_data["domain"] = "general"
+        calls, entered = [], threading.Event()
+
+        def read(url, c):
+            calls.append(url)
+            if len(calls) == 1:
+                entered.set()
+                time.sleep(0.5)  # the page stays in flight while the other round lists it
+            return fetch.FetchResult(True, _PAGE, "stub")
+
+        ctx.fetcher = SimpleNamespace(read=read)
+        reply = _sources_reply("https://x.test/a")
+        got = []
+        first = threading.Thread(target=lambda: got.append(common.take_sources(ctx, reply)))
+        first.start()
+        assert entered.wait(5)
+        second = threading.Thread(target=lambda: got.append(common.take_sources(ctx, reply)))
+        second.start()
+        first.join(10)
+        second.join(10)
+        assert calls == ["https://x.test/a"], calls
+        assert len(got) == 2 and all(rows and rows[0][1] == _PAGE for rows in got), got
 
 
 # ---------------------------------------------------------------- runner

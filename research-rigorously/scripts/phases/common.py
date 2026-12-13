@@ -1,5 +1,7 @@
+import contextlib
 import re
 import sys
+import threading
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -207,6 +209,30 @@ def valid_drop_path(ctx, value):
     return path if path.is_file() else None
 
 
+_IN_FLIGHT = set()
+_IN_FLIGHT_CV = threading.Condition()
+
+
+@contextlib.contextmanager
+def in_flight(ctx, url):
+    """Hold a URL while one thread reads it (ADR 0015, never fetch twice).
+
+    Rounds overlap in one wave (every claim's, and a round's evidence beside the next
+    round's search); a thread that finds the URL held waits, then finds the page read
+    and reuses it instead of fetching it again.
+    """
+    key = (id(ctx.ledger), normalize_url(url))
+    with _IN_FLIGHT_CV:
+        _IN_FLIGHT_CV.wait_for(lambda: key not in _IN_FLIGHT)
+        _IN_FLIGHT.add(key)
+    try:
+        yield
+    finally:
+        with _IN_FLIGHT_CV:
+            _IN_FLIGHT.discard(key)
+            _IN_FLIGHT_CV.notify_all()
+
+
 def take_sources(ctx, reply, pending=None):
     """Read every source a reply lists; returns (row, text) for each that was read.
 
@@ -229,33 +255,34 @@ def take_sources(ctx, reply, pending=None):
         if domains.banned_host(url, ctx.step_data.get("domain", "general")):
             store_source(ctx, url, FetchResult(False, error="streaming service: banned on music runs"), kind="unknown", publisher=host_of(url))
             continue
-        settled = next((s for s in ctx.ledger.sources if s["status"] == "read" and normalize_url(s["url"]) == normalize_url(url)), None)
-        if settled is not None:
-            stored = source_text(ctx, settled)
-            if stored.strip():
-                # Already read: no refetch and no further surface (ADR 0015).
-                out.append((settled, stored))
+        with in_flight(ctx, url):
+            settled = next((s for s in ctx.ledger.sources if s["status"] == "read" and normalize_url(s["url"]) == normalize_url(url)), None)
+            if settled is not None:
+                stored = source_text(ctx, settled)
+                if stored.strip():
+                    # Already read: no refetch and no further surface (ADR 0015).
+                    out.append((settled, stored))
+                    continue
+            text, path = "", None
+            if src.get("file"):
+                path = valid_drop_path(ctx, str(src["file"]))
+                text = path.read_text(encoding="utf-8", errors="replace") if path else ""
+            text = text or str(src.get("text") or "")
+            try:
+                res = ctx.fetcher.read(url, ctx)
+            except driver.NeedsAgent as exc:
+                # The drop file stays: the agent's own copy is still needed when this fetch fails.
+                waits += exc.asks
                 continue
-        text, path = "", None
-        if src.get("file"):
-            path = valid_drop_path(ctx, str(src["file"]))
-            text = path.read_text(encoding="utf-8", errors="replace") if path else ""
-        text = text or str(src.get("text") or "")
-        try:
-            res = ctx.fetcher.read(url, ctx)
-        except driver.NeedsAgent as exc:
-            # The drop file stays: the agent's own copy is still needed when this fetch fails.
-            waits += exc.asks
-            continue
-        if path:
-            path.unlink(missing_ok=True)
-        if not res.ok:
-            ctx.step_data.setdefault("fetch_failures", []).append({"url": url, "routes": res.failures or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
-        if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS and not page_refusal(text):
-            res, kind = FetchResult(True, text, "agent"), "unknown"
-        row = store_source(ctx, url, res, kind=kind, publisher=publisher, language=src.get("language"), authority=authority)
-        if row["status"] == "read":
-            out.append((row, source_text(ctx, row)))
+            if path:
+                path.unlink(missing_ok=True)
+            if not res.ok:
+                ctx.step_data.setdefault("fetch_failures", []).append({"url": url, "routes": res.failures or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
+            if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS and not page_refusal(text):
+                res, kind = FetchResult(True, text, "agent"), "unknown"
+            row = store_source(ctx, url, res, kind=kind, publisher=publisher, language=src.get("language"), authority=authority)
+            if row["status"] == "read":
+                out.append((row, source_text(ctx, row)))
     for bad in reply.get("failed") or []:
         if not isinstance(bad, dict):
             continue

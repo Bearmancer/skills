@@ -200,6 +200,15 @@
 						}
 					}
 				},
+				"steer_publishers": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
 				"new_publishers": {
 					"type": "array",
 					"items": {
