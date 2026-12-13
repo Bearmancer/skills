@@ -68,6 +68,56 @@ with tempfile.TemporaryDirectory() as tmp:
     expect("folders without years found, others and untagged folders kept", got == set(names[4:]))
 
 
+quiet = (lambda p: (p.stem, p.stem), lambda _: [])
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    prefix = len(str(root)) + 1
+    for n in (239, 240, 241):
+        (root / ("p" * (n - prefix - 4) + ".txt")).touch()
+    over = [(p, why) for p, why in census([root], *quiet) if why == "path over 240 characters"]
+    expect("path of 239 passes", not any(len(str(p)) == 239 for p, _ in over))
+    expect("path of 240 passes", not any(len(str(p)) == 240 for p, _ in over))
+    expect("path of 241 is a finding naming it", [len(str(p)) for p, _ in over] == [241])
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root / "Tchaikovsky Festival").mkdir()
+    for f in ("VTS_01_1.VOB", "VIDEO_TS.IFO", "VIDEO_TS.BUP", "disc.iso", "00001.m2ts"):
+        (root / "Tchaikovsky Festival" / f).touch()
+    (root / "Mehta_Uchida").mkdir()
+    (root / "Mehta_Uchida" / "Uchida_Cover.jpg").touch()
+    (root / "L. Bernstein medici" / "Scans").mkdir(parents=True)
+    (root / "L. Bernstein medici" / "Scans" / "front.png").touch()
+    good = root / "1955 - Dvorak"
+    (good / "Scans").mkdir(parents=True)
+    (good / "Scans" / "back.jpg").touch()
+    (good / "Booklet").mkdir()
+    (good / "Booklet" / "booklet.pdf").touch()
+    (good / "cover.jpg").touch()
+    (good / "Dvorak's Slavonic Dances - X (1955).mkv").touch()
+    (good / "tags.json").touch()
+    nested = root / "1948 to 1952 - Toscanini" / "Volume-1"
+    nested.mkdir(parents=True)
+    (nested / "Verdi's Aida - Toscanini (1949).mkv").touch()
+    (nested / "tags.json").touch()
+    (root / "Karajan - Live in Berlin [SACD FLAC]" / "Disc 01").mkdir(parents=True)
+    (root / "Karajan - Live in Berlin [SACD FLAC]" / "Disc 01" / "01-01. Sinfonia.flac").touch()
+    (root / "Loose").mkdir()
+
+    got = census([root], *quiet)
+    left = sorted(p.name for p, why in got if why == "disc image file left")
+    expect("disc image files are findings", left == sorted(["VTS_01_1.VOB", "VIDEO_TS.IFO", "VIDEO_TS.BUP", "disc.iso", "00001.m2ts"]))
+    images = sorted(p.name for p, why in got if why == "folder holds only images")
+    expect("image-only folders are findings, art folders inside a disc are not", images == ["L. Bernstein medici", "Mehta_Uchida"])
+    expect("without --library, untagged folders keep their names", not any(why == "folder name lacks recording years" for _, why in got))
+
+    lib = {p.name for p, why in census([root], *quiet, library=True) if why == "folder name lacks recording years"}
+    expect("library mode: every top-level folder with content needs years", lib == {"Tchaikovsky Festival", "Mehta_Uchida", "L. Bernstein medici", "Karajan - Live in Berlin [SACD FLAC]"})
+    expect("library mode: nested multi-DVD folder and empty folder are not checked", not {"Volume-1", "Loose", "Disc 01"} & lib)
+    expect("library flag reaches main", main(["--library", str(root)]) == 1)
+
+
 def verdict(stem, title):
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / f"{stem}.mkv").touch()
