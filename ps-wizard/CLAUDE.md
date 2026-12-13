@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Holds the PsWizard PowerShell module that generated `.ps1` wizards import, plus the scripts that check a wizard and smoke-test the module. The skill builds wizards on this module.
+The PsWizard PowerShell module that generated `.ps1` wizards import, plus scripts that check a wizard and smoke-test the module.
 
 ## Key Files
 
@@ -17,17 +17,17 @@ Holds the PsWizard PowerShell module that generated `.ps1` wizards import, plus 
 
 | Directory     | Purpose                                                                                                                                                                                             |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agents/`     | `openai.yaml`: display name and short description for an OpenAI-style agent listing (see `agents/CLAUDE.md`)                                                                                        |
-| `references/` | `windows-task-scheduler.md`: measured Task Scheduler shapes and traps, read before a wizard registers a task (see `references/CLAUDE.md`)                                                           |
-| `scripts/`    | `verify-wizard.ps1` checks a wizard file against the skill's bar; `test-launch.ps1` smoke-tests the module by launching a wizard with `pwsh -File` from an elevated shell (see `scripts/CLAUDE.md`) |
+| `agents/` | `openai.yaml` agent listing (see `agents/CLAUDE.md`) |
+| `references/` | `windows-task-scheduler.md` (see `references/CLAUDE.md`) |
+| `scripts/` | `verify-wizard.ps1`, `test-launch.ps1` (see `scripts/CLAUDE.md`) |
 
 ## For AI Agents
 
-- Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1`; unlisted functions are private. Keep the function's `.SYNOPSIS` help, since `SKILL.md` sends readers to `Get-Help` instead of the source.
-- `Write-WizardLog` must never throw, because `Complete-WizardFailure` logs through it and a logging error would hide the real one.
+- Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1`; unlisted functions are private. Keep its `.SYNOPSIS` help: `SKILL.md` sends readers to `Get-Help`, not the source.
+- `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
 - Never log or print a secret value; `Read-SecretValue` and `Write-PersistedValue` record names only. `test-launch.ps1` fails when the value reaches `wizard.log`, `transcript.log` or PSReadLine history.
-- `test-launch.ps1` and its generated wizard import the module from the installed `$HOME\.agents\skills\ps-wizard` path, not from this folder. Refresh the installed copy before the smoke test, or it tests old code.
-- `verify-wizard.ps1` encodes the wizard rules as regex checks (the `$patterns` table and the named checks). When `SKILL.md` adds a rule a regex can catch, add the check there too. It also fails any wizard comment, so wizards stay comment-free while the module keeps its help blocks.
+- `test-launch.ps1` and its generated wizard import the module from the installed `$HOME\.agents\skills\ps-wizard` path, not from this folder. Refresh the installed copy first, or the smoke test runs old code.
+- `verify-wizard.ps1` encodes the wizard rules as regex checks (the `$patterns` table and the named checks). When `SKILL.md` adds a regex-catchable rule, add the check there too. It fails any wizard comment, so wizards stay comment-free; the module keeps its help blocks.
 - The module uses tab indentation.
 
 ## Dependencies
