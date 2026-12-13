@@ -4602,6 +4602,42 @@ def _():
         assert fetched == ["https://x.test/a", "https://x.test/b"], fetched
 
 
+@check("rounds.search-ask-lists-read-pages-frozen", "new")
+def _():
+    # A searcher is told which pages the run already read, so it cites them instead of
+    # fetching them again (ADR 0015, Fibery #711); the list is fixed at the first build,
+    # so the ask's hash, and the reply found for it, hold while the wave reads more pages.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _wave_ctx(Path(tmp))
+        ctx.step_data["domain"] = "general"
+        calls = []
+        ctx.fetcher = SimpleNamespace(read=lambda url, c: calls.append(url) or fetch.FetchResult(True, _PAGE, "stub"))
+        common.take_sources(ctx, _sources_reply("https://x.test/a"))
+        claim = {"id": "c1", "text": "t", "evidence": []}
+        d = SimpleNamespace(state=SimpleNamespace(prompt="p", mode="learn"))
+        # The asks the phases build carry the list, not only the helper.
+        wave = discover._wave_payload(ctx, d, 1, "wave", "an aspect", "discover.w1.a1")
+        first = verify._search_ask(ctx, claim, 2)[2]
+        for payload in (wave, first):
+            assert "- https://x.test/a\n" in payload and "never fetch or save" in payload, payload
+        common.take_sources(ctx, _sources_reply("https://x.test/b"))
+        assert verify._search_ask(ctx, claim, 2)[2] == first
+        assert discover._wave_payload(ctx, d, 1, "wave", "an aspect", "discover.w1.a1") == wave
+        assert "- https://x.test/b\n" in verify._search_ask(ctx, claim, 3)[2]
+        assert "never fetched or saved again" in driver.WORKER_PROCEDURE[driver.VERIFY_DISCOVERY]
+        assert "cited by its url alone" in agents.step_prompt("discover-round")
+        # Past READ_LIST_MAX the rest are counted, never dropped silently.
+        saved, common.READ_LIST_MAX = common.READ_LIST_MAX, 1
+        try:
+            assert "(1 older pages not listed)" in common.read_urls_line(ctx, "verify.c1.r4.discover")
+        finally:
+            common.READ_LIST_MAX = saved
+        # The searcher cites a listed page by url alone: the driver reuses it, no fetch.
+        got = common.take_sources(ctx, {"sources": [{"url": "https://x.test/a", "kind": "web", "publisher": "X"}]})
+        assert calls == ["https://x.test/a", "https://x.test/b"], calls
+        assert got and got[0][1] == _PAGE
+
+
 @check("rounds.in-flight-url-fetched-once", "new")
 def _():
     # Two overlapping rounds list one URL: the second waits for the first read, then reuses it.
