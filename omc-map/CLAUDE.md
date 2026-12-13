@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Skill that routes a task to every oh-my-claudecode skill it needs and runs them one at a time in delivery order. It decides which skills run and in what order; each routed skill decides how it runs.
+Routes a task to every oh-my-claudecode skill it needs and runs them one at a time in delivery order.
 
 ## Key Files
 
@@ -14,12 +14,11 @@ Skill that routes a task to every oh-my-claudecode skill it needs and runs them 
 
 ## For AI Agents
 
-- Use this skill instead of the native map, which picks one skill per row and never chains.
-- The look-alike pairs it resolves (plan vs ralplan vs sdd, review vs interrogate vs verify, debug vs trace vs why, execute vs ralph vs autopilot vs launch) are decided in `SKILL.md`. Change them there only.
+- The look-alike pairs (plan vs ralplan vs sdd, review vs interrogate vs verify, debug vs trace vs why, execute vs ralph vs autopilot vs launch) are decided only in `SKILL.md`.
 
 ## Dependencies
 
-- The `oh-my-claudecode:` skills it names. Their own folders are outside this repository.
+- The `oh-my-claudecode:` skills it names, outside this repository.
 
 ## Manual Notes
 
