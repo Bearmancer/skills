@@ -1,7 +1,7 @@
 """Filing audit: standalone non-music filed inside the concert library, the same programme
 filed in both libraries, folders holding MKVs with no tags.json, tags.json titles whose file
-sits under another name (relocation without a flag) and tags.json titles whose file exists
-nowhere.
+sits under another name (relocation without a flag), tags.json titles whose file exists
+nowhere (unless a `lossAccepted` flag names them) and `lossAccepted` flags whose file exists.
 
 uv run scripts/filings.py [<library> [<spoken>]]
 
@@ -70,8 +70,14 @@ def toks(stem):
     return {t for t in re.split(r"[^0-9a-zà-ÿ]+", plain(stem).lower()) if len(t) > 1}
 
 
+def lost_of(tags):
+    """title_file names an owner accepted as lost: flags `{key: lossAccepted, detail: "<title_file>; <who and when>"}`."""
+    flags = tags.get("flags") or [] if isinstance(tags, dict) else []
+    return {str(x.get("detail", "")).split(";", 1)[0].strip() for x in flags if isinstance(x, dict) and x.get("key") == "lossAccepted"}
+
+
 def audit(library, spoken, probe=probe):
-    filed, dupes, unrecorded, renamed, missing = [], [], [], [], []
+    filed, dupes, unrecorded, renamed, missing, stale = [], [], [], [], [], []
     lib, spo = media(library), media(spoken)
     keep = {}
     for p in spo:
@@ -99,6 +105,7 @@ def audit(library, spoken, probe=probe):
         tags, _ = read_tags(p.parent)
         disc = str(tags.get("disc") or "") if isinstance(tags, dict) else ""
         moved = [seg for x in (tags.get("flags") or []) if isinstance(x, dict) and str(x.get("key", "")).startswith("nonMusic") for seg in re.split(r"[\\/]", str(x.get("detail", "")))] if isinstance(tags, dict) else []
+        lost = lost_of(tags)
         for t in titles_of(tags):
             name = str(t.get("title_file") or "")
             stem = Path(name).stem
@@ -109,6 +116,10 @@ def audit(library, spoken, probe=probe):
                 continue
             exact = next((f for f, s in stems if s == key), None)
             if exact:
+                if name in lost:
+                    stale.append((p, name))
+                continue
+            if name in lost:
                 continue
             best, score, extra = None, 0.0, 0
             for f, s in stems:
@@ -120,7 +131,7 @@ def audit(library, spoken, probe=probe):
             if best and score >= 0.6 and any(seg.startswith(Path(best).name) for seg in moved):
                 continue
             (renamed if score >= 0.6 and best else missing).append((p, name, f"{best} [{score:.2f}]" if best else ""))
-    return filed, dupes, sorted(set(unrecorded)), renamed, missing
+    return filed, dupes, sorted(set(unrecorded)), renamed, missing, stale
 
 
 def main(argv):
@@ -129,12 +140,12 @@ def main(argv):
     if not library.is_dir() or not spoken.is_dir():
         print(f"missing root: {library if not library.is_dir() else spoken}")
         return 2
-    filed, dupes, unrecorded, renamed, missing = audit(library, spoken)
-    for label, items in (("non-music filed in library", [(a, b) for a, b in filed]), ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]), ("folder with media and no tags.json", [(p, "") for p in unrecorded]), ("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]), ("tags.json title with no file anywhere", [(p, n) for p, n, _ in missing])):
+    filed, dupes, unrecorded, renamed, missing, stale = audit(library, spoken)
+    for label, items in (("non-music filed in library", [(a, b) for a, b in filed]), ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]), ("folder with media and no tags.json", [(p, "") for p in unrecorded]), ("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]), ("tags.json title with no file anywhere (add a lossAccepted flag once the owner accepts the loss)", [(p, n) for p, n, _ in missing]), ("lossAccepted flag on a title whose file exists (remove the flag)", stale)):
         print(f"\n{label}: {len(items)}")
         for a, b in items:
             print(f"  {a}" + (f"  {b}" if b else ""))
-    n = len(filed) + len(dupes) + len(unrecorded) + len(renamed) + len(missing)
+    n = len(filed) + len(dupes) + len(unrecorded) + len(renamed) + len(missing) + len(stale)
     print(f"\n{n} finding(s)")
     return int(bool(n))
 
