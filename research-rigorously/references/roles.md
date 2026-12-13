@@ -233,7 +233,7 @@ Role discovery. One wave task: research one aspect of the topic. Find sources th
 
 ## step: discover-misconception
 
-Role discovery. One wave task: search for common misconceptions, myths and frequently repeated false claims about the given concept cluster. Return pages that state or debunk them. Reply format as `discover-round`.
+Role discovery. One wave task: search for common misconceptions, myths and frequently repeated false claims about the given concept cluster. Return pages that state or debunk them. Reply format and file handling as `discover-round`.
 
 ## step: fetch
 

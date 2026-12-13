@@ -4613,11 +4613,25 @@ def _():
         calls = []
         ctx.fetcher = SimpleNamespace(read=lambda url, c: calls.append(url) or fetch.FetchResult(True, _PAGE, "stub"))
         common.take_sources(ctx, _sources_reply("https://x.test/a"))
-        first = common.read_urls_line(ctx, "verify.c1.r2.discover")
-        assert "- https://x.test/a\n" in first and "never fetch or save" in first, first
+        claim = {"id": "c1", "text": "t", "evidence": []}
+        d = SimpleNamespace(state=SimpleNamespace(prompt="p", mode="learn"))
+        # The asks the phases build carry the list, not only the helper.
+        wave = discover._wave_payload(ctx, d, 1, "wave", "an aspect", "discover.w1.a1")
+        first = verify._search_ask(ctx, claim, 2)[2]
+        for payload in (wave, first):
+            assert "- https://x.test/a\n" in payload and "never fetch or save" in payload, payload
         common.take_sources(ctx, _sources_reply("https://x.test/b"))
-        assert common.read_urls_line(ctx, "verify.c1.r2.discover") == first
-        assert "- https://x.test/b\n" in common.read_urls_line(ctx, "verify.c1.r3.discover")
+        assert verify._search_ask(ctx, claim, 2)[2] == first
+        assert discover._wave_payload(ctx, d, 1, "wave", "an aspect", "discover.w1.a1") == wave
+        assert "- https://x.test/b\n" in verify._search_ask(ctx, claim, 3)[2]
+        assert "never fetched or saved again" in driver.WORKER_PROCEDURE[driver.VERIFY_DISCOVERY]
+        assert "cited by its url alone" in agents.step_prompt("discover-round")
+        # Past READ_LIST_MAX the rest are counted, never dropped silently.
+        saved, common.READ_LIST_MAX = common.READ_LIST_MAX, 1
+        try:
+            assert "(1 older pages not listed)" in common.read_urls_line(ctx, "verify.c1.r4.discover")
+        finally:
+            common.READ_LIST_MAX = saved
         # The searcher cites a listed page by url alone: the driver reuses it, no fetch.
         got = common.take_sources(ctx, {"sources": [{"url": "https://x.test/a", "kind": "web", "publisher": "X"}]})
         assert calls == ["https://x.test/a", "https://x.test/b"], calls

@@ -227,11 +227,13 @@ def read_urls_line(ctx, step):
         urls = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         with ctx.ledger.lock:
-            urls = list(dict.fromkeys(s["url"] for s in reversed(ctx.ledger.sources) if s.get("status") == "read"))[:READ_LIST_MAX]
+            read = list(dict.fromkeys(s["url"] for s in reversed(ctx.ledger.sources) if s.get("status") == "read"))
+        urls = {"urls": read[:READ_LIST_MAX], "unlisted": max(len(read) - READ_LIST_MAX, 0)}
         workspace._atomic_write(path, json.dumps(urls))
-    if not urls:
+    if not urls["urls"]:
         return ""
-    return "pages this run already read (to cite one, list its url in `sources` with no `file`; never fetch or save these again):\n" + "\n".join(f"- {u}" for u in urls) + "\n"
+    more = f"- ({urls['unlisted']} older pages not listed)\n" if urls["unlisted"] else ""
+    return "pages this run already read (to cite one, list its url in `sources` with no `file`; never fetch or save these again):\n" + "\n".join(f"- {u}" for u in urls["urls"]) + "\n" + more
 
 
 _IN_FLIGHT = set()

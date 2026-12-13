@@ -50,11 +50,16 @@ def _steer(ctx, claim, n, found=()):
         return claim.setdefault("steer_publishers", {}).setdefault(str(n), sorted({*_claim_publishers(ctx, claim), *(p.strip().lower() for p in found)}))
 
 
+def search_step(cid, n):
+    """A claim's round-n search ask: one name for its pinned generations, its frozen read list and the ask."""
+    return f"verify.{cid}.r{n}.discover"
+
+
 def _payload(ctx, claim, n, paradigms, variant, surfaces):
     lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) + registry.key_note(ctx.reg, s) for s in surfaces)
     kept = (claim.get("steer_publishers") or {}).get(str(n))
     have = ", ".join(_claim_publishers(ctx, claim) if kept is None else kept) or "none yet"
-    return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, f'verify.{claim["id"]}.r{n}.discover')}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
+    return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, search_step(claim['id'], n))}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
 
 
 def _rows(data, key):
@@ -442,7 +447,7 @@ def _search_ask(ctx, claim, n, found=()):
     paradigms = registry.round_paradigms(ctx.reg, n)
     variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
     surfaces = registry.search_surfaces(ctx.reg, paradigms)
-    gens = pool_gate.pinned(ctx.ledger.dir, f"verify.{claim['id']}.r{n}.discover", lambda: common.pool_generations(ctx, surfaces))
+    gens = pool_gate.pinned(ctx.ledger.dir, search_step(claim["id"], n), lambda: common.pool_generations(ctx, surfaces))
     _steer(ctx, claim, n, found)
     return paradigms, gens, _payload(ctx, claim, n, paradigms, variant, surfaces)
 
@@ -506,7 +511,7 @@ def _collect(ctx, cid, fatal):
         earlier = {a["paradigm"] for a in ctx.ledger.attempts() if a["claim"] == cid and a.get("ladder") == "discovery" and int(a["round"]) < n}
         for attempt in range(2):
             note = "" if attempt == 0 else "\n\nThe previous pass reported no valid attempt for this round or hit a key rotation" + (f" (rejected: {'; '.join(rejected)[:600]})" if rejected else "") + ". Run the round again with only this round's surfaces and report every attempt.\n"
-            step = f"verify.{cid}.r{n}.discover" + ("" if attempt == 0 else ".again")
+            step = search_step(cid, n) + ("" if attempt == 0 else ".again")
             reply = agents.call(ctx.runner, driver.VERIFY_DISCOVERY, "discover-round", payload + note, step, {"sources": str(ctx.drop_dir), "claim": cid, "round": n}, required=("sources",))
             rejected += common.log_reply_attempts(ctx, reply, cid, n, allowed=set(paradigms), earlier=earlier)
             decisions = common.handle_errors(ctx, reply, gens, step)
