@@ -64,6 +64,8 @@ $runlogPath = Join-Path $PSScriptRoot 'runlog.json'
 $tmpXmlPath = Join-Path $PSScriptRoot 'chapters-tmp.xml'
 $tmpTagsPath = Join-Path $PSScriptRoot 'tags-tmp.xml'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
+# Native tools (mkvextract) emit UTF-8; without this, a -NoProfile run decodes it in the OEM code page and garbles the chapter XML.
+[Console]::OutputEncoding = $utf8
 $modeLabel = $(if ($VerifyOnly) { 'verify-only' } elseif ($TagsOnly) { 'tags-only' } else { 'merge' })
 $maxPathLength = 240
 
@@ -608,8 +610,9 @@ foreach ($o in $workList) {
 				$inputInfo = Get-InputMetric -Paths $srcPaths -RenameOnly:([bool]$o.standalone)
 				if (-not $inputInfo.ok) { throw "Input duration metrics unavailable for merge (subtitle stream or probe failure)" }
 				$mergeArgs = @('-o', $outPath, '--title', $o.mkvTitle, '--generate-chapters', 'when-appending')
+				# --no-chapters: a source's own chapters (DVD cell marks) would break the one-chapter-per-source map.
 				for ($i = 0; $i -lt $srcPaths.Count; $i++) {
-					$mergeArgs += $srcPaths[$i]
+					$mergeArgs += @('--no-chapters', $srcPaths[$i])
 					if ($i -lt ($srcPaths.Count - 1)) { $mergeArgs += '+' }
 				}
 				Write-Host ("  pass 1: mkvmerge append ({0} files)" -f $srcPaths.Count) -ForegroundColor Gray
@@ -620,8 +623,10 @@ foreach ($o in $workList) {
 				if ($LASTEXITCODE -ge 2) { throw "mkvmerge failed with exit $LASTEXITCODE" }
 				foreach ($w in $row.warnings) { Write-Host "  $w" -ForegroundColor Yellow }
 				Write-Host '  pass 2: mkvextract chapters -> ChapterString rewrite -> mkvpropedit' -ForegroundColor Gray
-				$xmlText = (& $mkvextract chapters $outPath 2>&1 | ForEach-Object { "$_" }) -join "`n"
+				$xmlText = ((& $mkvextract chapters $outPath 2>&1 | ForEach-Object { "$_" }) -join "`n").TrimStart([char]0xFEFF)
 				if ($LASTEXITCODE -ge 2) { throw "mkvextract chapters failed with exit $LASTEXITCODE" }
+				# Generated chapters start at the first packet's timestamp; pin the first chapter to 0 so no lead-in falls outside a chapter.
+				$xmlText = ([regex]'<ChapterTimeStart>[^<]*</ChapterTimeStart>').Replace($xmlText, '<ChapterTimeStart>00:00:00.000000000</ChapterTimeStart>', 1)
 				$rx = [regex]::new('<ChapterString>.*?</ChapterString>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
 				$found = $rx.Matches($xmlText)
 				if ($found.Count -ne $expectedNames.Count) { throw "extracted chapter count $($found.Count) != manifest $($expectedNames.Count)" }

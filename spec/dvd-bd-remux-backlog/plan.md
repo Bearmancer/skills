@@ -20,7 +20,7 @@ Spec: `spec.md` (AC-1 to AC-28).
 
 ## Phase 1: Tracker truth and gate code
 
-- [ ] T1 (#404 closed 2026-12-14; #405 waits on T8, which renames the Jupiter file): Run #404/#405's done-checks and close both: `test_namecheck.py`, `test_filings.py`, `check.py`, SHA-256 of repo vs installed copy, library-wide `namecheck.py` (AC-1, AC-25). Verify: every command exits 0 and the Fibery state reads Done.
+- [x] T1 (#404 and #405 closed 2026-12-14): Run #404/#405's done-checks and close both: `test_namecheck.py`, `test_filings.py`, `check.py`, SHA-256 of repo vs installed copy, library-wide `namecheck.py` (AC-1, AC-25). Verify: every command exits 0 and the Fibery state reads Done.
 - [x] T2: `filings.py` honours the `lossAccepted` flag and reports stale flags. Failing-first cases in `test_filings.py`: a flagged missing title is not listed, a flag naming an existing file is reported, an unflagged missing title is still listed (AC-4, AC-3). Verify: `uv run test_filings.py` exits 1 before the change and 0 after.
 - [x] T3: `namecheck.py` checks the path budget. Failing-first cases at 239 and 240 (pass) and 241 (finding naming the path) (AC-10, AC-11, AC-12). Verify: `uv run test_namecheck.py` prints `PASS`.
 - [x] T4: `namecheck.py` flags a top-level folder that fails the year-prefix pattern, a `.vob/.ifo/.bup/.iso/.m2ts` file, and a folder holding only images. Failing-first, with guard cases for the nested multi-DVD folders (ruling D) (AC-5, AC-7). Verify: `test_namecheck.py` `PASS`; `check.py` exit 0.
@@ -37,28 +37,28 @@ Spec: `spec.md` (AC-1 to AC-28).
 
 ## Phase 2: Finish what is already in the library
 
-- [ ] T8: Styriarte 2014:
+- [x] T8: Styriarte 2014:
   1. Research its `tags.json`.
   2. Build a manifest covering the 10.98 GB concert MKV with the three symphony outputs.
   3. Re-run `firstcurate.py`: it re-verifies the outputs and deletes the source in the same run.
   4. Merge the two folders into one, and remove the empty `Raw\3sat_styriarte_2014`.
 
   (AC-27, AC-28, AC-9, AC-13.) Verify: `closecheck.py` and `namecheck.py` exit 0 on the folder.
-- [ ] T9: Split Gilels BoMB 033-663 (Grieg + Tchaikovsky PC1) (AC-15, AC-13, AC-14). Verify: `closecheck.py` exit 0; one MKV per work.
-- [ ] T10: Split Bernstein DG 073 4514 (3 works) (AC-15, AC-13). Verify: as T9.
-- [ ] T11: Split Salzburg C Major 7.29204 (5 works). Cut the B2_t00/B3_t01 bonuses if their source exists, else flag them `lossAccepted`. Close #384 and #210 (AC-15, AC-13, AC-25). Verify: as T9, and `filings.py` shows no Salzburg row.
-- [ ] T12: Stray folders:
+- [x] T9: Split Gilels BoMB 033-663 (Grieg + Tchaikovsky PC1) (AC-15, AC-13, AC-14). Verify: `closecheck.py` exit 0; one MKV per work.
+- [x] T10: Split Bernstein DG 073 4514 (3 works) (AC-15, AC-13). Verify: as T9.
+- [x] T11: Split Salzburg C Major 7.29204 (5 works). Cut the B2_t00/B3_t01 bonuses if their source exists, else flag them `lossAccepted`. Close #384 and #210 (AC-15, AC-13, AC-25). Verify: as T9, and `filings.py` shows no Salzburg row.
+- [x] T12: Stray folders:
   - `Mehta_Uchida`, `The Art Of Gilels` and `L. Bernstein … medici arts` hold only covers or scans; move those images into their works' folders.
   - Move `Tchaikovsky Festival` (a flat VIDEO_TS) to `Raw`.
 
   (AC-7, AC-5.) Verify: T4's checks report no finding for these folders.
-- [ ] T13: #383: write a researched `tags.json` for each of the 8 folders, then close #383 (AC-9). Verify: the `filings.py` "folder with media and no tags.json" section shows 0.
+- [x] T13: #383: write a researched `tags.json` for each of the 8 folders, then close #383 (AC-9). Verify: the `filings.py` "folder with media and no tags.json" section shows 0.
 - CHECKPOINT
 
 ## Phase 3: Rip, identify and publish the queue
 
-- [ ] T14: For each of the 5 Undated discs (Bernstein medici, Gergiev, Janis, Menuhin, St Petersburg), research the programme and propose a work per part, each citing evidence. Present all 5 for owner approval (AC-17, AC-18). Verify: owner approval is recorded in each disc's LEDGER.
-- [ ] T15: Merge and name the approved works with `curate.py plan/merge/verify`. Delete the Raw sources in the proving run. Leave unproven parts named descriptively (AC-6, AC-13, AC-14, AC-8). Verify: no `Undated -` folder and no `Unidentified work` file remain; `closecheck.py` exit 0.
+- [x] T14: For each of the 5 Undated discs (Bernstein medici, Gergiev, Janis, Menuhin, St Petersburg), research the programme and propose a work per part, each citing evidence. Present all 5 for owner approval (AC-17, AC-18). Verify: owner approval is recorded in each disc's LEDGER.
+- [x] T15: Merge and name the approved works with `curate.py plan/merge/verify`. Delete the Raw sources in the proving run. Leave unproven parts named descriptively (AC-6, AC-13, AC-14, AC-8). Verify: no `Undated -` folder and no `Unidentified work` file remain; `closecheck.py` exit 0.
 - [ ] T16: Tchaikovsky Festival: rip, decode-gate, cut and publish (AC-16, AC-13). Verify: `closecheck.py` and `namecheck.py` exit 0.
 - [ ] T17: Sibelius/Lintu BD1: cut the 2 title rips into symphonies and publish (AC-16, AC-13). Verify: as T16.
 - [ ] T18: Mehta/Uchida chapters 13–17, the Mehta specials (to Spoken Word) and the Samson B1 piece: research, cut and file, each with `tags.json` (AC-19). Verify: `filings.py` shows no row for these discs.
