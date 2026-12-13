@@ -1,0 +1,22 @@
+[
+	{
+		"query": "G:\\Video\\Rips\\Karajan New Year 1987 has A1_t00.mkv through A1_t14.mkv, one per movement — merge them into whole works",
+		"should_trigger": true
+	},
+	{ "query": "write tags.json for this concert video folder and name the files per work", "should_trigger": true },
+	{
+		"query": "this title rip is the whole disc in one file; cut it into one file per work using the chapters",
+		"should_trigger": true
+	},
+	{
+		"query": "sort these ripped opera DVDs into the works and the bonus documentaries, then check nothing is missing before I delete the ISOs",
+		"should_trigger": true
+	},
+	{
+		"query": "turn my folder of Bernstein concert DVD rips into a proper library of complete pieces",
+		"should_trigger": true
+	},
+	{ "query": "download this concert from YouTube in 1080p", "should_trigger": false },
+	{ "query": "tag the FLAC rip of this CD box with MusicBrainz", "should_trigger": false },
+	{ "query": "the subtitles on this Radarr movie are out of sync by 2 seconds", "should_trigger": false }
+]

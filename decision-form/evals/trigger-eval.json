@@ -1,0 +1,15 @@
+[
+	{ "query": "the question tool won't do, there are 30 of these; make me a page I can tick", "should_trigger": true },
+	{
+		"query": "stop asking me one at a time — give me a decision form with tick boxes for all the open rulings",
+		"should_trigger": true
+	},
+	{
+		"query": "put these 12 cleanup choices on a web page I can click through and save the answers",
+		"should_trigger": true
+	},
+	{ "query": "make a questionnaire as a secret gist so I can answer from my phone", "should_trigger": true },
+	{ "query": "should I use Postgres or SQLite for this? just tell me", "should_trigger": false },
+	{ "query": "build me a signup form for my React app with email and password fields", "should_trigger": false },
+	{ "query": "create a GitHub issue on the yt-dlp repo about this bug", "should_trigger": false }
+]
