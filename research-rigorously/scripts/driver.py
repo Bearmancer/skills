@@ -43,6 +43,9 @@ PHASES = {
 }
 BOOT_PHASES = ["infer_mode"]
 CEILING_PHASES = ("ingest", "discover", "extract", "verify")
+# Phases that make claims: they stop at half the clock or batches, leaving the
+# rest to verify (ADR 0052).
+CLAIM_PHASES = ("discover", "extract")
 # Verification rounds search the web for one claim each; they run in fresh-subagent
 # batches like the checking roles (ADR 0033, 0052). Wave discovery stays `discovery`.
 VERIFY_DISCOVERY = "verify-discovery"
@@ -290,8 +293,12 @@ class Driver:
             batch_id = _write_batch(batches_dir, batch, batch_lines)
             assignment.update({askstore.ask_name(p): batch_id for _s, _a, p, _r in batch})
         store.batched(assignment)
-        if self.budget is not None and packed:
-            self.budget.spend(len(packed))
+        if self.budget is not None:
+            # Only a batch holding an ask never batched before is a new spawn: a wave
+            # re-listed after a resume reuses the subagent it already paid for.
+            fresh = sum(1 for batch in packed if any(not (view.get(askstore.ask_name(p)) or {}).get("batch") for _s, _a, p, _r in batch))
+            if fresh:
+                self.budget.spend(fresh)
         # A checking ask lives only in its batch file; the flat list stays non-checking.
         batched = {a for items in grouped.values() for _, a, _ in items}
         spawns = f"; spawns used {self.budget.spawns()}/{self.budget.max_spawns}" if self.budget is not None and self.budget.max_spawns is not None else ""
@@ -586,6 +593,7 @@ class HandRunner:
         # workspace.RunBudget; its brakes apply while `gathering` is set (ADR 0052).
         self.budget = budget
         self.gathering = False
+        self.phase = None
         # Replies kept by `start --restart` (`<topic>/replies/`), replayed by name.
         self.replies = Path(replies) if replies else None
 
@@ -612,12 +620,18 @@ class HandRunner:
         except OSError:
             return str(path)
 
-    def _replay(self, name, reply):
-        """A reply kept by `start --restart` for the same step and payload (ADR 0052)."""
+    def _replay(self, name, digest, reply):
+        """A reply kept by `start --restart` for the same payload (ADR 0052).
+
+        Same step name first; else any kept reply with the same digest, since a
+        restart can renumber the sources and claims that step names carry.
+        """
         if self.replies is None:
             return False
         kept = self.replies / f"{name}.reply.md"
         if not kept.is_file():
+            kept = next(iter(sorted(self.replies.glob(f"*-{digest}.reply.md"))), None)
+        if kept is None:
             return False
         self.dir.mkdir(parents=True, exist_ok=True)
         reply.write_bytes(kept.read_bytes())
@@ -631,7 +645,7 @@ class HandRunner:
         base = re.sub(r"[^A-Za-z0-9_.-]", "_", step) or "step"
         name = f"{base}-{digest}"
         reply = self.dir / f"{name}.reply.md"
-        if reply.exists() or self._replay(name, reply):
+        if reply.exists() or self._replay(name, digest, reply):
             self.store.answered(name, reply)
             return self._answered(reply)
         # A reply written before content digests (path digest) still answers its ask.
@@ -644,6 +658,8 @@ class HandRunner:
                 raise BudgetSpent("deadline", f"{self.budget.max_minutes} minutes")
             if role in self.checking and self.budget.slots(True) == 0:
                 raise BudgetSpent("spawns", f"{self.budget.spawns()} of {self.budget.max_spawns} batches, gate batches kept")
+            if self.phase in CLAIM_PHASES and self.budget.claim_share_spent():
+                raise BudgetSpent("claim-share", "discovery used half the clock or batches")
         # The digest covers role, prompt and files, so an identical ask under a
         # different step name reuses this reply instead of asking twice (ADR 0037).
         twins = sorted(self.dir.glob(f"*-{digest}.reply.md"))

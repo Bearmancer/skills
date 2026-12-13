@@ -101,6 +101,9 @@ DEFAULT_MAX_MINUTES = 90
 DEFAULT_MAX_SPAWNS = 12
 # Batches kept back from the gathering phases for the gate verifier and challenger.
 GATE_SPAWNS = 2
+# Discovery and extraction stop making claims once they have used this share of the
+# clock or of the gathering batches, so verification always has the rest.
+CLAIM_PHASE_SHARE = 0.5
 # Verification costs about 8 asks per claim (the Bernie run: 322 asks, 40 claims).
 ASKS_PER_CLAIM = 8
 
@@ -179,6 +182,13 @@ class RunBudget:
             return None
         cap = self.gathering_cap() if gathering else self.max_spawns
         return max(cap - self.spawns(), 0)
+
+    def claim_share_spent(self):
+        """Discovery's half is gone: the clock or the gathering batches (ADR 0052)."""
+        if self.max_minutes is not None and self.started_at() is not None and self.minutes_used() >= self.max_minutes * CLAIM_PHASE_SHARE:
+            return True
+        cap = self.gathering_cap()
+        return cap is not None and self.spawns() >= cap * CLAIM_PHASE_SHARE
 
     def spend(self, n):
         with self._lock:

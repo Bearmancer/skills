@@ -65,6 +65,19 @@ def _settle_ask_budget(ctx, d, brake="asks"):
     )
 
 
+def _stop_claiming(ctx, d):
+    """Discovery's half of the brakes is spent: keep the claims made so far, open,
+    for verify, which has the other half (ADR 0052)."""
+    ctx.ledger.save()
+    brakes = d.state.context.setdefault("brakes", [])
+    if "claim-share" not in brakes:
+        brakes.append("claim-share")
+    d.save()
+    if not ctx.ledger.claims:
+        raise RuntimeError("discovery made no claim before its half of the clock and batches ran out")
+    return PhaseResult(data={"stopped": "claim-share", "claims": len(ctx.ledger.claims)})
+
+
 def make_handlers(ctx):
     def handler_for(name, fn):
         def handle(d):
@@ -74,9 +87,12 @@ def make_handlers(ctx):
                 ctx.runner.max_asks = ctx.cfg.max_asks if name in driver.CEILING_PHASES else None
                 # The deadline and the spawn cap bind the gathering phases only (ADR 0052).
                 ctx.runner.gathering = name in driver.CEILING_PHASES
+                ctx.runner.phase = name
             try:
                 return fn(ctx, d)
             except driver.BudgetSpent as exc:
+                if exc.brake == "claim-share":
+                    return _stop_claiming(ctx, d)
                 return _settle_ask_budget(ctx, d, exc.brake)
             except driver.AskBudgetExhausted:
                 return _settle_ask_budget(ctx, d)

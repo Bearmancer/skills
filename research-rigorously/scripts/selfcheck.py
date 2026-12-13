@@ -998,6 +998,38 @@ def _():
             _restore(saved)
 
 
+@check("verify_rounds.stall-own-page-is-not-new", "new")
+def _():
+    # The Delhi failure: a round that hands back the claim's own discovery page
+    # adds no publisher, so two such rounds cut the claim.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        claim = add_claim_with(ctx, "Own page again", [("T3", "Blog", "supports")], rounds=0)
+        own = ctx.ledger.source(claim["evidence"][0]["source"])
+        saved = _wire_rounds(ctx, [(own, "page text")])
+        try:
+            claim = _rounds(ctx, claim["id"], 2)
+            assert claim["new_publishers"] == [0, 0] and claim["status"] == "unchecked", claim
+            assert claim["round_publishers"] == {"1": ["blog"], "2": ["blog"]}
+        finally:
+            _restore(saved)
+
+
+@check("verify_rounds.stall-never-cuts-contested-claim", "new")
+def _():
+    # Owner ruling (#674, P3 rejected): contested claims are never pushed to unchecked.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = tmp_ledger_ctx(Path(tmp))
+        saved = _wire_rounds(ctx, [])
+        try:
+            claim = add_claim_with(ctx, "Disputed", [("T2", "Herald", "supports"), ("T2", "Gazette", "contradicts")], rounds=0)
+            claim = _rounds(ctx, claim["id"], 2)
+            # Still open for round 3, where `settle` makes it interpretive.
+            assert claim["status"] == "open" and claim["new_publishers"] == [0, 0], claim
+        finally:
+            _restore(saved)
+
+
 @check("verify.round-payload-lists-publishers", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -3339,6 +3371,8 @@ def _():
         ctx.runner = runner
         backed = add_claim_with(ctx, "Backed", [("T1", "Archive", "supports")], rounds=1)
         weak = add_claim_with(ctx, "Weak", [("T3", "Blog", "supports")], rounds=1)
+        # A claim the clock stops before any verify round asserts nothing, however strong.
+        unverified = add_claim_with(ctx, "Never verified", [("T1", "Archive", "supports")], rounds=0)
         d = driver.Driver(ctx.ledger.dir, driver.RunState("r1", "t", "p", mode="learn"), {})
         saved = phases_pkg.PHASE_FUNCTIONS["verify"]
         seen = {}
@@ -3354,8 +3388,55 @@ def _():
             phases_pkg.PHASE_FUNCTIONS["verify"] = saved
         assert seen == {"gathering": True}
         assert result.data["brake"] == "deadline" and d.state.context["brakes"] == ["deadline"]
-        assert backed["status"] == "true" and weak["status"] == "unchecked"
+        assert backed["status"] == "true" and weak["status"] == "unchecked" and unverified["status"] == "unchecked"
         assert not ledger.check(ctx.ledger.claims_doc, ctx.ledger.sources_doc, publish=True)
+
+
+@check("budget.claim-share-leaves-claims-open", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        b = _budget(tmp, minutes=90, started="2026-01-01T00:00:00Z", now=datetime(2026, 1, 1, 0, 50, tzinfo=UTC))
+        assert b.claim_share_spent() and not b.expired()
+        runner = driver.HandRunner(tmp / "run", budget=b)
+        runner.gathering, runner.phase = True, "discover"
+        try:
+            runner.run("discovery", "p", step="discover.w2.a1")
+        except driver.BudgetSpent as exc:
+            assert exc.brake == "claim-share"
+        else:
+            raise AssertionError("discovery kept asking past its half")
+        runner.phase = "verify"
+        assert raises(driver.NeedsAgent, lambda: runner.run("discovery", "p", step="verify.c1.r1.discover"))
+        ctx = tmp_ledger_ctx(tmp)
+        ctx.runner = runner
+        claim = add_claim_with(ctx, "Found in discovery", [("T1", "Archive", "supports")], rounds=0)
+        d = driver.Driver(ctx.ledger.dir, driver.RunState("r1", "t", "p", mode="learn"), {})
+        saved = phases_pkg.PHASE_FUNCTIONS["discover"]
+        phases_pkg.PHASE_FUNCTIONS["discover"] = lambda c, dd: (_ for _ in ()).throw(driver.BudgetSpent("claim-share"))
+        try:
+            result = phases_pkg.make_handlers(ctx)["discover"](d)
+        finally:
+            phases_pkg.PHASE_FUNCTIONS["discover"] = saved
+        assert result.data == {"stopped": "claim-share", "claims": 1} and claim["status"] == "open"
+        assert d.state.context["brakes"] == ["claim-share"]
+
+
+@check("budget.rebatched-wave-is-not-a-new-spawn", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        b = _budget(tmp)
+        runner = driver.HandRunner(tmp / "run", checking=("extractor",), budget=b)
+        try:
+            runner.run("extractor", "p", step="extract.s1.k1")
+        except driver.NeedsAgent as exc:
+            pending = exc
+        d = driver.Driver(tmp / "run", driver.RunState("r1", "t", "p", mode="verify"), {}, budget=b)
+        d._wait("extract", pending)
+        d._wait("extract", pending)
+        assert b.spawns() == 1, b.spawns()
+        assert "spawns used 1/12" in (tmp / "run" / "ASKS.md").read_text(encoding="utf-8")
 
 
 @check("budget.spawn-cap-refuses-batch", "new")
@@ -3400,6 +3481,9 @@ def _():
         again = driver.HandRunner(layout.run, replies=layout.replies)
         assert "claims: []" in again.run("extractor", "the prompt", step="extract.s1.k1")
         assert not list(layout.run.glob("*.ask.md")), "a replayed step asked again"
+        # A restart that renumbers the source still finds the reply by its digest.
+        assert "claims: []" in again.run("extractor", "the prompt", step="extract.s7.k1")
+        assert not list(layout.run.glob("*.ask.md")), "a renumbered step asked again"
 
 
 @check("ask.digest-covers-file-content", "new")

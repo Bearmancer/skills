@@ -191,6 +191,15 @@
 				"unchecked_reason": {
 					"type": "string"
 				},
+				"round_publishers": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				},
 				"new_publishers": {
 					"type": "array",
 					"items": {

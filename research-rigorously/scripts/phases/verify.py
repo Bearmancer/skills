@@ -290,6 +290,10 @@ def _stalled(ctx, claim, n):
     if len(recent) < BARREN_ROUNDS or any(recent):
         return False
     sources = ctx.ledger.sources_by_id()
+    if ledger.supporting(claim, sources, CREDIBLE) and ledger.contradicting(claim, sources, CREDIBLE):
+        # Credible evidence on both sides is a contest: `settle` makes it
+        # `interpretive` at the round cap, so it is never cut to `unchecked`.
+        return False
     return not (ledger.meets_bar(ledger.supporting(claim, sources)) or ledger.meets_bar(ledger.contradicting(claim, sources)))
 
 
@@ -310,6 +314,11 @@ def _do_round(ctx, cid, fatal):
         gens = common.pool_generations(ctx, surfaces)
         rows = {}
         rejected = []
+        with ctx.ledger.lock:
+            # The publishers on the claim when this round first started, kept in the
+            # ledger: a resumed round re-adds its own evidence, and a page the claim
+            # already had (from discovery or an earlier round) is never new.
+            claim.setdefault("round_publishers", {}).setdefault(str(n), _claim_publishers(ctx, claim))
         payload = _payload(ctx, claim, n, paradigms, variant, surfaces)
         earlier = {a["paradigm"] for a in ctx.ledger.attempts() if a["claim"] == cid and a.get("ladder") == "discovery" and int(a["round"]) < n}
         for attempt in range(2):
@@ -332,11 +341,6 @@ def _do_round(ctx, cid, fatal):
         bad = [f"{cid} round {n}: paradigm {p} is outside {paradigms}" for p in sorted(used - set(paradigms))] + [f"{cid} round {n}: paradigm {p} repeats an earlier round" for p in sorted(used & earlier)]
         if bad:
             raise GateFailed("rotation", bad)
-        # Publishers from earlier rounds only: a resumed round re-adds its own evidence.
-        # A source this round shares with an earlier round counts as earlier; erring
-        # toward "new" can only keep a claim going, never cut it.
-        earlier_rounds = {sid for r in claim.get("round_log", []) for sid in r["sources"]}
-        before = set(_claim_publishers(ctx, claim, exclude=set(rows) - earlier_rounds))
         asks = []
         for sid, (row, text) in rows.items():
             try:
@@ -353,6 +357,7 @@ def _do_round(ctx, cid, fatal):
         with ctx.ledger.lock:
             seen = {s for r in claim.get("round_log", []) for s in r["sources"]}
             claim.setdefault("round_log", []).append({"round": n, "sources": read_ids, "new_read_sources": len(set(read_ids) - seen), "print": _print(reply)})
+            before = set(claim["round_publishers"][str(n)])
             claim.setdefault("new_publishers", []).append(len(set(_claim_publishers(ctx, claim)) - before))
         status = settle(ctx, cid, n)
         if status is None and _barren(ctx, claim):
