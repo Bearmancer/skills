@@ -4,7 +4,7 @@
 
 ## Purpose
 
-Skill for fixing subtitle provenance, sync, replacement or cleanup in a Sonarr, Radarr or Bazarr library. Its description says to measure fit before changing anything.
+Fixing subtitle provenance, sync, replacement or cleanup in a Sonarr, Radarr or Bazarr library.
 
 ## Key Files
 
@@ -14,7 +14,7 @@ Skill for fixing subtitle provenance, sync, replacement or cleanup in a Sonarr, 
 
 ## For AI Agents
 
-- Measure the fit of a subtitle before replacing or syncing it. The skill's description states this as the first step.
+- Measure a subtitle's fit before replacing or syncing it (the description's first step).
 
 ## Manual Notes
 
