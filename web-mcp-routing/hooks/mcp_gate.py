@@ -5,11 +5,15 @@ Source of truth: web-mcp-routing/hooks/; `rotate.py install --gate` copies it to
     mcp_gate.py                  default: a legacy `rr.py keys` entry is a WARN, a rotate.py entry is checked
     mcp_gate.py --only tavily    that server is checked strictly in both clients (repeatable)
     mcp_gate.py --strict         every keyed entry must be a rotate.py --follow launch with a matching --client
+    mcp_gate.py --broker-config F  the shared-broker config a loopback http entry is checked against (default ~/.mcp-servers/mcp-broker.json)
     mcp_gate.py --inventory      one masked line per server
     mcp_gate.py --selftest       fixtures proving each rule fires and passes
 
 Exit 0 only when no entry is DRIFT. `--strict` and `--only` also require `--follow` (the stdio proxy that respawns the
 server on the new key), so a rotation reaches the next call of the same session.
+
+A Claude Code entry `{"type":"http","url":"http://127.0.0.1:<port>/servers/<name>/mcp"}` is the shared broker shape: it passes only
+when the broker config has `mcpServers.<name>` launching `rotate.py --service <name> --client claude --follow --run ...`.
 """
 
 import argparse
@@ -18,16 +22,19 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 
 KEYED = ("apify", "brightdata", "exa", "firecrawl", "scrapegraph", "tavily", "tinyfish", "zenrows")
 CLIENT_NAME = {"CC": "claude", "OC": "opencode"}
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+DEFAULT_BROKER = Path.home() / ".mcp-servers" / "mcp-broker.json"
 REF = re.compile(r"^(\{env:[A-Za-z0-9_]+\}|\$\{[A-Za-z0-9_]+\})$")
 EMBEDDED = re.compile(r"\{env:|\$\{")
 
 
 def entry_from(argv, server):
     values = [*server.get("headers", {}).values(), *server.get("environment", {}).values(), *server.get("env", {}).values()]
-    return {"argv": [str(a) for a in argv], "values": [str(v) for v in values], "text": json.dumps(server)}
+    return {"argv": [str(a) for a in argv], "values": [str(v) for v in values], "text": json.dumps(server), "type": server.get("type"), "url": server.get("url")}
 
 
 def cc_argv(s):
@@ -47,6 +54,14 @@ def cc_entries(path):
 def oc_entries(path):
     servers = json.loads(path.read_text(encoding="utf-8")).get("mcp", {}).get("servers", {})
     return {name: entry_from(oc_argv(s), s) for name, s in servers.items() if not s.get("disabled")}
+
+
+def broker_entries(path):
+    """The broker config's servers as entries, or None when the file is missing or unreadable."""
+    try:
+        return cc_entries(Path(path))
+    except (OSError, ValueError):
+        return None
 
 
 def base(token):
@@ -72,14 +87,36 @@ def rr_launched(name, argv):
     return paired and "keys" in argv and "--run" in argv
 
 
-def reasons(name, entry, client="CC", strict=False):
-    """(drift reasons, warn reasons) for one server entry."""
+def broker_drift(name, entry, broker):
+    """Drift reasons for a keyed Claude Code http entry: it must be the loopback broker URL of a broker server that passes the strict rotate.py rules."""
+    url = urlsplit(entry["url"])
+    if entry["type"] != "http":
+        return [f"url entry is type {entry['type']}, not http"]
+    if url.scheme != "http" or url.hostname not in LOOPBACK:
+        return ["url is not a loopback http broker URL"]
+    if url.path != f"/servers/{name}/mcp":
+        return [f"broker URL path is not /servers/{name}/mcp"]
+    if broker is None:
+        return ["broker config is missing or unreadable"]
+    if name not in broker:
+        return [f"broker config has no {name} server"]
+    found = reasons(name, broker[name], "CC", True)[0]
+    return [f"broker {name}: {reason}" for reason in found]
+
+
+def reasons(name, entry, client="CC", strict=False, broker=None):
+    """(drift reasons, warn reasons) for one server entry. `broker` is the broker config's entries, for a loopback http entry."""
     drift, warn = [], []
     if '"headersHelper"' in entry["text"]:
         drift.append("uses headersHelper")
     if EMBEDDED.search(entry["text"]):
         drift.append("contains an {env:} or ${} reference")
     if name not in KEYED:
+        return drift, warn
+    if client == "CC" and not entry["argv"] and entry["url"]:
+        drift += broker_drift(name, entry, broker)
+        if any(v and not REF.match(v) for v in entry["values"]):
+            drift.append("literal header or env value")
         return drift, warn
     launch = rotate_launch(name, entry["argv"])
     if launch is not None:
@@ -112,14 +149,14 @@ def inventory(client, servers, argv_of):
     return rows
 
 
-def report(client, entries, strict=False, only=(), out=print):
+def report(client, entries, strict=False, only=(), out=print, broker=None):
     drifts = warns = 0
     for name in KEYED:
         if name not in entries:
             out(f"{client} {name}: DRIFT absent from client config")
             drifts += 1
     for name in sorted(entries):
-        drift, warn = reasons(name, entries[name], client, strict or name in only)
+        drift, warn = reasons(name, entries[name], client, strict or name in only, broker)
         drifts += bool(drift)
         warns += bool(warn)
         if name in KEYED or drift or warn:
@@ -176,6 +213,36 @@ def selftest():
         path = Path(tmp) / "opencode.json"
         path.write_text(json.dumps(opencode), encoding="utf-8")
         expect("a disabled OpenCode server is left out of the entries", oc_entries(path) == {})
+    broker = {
+        "tavily": entry("uv", "run", "rotate.py", "--service", "tavily", "--client", "claude", "--follow", "--run", "node", "x.js"),
+        "exa": entry("uv", "run", "rotate.py", "--service", "exa", "--client", "claude", "--run", "node", "x.js"),
+        "zenrows": entry("uv", "run", "rotate.py", "--service", "zenrows", "--client", "opencode", "--follow", "--run", "node", "x.js"),
+        "apify": entry("uv", "run", "rotate.py", "--service", "tavily", "--client", "claude", "--follow", "--run", "node", "x.js"),
+    }
+
+    def via(name, url="http://127.0.0.1:8790/servers/{}/mcp", kind="http", **extra):
+        return entry_from([], {"type": kind, "url": url.format(name), **extra})
+
+    expect("a loopback broker URL passes when the broker launches rotate.py with --follow and --client claude", reasons("tavily", via("tavily"), "CC", False, broker) == ([], []) and reasons("tavily", via("tavily"), "CC", True, broker) == ([], []))
+    expect("localhost passes as a loopback host", reasons("tavily", via("tavily", "http://localhost:9/servers/{}/mcp"), "CC", False, broker) == ([], []))
+    expect("a broker launch without --follow is DRIFT", "broker exa: rotate.py launch has no --follow" in reasons("exa", via("exa"), "CC", False, broker)[0])
+    expect("a broker launch with the wrong --client is DRIFT", any("does not match the claude client" in r for r in reasons("zenrows", via("zenrows"), "CC", False, broker)[0]))
+    expect("a broker launch for another service is DRIFT", any("not launched through rotate.py --run" in r for r in reasons("apify", via("apify"), "CC", False, broker)[0]))
+    expect("a loopback URL for a name the broker config lacks is DRIFT", reasons("firecrawl", via("firecrawl"), "CC", False, broker)[0] == ["broker config has no firecrawl server"])
+    expect("a missing broker config is DRIFT", reasons("tavily", via("tavily"), "CC", False, None)[0] == ["broker config is missing or unreadable"])
+    expect("a non-loopback host is DRIFT", all(reasons("tavily", via("tavily", u), "CC", False, broker)[0] == ["url is not a loopback http broker URL"] for u in ("http://example.com/servers/{}/mcp", "http://10.0.0.5:8790/servers/{}/mcp", "https://127.0.0.1/servers/{}/mcp")))
+    expect("a URL path for another server is DRIFT", reasons("tavily", via("tavily", "http://127.0.0.1:8790/servers/exa/mcp"), "CC", False, broker)[0] == ["broker URL path is not /servers/tavily/mcp"])
+    expect("a non-http type with a loopback URL is DRIFT", bool(reasons("tavily", via("tavily", kind="sse"), "CC", False, broker)[0]))
+    expect("a literal header on a broker URL entry is DRIFT", "literal header or env value" in reasons("tavily", via("tavily", headers={"X-API-Key": "literal"}), "CC", False, broker)[0])
+    expect("the broker shape is not accepted for OpenCode", "not launched through rotate.py --run" in reasons("tavily", via("tavily"), "OC", False, broker)[0])
+    expect("a loopback URL for an unkeyed server is left alone", reasons("fetch", via("fetch"), "CC", False, broker) == ([], []))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "mcp-broker.json"
+        path.write_text(json.dumps({"mcpServers": {"tavily": {"command": "uv", "args": ["run", "rotate.py", "--service", "tavily", "--client", "claude", "--follow", "--run", "node", "x.js"]}}}), encoding="utf-8")
+        lines = []
+        drifts, _ = report("CC", {"tavily": via("tavily")}, broker=broker_entries(path), out=lines.append)
+        expect("report reads the broker config file: tavily ok, the other keyed servers absent", "CC tavily: ok" in lines and drifts == len(KEYED) - 1)
+        expect("an absent broker config file reads as None", broker_entries(Path(tmp) / "none.json") is None)
     return 0 if all(results) else 1
 
 
@@ -184,6 +251,7 @@ def main(argv=None):
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--inventory", action="store_true")
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--broker-config", type=Path, default=DEFAULT_BROKER, metavar="FILE")
     parser.add_argument("--only", action="append", default=[], choices=KEYED, metavar="SERVICE")
     args = parser.parse_args(argv)
     if args.selftest:
@@ -197,8 +265,9 @@ def main(argv=None):
         print("client\tserver\ttransport\tlaunch\tfields", *rows, f"inventory: {len(rows)} server(s)", sep="\n")
         return 0
     drift = warn = 0
+    broker = broker_entries(args.broker_config)
     for client, entries in (("CC", cc_entries(cc_path)), ("OC", oc_entries(oc_path))):
-        d, w = report(client, entries, args.strict, tuple(args.only))
+        d, w = report(client, entries, args.strict, tuple(args.only), broker=broker)
         drift, warn = drift + d, warn + w
     print(f"gate: {drift} drift(s), {warn} warning(s) across MCPs in both clients")
     return 1 if drift else 0
