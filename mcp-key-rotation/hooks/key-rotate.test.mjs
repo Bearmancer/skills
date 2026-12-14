@@ -410,6 +410,29 @@ test("every rotate.py spawn carries a timeout of at least 25 s", () => {
 	assert.match(source, /spawnSync\([\s\S]*?timeout: TIMEOUT/);
 });
 
+test("two rotate.py spawns at most, and their timeouts sum under the 65 s hook timeout", () => {
+	const source = readFileSync(HOOK, "utf8");
+	assert.ok(2 * Number(source.match(/const TIMEOUT = (\d+)/)[1]) < 65000);
+	assert.equal(source.match(/\brun\(loc,/g).length, 2);
+});
+
+test("a Bash result that does not launch rotate.py exits before locating or loading anything", () => {
+	const dir = sandbox();
+	const loose = join(dir, "loose");
+	mkdirSync(loose);
+	const hook = join(loose, "key-rotate.mjs");
+	copyFileSync(HOOK, hook);
+	const { out, r, calls } = run(bash("git status", "Error: 402 Payment Required"), {
+		dir,
+		hook,
+		env: { KEY_ROTATE_CMD: "", ...withHome(dir) },
+	});
+	assert.equal(out, null);
+	assert.deepEqual(calls, []);
+	assert.equal(r.stderr, "");
+	assert.equal(existsSync(join(dir, "hook.log")), false);
+});
+
 test("KEY_ROTATE_DIR relocates only the hook's markers and log, never the state root passed to rotate.py", () => {
 	const { calls, dir } = run(fail(TOOLS.apify));
 	assert.ok(calls.every((c) => !/--state-root|--env-path/.test(c)));

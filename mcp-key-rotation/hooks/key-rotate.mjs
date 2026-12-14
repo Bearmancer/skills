@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.KEY_ROTATE_DIR ?? join(homedir(), ".rigor");
 const DAY = 864e5;
-const TIMEOUT = 30000;
+const TIMEOUT = 28000;
 const NAME = (path) => path.split(/[\\/]/).pop();
 
 const log = (...parts) => {
@@ -228,6 +228,7 @@ const main = () => {
 	const tool = p.tool_name ?? "";
 	const isMcp = tool.startsWith("mcp__");
 	if (!isMcp && tool !== "Bash") return;
+	if (!isMcp && !/rotate\.py/.test(p.tool_input?.command ?? "")) return;
 	const loc = locate();
 	if (!loc) {
 		log("none-found install=the mcp-key-rotation skill");
