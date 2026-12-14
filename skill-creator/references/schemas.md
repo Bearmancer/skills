@@ -167,7 +167,7 @@ Output from the grader agent. Located at `<run-dir>/grading.json`.
 
 **Fields:**
 
-- `expectations[]`: Graded expectations; `text` is the original expectation, `passed` a boolean, `evidence` a specific quote or description supporting the verdict
+- `expectations[]`: Graded expectations; `text` is the original expectation, `passed` a boolean, `evidence` a specific quote or description supporting the verdict. Keep `text`, `passed` and `evidence` identical in `agents/grader.md`, this file and `eval-viewer/viewer.html`: the viewer reads those exact names, so a rename there or here breaks it
 - `summary`: `passed`, `failed`, `total` counts and `pass_rate` (fraction passed, 0.0 to 1.0)
 - `execution_metrics`: Tool usage and output size, copied from the executor's metrics.json when present; `output_chars` is a proxy for tokens
 - `timing`: Wall clock timing copied from timing.json when present (`executor_duration_seconds`, `total_duration_seconds`)

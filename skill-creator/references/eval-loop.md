@@ -65,6 +65,7 @@ Once all runs are done:
    ```bash
    python -m scripts.aggregate_benchmark <workspace>/iteration-N --skill-name <name>
    ```
+   Run the scripts as modules (`python -m scripts.<name>`) from the skill-creator folder: they import each other as `scripts.<module>`, so running a file directly breaks the imports.
    It writes `benchmark.json` and `benchmark.md`: pass_rate, time and tokens per configuration, mean ± stddev and the delta. A hand-built benchmark.json follows the viewer's schema in `references/schemas.md`.
    Put each with_skill version before its baseline counterpart.
 
@@ -222,7 +223,7 @@ python -m scripts.run_loop \
 
 Pass the model ID powering this session (from your system prompt), so the test matches what the user experiences. Pass `--project-root` an empty scratch folder: the default is the nearest folder with `.claude/` (the main checkout inside a worktree), where an installed skill of the same name takes the trigger and scores a false miss. Failed `claude -p` runs (rate limit, API error) are left out of the trigger rate, counted in `summary.errors`, and the script exits 2; they used to score as "not triggered". Tail the output periodically to report the iteration and scores.
 
-The loop splits the eval set 60% train / 40% held-out test, evaluates the current description (each query run 3 times for a reliable trigger rate), has Claude propose improvements from the failures, and re-evaluates each new description on train and test, up to 5 iterations. It then opens an HTML report per iteration and returns JSON with `best_description`, chosen by test score, not train score, to avoid overfitting.
+The loop splits the eval set 60% train / 40% held-out test, evaluates the current description (each query run 3 times for a reliable trigger rate), has Claude propose improvements from the failures, and re-evaluates each new description on train and test, up to 5 iterations. It then opens an HTML report per iteration and returns JSON with `best_description`, chosen by test score, not train score, to avoid overfitting. Never tune a description on the held-out queries: `run_loop.py` hides the `test_` keys from the history it gives `improve_description`, so keep that hiding, or the test score no longer measures anything.
 
 ### How skill triggering works
 

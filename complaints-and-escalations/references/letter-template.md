@@ -1,6 +1,6 @@
 # Letter spine
 
-Use this order for a complaint letter to a company or a grievance officer. Every line below is filled with real data before the file is saved. If a part does not apply, the part is cut, not left empty. The script `scripts/build_letter.py` rejects any file that still has brackets, underscores, or placeholder wording, and any file without a full date, an email address and a ten-digit mobile number.
+Use this order for a complaint letter to a company or a grievance officer. Every line below is filled with real data before the file is saved. If a part does not apply, the part is cut, not left empty. The script `scripts/build_letter.py` rejects any file that still has brackets, underscores, or placeholder wording, and any file without a full date, an email address and a ten-digit mobile number. Change the script, this template and `tests/run_tests.py` together: the scan rejects `|`, `{..}`, `<..>` and links (`build_letter.py`, the `checks` table), so a template line that uses one fails every letter.
 
 Contents: 1 Layout, 2 A filled example, 3 Writing rules, 4 Variants, 5 Sending and proof.
 

@@ -17,7 +17,8 @@ Shared rules (no single-use helpers, wrappers, config objects, stdlib-duplicatin
 
 - Audit: `uv run scripts/scan_kotlin_antipatterns.py <path...>` (`--target <version>`, `--json`, `--strict`, `--include-experimental`, `--list-rules`), paths relative to the skill folder. Fix every `error` and `warn`.
 - Run: the project's own `gradlew`/`gradle` task, or the `kotlinr` runner. Never the old `kotlin` command.
-- Detail with code samples, all in `references/kotlin/`: `language.md`, `stdlib.md`, `build-tooling.md`, `web-wasm-native.md`, `version-gates.md`.
+- Detail with code samples, all in `references/kotlin/`: `language.md`, `stdlib.md`, `build-tooling.md`, `web-wasm-native.md`, `version-gates.md`. Read `kotlin/version-gates.md` before choosing a Kotlin form for a target: a form can be stable on one version and experimental or removed on another.
+- Change the Syntax lists below, the `references/kotlin/` notes and the `scan_kotlin_antipatterns.py` rules together: all three describe the same replacements, so a lone edit leaves them contradicting each other.
 
 ## Syntax
 

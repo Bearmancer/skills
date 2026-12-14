@@ -85,7 +85,7 @@ metadata record beside every folder.
   prints its result and exits non-zero, so stopping is never repaired quietly.
   `Run-Batch.ps1` hashes `Invoke-Merge.ps1` and stops the sweep if it changes: never
   edit the driver mid-batch. `check.py` runs a fixed test list: add a new test file to it
-  or it is skipped. `Dvd-Paths.ps1` is the only place PowerShell defaults roots: hard-code
+  or it is skipped. `namecheck.py`, `filings.py` and `firstcurate.py` import from `curate.py`, so renaming a helper there breaks all three. `Dvd-Paths.ps1` is the only place PowerShell defaults roots: hard-code
   none elsewhere. `merge-manifest.data.psd1` holds one batch's owner rulings; generator
   logic belongs in `Get-MergeManifest.ps1`.
 - **Heartbeat.** Any run over 10 minutes writes `progress.json` (step, file,

@@ -114,6 +114,8 @@ Category and priority values for `improvement_suggestions`: `references/schemas.
 
 # Analyzing Benchmark Results
 
+Do not rename this heading: `references/eval-loop.md` points to it by name.
+
 When analyzing benchmark results, the analyzer's purpose is to **surface patterns and anomalies** across multiple runs, not suggest skill improvements.
 
 ## Role

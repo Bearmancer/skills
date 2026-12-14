@@ -160,6 +160,7 @@ Hooks (`hooks/`):
 - `ladder-gate.mjs` is registered by hand in `~/.claude/settings.json` (PreToolUse, matcher `mcp__.*(firecrawl_(search|scrape|crawl|map|agent|interact)|alexandria_library_(search|read))$`); `install --hooks` only copies it.
 - Run `node --test web-mcp-routing/hooks` and `uv run web-mcp-routing/hooks/mcp_gate.py --selftest` (CI runs both).
 - Never put credit-looking text in an ad hoc shell command's output while an installed hook is active: write test output to a file. Why: the hook may read it as a credit failure.
+- A Bash command rotates only when it itself launches `rotate.py --service S ... --run` (`keyedBash` in `hooks/key-rotate.mjs`), never on arbitrary output text. Why: output that merely looks like a credit failure must not spend a key.
 
 Rotation package (`rotation/`):
 
@@ -167,6 +168,7 @@ Rotation package (`rotation/`):
 - A `text` phrase under `errors.bad_key` must be vendor-anchored (8+ characters, not a bare status or a word like `unauthorized`). A pool stays `verified: false` until a live capture proves its verify chain; one without a recorded real shape asserts `unknown` in its fixture, not rotation.
 - Every check runs against temp dirs and a file-store profile with registry writes replaced by tripwires; never point one at `~/.rigor` or the real HKCU variable.
 - `os.kill(pid, 0)` is forbidden on Windows: it terminates the process. Liveness goes through `process_created`.
+- The 21 checks that came from `research-rigorously` (tagged `moved` in `rotate.py selfcheck --list`) keep their names and live only here: no name appears in both lists. That skill dropped its copy and keeps its own checks against a stubbed rotation client (`StubRotation` in its `scripts/selfcheck.py`; `rr selfcheck --list`).
 - Never print, log or paste a key value; a check that touches the environment or a temp folder cleans up on failure too. Run the full check bar (`rotate.py selfcheck` plus the hook checks), never a subset.
 
 ## Manual rotation notes

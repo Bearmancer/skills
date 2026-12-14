@@ -133,7 +133,7 @@ Test copy: put only `questions.json` plus `fibery.json` in temp folder (never co
 
 A test page that opens a confirm dialog (the clear-all button) blocks script evaluation until it is answered: handle the dialog with the browser tool's dialog handler, never ignore it.
 
-Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped.
+Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped. A draft saved with no `sigs` key is migrated on load, never dropped: the old loader silently lost unsent drafts. After any change to the draft storage format, probe a draft of each shape (with `sigs`, without, stale base) before shipping.
 
 ## 6. Read answers
 

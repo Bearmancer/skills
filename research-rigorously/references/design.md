@@ -142,3 +142,18 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 - Register a new phase or handler in `scripts/phases/__init__.py`; an unregistered phase never runs.
 - Put a rule that applies to every music domain in `references/domains/music/rules.md`, not in a domain file.
 - Create an Exa agent run with `rr vendor exa POST /agent/runs`, then poll with `GET /agent/runs/<id>`.
+
+## Module map (scripts/)
+
+The modules behind `rr`, imported as the `scripts` package, so they stay in `scripts/`. Phases are registered in `scripts/phases/__init__.py`; an unregistered phase never runs.
+
+- `cli.py`: the `rr` command (`start`, `resume`, `remove`, tool subcommands); `rr --help` lists them.
+- `driver.py`: phase order, retries, asks through `HandRunner`, gates. `infer_mode.py`: the first phase, mode routing. `asks.py`: ask state in `run/asks.jsonl`, `rr asks`.
+- `phases/`: `discover.py`, `ingest.py`, `verify.py`, `write.py`, `ship.py`; `common.py` holds what several phases share.
+- `post/`: vendor POST helpers run as `rr vendor <name>` (`vendor_request.py`, `exa_batches.py`, `exa_agent_run.py`, `common.py`).
+- `workspace.py`: Layout, Config, Ledger, Context, RunBudget, `topic_slug`. `ledger.py`: ledger store and publish gate. `lesson.py`: lesson documents.
+- `render.py`: pages and the page meta record. `footnotes.py`: footnote helpers. `site.py`: writes into the site clone, syncs shared assets. `publish.py`: commits and pushes, reverts when a live check fails. `remove.py`: topic removal. `urlaudit.py`: audits every cited URL before publish.
+- `fetch.py`: HTTP fetch and the driver's CLI and POST rungs. `agents.py`: subagent reply handling. `domains.py`: domain choice and prompt blocks. `media.py`: duration helpers. `log_attempt.py`: one record per attempt in `attempts.jsonl`.
+- `registry.py`: loads `registry.yaml`. `gen_routing_table.py`: writes `references/routing.md` (`rr gen-routing`).
+- `rotation_client.py`: calls `web-mcp-routing`'s `rotate.py` by skill name over JSON. `pool_gate.py`: retry, next surface and give-up policy. `locks.py`: the `publish.lock` file lock, a copy by design (ADR 0051).
+- `selfcheck.py`: the one check bar, `rr selfcheck`; run the full suite, never a subset.

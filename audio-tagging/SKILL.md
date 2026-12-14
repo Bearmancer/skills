@@ -54,7 +54,8 @@ Success: step 6 returns `[]`.
 - Toolbox writes 15 Vorbis keys: ALBUM, ALBUM ARTIST, TITLE, COMPOSER, CONDUCTOR, ORCHESTRA, SOLOISTS, ARTIST, VENUE, DATE, LABEL, DISCNUMBER, TRACKNUMBER, TOTALDISCS, TOTALTRACKS. GENRE, PERFORMER, COMMENT and RATING are never written. Names come as sort names ("Solti, Georg") with honorifics ("Sir") stripped; a non-Latin credit resolves to the artist's primary English alias. LABEL comes from the release's label-info.
 - A folder whose rows are off by more than the ±12 s length tolerance pairs with no tier and is never written: the fix is the MusicBrainz lengths, not the tolerance.
 - MKV video goes through mkvpropedit (`dvd-concert-curation`); APE images are split to per-track FLAC first. Claude Code only: in Claude Chat, hand the tag plan to the owner.
-- Disc and track counts need not match the release. `TOTALDISCS` is the release's CD count; `TOTALTRACKS` is the number of FLACs paired on that disc. Never ask to reconcile a short folder (a folder with no `CD n` names is the exception: it needs every disc).
+- Disc and track counts need not match the release. `TOTALDISCS` counts audio media only, never DVD, Blu-ray or Data discs (the release's CD count); `TOTALTRACKS` is the number of FLACs paired on that disc. Library boxes are partial copies of the release, so MusicBrainz media with no matching folder are skipped, not errors: never ask to reconcile a short folder (a folder with no `CD n` names is the exception: it needs every disc).
+- The write journal is the SQLite file `state/toolbox.db` (in the Toolbox repo): `untag` and `Run ID` read it, so a run is restorable only while that file survives.
 
 ## Traps
 

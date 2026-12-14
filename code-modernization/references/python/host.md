@@ -1,5 +1,7 @@
 # Host facts (verified 2026-11-28, uv 0.13.10)
 
+Re-measure before editing any host claim below, and keep the measurement (command and output) beside the claim: an unmeasured edit makes the next reader trust a guess.
+
 Read when `uv pip` cannot find an interpreter, `externally-managed-environment` appears, a package will not import, the uv cache is large, the Python version is not the one expected, or an upgrade ran.
 
 - Interpreter: `uv python find` gives `%APPDATA%\uv\python\cpython-3.13-windows-x86_64-none\python.exe` (3.13.18). That name is a junction that `uv python upgrade` repoints to a newer patch. Packages install into the patch directory (`cpython-3.13.18-...\Lib\site-packages`), so after an upgrade, re-run the `uv pip install` lines.
