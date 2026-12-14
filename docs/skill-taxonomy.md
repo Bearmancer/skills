@@ -10,7 +10,6 @@ All skills in this repo, grouped by what they are for. Each skill sits in exactl
 - **Tool**: generates or drives an artifact
 - **Routing**: picks other skills or tools for a task
 - **Process**: records, tidies or reconciles work
-- **Meta**: creates or tunes skills
 
 ## Media libraries
 
@@ -58,7 +57,6 @@ All skills in this repo, grouped by what they are for. Each skill sits in exactl
 | [re-anchor](../re-anchor/SKILL.md)         | Process | Consolidating handoffs, pruning branches and worktrees, reconciling trackers across repos |
 | [omc-map](../omc-map/SKILL.md)             | Routing | Choosing and chaining oh-my-claudecode skills                                             |
 | [decision-form](../decision-form/SKILL.md) | Tool    | Clickable tick-box decision pages saved as a secret gist                                  |
-| [skill-creator](../skill-creator/SKILL.md) | Meta    | Creating, evaluating and tuning skills                                                    |
 
 ## Legal
 
