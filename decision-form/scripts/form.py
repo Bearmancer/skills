@@ -158,8 +158,6 @@ def serve(folder, port):
         return {"key": gist, "form": form, "fibery": fibery, "saved": current(form, answers), "version": version, "sigs": sigs(form)}
 
     class Handler(BaseHTTPRequestHandler):
-        """The fetches in assets/form.html (form.json, submit, relative URLs), the routes here (/, /form.json, /submit) and the Host/Origin checks change together: the page and this server break each other otherwise."""
-
         def reply(self, code, body, kind):
             self.send_response(code)
             self.send_header("Content-Type", f"{kind}; charset=utf-8")

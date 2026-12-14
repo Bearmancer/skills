@@ -122,6 +122,7 @@ Never pre-tick. `rec` only prints "recommended". Page adds note field per questi
 - Secret gist is unlisted, not private: anyone with link can read it. Keep keys, passwords and personal data out of questions.
 - Form link works only on user's tailnet devices.
 - Probe the server at `http://127.0.0.1:<port>/`, not `localhost`. `form.py` accepts only Host `127.0.0.1:<port>` and the tailnet name, so `localhost` returns 404.
+- `assets/form.html` fetches `form.json` and `submit` by relative URL. The `Handler` routes in `scripts/form.py` (`/`, `/form.json`, `/submit`) and its Host and Origin checks change together: the page and the server break each other otherwise.
 
 Give user both links. Stop. Wait.
 

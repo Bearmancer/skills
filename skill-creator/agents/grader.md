@@ -109,7 +109,7 @@ Save results to `{outputs_dir}/../grading.json` (sibling to outputs_dir).
 
 ## Output Format
 
-Write the JSON to the path above, in the `grading.json` schema of `references/schemas.md` (the one home for field names and meanings). Keep `text`, `passed` and `evidence` as that schema names them: the viewer reads those exact names.
+Write the JSON to the path above, in the `grading.json` schema of `references/schemas.md` (the one home for field names and meanings).
 
 ## Guidelines
 
