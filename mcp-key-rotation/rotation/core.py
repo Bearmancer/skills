@@ -986,19 +986,12 @@ def handle_failure(
 # ---------------------------------------------------------------- install and doctor
 
 CLIENT_FILES = {
-    "gate": (("mcp_gate.py", ".mcp-servers/mcp_gate.py"),),
-    "hooks": (
-        ("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"),
-        ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs"),
-        ("ladder-gate.mjs", ".claude/hooks/ladder-gate.mjs"),
-        ("ladder-gate.test.mjs", ".claude/hooks/ladder-gate.test.mjs"),
-    ),
     "plugin": (("opencode-key-rotate.js", ".config/opencode/plugins/mcp-key-rotate.js"),),
 }
 
 
 def skill_dir(environ=None, here=None, home=None):
-    """The skill directory `install` copies from (index 1h): KEY_ROTATE_CMD, WEB_MCP_ROUTING_DIR, this file's skill, home defaults."""
+    """The skill directory `install` copies from (index 1h): KEY_ROTATE_CMD, MCP_KEY_ROTATION_DIR, this file's skill, home defaults."""
     environ = os.environ if environ is None else environ
     here = ROOT.parent if here is None else Path(here)
     home = Path.home() if home is None else Path(home)
@@ -1006,9 +999,9 @@ def skill_dir(environ=None, here=None, home=None):
     for token in re.findall(r"[^\s\[\]\",]+", environ.get("KEY_ROTATE_CMD", "")):
         if re.split(r"[\\/]", token)[-1] == "rotate.py":
             candidates.append(Path(token).parent)
-    if environ.get("WEB_MCP_ROUTING_DIR"):
-        candidates.append(Path(environ["WEB_MCP_ROUTING_DIR"]))
-    candidates += [here, home / ".claude" / "skills" / "web-mcp-routing", home / ".agents" / "skills" / "web-mcp-routing"]
+    if environ.get("MCP_KEY_ROTATION_DIR"):
+        candidates.append(Path(environ["MCP_KEY_ROTATION_DIR"]))
+    candidates += [here, home / ".claude" / "skills" / "mcp-key-rotation", home / ".agents" / "skills" / "mcp-key-rotation"]
     return next((c for c in candidates if (c / "rotate.py").is_file()), None)
 
 
@@ -1045,7 +1038,10 @@ def install_files(source, home, kinds, dry_run=False, out=print):
 def doctor_rows(source, home):
     rows = []
     for kind, src, dst in client_pairs(source, home, CLIENT_FILES):
-        status = "missing" if not dst.is_file() else "ok" if _sha(dst) == _sha(src) else "DRIFT"
+        if not src.is_file():
+            status = "missing-source"
+        else:
+            status = "missing" if not dst.is_file() else "ok" if _sha(dst) == _sha(src) else "DRIFT"
         rows.append((kind, dst, status))
     return rows
 
@@ -1059,7 +1055,7 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
     args = parser.parse_args(argv)
     source = skill_dir(environ, here, home)
     if source is None:
-        print("rotate.py not found: set KEY_ROTATE_CMD or WEB_MCP_ROUTING_DIR, or install the web-mcp-routing skill", file=sys.stderr)
+        print("rotate.py not found: set KEY_ROTATE_CMD or MCP_KEY_ROTATION_DIR, or install the mcp-key-rotation skill", file=sys.stderr)
         return 1
     home = Path.home() if home is None else Path(home)
     if command == "doctor":
@@ -1071,8 +1067,12 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
         return 1 if bad else 0
     kinds = [kind for kind in CLIENT_FILES if getattr(args, kind)]
     if not kinds:
-        parser.error("name what to install: --gate, --hooks, --plugin")
-    install_files(source, home, kinds, args.dry_run, out)
+        parser.error("name what to install: --plugin")
+    try:
+        install_files(source, home, kinds, args.dry_run, out)
+    except ValueError as exc:
+        print(f"rotate.py install: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

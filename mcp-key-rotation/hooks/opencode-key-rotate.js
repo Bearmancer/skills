@@ -7,7 +7,8 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // OpenCode plugin: rotates a keyed web-data pool when its MCP tool fails on credit or a vendor-confirmed bad key.
-// Source of truth: web-mcp-routing/hooks/; `rotate.py install --plugin` copies it to ~/.config/opencode/plugins/.
+// The one copied client file: OpenCode loads a plugin and its packages only from ~/.config/opencode/plugins/, so
+// `rotate.py install --plugin` copies it there and `rotate.py doctor` flags a drifted copy.
 // OpenCode evaluates a plugin module twice per run, so handled events are tracked on globalThis.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.KEY_ROTATE_DIR ?? join(homedir(), ".rigor");
@@ -32,7 +33,7 @@ const profileOk = () => {
 	}
 };
 
-// ---- locator (index 1h): KEY_ROTATE_CMD, WEB_MCP_ROUTING_DIR, relative to a skill's hooks/ directory, home defaults
+// ---- locator (index 1h): KEY_ROTATE_CMD, MCP_KEY_ROTATION_DIR, relative to a skill's hooks/ directory, home defaults
 const splitCmd = (raw) => {
 	const text = raw.trim();
 	if (text.startsWith("[")) {
@@ -45,9 +46,9 @@ const splitCmd = (raw) => {
 };
 const skillDirs = () => {
 	const dirs = [];
-	if (process.env.WEB_MCP_ROUTING_DIR) dirs.push(process.env.WEB_MCP_ROUTING_DIR);
+	if (process.env.MCP_KEY_ROTATION_DIR) dirs.push(process.env.MCP_KEY_ROTATION_DIR);
 	if (NAME(HERE) === "hooks") dirs.push(join(HERE, ".."));
-	dirs.push(join(homedir(), ".claude/skills/web-mcp-routing"), join(homedir(), ".agents/skills/web-mcp-routing"));
+	dirs.push(join(homedir(), ".claude/skills/mcp-key-rotation"), join(homedir(), ".agents/skills/mcp-key-rotation"));
 	return dirs;
 };
 const locate = () => {

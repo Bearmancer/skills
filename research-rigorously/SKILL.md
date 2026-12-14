@@ -80,15 +80,15 @@ Audit every URL emitted to the user or written to a file: citations, links, issu
 
 ## Key rotation: single home
 
-The `web-mcp-routing` skill owns the account pools, the active key, rotation, usage reads and vendor error signatures (its `SKILL.md` "Key rotation" and `references/rotation.md`). Account pools live in `~/.secrets/<Service>.env`; never read them by any means, not even for variable names. Its `rotate.py` is their only reader and prints account names and fingerprints only. This skill has no key command: `rr keys` exits 2 with a notice naming `rotate.py`. Why: one owner for secrets and state (ADR 0051).
+The `mcp-key-rotation` skill owns the account pools, the active key, rotation, usage reads and vendor error signatures (its `SKILL.md` and `references/rotation.md`). Account pools live in `~/.secrets/<Service>.env`; never read them by any means, not even for variable names. Its `rotate.py` is their only reader and prints account names and fingerprints only. This skill has no key command: `rr keys` exits 2 with a notice naming `rotate.py`. Why: one owner for secrets and state (ADR 0051).
 
-Inside a run the driver asks `rotate.py` through `scripts/rotation_client.py` and decides retry, next surface or give-up in `scripts/pool_gate.py`; outside a run, call `rotate.py` yourself. If the skill is not installed, the client's error names the install step; or set `WEB_MCP_ROUTING_DIR`.
+Inside a run the driver asks `rotate.py` through `scripts/rotation_client.py` and decides retry, next surface or give-up in `scripts/pool_gate.py`; outside a run, call `rotate.py` yourself. If the skill is not installed, the client's error names the install step; or set `MCP_KEY_ROTATION_DIR`.
 
 Trigger: a credit, quota, payment or auth failure (error classes: `references/failures.md`). A plain 429: retry once first.
 
-Steps and controls (`rotate.py --service <name> --next`, `--set`, `--usage`, retry through the CLI, `pools --json`): `web-mcp-routing/references/rotation.md`, "Manual rotation notes". Run-specific policy:
+Steps and controls (`rotate.py --service <name> --next`, `--set`, `--usage`, retry through the CLI, `pools --json`): `mcp-key-rotation/references/rotation.md`, "Manual rotation notes". Run-specific policy:
 
-1. Until the MCP server is re-spawned, the retry goes through the service's CLI or script: a service with neither is listed failed (ADR 0048). The `web-mcp-routing` skill says how each client reconnects.
+1. Until the MCP server is re-spawned, the retry goes through the service's CLI or script: a service with neither is listed failed (ADR 0048). The `mcp-key-rotation` skill says how each client reconnects.
 2. Relay its output line verbatim (already masked).
 3. Retry the failed call on the same server. Repeat `--next` per failure until output returns to the first account: pool exhausted, go to the next chain step. Tell the user in one line when `--next` skips accounts marked spent.
 4. A pool exhausted inside a run stops it with `NEEDS_YOU.md` (ADR 0012, 0025), except inside a page read, where the service is skipped and listed (ADR 0048).

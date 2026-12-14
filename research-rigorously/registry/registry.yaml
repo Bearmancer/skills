@@ -2,7 +2,7 @@
 # (rr gen-routing). Surface id = <server>.<capability>.
 # Route order inside one capability: mcp, then cli, then post, then http or a local tool.
 # MCP routes belong only to surfaces an agent answers (fetch and discovery asks); Python never calls MCP.
-# Fallback inside a server is never a new surface. `auth` says how the CLI authenticates when it is not just the pool's env var. Pools, env vars, resets and error signatures live in the web-mcp-routing skill (`rotate.py pools --json`); the `key` block here is the POST auth shape only.
+# Fallback inside a server is never a new surface. `auth` says how the CLI authenticates when it is not just the pool's env var. Pools, env vars, resets and error signatures live in the mcp-key-rotation skill (`rotate.py pools --json`); the `key` block here is the POST auth shape only.
 schema: 1
 
 # Rotation paradigms for discovery rounds. Round N must use a paradigm not used in earlier rounds.
@@ -163,7 +163,7 @@ servers:
 
     scrapegraph:
         pool: scrapegraph
-        auth: "MCP launched through web-mcp-routing rotate.py --run reads SGAI_API_KEY at each start"
+        auth: "MCP launched through mcp-key-rotation rotate.py --run reads SGAI_API_KEY at each start"
         wired: true
         keyed: true
         key: {

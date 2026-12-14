@@ -1,6 +1,6 @@
-"""Calls the web-mcp-routing skill's `rotate.py` by skill name (ADR 0051). No import and no relative path: a subprocess over a JSON contract.
+"""Calls the mcp-key-rotation skill's `rotate.py` by skill name (ADR 0051). No import and no relative path: a subprocess over a JSON contract.
 
-`rotate.py` is found through env `WEB_MCP_ROUTING_DIR`, then `~/.claude/skills/web-mcp-routing`, then `~/.agents/skills/web-mcp-routing`.
+`rotate.py` is found through env `MCP_KEY_ROTATION_DIR`, then `~/.claude/skills/mcp-key-rotation`, then `~/.agents/skills/mcp-key-rotation`.
 `run=` is the test seam. `state --json --service all` is cached until `drop_cache()` (one fetch step or one phase step) or any `rotate` call.
 """
 
@@ -11,8 +11,8 @@ import sys
 import threading
 from pathlib import Path
 
-SKILL = "web-mcp-routing"
-INSTALL_HINT = "install the web-mcp-routing skill (`bunx skills add <this repo> --skill web-mcp-routing -g`) or set WEB_MCP_ROUTING_DIR to its directory"
+SKILL = "mcp-key-rotation"
+INSTALL_HINT = "install the mcp-key-rotation skill (`bunx skills add <this repo> --skill mcp-key-rotation -g`) or set MCP_KEY_ROTATION_DIR to its directory"
 TIMEOUT = 30.0  # rotate.py may run a 12 s vendor verification; never kill one in progress
 
 
@@ -23,8 +23,8 @@ class RotationError(RuntimeError):
 def locate(environ=None, home=None):
     env = os.environ if environ is None else environ
     base = Path(home) if home else Path.home()
-    dirs = [Path(env["WEB_MCP_ROUTING_DIR"])] if env.get("WEB_MCP_ROUTING_DIR") else []
-    dirs += [base / ".claude" / "skills" / "web-mcp-routing", base / ".agents" / "skills" / "web-mcp-routing"]
+    dirs = [Path(env["MCP_KEY_ROTATION_DIR"])] if env.get("MCP_KEY_ROTATION_DIR") else []
+    dirs += [base / ".claude" / "skills" / "mcp-key-rotation", base / ".agents" / "skills" / "mcp-key-rotation"]
     for found in dirs:
         if (found / "rotate.py").is_file():
             return found / "rotate.py"

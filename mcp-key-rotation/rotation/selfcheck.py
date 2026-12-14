@@ -577,10 +577,8 @@ def _():
     assert found == want, "rotation.md tables differ from pools.json: regenerate them from render_markdown()"
 
 
-@check("rotate.failures-md-consistent", "N3")
+@check("rotate.signature-classes", "N3")
 def _():
-    text = (SKILL / "references" / "failures.md").read_text(encoding="utf-8").lower()
-    assert "rotation/pools.json" in text, "failures.md does not point at pools.json"
     expected = (
         ("apify", "token-not-provided", "bad_key"),
         ("apify", "rate-limit-exceeded", "rate_limit"),
@@ -590,7 +588,6 @@ def _():
         ("exa", "source_not_available", "blocked"),
     )
     for pool, signature, cls in expected:
-        assert signature.lower() in text, f"failures.md no longer lists {signature}"
         assert core.classify(pool, None, signature) == cls, (pool, signature)
     for pool, row in core.base_pools()["pools"].items():
         for phrase in row["errors"]["bad_key"]["text"]:
@@ -1244,28 +1241,32 @@ def _install_doctor():
         home = Path(tmp) / "home"
         log = []
         run = lambda command, argv, **kw: core.install_command(command, argv, environ={}, here=SKILL, home=home, out=log.append, **kw)  # noqa: E731
-        assert run("install", ["--hooks", "--plugin", "--gate", "--dry-run"]) == 0 and not home.exists(), "--dry-run wrote files"
+        assert list(core.CLIENT_FILES) == ["plugin"], "only the OpenCode plugin is copied; every other client runs from the skill folder"
+        assert run("install", ["--plugin", "--dry-run"]) == 0, f"install --dry-run failed: {log}"
+        assert not home.exists(), "--dry-run wrote files"
         assert run("doctor", []) == 1, "doctor must flag the files that are not installed"
-        hook = home / ".claude" / "hooks" / "key-rotate.mjs"
-        hook.parent.mkdir(parents=True)
-        hook.write_text("old hook\n", encoding="utf-8")
-        assert run("install", ["--hooks", "--plugin", "--gate"]) == 0
-        assert hook.with_name("key-rotate.mjs.bak").read_text(encoding="utf-8") == "old hook\n", "the old file was not saved"
+        plugin = home / ".config" / "opencode" / "plugins" / "mcp-key-rotate.js"
+        plugin.parent.mkdir(parents=True)
+        plugin.write_text("old plugin\n", encoding="utf-8")
+        assert run("install", ["--plugin"]) == 0
+        assert plugin.with_name("mcp-key-rotate.js.bak").read_text(encoding="utf-8") == "old plugin\n", "the old file was not saved"
         for kind, src, dst in core.client_pairs(SKILL, home, core.CLIENT_FILES):
             assert dst.read_bytes() == src.read_bytes(), f"{kind} copy differs"
-        assert not (home / ".config" / "opencode" / "plugins" / "mcp-key-rotate.js.bak").exists(), "a fresh install must not make a backup"
+        assert not (home / ".claude").exists() and not (home / ".mcp-servers").exists(), "install copied a client that runs from the skill folder"
+        plugin.with_name("mcp-key-rotate.js.bak").unlink()
         assert run("doctor", []) == 0
-        before = hook.stat().st_mtime_ns
-        assert run("install", ["--hooks"]) == 0 and hook.stat().st_mtime_ns == before, "an unchanged file was rewritten"
-        hook.write_bytes(hook.read_bytes() + b" ")
-        assert run("doctor", []) == 1 and any("DRIFT" in line and "key-rotate.mjs" in line for line in log), "doctor missed a one-byte edit"
+        before = plugin.stat().st_mtime_ns
+        assert run("install", ["--plugin"]) == 0 and plugin.stat().st_mtime_ns == before, "an unchanged file was rewritten"
+        assert not plugin.with_name("mcp-key-rotate.js.bak").exists(), "an unchanged install must not make a backup"
+        plugin.write_bytes(plugin.read_bytes() + b" ")
+        assert run("doctor", []) == 1 and any("DRIFT" in line and "mcp-key-rotate.js" in line for line in log), "doctor missed a one-byte edit"
         bare = Path(tmp) / "bare"
         bare.mkdir()
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            code = core.install_command("install", ["--hooks"], environ={}, here=bare, home=bare, out=log.append)
+            code = core.install_command("install", ["--plugin"], environ={}, here=bare, home=bare, out=log.append)
         assert code != 0 and "rotate.py not found" in err.getvalue(), "install ran without a rotate.py"
-        assert not (bare / ".claude").exists()
+        assert not (bare / ".config").exists()
 
 
 from rotation import selfcheck_follow  # noqa: E402,F401 - registers the F1 to F19 `--follow` checks

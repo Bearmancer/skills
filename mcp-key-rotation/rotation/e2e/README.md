@@ -3,7 +3,7 @@
 `run_e2e.py` is a DEV smoke: the rotation mechanism end to end on the synthetic pool `zzrot`, in temp dirs only, run by hand. It is not acceptance: it cannot prove the eight vendors' real error shapes or the production matchers. `stub_mcp.py` is its stdio MCP server (modes `legacy`, `v2`, `silent`).
 
 ```
-uv run web-mcp-routing/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--mode baseline|follow|both] [--no-negative] [--keep]
+uv run mcp-key-rotation/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--mode baseline|follow|both] [--no-negative] [--keep]
 ```
 
 What it does: builds `secrets/Zzrot.env` (keys A, B, C), a `ROTATE_PROFILE` file-store pool, and per-client configs in a temp dir; exports `ROTATE_PROFILE`, `KEY_ROTATE_DIR`, `KEY_ROTATE_MCP_CONFIG` and `KEY_ROTATE_CMD` (the worktree `rotate.py`, so no installed copy is used) on the `claude` and `opencode` processes; hashes the real `~/.rigor/keystate.json` and the real fingerprints before and after (any difference fails); deletes the temp dir. It prints counts, pids, fingerprints and hook reasons only.
@@ -12,11 +12,11 @@ Scenarios: Claude Code run 1 (two calls on one child: rotated once, then `stale-
 
 ## Live acceptance harness (`run_live_e2e.py`)
 
-`run_live_e2e.py` is the ACCEPTANCE run: the 8 keyed servers, real keys, Claude Code and OpenCode, through the production locator (`~/.claude/skills/web-mcp-routing`, no `KEY_ROTATE_CMD`, no `WEB_MCP_ROUTING_DIR`), the production hook, plugin and server entries. Run it from a PLAIN terminal tab, never as a tool call inside a Claude Code session: that session's own hook would rotate the pool under the harness. The coordinating session makes no MCP calls to the 8 keyed servers until the harness prints `DONE`. It aborts when `CLAUDECODE` is set.
+`run_live_e2e.py` is the ACCEPTANCE run: the 8 keyed servers, real keys, Claude Code and OpenCode, through the production locator (`~/.claude/skills/mcp-key-rotation`, no `KEY_ROTATE_CMD`, no `MCP_KEY_ROTATION_DIR`), the production hook, plugin and server entries. Run it from a PLAIN terminal tab, never as a tool call inside a Claude Code session: that session's own hook would rotate the pool under the harness. The coordinating session makes no MCP calls to the 8 keyed servers until the harness prints `DONE`. It aborts when `CLAUDECODE` is set.
 
 ```
-uv run web-mcp-routing/rotation/e2e/run_live_e2e.py --window-confirmed [--server S ...] [--client claude|opencode|both] [--cells positive,negative,armed] [--arm SERVER=PHRASE] [--capture] [--no-disruption] [--report FILE] [--keep]
-uv run web-mcp-routing/rotation/e2e/run_live_e2e.py --selftest
+uv run mcp-key-rotation/rotation/e2e/run_live_e2e.py --window-confirmed [--server S ...] [--client claude|opencode|both] [--cells positive,negative,armed] [--arm SERVER=PHRASE] [--capture] [--no-disruption] [--report FILE] [--keep]
+uv run mcp-key-rotation/rotation/e2e/run_live_e2e.py --selftest
 ```
 
 - Per server and client: a NEGATIVE cell (real key active, a fetch tool at an HTTP 401 target, rotation must not happen) then a POSITIVE cell (a synthetic decoy `ZZDECOY`, only ever in a temp `ROTATE_PROFILE`, is made active; rotation must happen and the retry must succeed), and one ARMED-MATCH cell per pool (the negative call again with a phrase from its own error armed and `verified: true`; the answer must be `key-valid` and nothing may rotate). The bar is 16 + 16 + 8 PASS. `live_servers.json` holds each server's cheapest authenticated call and its negative call.

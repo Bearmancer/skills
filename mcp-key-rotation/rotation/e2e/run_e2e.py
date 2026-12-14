@@ -1,6 +1,6 @@
 """DEV harness: the rotation mechanism end to end on the synthetic pool `zzrot` (manual; NOT acceptance).
 
-    uv run web-mcp-routing/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--mode baseline|follow|both] [--no-negative] [--keep]
+    uv run mcp-key-rotation/rotation/e2e/run_e2e.py [--client claude|opencode|both] [--mode baseline|follow|both] [--no-negative] [--keep]
 
 Everything lives in a temp dir: secrets, profile, file-store active key, keystate, stub logs, configs. Nothing
 is installed and no real config is edited. The real `~/.rigor/keystate.json` and the real pools' fingerprints
