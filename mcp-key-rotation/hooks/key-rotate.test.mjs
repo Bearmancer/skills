@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 const HOOKS = import.meta.dirname;
 const HOOK = join(HOOKS, "key-rotate.mjs");
-const POOLS = join(HOOKS, "..", "rotation", "pools.json");
 const PLUGIN = join(HOOKS, "opencode-key-rotate.js");
 const ROTATED = "{\"rotated\":true,\"reason\":\"rotated\",\"from\":\"A\",\"to\":\"B\",\"headroom\":null}";
 const answer = (reason, extra = {}) => JSON.stringify({ rotated: false, reason, ...extra });
@@ -60,7 +59,7 @@ const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n
 
 function run(payload, { env = {}, args = [], hook = HOOK, dir = sandbox() } = {}) {
 	writeFileSync(join(dir, "fake.mjs"), FAKE);
-	const full = envFor(dir, { KEY_ROTATE_CMD: JSON.stringify([process.execPath, join(dir, "fake.mjs")]), ...env });
+	const full = envFor(dir, { MCP_KEY_ROTATION_DIR: POOLS_ROOT, KEY_ROTATE_CMD: JSON.stringify([process.execPath, join(dir, "fake.mjs")]), ...env });
 	const call = (p) =>
 		spawnSync(process.execPath, [hook, ...args], { input: JSON.stringify(p), env: full, encoding: "utf8" });
 	const r = call(payload);
@@ -89,7 +88,35 @@ const mcpConfig = (dir, argv) => {
 };
 const LAUNCH = ["run", "/x/rotate.py", "--service", "apify", "--client", "claude"];
 
-const SERVICES = JSON.parse(readFileSync(POOLS, "utf8")).services;
+const POOLS = {
+	schema: 1,
+	services: ["apify", "brightdata", "exa", "firecrawl", "scrapegraph", "tavily", "tinyfish", "zenrows"],
+	credit_signal: {
+		pattern:
+			"insufficient[ _]credits|out of credits|not enough credits|no credits (?:left|remaining)|(?:http|status|code|error)\\W{0,3}402\\b|\\b402 payment|payment required|quota exceeded|exceeded your (?:monthly )?(?:quota|limit|credits)|usage (?:hard )?limit|credit limit reached",
+		flags: "i",
+	},
+	pools: {
+		apify: { env: "APIFY_TOKEN", tool_aliases: ["apify"] },
+		brightdata: { env: "BRIGHTDATA_API_KEY", tool_aliases: ["brightdata"] },
+		exa: { env: "EXA_API_KEY", tool_aliases: ["exa"] },
+		firecrawl: {
+			env: "FIRECRAWL_API_KEY",
+			tool_aliases: ["firecrawl", "alexandria", "people_company", "jobs_search"],
+		},
+		scrapegraph: { env: "SGAI_API_KEY", tool_aliases: ["scrapegraph", "sgai"] },
+		tavily: { env: "TAVILY_API_KEY", tool_aliases: ["tavily"] },
+		tinyfish: { env: "TINYFISH_API_KEY", tool_aliases: ["tinyfish"] },
+		zenrows: { env: "ZENROWS_API_KEY", tool_aliases: ["zenrows"] },
+	},
+};
+const writePools = (root) => {
+	mkdirSync(join(root, "rotation"), { recursive: true });
+	writeFileSync(join(root, "rotation", "pools.json"), JSON.stringify(POOLS));
+};
+const POOLS_ROOT = mkdtempSync(join(tmpdir(), "key-rotate-pools-"));
+writePools(POOLS_ROOT);
+const SERVICES = POOLS.services;
 const TOOLS = {
 	apify: "mcp__apify__call-actor",
 	brightdata: "mcp__brightdata__scrape_as_markdown",
@@ -318,6 +345,7 @@ test("two parallel failures with the same --call-started rotate once", async () 
 	const dir = sandbox();
 	writeFileSync(join(dir, "fake.mjs"), FAKE);
 	const env = envFor(dir, {
+		MCP_KEY_ROTATION_DIR: POOLS_ROOT,
 		KEY_ROTATE_CMD: JSON.stringify([process.execPath, join(dir, "fake.mjs")]),
 		FAKE_ONCE: "1",
 		FAKE_ANSWER: ROTATED,
@@ -485,7 +513,7 @@ function skillCopy(root, tag) {
 	mkdirSync(join(root, "hooks"), { recursive: true });
 	mkdirSync(join(root, "rotation"), { recursive: true });
 	copyFileSync(HOOK, join(root, "hooks", "key-rotate.mjs"));
-	copyFileSync(POOLS, join(root, "rotation", "pools.json"));
+	writePools(root);
 	writeFileSync(join(root, "rotate.py"), STUB_PY.replace("\"?\"", JSON.stringify(tag)));
 	return join(root, "hooks", "key-rotate.mjs");
 }
@@ -548,7 +576,13 @@ test("locator: nothing found does nothing, blocks nothing and logs the install s
 test("the OpenCode plugin parses as a module", () => {
 	const dir = sandbox();
 	const copy = join(dir, "plugin.mjs");
-	copyFileSync(PLUGIN, copy);
+	const plugin = [
+		PLUGIN,
+		join(homedir(), ".agents/skills/mcp-key-rotation/hooks/opencode-key-rotate.js"),
+		join(homedir(), ".claude/skills/mcp-key-rotation/hooks/opencode-key-rotate.js"),
+	].find((p) => existsSync(p));
+	assert.ok(plugin, "opencode-key-rotate.js not found next to the hook or in an installed mcp-key-rotation skill");
+	copyFileSync(plugin, copy);
 	const r = spawnSync(process.execPath, ["--check", copy], { encoding: "utf8" });
 	assert.equal(r.status, 0, r.stderr);
 });
