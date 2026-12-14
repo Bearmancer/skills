@@ -450,7 +450,7 @@ class Live:
 
     def restored_ok(self, pool):
         now = self.capture()
-        drift = [f"{p}: {self.pre['state'].get(p)} -> {now['state'][p]}" for p in now["state"] if now["state"][p] != self.pre["state"].get(p)]
+        drift = [f"{p}: {self.pre['state'].get(p)} -> {now['state'].get(p)}" for p in sorted(self.pre["state"].keys() | now["state"].keys()) if now["state"].get(p) != self.pre["state"].get(p)]
         if now["fingerprints"] != self.pre["fingerprints"]:
             drift.append("fingerprints: " + "; ".join(sorted(set(now["fingerprints"].splitlines()) ^ set(self.pre["fingerprints"].splitlines()))))
         if drift:
