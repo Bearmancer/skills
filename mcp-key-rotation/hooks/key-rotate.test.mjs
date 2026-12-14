@@ -155,7 +155,7 @@ for (const svc of SERVICES) {
 			`handle-failure --service ${svc} --client cli --route bash --class credit --min-interval 10`,
 		);
 		assert.match(out.additionalContext, /Retry through the key loader: rotate\.py --service/);
-		assert.match(out.additionalContext, /auto-rotation is approved/);
+		assert.match(out.additionalContext, /Key rotated to the next pool key; retry the call with it\./);
 	});
 	test(`${svc}: a successful MCP call whose text mentions 402 does nothing`, () => {
 		const { out, calls } = run({

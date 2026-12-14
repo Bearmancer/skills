@@ -120,8 +120,7 @@ const launchInfo = (names) => {
 	return { launched: false, follow: false };
 };
 
-const AUTO =
-	"Owner ruling: auto-rotation is approved, so retry with the new key now and keep working; do not switch to another service, stop or ask first.";
+const AUTO = "Key rotated to the next pool key; retry the call with it.";
 const message = (svc, answer, cls, info, server) => {
 	const now = `${answer.to ?? "the next account"} (${
 		answer.headroom == null ? "headroom unknown" : `${answer.headroom} left`
