@@ -1,6 +1,6 @@
 # Skill taxonomy
 
-All 23 skills in this repo, grouped by what they are for. Each skill sits in exactly one domain. The **Kind** column says what the skill does:
+All skills in this repo, grouped by what they are for. Each skill sits in exactly one domain. The **Kind** column says what the skill does:
 
 - **Reference**: facts or standards to consult
 - **Workflow**: a multi-step job that ends in a finished result
@@ -10,7 +10,6 @@ All 23 skills in this repo, grouped by what they are for. Each skill sits in exa
 - **Tool**: generates or drives an artifact
 - **Routing**: picks other skills or tools for a task
 - **Process**: records, tidies or reconciles work
-- **Meta**: creates or tunes skills
 
 ## Media libraries
 
@@ -57,7 +56,6 @@ All 23 skills in this repo, grouped by what they are for. Each skill sits in exa
 | [re-anchor](../re-anchor/SKILL.md)         | Process | Consolidating handoffs, pruning branches and worktrees, reconciling trackers across repos |
 | [omc-map](../omc-map/SKILL.md)             | Routing | Choosing and chaining oh-my-claudecode skills                                             |
 | [decision-form](../decision-form/SKILL.md) | Tool    | Clickable tick-box decision pages saved as a secret gist                                  |
-| [skill-creator](../skill-creator/SKILL.md) | Meta    | Creating, evaluating and tuning skills                                                    |
 
 ## Legal
 
