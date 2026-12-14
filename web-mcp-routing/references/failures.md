@@ -41,8 +41,6 @@ Rotate or switch an account only on explicit auth or quota evidence. A run once 
 | Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows                         | the Actor has no route to the site: stop                    |
 | Bright Data     | "Bright Data didn't accept the credentials"                                                    | key                                                         |
 
-The `mcp-key-rotation` skill classifies the same signatures from its `rotation/pools.json` (`references/rotation.md`): a code in this table that names a key (`token-not-provided`, "Bright Data didn't accept the credentials") is a `bad_key` phrase there, and a 402 or plan code is `out_of_credit`.
-
 `rotation/pools.json` in `mcp-key-rotation` is the one home of these signatures, and `research-rigorously` classifies through it (`rotate.py classify`): a numeric 403 is never a `bad_key` status without a recorded body shape, and a 403 from a page is a block. This table is for an agent calling a tool by hand.
 
 ## False successes
