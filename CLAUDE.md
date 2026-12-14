@@ -35,7 +35,7 @@ Other folders:
 
 | Path                 | Contents                                                                                                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spec/`              | The `research-rigorously` link-failures spec                                                                                                                        |
+| `spec/`              | The `research-rigorously` link-failures spec and the `mcp-key-rotation` client-parity spec                                                                          |
 | `docs/findings/`     | Lessons archived from the Fibery tracker, one file per topic: shell and guards, agent workflow, research and fetch, arr and media, audio and video, pages and forms |
 | `.githooks/`         | `pre-commit` hook (see Conventions)                                                                                                                                 |
 | `.github/workflows/` | `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` CI                                                                                          |
