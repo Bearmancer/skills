@@ -1,6 +1,6 @@
 ---
 name: omc-map
-description: "Routes a task to every applicable oh-my-claudecode skill and runs them one at a time in delivery order. Use whenever a task needs oh-my-claudecode skills and the right ones are unclear, including look-alikes: plan vs ralplan vs sdd, review vs interrogate vs verify, debug vs trace vs why, execute vs ralph vs autopilot vs launch. Also when the user asks to run everything that applies, names omc-map, or asks which skill to use. Use instead of the native map, which picks one skill per row and never chains."
+description: "Chains every applicable oh-my-claudecode skill in order when unsure which apply. Look-alikes: plan/ralplan/sdd, review/interrogate/verify, debug/trace/why, execute/ralph/autopilot/launch."
 ---
 
 # omc-map

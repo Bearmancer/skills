@@ -63,9 +63,9 @@ Verdict: green proceed; amber proceed on the narrowed claim with a gap list; red
 
 Read `references/letter-template.md` for the fixed spine and writing rules. Write `<case folder>/letters/<nn>-<addressee>.md`, then run
 
-`uv run ~/.agents/skills/complaints-and-escalations/scripts/build_letter.py <letter.md>`
+`uv run ~/.claude/skills/complaints-and-escalations/scripts/build_letter.py <letter.md>`
 
-Fix every reported line and rerun until it prints `ok <pdf path>`. For a police or Magistrate complaint add `police` as second argument. Hand over the `.md` and `.pdf`; re-read the PDF once.
+Fix every reported line and rerun until it prints `ok <pdf path>`. For a police or Magistrate complaint add `police` as second argument. The PDF step runs on Windows only: `build_letter.py` loads the Nirmala fonts from the Windows fonts folder. Hand over the `.md` and `.pdf`; re-read the PDF once.
 
 Before the script, check: every fact has an exhibit; facts, dates and amounts match `case.md` and every other filing; each section was read in the bare Act and each case in full; relief is one amount with its calculation and one date; no sentence threatens, accuses a crime or concedes a point; the addressee is the phase 2 officer; enclosures match exhibit numbers. A formal legal notice uses the variant in `letter-template.md`; say a lawyer's signature is not needed for a consumer complaint.
 

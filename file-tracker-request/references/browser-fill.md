@@ -22,7 +22,7 @@ refuses a payload without its `tag_list`. Shape: `site` (`red`|`ops`), `type`,
 
 `fill_request.js` lints the payload again before touching the form (tag shape,
 `classical` present, ≤ 200 chars, no numeric or empty artist names) and sets `#tags`
-last, because the genre dropdown rewrites it. Its readback returns the full artist
+last, because the genre dropdown rewrites it. This repeats the lint in `build_payload.py` so a hand-made payload fails in the browser too: change a lint rule in both. `make_bundle.py` reads `fill_request.js` and `verify_request.js` from its own folder by those names. Its readback returns the full artist
 list and the final tag string.
 
 ## Isolated world

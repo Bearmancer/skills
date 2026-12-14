@@ -25,8 +25,9 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 3. AES-256-CBC decrypt ct (base64). Plaintext = JSON string containing the m3u8 URL. Provided hex iv also works as iv.
 4. pitfall: a global `var CryptoJS=...` bypasses a `defineProperty` setter hook; to capture site crypto at runtime, inject the hook as a **defer script directly after the CryptoJS script tag** (defer order = DOM order), and never before the 50 ms-poll — ply decrypts on DOMContentLoaded.
 5. pitfall: `BAD_DECRYPT` = wrong variant, not corrupt data. If both KDF shapes fail, capture the real call: wrap `CryptoJS.AES.decrypt` in the page and read `arguments[1]` (may be a plain string passphrase, not a WordArray) + `arguments[2]` cfg + `.toString(enc.Utf8)` of the result.
-6. pitfall: stream segments are MPEG-TS wrapped in a 70-byte PNG stub (`89 50 4e 47` magic, content-type image/png) to defeat magic-byte scrapers — strip the first 70 bytes before demux or yt-dlp/ffmpeg produce garbage (`--download-sections` fails on it). `scripts/videplay-dl.mjs` handles decrypt + strip + concat + ffmpeg remux in one command and accepts either the embed URL or the javcc page URL.
+6. pitfall: stream segments are MPEG-TS wrapped in a 70-byte PNG stub (`89 50 4e 47` magic, content-type image/png) to defeat magic-byte scrapers — strip the first 70 bytes before demux or yt-dlp/ffmpeg produce garbage (`--download-sections` fails on it). `scripts/videplay-dl.mjs` handles decrypt + strip + concat + ffmpeg remux in one command and accepts either the embed URL or the javcc page URL. The stub rule differs on purpose: `videplay-dl.mjs` strips 70 bytes from any segment starting with the PNG magic; `missav-dl.py` strips only when byte 70 is the MPEG-TS sync byte `0x47` (missav segments are plain TS under a `.jpeg` name).
 7. pitfall: the passphrase and pox/dp AND the manifest host rotate per embed fetch; tokens are host-bound — replaying a videplay-issued token on a streamplay host = 502. Re-extract instead of reusing.
+8. `videplay-decrypt.mjs` and `videplay-dl.mjs` each carry their own EVP_BytesToKey and AES-256-CBC decrypt: change both, and this section.
 
 ## 3. Browser capture (when static fails)
 
@@ -60,14 +61,13 @@ Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at e
 - **Key in hand, playlist local** (URI-less `EXT-X-KEY` or a key you already decrypted) → `N_m3u8DL-RE <playlist|url> --custom-hls-method AES_128 --custom-hls-key <32-hex> [--custom-hls-iv 0x...]` — the only mainstream CLI that takes a local playlist plus an external key (verified 0.6.0: local m3u8 + CLI key → clean 6 s TS). Also `-H`, `--auto-select`, `--custom-range`, single exe; no TLS impersonation.
 - ffmpeg decrypts only when the key is reachable from the playlist URI (`rc 183` otherwise) — muxer/fallback, not key injector.
 - No downloader does page crypto, and only yt-dlp impersonates TLS (`--impersonate chrome`): CF/TLS-gated sites → `curl_cffi` fetch first (§7 missav), then hand the manifest to a downloader; blob:-iframe bytes → in-page capture only (§3/§5).
+- Both downloaders write `seg-NNNNN.ts` into the output folder, then delete every `seg-*.ts` there after concatenating: use a fresh folder. `missav-dl.py` has no inline dependency block; `curl_cffi` must come from the `uv run` invocation.
+- Scripts end every failure with a `0 ...` line (`0 candidates`, `0 manifests`, `0 variants`, `0 segments`) and a non-zero exit where they exit. Keep that: an empty run is never silent. `m3u8-hunt.mjs` reports a Cloudflare challenge page instead of `0 candidates`.
 - Decision tables, tested capability matrix, composition rule, unverified list: `references/downloaders-and-transport.md`. Source-cited evidence behind them: `references/alternatives-verdict.md` (read first), `hls-alternatives-cli.md`, `hls-alternatives-runtime.md`, `decrypt-mechanisms.md`; reading rules in `references/findings-guide.md`.
 
 ## 7. Known site recipes (evidence 2026-12-07)
 
-- **javcc.me**: page → atob `data-rocketlazyloadscript` → `x.videplay.us/x/<id>` → §2 decrypt or plain regex → streamplay m3u8 (720p/1080p per title) → `videplay-dl.mjs` (stub-strip) → mp4. Fully scriptable, no browser: verified end-to-end 2026-12-07 (`bun scripts/videplay-dl.mjs https://javcc.me/sprd-1044-rm`).
-- **bestjavporn.com**: §5 pattern (`data-mpu` + `/api/play/` + cast.js blob iframe); browser hop needed; Cloudflare challenge blocks plain fetches (hunt script reports it). Content also on javcc route (same movie, different embed).
-- **missav.ws**: surrit.com CDN behind Cloudflare — plain curl/yt-dlp get 403; `curl_cffi` with `impersonate="chrome"` passes BOTH missav page and c.surrit.com (verified; no cookies needed). Page HTML carries the surrit uuid (no plain m3u8; 2 Dean-Edwards eval packers); `scripts/missav-dl.py <page-url> [outdir] [maxSegs] [res]` probes `<uuid>/playlist.m3u8`, picks the res variant, downloads `.jpeg`-named segments — these are PLAIN MPEG-TS (0x47 at byte 0, extension-only disguise; NO stub) — concats and remuxes. Verified 2026-12-07 (VEC-786, 720p, 3 segs → 12.0 s mp4; 1438 segs ≈ 96 min full). yt-dlp works on the manifest only with `--impersonate chrome --referer <page-url>`, and `--download-sections` still fails (ffmpeg error on the stream) — use the script.
-- **Cloudflare bypass ranking** (verified order of success): `curl_cffi impersonate="chrome"` → zenrows scrape (js_render) → browse CLI real browser. Try in that order; report the failure level reached.
+For per-site recipes (javcc.me, bestjavporn.com, missav.ws) and the Cloudflare bypass ranking, read `references/sites.md`.
 
 ## 8. Report format
 

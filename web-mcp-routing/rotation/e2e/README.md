@@ -1,7 +1,5 @@
 # e2e: the dev harness and the Step 0 notes
 
-**Parent context:** `../CLAUDE.md`
-
 `run_e2e.py` is a DEV smoke: the rotation mechanism end to end on the synthetic pool `zzrot`, in temp dirs only, run by hand. It is not acceptance: it cannot prove the eight vendors' real error shapes or the production matchers. `stub_mcp.py` is its stdio MCP server (modes `legacy`, `v2`, `silent`).
 
 ```

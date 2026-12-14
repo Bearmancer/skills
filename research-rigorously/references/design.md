@@ -116,3 +116,44 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 - Consequences: a run ends in about `--max-minutes` of wall clock however many claims it starts with; the defaults were calibrated on 2026-12-13 (`evals/results.md`, four runs, n=1): at 12 batches the spawn cap bound first and no claim reached its second round, so `--max-spawns` now follows the claim cap (`workspace.spawns_for_claims`: 8 + 0.36 per claim, 26 at 50); 90 minutes stays, since 30- and 45-minute clocks settled fewer claims; `CLAIM_PHASE_SHARE` 0.5 and `BARREN_ROUNDS` 2 stay, as neither fired; a brake never settles `true` before `MIN_ROUNDS_TRUE` rounds, and a spawn-cap fold never mixes roles in one batch; a short clock leaves more claims `unchecked`, which is listed and never asserted. The truth bar, status invariants, independence, quote containment, `MIN_ROUNDS_TRUE` and the fail-closed gates are unchanged. A batch can exceed `MAX_ASKS_PER_BATCH` when the spawn cap folds a wave. In-flight runs keep their replies: a path-digest reply still answers its ask.
 
 **0053 Readable step names for fresh runs (`naming: 2`).** `start` records `naming: 2` in `run.yaml` (`workspace.NAMING`); a run without the key is naming 1, and `resume` keeps it so. From naming 2 a step name carries what it stands for beside its hash: a URL step is `fetch.<surface>.<host>.<hash>` (likewise `ingest.media` and `gate.urlaudit`; `workspace.url_tag`), and an evidence or independence step lists its claim or source ids when they fit in 40 characters (`verify.evidence.s1.gc1-c4.k1`; `workspace.ids_tag`), else keeps the hash. Why gated: the `.logged`, `.handled`, `.local` and `.switched` markers and the pinned key generations are keyed by step name (ADR 0017, 0047, 0048), so a rename under a run in flight would find none of them, log again and replay a rotation. A `start --restart` makes a fresh run, so it takes naming 2; its kept replies are found by digest (ADR 0052), except those of fetch and URL-recheck asks, whose prompt names the drop file after the step: across the upgrade those are asked once more. Only names change: ask hashes, outcomes and the truth bar are untouched.
+
+## Maintainer rules
+
+- `ADR 00NN` inside this folder means this file, never `docs/adr/`.
+- The registry owns route order, surfaces and POST auth shape only; pools, env vars, resets, error signatures and per-server limits belong to `web-mcp-routing`, reached by name through `scripts/rotation_client.py` (ADR 0051), never by import or relative path.
+- A new Python dependency goes in with `uv pip install <pkg>` and is named in `SKILL.md`; no PEP 723 header (ADR 0040). Modules under `scripts/` import as the `scripts` package. The dependency check compares the `rr.py` docstring with the imports under `scripts/`.
+- Run state lives under the state root (ADR 0038), never in the skill or the site clone; `workspace.Layout` owns every path.
+- A phase raises every independent ask in one `NeedsAgent` (`driver.gather`); only an ask whose prompt holds an earlier answer waits. Why: stopping at the first missing answer cost one resume per ask.
+- An ask several claims share is raised once, from the main thread after the wave's threads collect; an evidence ask's claim group is frozen in `evidence-groups.json` when first formed, and an independence ask lists the claims settling in the same wave; neither reads thread timing, and the step name hashes the sorted claim ids (ADR 0053). A missing or malformed reply row gives its claim no evidence and no independence. Why: per-claim asks read one source 11 times (ADR 0002).
+- A phase validates an answer's required fields before use. Why: a reply without `evidence` failed a round three times with `KeyError`.
+- An ask's hash never includes a temp-directory path; media asks use stable `run/` storage. Why: the path changed every run and the ask regenerated forever.
+- A diff that removes an assert from a `@check` in `scripts/selfcheck.py` names its replacement.
+- A filter that drops input reports each rejection and its count. Why: quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
+- `rr --help` and `rr <command> --help` write nothing. Test: list the state root and site clone before and after; expect no diff.
+- Every flag or command named in `SKILL.md`, a docstring or a hint must exist in `rr <command> --help`; on rename, search docs and hints for the old name in the same change.
+- Publish rebuilds the home index from the full site clone, not the run's pages; after a publish every already listed topic must still be listed.
+- A renderer check asserts visible output, not metadata. Why: a metadata-only test passed while the renderer omitted the unchecked section.
+- The verifier normalizes quote and source text before judging containment. Why: a real quote was marked BAD (`contains=True`) on a normalization mismatch.
+- A before/after comparison asserts the imported module's path. Why: a script with a hardcoded worktree path imported the same code on both sides.
+- A test of a removed command asserts the exit code, not only the message. Why: removed commands printed `unknown command` and exited 0.
+- A check removes the host state it creates (temp folder, scheduled task, env value) in its own teardown, on failure too; after a full selfcheck, list `rr-selfcheck-*` for leftovers.
+- Never hand-edit `references/routing.md` (`rr gen-routing` writes it from the registry) or a generated page (fix the ledger, regenerate).
+- Never build a path from raw text: a topic goes through `workspace.topic_slug`, a role read from an ask head through `driver._safe_role`.
+- Register a new phase or handler in `scripts/phases/__init__.py`; an unregistered phase never runs.
+- Put a rule that applies to every music domain in `references/domains/music/rules.md`, not in a domain file.
+- Create an Exa agent run with `rr vendor exa POST /agent/runs`, then poll with `GET /agent/runs/<id>`.
+
+## Module map (scripts/)
+
+The modules behind `rr`.
+
+- `cli.py`: the `rr` command (`start`, `resume`, `remove`, tool subcommands); `rr --help` lists them.
+- `driver.py`: phase order, retries, asks through `HandRunner`, gates. `infer_mode.py`: the first phase, mode routing. `asks.py`: ask state in `run/asks.jsonl`, `rr asks`.
+- `phases/`: `discover.py`, `ingest.py`, `verify.py`, `write.py`, `ship.py`; `common.py` holds what several phases share.
+- `post/`: vendor POST helpers run as `rr vendor <name>` (`vendor_request.py`, `exa_batches.py`, `exa_agent_run.py`, `common.py`).
+- `workspace.py`: Layout, Config, Ledger, Context, RunBudget, `topic_slug`. `ledger.py`: ledger store and publish gate. `lesson.py`: lesson documents.
+- `render.py`: pages and the page meta record. `footnotes.py`: footnote helpers. `site.py`: writes into the site clone, syncs shared assets. `publish.py`: commits and pushes, reverts when a live check fails. `remove.py`: topic removal. `urlaudit.py`: audits every cited URL before publish.
+- `fetch.py`: HTTP fetch and the driver's CLI and POST rungs. `agents.py`: subagent reply handling. `domains.py`: domain choice and prompt blocks. `media.py`: duration helpers. `log_attempt.py`: one record per attempt in `attempts.jsonl`.
+- `registry.py`: loads `registry.yaml`. `gen_routing_table.py`: writes `references/routing.md` (`rr gen-routing`).
+- `rotation_client.py`: calls `web-mcp-routing`'s `rotate.py` by skill name over JSON. `pool_gate.py`: retry, next surface and give-up policy. `locks.py`: the `publish.lock` file lock.
+- `selfcheck.py`: the one check bar, `rr selfcheck`; run the full suite, never a subset.

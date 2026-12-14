@@ -272,6 +272,7 @@
 		>Loading...</span>
 	</footer>
 	<script>
+	// Never declare top-level top, name, status, parent or length here: `const top` collides with window.top, the script fails to parse and the page stays on "Loading...". Read the console first.
 	const $ = id => document.getElementById(id);
 	const el = (tag, props = {}, ...kids) => {
 		const node = Object.assign(document.createElement(tag), props);

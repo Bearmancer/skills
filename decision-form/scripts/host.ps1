@@ -23,6 +23,7 @@ if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
 	Stop-ScheduledTask -TaskName $task
 	Unregister-ScheduledTask -TaskName $task -Confirm:$false
 }
+# Only a process whose command line matches *decision-form*form.py* is stopped; keep form.py under a folder named decision-form, or up refuses the port.
 foreach ($connection in Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
 	$owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($connection.OwningProcess)"
 	if ($owner.CommandLine -notlike '*decision-form*form.py*') { throw "port $Port held by $($owner.Name) $($owner.ProcessId)" }

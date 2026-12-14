@@ -6,9 +6,11 @@ description: "Synonyms, etymology, word origins, related words, archaic alternat
 # Language
 
 ```
-uv run "$HOME/.agents/skills/language/scripts/language.py" "<word or phrase>"
-uv run "$HOME/.agents/skills/language/scripts/language.py" "<word>, <word>, ..."
+uv run "$HOME/.claude/skills/language/scripts/language.py" "<word or phrase>"
+uv run "$HOME/.claude/skills/language/scripts/language.py" "<word>, <word>, ..."
 ```
+
+SKILL.md invokes the script by its installed path under `~/.claude/skills`, so moving the script breaks these commands: change the path here in the same edit.
 
 Run it bare: output is capped at ~41 lines, and piping through `grep` is guard-blocked.
 
@@ -33,7 +35,7 @@ You do the judging: pick the 20 that fit the sense and part of speech asked, ord
 For a book passage, quotation or attestation of a word, run this instead of the list:
 
 ```
-uv run "$HOME/.agents/skills/language/scripts/language.py" --attest "<word or phrase>"
+uv run "$HOME/.claude/skills/language/scripts/language.py" --attest "<word or phrase>"
 ```
 
 It prints up to 5 passages that literally contain the exact form typed, in search order. Report the first one that uses the word in a sentence of the language asked about, skipping word lists, definitions and OCR noise: work, author, passage as printed, date with its label, link and `Source` URL. Quote only what the run printed. It is the first one found, never the earliest use, and a play or poem in a later edition is older than the date shown. `READ FAILED` (exit 1) means the search was not read; report that, never "no passage". "No qualifying passage" covers only the hits it counts.

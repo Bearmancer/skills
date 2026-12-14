@@ -1,6 +1,6 @@
 ---
 name: arr-api-reference
-description: "Configure and run the Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr stack through its HTTP API or on-disk paths: indexers and sync, download clients, categories and save paths, adding .torrent files, Emby library paths, Bazarr wiring, backups, and triage when an app is down or a download lands in the wrong folder. Use whenever the user mentions any of these apps, an arr stack, an API key, or wants a config change checked, even if they do not ask for the API. For subtitle fixes, use subtitle-triage."
+description: "Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby, Bazarr via HTTP API or on-disk paths: indexers, download clients, save paths, API keys, triage. Subtitle fixes: subtitle-triage."
 ---
 
 Configure the stack through HTTP APIs or on-disk locations, not UI clicks. PowerShell pitfalls: `shell-gotchas`; web research: `research-rigorously`.
@@ -23,7 +23,7 @@ Why: each machine runs its own stack. A call aimed at the wrong machine can succ
 - `references/device-fetch.md`: how to read one machine's live values, and the design every machine must meet.
 - `references/devices/<device>.md`: one snapshot per device (ports, binds, paths, logins, firewall, indexers).
 
-Rule: a device value (hostname, IP, port, path, drive, login, service name, key) lives in a device doc and nowhere else. Why: two copies drift, and an agent acts on whichever it read first.
+Rule: a device value (hostname, IP, port, path, drive, login, service name, key) lives in a device doc and nowhere else. Why: two copies drift, and an agent acts on whichever it read first. Other docs and scripts use placeholders such as `<host>:<port>`; never copy a value from one device doc into another. A snapshot is a lead, not current state: re-fetch with `references/device-fetch.md` before a change that depends on a value. Never write a credential value into any file here (`references/credentials.md` lists names only).
 
 ## Core pattern: schema-then-submit
 
@@ -89,3 +89,4 @@ Import `scripts/arr_scripts.py` for everything except backup/verify, which run s
 - `scripts/emby_log.py [hours] [--grep REGEX]`: standalone. Groups Emby Error/Warn/Fatal lines and HTTP >= 400 responses from the last N hours (default 96), or prints `--grep` matches with their stack lines. Exits 1 if any timestamped line fails its header parse, so a log-format change cannot silently drop lines. On another machine: `paramiko-run <alias> put` it, then run it there with `uv run python -X utf8 -I`.
 - `scripts/verify_category_wiring.py`: standalone, imports `arr_scripts`. Prints every category mismatch and exits 1 if any.
 - `scripts/backup_arr_stack.py`: imports `arr_scripts`. `backup_arr_stack()` triggers a backup on Sonarr, Radarr, Prowlarr and SABnzbd, zips qBittorrent's config dir (no backup API exists), renames each `<name> - <yyyy-MM-dd>.zip` and drops all five in `Computer\Configs` on the Drive. That folder must already exist; create it by hand. Run by full path, no `$PROFILE` alias. A down app fails loudly while the others still write; check each zip's timestamp after the run: timestamps, not the absence of red text, are the proof.
+- `scripts/qbt_remote_add.py` uses `paramiko`, not the `ssh`, `scp` or `sftp` CLIs: a host-wide `python-rules` guard blocks those binaries. `scripts/verify_service.py` is the Servy service check (exits 1 on failure). Keep `arr_scripts.py` free of device values, and keep the scripts that import it in `scripts/`.

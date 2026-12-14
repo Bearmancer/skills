@@ -33,7 +33,7 @@ fun updateCity(newCity: String) {
 - Status: E in 2.3.0 (`-Xexplicit-backing-fields`), **S in 2.4.0**, no flag needed on 2.4+.
 - Callers see the declared property type; the field type is visible only in the declaring scope.
 - Applies to any "internal type differs from exposed type" case (`ArrayList` exposed as `List`, `MutableStateFlow` as `StateFlow`), not just flows.
-- On a target below 2.4.0 without the flag: say so and offer the flag; do not silently fall back.
+- Target below 2.4.0 without the flag: follow the flag rule in the Kotlin playbook intro.
 
 ## 2. Context receivers to context parameters
 

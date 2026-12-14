@@ -1,6 +1,6 @@
 ---
 name: code-modernization
-description: "Write, review, refactor, fix or migrate Kotlin (.kt, .kts, Compose, KMP, Gradle build config) or Python (.py, notebooks, pytest, uv, pyproject); shortest code, current APIs, CPython 3.13."
+description: "Kotlin and Python code: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, pyproject. Write, review, refactor, fix, migrate; shortest code, current APIs, CPython 3.13."
 ---
 
 # Code modernization, shortest
@@ -20,7 +20,8 @@ No signal matches: ask which language in one line.
 
 ## Shared discipline
 
-- Write the shortest correct form: no comments, no single-use helpers, no wrapper classes or config objects, no defensive checks for states that cannot occur, no stdlib-duplicating dependency.
+- Write the shortest correct form: no comments, no single-use helpers, no wrapper classes or config objects, no defensive checks for states that cannot occur, no dependency that duplicates the stdlib.
+- Structure cuts, both languages: inline a function called once; delete a parameter every caller passes the same value for; delete an `else` after `return`/`throw`/`raise`/`continue`; return the expression instead of a temp assigned and returned; loop over data instead of copy-pasted blocks and table-drive repeated branches (`when`, map, dict); no abstraction nobody calls.
 - Each playbook lists its never-write items, old-to-new syntax, commands and structure cuts, and wins over this section where they differ.
 - Review mode: one row per change (format in the playbook), no prose, corrected code last.
 - Playbook examples follow the playbook's own rules: comment-free, unannotated.

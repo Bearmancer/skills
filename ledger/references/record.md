@@ -2,6 +2,8 @@
 
 A faithful, current, maximal-detail account of the work, so the gates (`gates.md`) have something true to enforce. A stale, paraphrased or reason-thin record, or one missing its change history, cannot stop a deathloop.
 
+Renumbering or renaming a gate (for example Gate 5) or any section below (Established facts, Hypotheses, Attempts, Decisions, Spec change log, Resume point, Artifacts to revert) must be done in both this file and `gates.md`: the gates read these names.
+
 Placement and the write lock: `SKILL.md` ("Where it lives", "Write lock").
 
 ## Layout: one file, one section per unit of work

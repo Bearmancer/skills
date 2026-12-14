@@ -47,6 +47,14 @@ Never read the module into context; use `Get-Help <function> -Full` for details.
 - Work: `Invoke-QuickBackup`, `Invoke-NativeProcess` (timeout + exit code; absolute paths), `Close-BlockingProcess` (`-NoUnsavedWork` or prior-consent `-AllowUnsavedWorkLoss`), `Get-OptionalFeatureState` / `Disable-OptionalFeature` (dism.exe), `Register-InstalledSoftware`
 - Checks: `Assert-WizardPrerequisite`, `Test-WizardGoal`, `Add-ManualFollowUp`
 
+Module maintenance:
+
+- Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1` (unlisted is private) and keep its `.SYNOPSIS`; the module uses tab indentation.
+- `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
+- Wizards and `test-launch.ps1` import the module from the installed copy (`$HOME\.agents\skills\ps-wizard`, else `$HOME\.claude\skills\ps-wizard`), not this folder. Why: `npx skills` installed under `.claude\skills` only on one PC. Refresh the installed copy first or the smoke test runs old code.
+- When this file adds a regex-catchable wizard rule, add the check to `scripts/verify-wizard.ps1` (`$patterns` table or a named check). Wizards stay comment-free; the module keeps help blocks.
+- Never log or print a secret value; `test-launch.ps1` fails when it reaches `wizard.log`, `transcript.log` or PSReadLine history.
+
 ## Native targets and private state
 
 `Get-Command <tool>` resolves a `.ps1` shim before the real `.exe` when both are on PATH, and `Invoke-NativeProcess` cannot start a `.ps1` ("not a valid application for this OS platform"). Resolve the executable explicitly with `Get-Command <tool>.exe`, assert that path, and exercise the exact resolution and first native call in a scratch pwsh before delivery; the verifier checks shape, not startup.

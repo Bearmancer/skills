@@ -94,68 +94,7 @@ Save structured analysis to `{output_path}`.
 
 ## Output Format
 
-Write a JSON file with this structure:
-
-```json
-{
-	"comparison_summary": {
-		"winner": "A",
-		"winner_skill": "path/to/winner/skill",
-		"loser_skill": "path/to/loser/skill",
-		"comparator_reasoning": "Brief summary of why comparator chose winner"
-	},
-	"winner_strengths": [
-		"Clear step-by-step instructions for handling multi-page documents",
-		"Included validation script that caught formatting errors",
-		"Explicit guidance on fallback behavior when OCR fails"
-	],
-	"loser_weaknesses": [
-		"Vague instruction 'process the document appropriately' led to inconsistent behavior",
-		"No script for validation, agent had to improvise and made errors",
-		"No guidance on OCR failure, agent gave up instead of trying alternatives"
-	],
-	"instruction_following": {
-		"winner": {
-			"score": 9,
-			"issues": [
-				"Minor: skipped optional logging step"
-			]
-		},
-		"loser": {
-			"score": 6,
-			"issues": [
-				"Did not use the skill's formatting template",
-				"Invented own approach instead of following step 3",
-				"Missed the 'always validate output' instruction"
-			]
-		}
-	},
-	"improvement_suggestions": [
-		{
-			"priority": "high",
-			"category": "instructions",
-			"suggestion": "Replace 'process the document appropriately' with explicit steps: 1) Extract text, 2) Identify sections, 3) Format per template",
-			"expected_impact": "Would eliminate ambiguity that caused inconsistent behavior"
-		},
-		{
-			"priority": "high",
-			"category": "tools",
-			"suggestion": "Add validate_output.py script similar to winner skill's validation approach",
-			"expected_impact": "Would catch formatting errors before final output"
-		},
-		{
-			"priority": "medium",
-			"category": "error_handling",
-			"suggestion": "Add fallback instructions: 'If OCR fails, try: 1) different resolution, 2) image preprocessing, 3) manual extraction'",
-			"expected_impact": "Would prevent early failure on difficult documents"
-		}
-	],
-	"transcript_insights": {
-		"winner_execution_pattern": "Read skill -> Followed 5-step process -> Used validation script -> Fixed 2 issues -> Produced output",
-		"loser_execution_pattern": "Read skill -> Unclear on approach -> Tried 3 different methods -> No validation -> Output had errors"
-	}
-}
-```
+Write the JSON to the path above, in the `analysis.json` schema of `references/schemas.md` (the one home for field names and meanings).
 
 ## Guidelines
 
@@ -167,28 +106,15 @@ Write a JSON file with this structure:
 - **Stay objective**: Analyze what happened, don't editorialize
 - **Think about generalization**: Would this improvement help on other evals too?
 
-## Categories for Suggestions
+## Categories and priorities
 
-Use these categories to organize improvement suggestions:
-
-| Category         | Description                                    |
-| ---------------- | ---------------------------------------------- |
-| `instructions`   | Changes to the skill's prose instructions      |
-| `tools`          | Scripts, templates, or utilities to add/modify |
-| `examples`       | Example inputs/outputs to include              |
-| `error_handling` | Guidance for handling failures                 |
-| `structure`      | Reorganization of skill content                |
-| `references`     | External docs or resources to add              |
-
-## Priority Levels
-
-- **high**: Would likely change the outcome of this comparison
-- **medium**: Would improve quality but may not change win/loss
-- **low**: Nice to have, marginal improvement
+Category and priority values for `improvement_suggestions`: `references/schemas.md`, analysis.json.
 
 ---
 
 # Analyzing Benchmark Results
+
+Do not rename this heading: `references/eval-loop.md` points to it by name.
 
 When analyzing benchmark results, the analyzer's purpose is to **surface patterns and anomalies** across multiple runs, not suggest skill improvements.
 

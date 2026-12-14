@@ -122,6 +122,7 @@ Never pre-tick. `rec` only prints "recommended". Page adds note field per questi
 - Secret gist is unlisted, not private: anyone with link can read it. Keep keys, passwords and personal data out of questions.
 - Form link works only on user's tailnet devices.
 - Probe the server at `http://127.0.0.1:<port>/`, not `localhost`. `form.py` accepts only Host `127.0.0.1:<port>` and the tailnet name, so `localhost` returns 404.
+- `assets/form.html` fetches `form.json` and `submit` by relative URL. The `Handler` routes in `scripts/form.py` (`/`, `/form.json`, `/submit`) and its Host and Origin checks change together: the page and the server break each other otherwise.
 
 Give user both links. Stop. Wait.
 
@@ -133,7 +134,7 @@ Test copy: put only `questions.json` plus `fibery.json` in temp folder (never co
 
 A test page that opens a confirm dialog (the clear-all button) blocks script evaluation until it is answered: handle the dialog with the browser tool's dialog handler, never ignore it.
 
-Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped.
+Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped. A draft saved with no `sigs` key is migrated on load, never dropped: the old loader silently lost unsent drafts. After any change to the draft storage format, probe a draft of each shape (with `sigs`, without, stale base) before shipping.
 
 ## 6. Read answers
 

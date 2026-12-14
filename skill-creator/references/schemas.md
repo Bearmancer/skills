@@ -101,6 +101,11 @@ Output from the grader agent. Located at `<run-dir>/grading.json`.
 			"text": "The spreadsheet has a SUM formula in cell B10",
 			"passed": false,
 			"evidence": "No spreadsheet was created. The output was a text file."
+		},
+		{
+			"text": "The assistant used the skill's OCR script",
+			"passed": true,
+			"evidence": "Transcript Step 2 shows: 'Tool: Bash - python ocr_script.py image.png'"
 		}
 	],
 	"summary": {
@@ -132,6 +137,12 @@ Output from the grader agent. Located at `<run-dir>/grading.json`.
 			"type": "factual",
 			"verified": true,
 			"evidence": "Counted 12 fields in field_info.json"
+		},
+		{
+			"claim": "All required fields were populated",
+			"type": "quality",
+			"verified": false,
+			"evidence": "Reference section was left blank despite data being available"
 		}
 	],
 	"user_notes_summary": {
@@ -143,23 +154,26 @@ Output from the grader agent. Located at `<run-dir>/grading.json`.
 		"suggestions": [
 			{
 				"assertion": "The output includes the name 'John Smith'",
-				"reason": "A hallucinated document that mentions the name would also pass"
+				"reason": "A hallucinated document that mentions the name would also pass: consider checking it appears as the primary contact with matching phone and email from the input"
+			},
+			{
+				"reason": "No assertion checks whether the extracted phone numbers match the input"
 			}
 		],
-		"overall": "Assertions check presence but not correctness."
+		"overall": "Assertions check presence but not correctness. Consider adding content verification."
 	}
 }
 ```
 
 **Fields:**
 
-- `expectations[]`: Graded expectations with evidence
-- `summary`: Aggregate pass/fail counts
-- `execution_metrics`: Tool usage and output size (from executor's metrics.json)
-- `timing`: Wall clock timing (from timing.json)
-- `claims`: Extracted and verified claims from the output
-- `user_notes_summary`: Issues flagged by the executor
-- `eval_feedback`: (optional) Improvement suggestions for the evals, only present when the grader identifies issues worth raising
+- `expectations[]`: Graded expectations; `text` is the original expectation, `passed` a boolean, `evidence` a specific quote or description supporting the verdict. Keep `text`, `passed` and `evidence` identical in `agents/grader.md`, this file and `eval-viewer/viewer.html`: the viewer reads those exact names, so a rename there or here breaks it
+- `summary`: `passed`, `failed`, `total` counts and `pass_rate` (fraction passed, 0.0 to 1.0)
+- `execution_metrics`: Tool usage and output size, copied from the executor's metrics.json when present; `output_chars` is a proxy for tokens
+- `timing`: Wall clock timing copied from timing.json when present (`executor_duration_seconds`, `total_duration_seconds`)
+- `claims`: Extracted and verified claims from the output; `claim` is the statement, `type` is `"factual"`, `"process"` or `"quality"`, `verified` a boolean, `evidence` the supporting or contradicting evidence
+- `user_notes_summary`: Issues flagged by the executor: `uncertainties` (things it was not sure about), `needs_review` (items for a human), `workarounds` (places the skill did not work as expected)
+- `eval_feedback`: (optional) Present only when the grader identifies issues worth raising. `suggestions` is a list of concrete suggestions, each with a `reason` and optionally the `assertion` it relates to; `overall` is a brief assessment and may read "No suggestions, evals look solid"
 
 ---
 
@@ -369,7 +383,11 @@ Output from blind comparator. Located at `<grading-dir>/comparison-N.json`.
 			"total": 5,
 			"pass_rate": 0.80,
 			"details": [
-				{ "text": "Output includes name", "passed": true }
+				{ "text": "Output includes name", "passed": true },
+				{ "text": "Output includes date", "passed": true },
+				{ "text": "Format is PDF", "passed": true },
+				{ "text": "Contains signature", "passed": false },
+				{ "text": "Readable text", "passed": true }
 			]
 		},
 		"B": {
@@ -377,12 +395,24 @@ Output from blind comparator. Located at `<grading-dir>/comparison-N.json`.
 			"total": 5,
 			"pass_rate": 0.60,
 			"details": [
-				{ "text": "Output includes name", "passed": true }
+				{ "text": "Output includes name", "passed": true },
+				{ "text": "Output includes date", "passed": false },
+				{ "text": "Format is PDF", "passed": true },
+				{ "text": "Contains signature", "passed": false },
+				{ "text": "Readable text", "passed": true }
 			]
 		}
 	}
 }
 ```
+
+**Fields:**
+
+- `winner`: `"A"`, `"B"` or `"TIE"`
+- `reasoning`: Clear explanation of why the winner was chosen (or why it is a tie)
+- `rubric`: Per output, `content` scores (correctness, completeness, accuracy) and `structure` scores (organization, formatting, usability), each 1-5; `content_score` and `structure_score` are the averages (1-5); `overall_score` is the combined score scaled to 1-10
+- `output_quality`: Per output, `score` (1-10, matching the rubric `overall_score`), `strengths` and `weaknesses` lists
+- `expectation_results`: Only when expectations were provided (omit the field otherwise); per output `passed`, `total`, `pass_rate` (0.0 to 1.0) and `details`, one entry per expectation
 
 ---
 
@@ -400,11 +430,13 @@ Output from post-hoc analyzer. Located at `<grading-dir>/analysis.json`.
 	},
 	"winner_strengths": [
 		"Clear step-by-step instructions for handling multi-page documents",
-		"Included validation script that caught formatting errors"
+		"Included validation script that caught formatting errors",
+		"Explicit guidance on fallback behavior when OCR fails"
 	],
 	"loser_weaknesses": [
 		"Vague instruction 'process the document appropriately' led to inconsistent behavior",
-		"No script for validation, agent had to improvise"
+		"No script for validation, agent had to improvise and made errors",
+		"No guidance on OCR failure, agent gave up instead of trying alternatives"
 	],
 	"instruction_following": {
 		"winner": {
@@ -415,7 +447,8 @@ Output from post-hoc analyzer. Located at `<grading-dir>/analysis.json`.
 			"score": 6,
 			"issues": [
 				"Did not use the skill's formatting template",
-				"Invented own approach instead of following step 3"
+				"Invented own approach instead of following step 3",
+				"Missed the 'always validate output' instruction"
 			]
 		}
 	},
@@ -425,11 +458,38 @@ Output from post-hoc analyzer. Located at `<grading-dir>/analysis.json`.
 			"category": "instructions",
 			"suggestion": "Replace 'process the document appropriately' with explicit steps",
 			"expected_impact": "Would eliminate ambiguity that caused inconsistent behavior"
+		},
+		{
+			"priority": "high",
+			"category": "tools",
+			"suggestion": "Add validate_output.py script similar to winner skill's validation approach",
+			"expected_impact": "Would catch formatting errors before final output"
+		},
+		{
+			"priority": "medium",
+			"category": "error_handling",
+			"suggestion": "Add fallback instructions: 'If OCR fails, try: 1) different resolution, 2) image preprocessing, 3) manual extraction'",
+			"expected_impact": "Would prevent early failure on difficult documents"
 		}
 	],
 	"transcript_insights": {
-		"winner_execution_pattern": "Read skill -> Followed 5-step process -> Used validation script",
-		"loser_execution_pattern": "Read skill -> Unclear on approach -> Tried 3 different methods"
+		"winner_execution_pattern": "Read skill -> Followed 5-step process -> Used validation script -> Fixed 2 issues -> Produced output",
+		"loser_execution_pattern": "Read skill -> Unclear on approach -> Tried 3 different methods -> No validation -> Output had errors"
 	}
 }
 ```
+
+**Fields:**
+
+- `improvement_suggestions[].category`: one of
+
+| Category         | Description                                    |
+| ---------------- | ---------------------------------------------- |
+| `instructions`   | Changes to the skill's prose instructions      |
+| `tools`          | Scripts, templates, or utilities to add/modify |
+| `examples`       | Example inputs/outputs to include              |
+| `error_handling` | Guidance for handling failures                 |
+| `structure`      | Reorganization of skill content                |
+| `references`     | External docs or resources to add              |
+
+- `improvement_suggestions[].priority`: `high` would likely change the outcome of this comparison; `medium` would improve quality but may not change win/loss; `low` is a nice-to-have, marginal improvement

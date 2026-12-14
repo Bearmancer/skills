@@ -41,8 +41,8 @@ Audiobooks/Comedy) year.
   ("Please rehost images from discogs.com elsewhere") — rehost per SKILL.md defaults.
 - Tags `#tags`, autocomplete; `select#genre_tags` holds 172 official tags, `change`
   appends via `add_tag()`. Free tags were accepted on create and edit (83332–83356,
-  2026-11-24). Tags split on commas only; OPS turns spaces into dots and drops `;` and
-  `-`, so a `;`-joined string posts as one tag.
+  2026-11-24). Joining rule: `../SKILL.md`, Defaults; OPS turns spaces into dots and drops `;` and
+  `-`.
 - Release type `select#releasetype`: `1` Album, `3` Soundtrack, `5` EP, `6` Anthology,
   `7` Compilation, `8` Sampler, `9` Single, `10` Demo, `11` Live album, `12` Split,
   `13` Remix, `14` Bootleg, `15` Interview, `16` Mixtape, `17` DJ Mix,
@@ -89,9 +89,7 @@ These are **jQuery-bound, not window globals** — `typeof recalculate_bounty` i
 
 ## Rules digest (rules.php?p=requests)
 
-Same five rules as RED ("FLS" for first-line support): one title; multiple formats
-but not all/contradictory; not more specific than upload rules; no trivial unfilling;
-no bounty trading/ransom. Rule-breaking requests are deleted without the bounty.
+`../SKILL.md`, Ground rules (the same rules as RED).
 
 ## Fill recipe
 

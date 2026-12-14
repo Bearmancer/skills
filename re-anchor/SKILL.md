@@ -1,6 +1,6 @@
 ---
 name: re-anchor
-description: "Re-anchors a folder of git repos to one truth: consolidates scattered handoff docs into one per repo checked against git, cancels stale OMC runs, reconciles tracker docs (Fibery, Linear, Notion or similar) with repo docs, migrates every repo to the drydock harness with CLAUDE.md-only docs, prunes every branch and worktree so only master exists and equals origin/master, then plans the remaining work and hands it to autopilot. Haiku and Sonnet only. Use whenever the user says re-anchor, consolidate or prune handoffs, clean up doc drift or sprawl, prune branches or worktrees across repos, sync the tracker with the repos, migrate repos to drydock, or wants to know which of several handoff docs is still true."
+description: "Re-anchor, consolidate or prune handoffs (which handoff doc is still true), doc drift, prune branches/worktrees across repos, sync tracker (Fibery/Linear/Notion) with repos, migrate to drydock. Haiku/Sonnet only."
 ---
 
 # Re-anchor

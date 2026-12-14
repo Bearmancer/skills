@@ -1,4 +1,9 @@
-"""Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure."""
+"""Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure.
+
+Any references/*.md containing `, confirm)`, `unconfirmed`, `not read`, `unread` or the host
+indiacode.nic.in fails. Reword such notes, never exempt them; cite indiacode.gov.in.
+Why: unread or outdated sources must not sit in the references.
+"""
 
 import re
 import subprocess

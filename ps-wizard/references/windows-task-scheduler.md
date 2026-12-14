@@ -1,5 +1,7 @@
 # Windows Task Scheduler, measured
 
+Each shape below records how it was measured. Re-measure before changing a claim, and keep the new measurement beside it: an unmeasured edit turns a verified shape into a guess.
+
 Shapes verified on Windows 11 with Store pwsh 7.6.9 and the `ScheduledTasks` module (2026-11-07/08), by registering scratch tasks, reading them back, exporting the XML, and unregistering them. The cmdlets work from pwsh 7; `schtasks.exe` is not needed.
 
 ## Register a daily task that runs a script

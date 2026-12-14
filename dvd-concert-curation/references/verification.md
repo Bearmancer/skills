@@ -37,7 +37,7 @@ mkvpropedit (TargetTypeValue 50 tags XML), then verify with mkvextract, never ff
   level (`$j.tracks`); the `--` separator is REJECTED in identification mode.
 - mkvpropedit: `--edit info --set title=<t> --tags all:<xml>`; Matroska tags XML lists
   TargetTypeValue 50 (album) before 30 (track).
-- Keep output paths ≤ 240 chars; UTF-8 without BOM for tags/chapters XML.
+- UTF-8 without BOM for tags/chapters XML. Path length limit: `naming-and-chapters.md`.
 - Read the ffprobe return code and stderr before parsing its JSON: a bad path returns JSON
   without `chapters` or `format`, and indexing it raises `KeyError`.
 - Look ffprobe tags up case-insensitively: the key can arrive as `TITLE` or `title`, and a
@@ -90,32 +90,23 @@ runs the test files in `scripts/`, `preflight.py` on the target folder, and
 `namecheck.py` on every folder holding the disc's files. Exit 0 is required;
 any other exit stops the run with sources kept.
 
-## Staging and heartbeat
+## Staging, heartbeat, concurrency
 
-All checks run on the staged (local) copy. The published library copy is
-proven by SHA-256 equality with the staged file plus EBML-header and ffprobe
-duration spot checks; identical bytes inherit every staged check, so a
-deletion is authorised by the staged pass plus hash equality, never by size.
-Decode and silence detection share one ffmpeg read of the file. Long runs
-update a `progress.json` beside the runlog per output (step, file, bytes
-done, updated-at); a stale heartbeat (no update within the step's expected
-window) is a stop to investigate, not a pass.
+Staging, hash-equality publishing, the heartbeat and one heavy job per volume: SKILL.md
+Ground rules. When you check a published copy, the SHA-256 equality plus EBML-header and
+ffprobe duration spot checks are what prove it.
 
-## Concurrency and resilience
+## Resilience
 
 - The driver holds an exclusive per-folder lock (FileStream, Share.None,
   DeleteOnClose — released automatically on crash). A second instance exits clean.
-- One heavy job per volume: `preflight.py` lists running `ffmpeg`/`makemkvcon64`
-  jobs and exits 1 when one already targets the folder's volume. Queue instead
-  of contending; contention is measured, never assumed away.
 - ffprobe calls retry 3× with linear backoff; existence checks re-check once after 5 s
   before declaring a file missing. Single-shot probe misses do happen on files that exist
   moments later (scanner or filter-driver blips), and must never decide a folder's fate.
 - Run-Batch pre-flights the manifest (parse + folder present) and the driver hash
   before every folder, retries failed folders exactly once, and closes with a census:
   outputs exist, sources deleted, title-rip counts unchanged.
-- Stop-don't-repair: first failure stops the folder, sources kept, failure row logged.
-  Re-running the folder resumes: passing outputs verify-only, failed ones retry.
+- Stop-don't-repair (SKILL.md Ground rules): the failure row is logged.
 
 ## Title toolchain (efficient)
 
@@ -212,7 +203,6 @@ Write owner-supplied chapter times last with `mkvpropedit --chapters <xml>`, the
 with `mkvextract chapters -`. mkvmerge `invalid data skipped` warnings are recorded in the
 `tags.json` evidence; no gate checks them.
 
-Contract identical to the base seam: existing outputs are re-verified, never
-overwritten, first failure stops the folder, locked folders untouched, sources kept until proven,
-one lane per folder (`.firstcurate.lock`), runlog beside the manifest as
-`firstcurate-runlog.jsonl`.
+Same contract as the base seam (SKILL.md Ground rules: re-verify never overwrite, stop don't
+repair, sources kept until proven, one writer per folder). Locked folders are untouched; the lock
+is `.firstcurate.lock`; the runlog sits beside the manifest as `firstcurate-runlog.jsonl`.

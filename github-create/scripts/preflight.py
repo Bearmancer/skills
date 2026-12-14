@@ -629,6 +629,7 @@ def check_slug(slug, pr=None):
 
 def doc_path(slug):
     check_slug(slug)
+    # Set GITHUB_CREATE_STATE_DIR for tests or dry runs so nothing lands in the skill's repos/ folder.
     override = os.environ.get("GITHUB_CREATE_STATE_DIR")
     base = Path(override) / "repos" if override else Path(__file__).resolve().parents[1] / "repos"
     return base / (slug.replace("/", "__") + ".md")

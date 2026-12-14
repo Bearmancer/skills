@@ -4,16 +4,17 @@ Runtime is CPython 3.13 only (3.14+ is installed and never used; no `--python`, 
 
 ## Never write
 
+Shared rules (no single-use helpers, wrappers, config objects, defensive checks, stdlib-duplicating package): SKILL.md, Shared discipline.
+
 - Comments, docstrings, banners, type annotations, `typing`, `__future__`, `@dataclass`, TypedDict, Protocol, PEP 695, mypy/pyright config.
-- Single-use helpers, wrapper classes, config objects, `main()` + `if __name__` guard in a one-shot script, argument parsing for one argument (`sys.argv`), try/except that only re-raises or prints.
-- Defensive checks for states that cannot occur; defaults nobody overrides.
+- `main()` + `if __name__` guard in a one-shot script, argument parsing for one argument (`sys.argv`), try/except that only re-raises or prints, defaults nobody overrides.
 - `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, `shutil` file ops, bare `open()` (guard rejects them: use `Path`).
-- Third-party package when stdlib does it.
 
 ## Commands
 
 - Run: `uv run <file.py> <args>`. No flags, no `python`, `-m`, `-c`, REPL, `py`, `pip`, `pipx`.
 - Library: `uv pip install <pkg>`. Tool: `uv tool install <pkg>`, call bare. Own script never goes through `uv tool`.
+- This banned list mirrors the host guard `python-rules.js` (outside this folder; the source of which `uv tool` subcommands are allowed): a rule change here needs the guard changed too.
 - Banned: PEP 723 `# /// script`, `uv run --with|--no-project|--isolated|--script|--python|...`, `uvx`, `uv tool run`, `uv add|sync|lock|init|venv`, `pyproject.toml`, `uv.lock`, `.venv`.
 - Tests: `.py` entry with `unittest.main()`; run `uv run tests/test_x.py`.
 - Environment trouble (no interpreter, `externally-managed-environment`, package will not import, big cache, wrong version, after upgrade): read `references/python/host.md`.
@@ -121,11 +122,8 @@ Runtime is CPython 3.13 only (3.14+ is installed and never used; no `--python`, 
 
 ## Structure cuts
 
-- Inline a function called once. Delete a parameter every caller passes the same value for. Delete an `else` after `return`/`raise`/`continue`.
-- Return the expression: no temp variable assigned and immediately returned.
-- Loop over data, not copy-pasted statements; table-drive repeated branches with a dict.
+- Shared cuts (inline once-called functions, drop constant parameters, drop `else` after `return`/`raise`/`continue`, return the expression, table-drive branches): SKILL.md, Shared discipline.
 - One-liner `lambda` or `operator`/`functools.partial` instead of a named helper only when it is used once.
-- Stdlib before a dependency; no abstraction nobody calls.
 
 ## Review mode
 

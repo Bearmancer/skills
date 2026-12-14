@@ -149,3 +149,30 @@ The source of truth is `hooks/`: `key-rotate.mjs` (Claude Code), `opencode-key-r
 **ScrapeGraph launch form.** The hosted v2 server is launched as `rotate.py --service scrapegraph --client <claude|opencode> --follow --run uv run --no-project <skill>/rotation/launchers/scrapegraph_hosted.py`. The launcher builds the `X-API-Key:${SGAI_API_KEY}` header placeholder itself (the gate bans `${}` in configs) and `mcp-remote` expands it from the environment, so no key value is in argv, a config or a log.
 
 **Dev harness** (`rotation/e2e/`, see its README): `run_e2e.py` drives Claude Code and OpenCode against a stub MCP server on the synthetic pool `zzrot`, with temp configs only, both without `--follow` and through the proxy (`--mode`). It proves the mechanism, not the eight vendors' real error shapes: that is the live end-to-end. The live end-to-end is `rotation/e2e/run_live_e2e.py` (`uv run web-mcp-routing/rotation/e2e/run_live_e2e.py --window-confirmed`): run it from a plain terminal, never as a tool call inside a Claude Code session, with that session making no MCP calls to the 8 keyed servers until it prints `DONE`. It uses the production locator, a synthetic decoy key in a temp `ROTATE_PROFILE`, restores each pool in a `finally` and scans every artifact with `rotate.py leak-scan`; `--selftest` runs its offline checks.
+
+## Maintainer rules
+
+Hooks (`hooks/`):
+
+- The hook and plugin never read `errors.bad_key`; only `credit_signal` comes from `pools.json`.
+- Every `rotate.py` spawn needs a timeout of at least 25 s (bad-key verification can take 12 s).
+- The OpenCode plugin must not throw: an after-hook exception turns the tool call into an error the model sees.
+- `ladder-gate.mjs` is registered by hand in `~/.claude/settings.json` (PreToolUse, matcher `mcp__.*(firecrawl_(search|scrape|crawl|map|agent|interact)|alexandria_library_(search|read))$`); `install --hooks` only copies it.
+- Run `node --test web-mcp-routing/hooks` and `uv run web-mcp-routing/hooks/mcp_gate.py --selftest` (CI runs both).
+- Never put credit-looking text in an ad hoc shell command's output while an installed hook is active: write test output to a file. Why: the hook may read it as a credit failure.
+- A Bash command rotates only when it itself launches `rotate.py --service S ... --run` (`keyedBash` in `hooks/key-rotate.mjs`), never on arbitrary output text. Why: output that merely looks like a credit failure must not spend a key.
+
+Rotation package (`rotation/`):
+
+- `pools.json` is data: change it, then regenerate the table block above from `selfcheck.render_markdown()`; never hand-edit the block (the selfcheck fails on a mismatch).
+- A `text` phrase under `errors.bad_key` must be vendor-anchored (8+ characters, not a bare status or a word like `unauthorized`). A pool stays `verified: false` until a live capture proves its verify chain; one without a recorded real shape asserts `unknown` in its fixture, not rotation.
+- Every check runs against temp dirs and a file-store profile with registry writes replaced by tripwires; never point one at `~/.rigor` or the real HKCU variable.
+- `os.kill(pid, 0)` is forbidden on Windows: it terminates the process. Liveness goes through `process_created`.
+- The 21 checks that came from `research-rigorously` (tagged `moved` in `rotate.py selfcheck --list`) keep their names and live only here: no name appears in both lists. That skill dropped its copy and keeps its own checks against a stubbed rotation client (`StubRotation` in its `scripts/selfcheck.py`; `rr selfcheck --list`).
+- Never print, log or paste a key value; a check that touches the environment or a temp folder cleans up on failure too. Run the full check bar (`rotate.py selfcheck` plus the hook checks), never a subset.
+
+## Manual rotation notes
+
+- `rotate.py --service <name> --next` writes the active key to the service's User-scope env var and nothing else on the machine. A running shell keeps the old value: retry a CLI route through `rotate.py --service <name> --client cli --run <cli ...>`, which reports the variable set or unset; POST scripts read the active key themselves. A running MCP server keeps its old key until it is re-spawned.
+- Repeat `--next` per failure until the output returns to the first account: the pool is exhausted. `--next` skips accounts marked spent.
+- Controls (`rotate.py --help`): `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--usage` (add `--mark` to mark spent keys), `--run <cli ...>`. Services and env vars: `uv run <web-mcp-routing dir>/rotate.py pools --json`.
