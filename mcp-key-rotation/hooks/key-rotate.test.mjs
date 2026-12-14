@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 const HOOKS = import.meta.dirname;
 const HOOK = join(HOOKS, "key-rotate.mjs");
-const POOLS = join(HOOKS, "..", "rotation", "pools.json");
+const skillFile = (...parts) =>
+	[
+		join(HOOKS, "..", ...parts),
+		...(process.env.MCP_KEY_ROTATION_DIR ? [join(process.env.MCP_KEY_ROTATION_DIR, ...parts)] : []),
+		join(homedir(), ".claude", "skills", "mcp-key-rotation", ...parts),
+		join(homedir(), ".agents", "skills", "mcp-key-rotation", ...parts),
+	].find(existsSync) ?? join(HOOKS, "..", ...parts);
+const POOLS = skillFile("rotation", "pools.json");
+const PLUGIN = skillFile("hooks", "opencode-key-rotate.js");
 const ROTATED = "{\"rotated\":true,\"reason\":\"rotated\",\"from\":\"A\",\"to\":\"B\",\"headroom\":null}";
 const answer = (reason, extra = {}) => JSON.stringify({ rotated: false, reason, ...extra });
 
@@ -45,7 +53,7 @@ const envFor = (dir, extra = {}) => {
 	for (
 		const name of [
 			"KEY_ROTATE_CMD",
-			"WEB_MCP_ROUTING_DIR",
+			"MCP_KEY_ROTATION_DIR",
 			"ROTATE_PROFILE",
 			"KEY_ROTATE_MCP_CONFIG",
 			"FAKE_CLASS",
@@ -178,7 +186,7 @@ test("Bash rotate.py --follow and --client forms are detected, including after a
 	for (
 		const command of [
 			"uv run rotate.py --service tavily --follow --run tavily search x",
-			"uv run C:/skill/web-mcp-routing/rotate.py --service tavily --client claude --follow --run tavily search x",
+			"uv run C:/skill/mcp-key-rotation/rotate.py --service tavily --client claude --follow --run tavily search x",
 			"cd x && FOO=1 uv run \"C:\\skill\\rotate.py\" --service=tavily --run tavily search x",
 			"uv run --quiet rotate.py --client cli --service tavily --run tavily search x | head",
 		]
@@ -491,21 +499,21 @@ function skillCopy(root, tag) {
 const withHome = (dir, extra = {}) => ({ HOME: dir, USERPROFILE: dir, ...extra });
 const tags = (dir) => lines(join(dir, "calls.log")).map((c) => c.split(" ")[0]);
 
-test("locator: KEY_ROTATE_CMD wins over WEB_MCP_ROUTING_DIR and the relative path", () => {
+test("locator: KEY_ROTATE_CMD wins over MCP_KEY_ROTATION_DIR and the relative path", () => {
 	const dir = sandbox();
 	skillCopy(join(dir, "web"), "WEB");
-	const { calls } = run(fail(TOOLS.apify), { dir, env: { WEB_MCP_ROUTING_DIR: join(dir, "web") } });
+	const { calls } = run(fail(TOOLS.apify), { dir, env: { MCP_KEY_ROTATION_DIR: join(dir, "web") } });
 	assert.ok(calls.length > 0 && tags(dir).every((t) => t === "handle-failure"));
 });
 
-test("locator: WEB_MCP_ROUTING_DIR wins over the relative path", () => {
+test("locator: MCP_KEY_ROTATION_DIR wins over the relative path", () => {
 	const dir = sandbox();
 	const hook = skillCopy(join(dir, "own"), "OWN");
 	skillCopy(join(dir, "web"), "WEB");
 	const r = run(fail(TOOLS.apify), {
 		dir,
 		hook,
-		env: { KEY_ROTATE_CMD: "", WEB_MCP_ROUTING_DIR: join(dir, "web"), ...withHome(dir) },
+		env: { KEY_ROTATE_CMD: "", MCP_KEY_ROTATION_DIR: join(dir, "web"), ...withHome(dir) },
 	});
 	assert.deepEqual([...new Set(tags(dir))], ["WEB"]);
 	assert.ok(r.out);
@@ -519,7 +527,7 @@ test("locator: the path relative to a skill's hooks/ directory", () => {
 });
 
 test("locator: the ~/.claude/skills default, then ~/.agents/skills, for a hook outside any skill", () => {
-	for (const home of [".claude/skills/web-mcp-routing", ".agents/skills/web-mcp-routing"]) {
+	for (const home of [".claude/skills/mcp-key-rotation", ".agents/skills/mcp-key-rotation"]) {
 		const dir = sandbox();
 		skillCopy(join(dir, home), "HOME");
 		const loose = join(dir, "loose");
@@ -547,7 +555,7 @@ test("locator: nothing found does nothing, blocks nothing and logs the install s
 test("the OpenCode plugin parses as a module", () => {
 	const dir = sandbox();
 	const copy = join(dir, "plugin.mjs");
-	copyFileSync(join(HOOKS, "opencode-key-rotate.js"), copy);
+	copyFileSync(PLUGIN, copy);
 	const r = spawnSync(process.execPath, ["--check", copy], { encoding: "utf8" });
 	assert.equal(r.status, 0, r.stderr);
 });

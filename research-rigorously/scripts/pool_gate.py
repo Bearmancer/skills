@@ -1,6 +1,6 @@
 """Run-state key policy: what a failed call means for the key pool (ADR 0017, 0044, 0048, 0051).
 
-Pools, keys, state and vendor error signatures live in the web-mcp-routing skill; this module asks it through `rotation_client` and decides retry, next surface, rate-limit wait or give-up.
+Pools, keys, state and vendor error signatures live in the mcp-key-rotation skill; this module asks it through `rotation_client` and decides retry, next surface, rate-limit wait or give-up.
 The two-distinct-URL window for unknown failures is counted in memory per run process, not in `keystate.json` (rotation owns that file).
 """
 

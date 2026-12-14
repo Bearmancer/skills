@@ -4,7 +4,7 @@ import { join } from "node:path";
 // Claude Code PreToolUse hook: checks only the session's first Firecrawl call. It is denied until a built-in web tool AND
 // another provider have returned (both on the same URL, for a call that names one). Once one has run, no more checks.
 // Opt out: `fc-ok` in the latest human prompt, or FC_GATE=off. An unreadable transcript allows the call.
-// Source of truth: web-mcp-routing/hooks/; `rotate.py install --hooks` copies it to ~/.claude/hooks/.
+// Source of truth: web-mcp-routing/hooks/; `rotate.py install --ladder` (mcp-key-rotation skill) copies it to ~/.claude/hooks/.
 const GATED = /(?:firecrawl_(?:search|scrape|crawl|map|agent|interact)|alexandria_library_(?:search|read))$/;
 const OTHER =
 	/^mcp__(?:tavily|exa|tinyfish|brightdata|apify|zenrows|scrapegraph|fetch)__.*(?:search|fetch|extract|scrape|crawl|map|navigate)/i;

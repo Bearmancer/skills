@@ -3663,7 +3663,7 @@ def _():
     with contextlib.redirect_stderr(err):
         code = cli.main(["keys", "--list"])
     assert code == 2, code
-    assert "rotate.py" in err.getvalue() and "web-mcp-routing" in err.getvalue(), err.getvalue()
+    assert "rotate.py" in err.getvalue() and "mcp-key-rotation" in err.getvalue(), err.getvalue()
     assert "keys" not in cli.TOOLS and not (SKILL / "scripts" / "keys.py").exists()
 
 
@@ -3674,17 +3674,17 @@ def _():
         try:
             rotation_client.locate(environ={}, home=tmp)
         except rotation_client.RotationError as exc:
-            assert "bunx skills add" in str(exc) and "WEB_MCP_ROUTING_DIR" in str(exc), str(exc)
+            assert "bunx skills add" in str(exc) and "MCP_KEY_ROTATION_DIR" in str(exc), str(exc)
         else:
             raise AssertionError("expected RotationError")
-        installed = tmp / ".agents" / "skills" / "web-mcp-routing"
+        installed = tmp / ".agents" / "skills" / "mcp-key-rotation"
         installed.mkdir(parents=True)
         (installed / "rotate.py").write_text("", encoding="utf-8")
         assert rotation_client.locate(environ={}, home=tmp) == installed / "rotate.py"
         other = tmp / "elsewhere"
         other.mkdir()
         (other / "rotate.py").write_text("", encoding="utf-8")
-        assert rotation_client.locate(environ={"WEB_MCP_ROUTING_DIR": str(other)}, home=tmp) == other / "rotate.py"
+        assert rotation_client.locate(environ={"MCP_KEY_ROTATION_DIR": str(other)}, home=tmp) == other / "rotate.py"
         client = rotation_client.Client(find=lambda: rotation_client.locate(environ={}, home=tmp / "none"))
         assert raises(rotation_client.RotationError, lambda: client.state("exa"))
 

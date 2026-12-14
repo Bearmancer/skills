@@ -58,9 +58,9 @@ Never script login POSTs to sites that count failed logins; a captcha is an owne
 
 ## Key policy
 
-Keys, pool state, env vars, resets and vendor error signatures belong to the web-mcp-routing skill
-(`uv run <web-mcp-routing dir>/rotate.py ...`, its `references/rotation.md`). Run every keyed CLI route through
-its key loader: `uv run <web-mcp-routing dir>/rotate.py --service <pool> --client cli --run <cli ...>`, which starts the CLI
+Keys, pool state, env vars, resets and vendor error signatures belong to the mcp-key-rotation skill
+(`uv run <mcp-key-rotation dir>/rotate.py ...`, its `references/rotation.md`). Run every keyed CLI route through
+its key loader: `uv run <mcp-key-rotation dir>/rotate.py --service <pool> --client cli --run <cli ...>`, which starts the CLI
 with the active key, never printing it. `<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those
 routes only: that server's HTTP route uses no key.
 POST scripts read the active key themselves and send it only in the vendor auth header.
@@ -71,7 +71,7 @@ Zenrows caps concurrent requests: serialize its calls. Parallel calls answer `AU
 | direct | `-` | - | - | yes |
 | tavily | `tavily` | `Authorization: Bearer <key>` | MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is the fallback | yes |
 | exa | `exa` | `x-api-key: <key>` | MCP tools read EXA_API_KEY from the host config; the POST scripts are the fallback | yes |
-| scrapegraph | `scrapegraph` | `SGAI-APIKEY: <key>` | MCP launched through web-mcp-routing rotate.py --run reads SGAI_API_KEY at each start | yes |
+| scrapegraph | `scrapegraph` | `SGAI-APIKEY: <key>` | MCP launched through mcp-key-rotation rotate.py --run reads SGAI_API_KEY at each start | yes |
 | firecrawl | `firecrawl` | `Authorization: Bearer <key>` | MCP tools read FIRECRAWL_API_KEY from the host config; the firecrawl CLI is the fallback (`firecrawl --status` reports auth and credits) | yes |
 | apify | `apify` | `Authorization: Bearer <key>` | APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`) | yes |
 | zenrows | `zenrows` | - | MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`) | yes |

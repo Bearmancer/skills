@@ -1,12 +1,12 @@
 """LIVE acceptance harness: the 8 keyed MCP servers, real keys, Claude Code and OpenCode (rotation-03b-live-e2e.md).
 
-    uv run web-mcp-routing/rotation/e2e/run_live_e2e.py --window-confirmed [--server S ...] [--client claude|opencode|both]
+    uv run mcp-key-rotation/rotation/e2e/run_live_e2e.py --window-confirmed [--server S ...] [--client claude|opencode|both]
         [--cells positive,negative,armed] [--arm SERVER=PHRASE ...] [--capture] [--no-disruption] [--report FILE] [--keep]
-    uv run web-mcp-routing/rotation/e2e/run_live_e2e.py --selftest
+    uv run mcp-key-rotation/rotation/e2e/run_live_e2e.py --selftest
 
 Run it from a PLAIN terminal, never as a tool call inside a Claude Code session, with the coordinating session
 making no MCP calls to the 8 keyed servers until it prints DONE. It uses the production locator (the installed
-skill, no KEY_ROTATE_CMD, no WEB_MCP_ROUTING_DIR), the production hook, plugin and server entries. A synthetic
+skill, no KEY_ROTATE_CMD, no MCP_KEY_ROTATION_DIR), the production hook, plugin and server entries. A synthetic
 DECOY key (ZZDECOY, only ever in a temp ROTATE_PROFILE) is made the active key of the pool under test; the
 original active account and the pool's keystate section are restored in a `finally` (Ctrl-C included).
 
@@ -325,20 +325,20 @@ class Host:
 
     @staticmethod
     def locate(environ=None, home=None):
-        """Locator step 3 only: `~/.claude/skills/web-mcp-routing/rotate.py`, then `~/.agents/skills/...`; overrides are refused."""
+        """Locator step 3 only: `~/.claude/skills/mcp-key-rotation/rotate.py`, then `~/.agents/skills/...`; overrides are refused."""
         environ = os.environ if environ is None else environ
-        for var in ("KEY_ROTATE_CMD", "WEB_MCP_ROUTING_DIR"):
+        for var in ("KEY_ROTATE_CMD", "MCP_KEY_ROTATION_DIR"):
             if environ.get(var):
                 raise Abort(f"{var} is set: the live e2e exercises the production locator, unset it")
         home = Path.home() if home is None else Path(home)
         for root in (home / ".claude" / "skills", home / ".agents" / "skills"):
-            path = root / "web-mcp-routing" / "rotate.py"
+            path = root / "mcp-key-rotation" / "rotate.py"
             if path.is_file():
                 return path
-        raise Abort("rotate.py not found at ~/.claude/skills/web-mcp-routing or ~/.agents/skills/web-mcp-routing: the production install (cutover) is missing")
+        raise Abort("rotate.py not found at ~/.claude/skills/mcp-key-rotation or ~/.agents/skills/mcp-key-rotation: the production install (cutover) is missing")
 
     def rotate(self, args, profile=None, stdin=None, timeout=180):
-        env = {k: v for k, v in os.environ.items() if k not in ("KEY_ROTATE_CMD", "WEB_MCP_ROUTING_DIR", "ROTATE_PROFILE")}
+        env = {k: v for k, v in os.environ.items() if k not in ("KEY_ROTATE_CMD", "MCP_KEY_ROTATION_DIR", "ROTATE_PROFILE")}
         if profile:
             env["ROTATE_PROFILE"] = str(profile)
         done = subprocess.run([sys.executable, str(self.rotate_path), *args], env=env, input=stdin, capture_output=True, text=True, timeout=timeout, check=False)
@@ -461,7 +461,7 @@ class Live:
     # ---- client runs
 
     def client_env(self, profile, hook_dir):
-        env = {k: v for k, v in os.environ.items() if k not in ("KEY_ROTATE_CMD", "WEB_MCP_ROUTING_DIR")}
+        env = {k: v for k, v in os.environ.items() if k not in ("KEY_ROTATE_CMD", "MCP_KEY_ROTATION_DIR")}
         env.update(ROTATE_PROFILE=str(profile), KEY_ROTATE_DIR=str(hook_dir))
         return env
 
@@ -1087,7 +1087,7 @@ def preconditions_refuse():
             except Abort:
                 continue
             raise AssertionError(f"preflight let {environ} {flag} through")
-    for var in ("KEY_ROTATE_CMD", "WEB_MCP_ROUTING_DIR"):
+    for var in ("KEY_ROTATE_CMD", "MCP_KEY_ROTATION_DIR"):
         try:
             Host.locate({var: "x"})
         except Abort:

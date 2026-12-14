@@ -302,7 +302,7 @@ def run_main(argv=None, services=real_services):
     return code
 
 
-KEYS_MOVED = "rr keys moved to the web-mcp-routing skill: uv run <web-mcp-routing dir>/rotate.py --service <pool> [--list | --next | --set <ACCT> | --usage | --fingerprints | --run <cli ...>]\n"
+KEYS_MOVED = "rr keys moved to the mcp-key-rotation skill: uv run <mcp-key-rotation dir>/rotate.py --service <pool> [--list | --next | --set <ACCT> | --usage | --fingerprints | --run <cli ...>]\n"
 RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
     "urlaudit": "scripts.urlaudit",

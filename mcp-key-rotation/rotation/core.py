@@ -985,11 +985,15 @@ def handle_failure(
 
 # ---------------------------------------------------------------- install and doctor
 
+LADDER_SKILL = "web-mcp-routing"
+
 CLIENT_FILES = {
     "gate": (("mcp_gate.py", ".mcp-servers/mcp_gate.py"),),
     "hooks": (
         ("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"),
         ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs"),
+    ),
+    "ladder": (
         ("ladder-gate.mjs", ".claude/hooks/ladder-gate.mjs"),
         ("ladder-gate.test.mjs", ".claude/hooks/ladder-gate.test.mjs"),
     ),
@@ -997,8 +1001,16 @@ CLIENT_FILES = {
 }
 
 
+def ladder_dir(here=None, home=None):
+    """The web-mcp-routing skill that holds ladder-gate, resolved by name: ~/.claude/skills, ~/.agents/skills, then the sibling of this skill's folder."""
+    here = ROOT.parent if here is None else Path(here)
+    home = Path.home() if home is None else Path(home)
+    candidates = [home / ".claude" / "skills" / LADDER_SKILL, home / ".agents" / "skills" / LADDER_SKILL, here.parent / LADDER_SKILL]
+    return next((c for c in candidates if (c / "hooks" / CLIENT_FILES["ladder"][0][0]).is_file()), None)
+
+
 def skill_dir(environ=None, here=None, home=None):
-    """The skill directory `install` copies from (index 1h): KEY_ROTATE_CMD, WEB_MCP_ROUTING_DIR, this file's skill, home defaults."""
+    """The skill directory `install` copies from (index 1h): KEY_ROTATE_CMD, MCP_KEY_ROTATION_DIR, this file's skill, home defaults."""
     environ = os.environ if environ is None else environ
     here = ROOT.parent if here is None else Path(here)
     home = Path.home() if home is None else Path(home)
@@ -1006,9 +1018,9 @@ def skill_dir(environ=None, here=None, home=None):
     for token in re.findall(r"[^\s\[\]\",]+", environ.get("KEY_ROTATE_CMD", "")):
         if re.split(r"[\\/]", token)[-1] == "rotate.py":
             candidates.append(Path(token).parent)
-    if environ.get("WEB_MCP_ROUTING_DIR"):
-        candidates.append(Path(environ["WEB_MCP_ROUTING_DIR"]))
-    candidates += [here, home / ".claude" / "skills" / "web-mcp-routing", home / ".agents" / "skills" / "web-mcp-routing"]
+    if environ.get("MCP_KEY_ROTATION_DIR"):
+        candidates.append(Path(environ["MCP_KEY_ROTATION_DIR"]))
+    candidates += [here, home / ".claude" / "skills" / "mcp-key-rotation", home / ".agents" / "skills" / "mcp-key-rotation"]
     return next((c for c in candidates if (c / "rotate.py").is_file()), None)
 
 
@@ -1016,13 +1028,21 @@ def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def client_pairs(source, home, kinds):
-    return [(kind, Path(source) / "hooks" / name, Path(home) / dest) for kind in kinds for name, dest in CLIENT_FILES[kind]]
+def client_pairs(source, home, kinds, ladder=None):
+    """(kind, source file, host path) per client file; the `ladder` kind reads from the web-mcp-routing skill, so its source file is None when that skill was not found."""
+    pairs = []
+    for kind in kinds:
+        root = ladder if kind == "ladder" else source
+        for name, dest in CLIENT_FILES[kind]:
+            pairs.append((kind, None if root is None else Path(root) / "hooks" / name, Path(home) / dest))
+    return pairs
 
 
-def install_files(source, home, kinds, dry_run=False, out=print):
+def install_files(source, home, kinds, dry_run=False, out=print, ladder=None):
     """Copy each client file to its host path, saving a differing existing file as `<name>.bak` first. Returns the copies made."""
-    pairs = client_pairs(source, home, kinds)
+    if "ladder" in kinds and ladder is None:
+        raise ValueError(f"install source missing: the {LADDER_SKILL} skill (hooks/ladder-gate.mjs) is not in ~/.claude/skills, ~/.agents/skills or beside this skill")
+    pairs = client_pairs(source, home, kinds, ladder)
     missing = [str(src) for _kind, src, _dst in pairs if not src.is_file()]
     if missing:
         raise ValueError(f"install source missing: {', '.join(missing)}")
@@ -1042,10 +1062,13 @@ def install_files(source, home, kinds, dry_run=False, out=print):
     return copied
 
 
-def doctor_rows(source, home):
+def doctor_rows(source, home, ladder=None):
     rows = []
-    for kind, src, dst in client_pairs(source, home, CLIENT_FILES):
-        status = "missing" if not dst.is_file() else "ok" if _sha(dst) == _sha(src) else "DRIFT"
+    for kind, src, dst in client_pairs(source, home, CLIENT_FILES, ladder):
+        if src is None or not src.is_file():
+            status = "missing-source"
+        else:
+            status = "missing" if not dst.is_file() else "ok" if _sha(dst) == _sha(src) else "DRIFT"
         rows.append((kind, dst, status))
     return rows
 
@@ -1059,11 +1082,12 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
     args = parser.parse_args(argv)
     source = skill_dir(environ, here, home)
     if source is None:
-        print("rotate.py not found: set KEY_ROTATE_CMD or WEB_MCP_ROUTING_DIR, or install the web-mcp-routing skill", file=sys.stderr)
+        print("rotate.py not found: set KEY_ROTATE_CMD or MCP_KEY_ROTATION_DIR, or install the mcp-key-rotation skill", file=sys.stderr)
         return 1
     home = Path.home() if home is None else Path(home)
+    ladder = ladder_dir(here, home)
     if command == "doctor":
-        rows = doctor_rows(source, home)
+        rows = doctor_rows(source, home, ladder)
         for kind, dst, status in rows:
             out(f"{kind}\t{dst}\t{status}")
         bad = [r for r in rows if r[2] != "ok"]
@@ -1071,8 +1095,12 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
         return 1 if bad else 0
     kinds = [kind for kind in CLIENT_FILES if getattr(args, kind)]
     if not kinds:
-        parser.error("name what to install: --gate, --hooks, --plugin")
-    install_files(source, home, kinds, args.dry_run, out)
+        parser.error("name what to install: --gate, --hooks, --ladder, --plugin")
+    try:
+        install_files(source, home, kinds, args.dry_run, out, ladder)
+    except ValueError as exc:
+        print(f"rotate.py install: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

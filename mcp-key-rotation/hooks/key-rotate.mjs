@@ -14,7 +14,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Claude Code hook: rotates a keyed web-data pool when its MCP server or keyed CLI reports a credit or bad-key failure.
-// Source of truth: web-mcp-routing/hooks/; `rotate.py install --hooks` copies it to ~/.claude/hooks/.
+// Source of truth: mcp-key-rotation/hooks/; `rotate.py install --hooks` copies it to ~/.claude/hooks/.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.KEY_ROTATE_DIR ?? join(homedir(), ".rigor");
 const DAY = 864e5;
@@ -44,7 +44,7 @@ const stdin = () => {
 	}
 };
 
-// ---- locator (index 1h): KEY_ROTATE_CMD, WEB_MCP_ROUTING_DIR, relative to a skill's hooks/ directory, home defaults
+// ---- locator (index 1h): KEY_ROTATE_CMD, MCP_KEY_ROTATION_DIR, relative to a skill's hooks/ directory, home defaults
 const splitCmd = (raw) => {
 	const text = raw.trim();
 	if (text.startsWith("[")) {
@@ -57,9 +57,9 @@ const splitCmd = (raw) => {
 };
 const skillDirs = () => {
 	const dirs = [];
-	if (process.env.WEB_MCP_ROUTING_DIR) dirs.push(process.env.WEB_MCP_ROUTING_DIR);
+	if (process.env.MCP_KEY_ROTATION_DIR) dirs.push(process.env.MCP_KEY_ROTATION_DIR);
 	if (NAME(HERE) === "hooks") dirs.push(join(HERE, ".."));
-	dirs.push(join(homedir(), ".claude/skills/web-mcp-routing"), join(homedir(), ".agents/skills/web-mcp-routing"));
+	dirs.push(join(homedir(), ".claude/skills/mcp-key-rotation"), join(homedir(), ".agents/skills/mcp-key-rotation"));
 	return dirs;
 };
 const locate = () => {
@@ -232,7 +232,7 @@ const main = () => {
 	if (!loc) {
 		log("none-found install=rotate.py install --hooks");
 		process.stderr.write(
-			"key-rotate: rotate.py not found (set KEY_ROTATE_CMD or WEB_MCP_ROUTING_DIR, or run rotate.py install --hooks)\n",
+			"key-rotate: rotate.py not found (set KEY_ROTATE_CMD or MCP_KEY_ROTATION_DIR, or run rotate.py install --hooks)\n",
 		);
 		return;
 	}
