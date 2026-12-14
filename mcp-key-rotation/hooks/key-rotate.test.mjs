@@ -61,6 +61,7 @@ const envFor = (dir, extra = {}) => {
 			"FAKE_ONCE",
 		]
 	) if (!(name in extra)) delete env[name];
+	if (extra.KEY_ROTATE_CMD && !("MCP_KEY_ROTATION_DIR" in extra)) env.MCP_KEY_ROTATION_DIR = join(POOLS, "..", "..");
 	return env;
 };
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);

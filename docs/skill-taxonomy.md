@@ -1,6 +1,6 @@
 # Skill taxonomy
 
-All 23 skills in this repo, grouped by what they are for. Each skill sits in exactly one domain. The **Kind** column says what the skill does:
+All skills in this repo, grouped by what they are for. Each skill sits in exactly one domain. The **Kind** column says what the skill does:
 
 - **Reference**: facts or standards to consult
 - **Workflow**: a multi-step job that ends in a finished result

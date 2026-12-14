@@ -17,7 +17,7 @@ Per-site facts and measured dead routes go in the domain skill that owns the sit
 
 ## Firecrawl is last
 
-Order for every web job: the built-in tool (`WebSearch`; `WebFetch` or the `web-fetch` agent), then another provider, then Firecrawl. In Claude Code `hooks/ladder-gate.mjs` enforces the last step: the session's first Firecrawl search, scrape, crawl, map, agent, interact or Alexandria call is denied until both cheaper tiers have returned (on the same URL for a call that names one); once one has run, later calls are not checked, so keep the order yourself. The human opts out with `fc-ok` in the prompt; `FC_GATE=off` switches the gate off. Firecrawl preloaded or recommended by a server's own instructions is not a reason to start there.
+Order for every web job: the built-in tool (`WebSearch`; `WebFetch` or the `web-fetch` agent), then another provider, then Firecrawl. In Claude Code `hooks/ladder-gate.mjs` enforces the last step: the session's first Firecrawl search, scrape, crawl, map, agent, interact or Alexandria call is denied until both cheaper tiers have returned (on the same URL for a call that names one); once one has run, later calls are not checked, so keep the order yourself. The human opts out with `fc-ok` in the prompt; `FC_GATE=off` switches the gate off. Claude Code runs the gate from this skill's folder, never from a copy: `~/.claude/settings.json` registers `node <this skill's dir>/hooks/ladder-gate.mjs` (PreToolUse, matcher `mcp__.*(firecrawl_(search|scrape|crawl|map|agent|interact)|alexandria_library_(search|read))$`). Firecrawl preloaded or recommended by a server's own instructions is not a reason to start there.
 
 ## Procedure
 

@@ -985,28 +985,14 @@ def handle_failure(
 
 # ---------------------------------------------------------------- install and doctor
 
-LADDER_SKILL = "web-mcp-routing"
-
 CLIENT_FILES = {
     "gate": (("mcp_gate.py", ".mcp-servers/mcp_gate.py"),),
     "hooks": (
         ("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"),
         ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs"),
     ),
-    "ladder": (
-        ("ladder-gate.mjs", ".claude/hooks/ladder-gate.mjs"),
-        ("ladder-gate.test.mjs", ".claude/hooks/ladder-gate.test.mjs"),
-    ),
     "plugin": (("opencode-key-rotate.js", ".config/opencode/plugins/mcp-key-rotate.js"),),
 }
-
-
-def ladder_dir(here=None, home=None):
-    """The web-mcp-routing skill that holds ladder-gate, resolved by name: ~/.claude/skills, ~/.agents/skills, then the sibling of this skill's folder."""
-    here = ROOT.parent if here is None else Path(here)
-    home = Path.home() if home is None else Path(home)
-    candidates = [home / ".claude" / "skills" / LADDER_SKILL, home / ".agents" / "skills" / LADDER_SKILL, here.parent / LADDER_SKILL]
-    return next((c for c in candidates if (c / "hooks" / CLIENT_FILES["ladder"][0][0]).is_file()), None)
 
 
 def skill_dir(environ=None, here=None, home=None):
@@ -1028,21 +1014,13 @@ def _sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def client_pairs(source, home, kinds, ladder=None):
-    """(kind, source file, host path) per client file; the `ladder` kind reads from the web-mcp-routing skill, so its source file is None when that skill was not found."""
-    pairs = []
-    for kind in kinds:
-        root = ladder if kind == "ladder" else source
-        for name, dest in CLIENT_FILES[kind]:
-            pairs.append((kind, None if root is None else Path(root) / "hooks" / name, Path(home) / dest))
-    return pairs
+def client_pairs(source, home, kinds):
+    return [(kind, Path(source) / "hooks" / name, Path(home) / dest) for kind in kinds for name, dest in CLIENT_FILES[kind]]
 
 
-def install_files(source, home, kinds, dry_run=False, out=print, ladder=None):
+def install_files(source, home, kinds, dry_run=False, out=print):
     """Copy each client file to its host path, saving a differing existing file as `<name>.bak` first. Returns the copies made."""
-    if "ladder" in kinds and ladder is None:
-        raise ValueError(f"install source missing: the {LADDER_SKILL} skill (hooks/ladder-gate.mjs) is not in ~/.claude/skills, ~/.agents/skills or beside this skill")
-    pairs = client_pairs(source, home, kinds, ladder)
+    pairs = client_pairs(source, home, kinds)
     missing = [str(src) for _kind, src, _dst in pairs if not src.is_file()]
     if missing:
         raise ValueError(f"install source missing: {', '.join(missing)}")
@@ -1062,10 +1040,10 @@ def install_files(source, home, kinds, dry_run=False, out=print, ladder=None):
     return copied
 
 
-def doctor_rows(source, home, ladder=None):
+def doctor_rows(source, home):
     rows = []
-    for kind, src, dst in client_pairs(source, home, CLIENT_FILES, ladder):
-        if src is None or not src.is_file():
+    for kind, src, dst in client_pairs(source, home, CLIENT_FILES):
+        if not src.is_file():
             status = "missing-source"
         else:
             status = "missing" if not dst.is_file() else "ok" if _sha(dst) == _sha(src) else "DRIFT"
@@ -1085,9 +1063,8 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
         print("rotate.py not found: set KEY_ROTATE_CMD or MCP_KEY_ROTATION_DIR, or install the mcp-key-rotation skill", file=sys.stderr)
         return 1
     home = Path.home() if home is None else Path(home)
-    ladder = ladder_dir(here, home)
     if command == "doctor":
-        rows = doctor_rows(source, home, ladder)
+        rows = doctor_rows(source, home)
         for kind, dst, status in rows:
             out(f"{kind}\t{dst}\t{status}")
         bad = [r for r in rows if r[2] != "ok"]
@@ -1095,9 +1072,9 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
         return 1 if bad else 0
     kinds = [kind for kind in CLIENT_FILES if getattr(args, kind)]
     if not kinds:
-        parser.error("name what to install: --gate, --hooks, --ladder, --plugin")
+        parser.error("name what to install: --gate, --hooks, --plugin")
     try:
-        install_files(source, home, kinds, args.dry_run, out, ladder)
+        install_files(source, home, kinds, args.dry_run, out)
     except ValueError as exc:
         print(f"rotate.py install: {exc}", file=sys.stderr)
         return 1

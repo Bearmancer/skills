@@ -80,7 +80,7 @@ Audit every URL emitted to the user or written to a file: citations, links, issu
 
 ## Key rotation: single home
 
-The `mcp-key-rotation` skill owns the account pools, the active key, rotation, usage reads and vendor error signatures (its `SKILL.md` "Key rotation" and `references/rotation.md`). Account pools live in `~/.secrets/<Service>.env`; never read them by any means, not even for variable names. Its `rotate.py` is their only reader and prints account names and fingerprints only. This skill has no key command: `rr keys` exits 2 with a notice naming `rotate.py`. Why: one owner for secrets and state (ADR 0051).
+The `mcp-key-rotation` skill owns the account pools, the active key, rotation, usage reads and vendor error signatures (its `SKILL.md` and `references/rotation.md`). Account pools live in `~/.secrets/<Service>.env`; never read them by any means, not even for variable names. Its `rotate.py` is their only reader and prints account names and fingerprints only. This skill has no key command: `rr keys` exits 2 with a notice naming `rotate.py`. Why: one owner for secrets and state (ADR 0051).
 
 Inside a run the driver asks `rotate.py` through `scripts/rotation_client.py` and decides retry, next surface or give-up in `scripts/pool_gate.py`; outside a run, call `rotate.py` yourself. If the skill is not installed, the client's error names the install step; or set `MCP_KEY_ROTATION_DIR`.
 

@@ -26,7 +26,6 @@ from types import SimpleNamespace
 from rotation import core, usage
 
 SKILL = core.ROOT.parent
-LADDER = SKILL.parent / core.LADDER_SKILL
 CHECKS = []
 REAL_REGISTRY = (core.get_user, core.set_user, core.broadcast_change)
 TABLE_BEGIN, TABLE_END = "<!-- pools-tables:begin -->", "<!-- pools-tables:end -->"
@@ -578,10 +577,8 @@ def _():
     assert found == want, "rotation.md tables differ from pools.json: regenerate them from render_markdown()"
 
 
-@check("rotate.failures-md-consistent", "N3")
+@check("rotate.signature-classes", "N3")
 def _():
-    text = (LADDER / "references" / "failures.md").read_text(encoding="utf-8").lower()
-    assert "rotation/pools.json" in text, "failures.md does not point at pools.json"
     expected = (
         ("apify", "token-not-provided", "bad_key"),
         ("apify", "rate-limit-exceeded", "rate_limit"),
@@ -591,7 +588,6 @@ def _():
         ("exa", "source_not_available", "blocked"),
     )
     for pool, signature, cls in expected:
-        assert signature.lower() in text, f"failures.md no longer lists {signature}"
         assert core.classify(pool, None, signature) == cls, (pool, signature)
     for pool, row in core.base_pools()["pools"].items():
         for phrase in row["errors"]["bad_key"]["text"]:
@@ -1245,14 +1241,15 @@ def _install_doctor():
         home = Path(tmp) / "home"
         log = []
         run = lambda command, argv, **kw: core.install_command(command, argv, environ={}, here=SKILL, home=home, out=log.append, **kw)  # noqa: E731
-        assert run("install", ["--hooks", "--ladder", "--plugin", "--gate", "--dry-run"]) == 0 and not home.exists(), "--dry-run wrote files"
+        assert run("install", ["--hooks", "--plugin", "--gate", "--dry-run"]) == 0, f"install --dry-run failed: {log}"
+        assert not home.exists(), "--dry-run wrote files"
         assert run("doctor", []) == 1, "doctor must flag the files that are not installed"
         hook = home / ".claude" / "hooks" / "key-rotate.mjs"
         hook.parent.mkdir(parents=True)
         hook.write_text("old hook\n", encoding="utf-8")
-        assert run("install", ["--hooks", "--ladder", "--plugin", "--gate"]) == 0
+        assert run("install", ["--hooks", "--plugin", "--gate"]) == 0
         assert hook.with_name("key-rotate.mjs.bak").read_text(encoding="utf-8") == "old hook\n", "the old file was not saved"
-        for kind, src, dst in core.client_pairs(SKILL, home, core.CLIENT_FILES, LADDER):
+        for kind, src, dst in core.client_pairs(SKILL, home, core.CLIENT_FILES):
             assert dst.read_bytes() == src.read_bytes(), f"{kind} copy differs"
         assert not (home / ".config" / "opencode" / "plugins" / "mcp-key-rotate.js.bak").exists(), "a fresh install must not make a backup"
         assert run("doctor", []) == 0
@@ -1267,53 +1264,6 @@ def _install_doctor():
             code = core.install_command("install", ["--hooks"], environ={}, here=bare, home=bare, out=log.append)
         assert code != 0 and "rotate.py not found" in err.getvalue(), "install ran without a rotate.py"
         assert not (bare / ".claude").exists()
-
-
-@check("rotate.install-ladder-source", "N23")
-def _install_ladder_source():
-    """`--ladder` copies ladder-gate from the web-mcp-routing skill found by name; with none found `install` fails clearly and `doctor` reports `missing-source`."""
-    names = [name for name, _dest in core.CLIENT_FILES["ladder"]]
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        skill = root / "skills" / "mcp-key-rotation"
-        (skill / "hooks").mkdir(parents=True)
-        (skill / "rotate.py").write_text("", encoding="utf-8")
-        for _kind, src, _dst in core.client_pairs(SKILL, root / "unused", ["hooks"]):
-            (skill / "hooks" / src.name).write_bytes(src.read_bytes())
-        home = root / "home"
-        log = []
-        run = lambda command, argv: core.install_command(command, argv, environ={}, here=skill, home=home, out=log.append)  # noqa: E731
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            assert run("install", ["--ladder"]) == 1, "install --ladder ran without the web-mcp-routing skill"
-            assert core.LADDER_SKILL in err.getvalue() and "ladder-gate.mjs" in err.getvalue(), err.getvalue()
-        assert not (home / ".claude").exists(), "a failed --ladder install wrote files"
-        assert core.ladder_dir(skill, home) is None
-        assert run("install", ["--hooks"]) == 0
-        log.clear()
-        assert run("doctor", []) == 1
-        missing = [line for line in log if line.split("\t")[0] == "ladder"]
-        assert len(missing) == len(names) and all(line.endswith("missing-source") for line in missing), log
-        sibling = skill.parent / core.LADDER_SKILL
-        (sibling / "hooks").mkdir(parents=True)
-        for name in names:
-            (sibling / "hooks" / name).write_text(f"sibling {name}\n", encoding="utf-8")
-        assert core.ladder_dir(skill, home) == sibling
-        assert run("install", ["--ladder"]) == 0
-        for name in names:
-            assert (home / ".claude" / "hooks" / name).read_text(encoding="utf-8") == f"sibling {name}\n"
-        agents = home / ".agents" / "skills" / core.LADDER_SKILL
-        (agents / "hooks").mkdir(parents=True)
-        for name in names:
-            (agents / "hooks" / name).write_text(f"agents {name}\n", encoding="utf-8")
-        assert core.ladder_dir(skill, home) == agents, "~/.agents/skills must win over the sibling"
-        claude = home / ".claude" / "skills" / core.LADDER_SKILL
-        (claude / "hooks").mkdir(parents=True)
-        for name in names:
-            (claude / "hooks" / name).write_text(f"claude {name}\n", encoding="utf-8")
-        assert core.ladder_dir(skill, home) == claude, "~/.claude/skills must win first"
-        log.clear()
-        assert run("doctor", []) == 1 and any("DRIFT" in line and "ladder-gate.mjs" in line for line in log), log
 
 
 from rotation import selfcheck_follow  # noqa: E402,F401 - registers the F1 to F19 `--follow` checks
