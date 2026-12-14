@@ -175,9 +175,8 @@ and Serge Lama holds the composer credit.
 
 This is the post-extract check. MusicBrainz often misfiles performers as composers; the Haitink and Bernstein examples are in `music-lookup-artists/references/sites.md`.
 
-RED may
-restore a canonical alias on save — "Seiji Ozawa (小澤征爾)" came back after editing — so
-verify the readback.
+After saving, RED may restore a canonical alias — "Seiji Ozawa (小澤征爾)" came back after
+editing — so verify the readback.
 
 ## Raising a bounty after posting
 

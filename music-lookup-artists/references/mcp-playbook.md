@@ -37,11 +37,7 @@ Worked example, date and venue after MusicBrainz and Discogs failed:
 ```
 GOAL: recording date and venue of Beethoven Symphony No. 9 on the Mehta Complete Warner box
 RELEASE: Mehta / Complete Warner Recordings / 21069511 (Discogs), barcode known
-FAILED SO FAR (do not retry these routes):
-- musicbrainz.org ws/2 via built-in fetch: 503 (this run)
-- discogs.com/release/21069511 via tavily extract: empty body (this run)
-- europadisc.co.uk: Cloudflare challenge, retry does not help (seed)
-- jpc.de: 451 (seed); gramophone.co.uk: Cloudflare (seed)
+FAILED SO FAR: the whole ledger to date, in the format and seeded from the example in `failures.md`, Dynamic ledger format
 BANNED: every domain in `exclusions.md` (streaming and label sites); this example bans warnerclassics.com.
 TRY NEXT:
 1. musicwebinternational.com: search "Mehta Warner box review", read rec. lines in snippets

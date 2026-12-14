@@ -6,7 +6,7 @@ Pick the source by the layer the word belongs to.
 ## The words this skill glosses are mostly Perso-Arabic: use these, in this order
 
 1. **Platts, _A Dictionary of Urdu, Classical Hindi, and English_ (1884)**, searchable at DSAL,
-   University of Chicago: https://dsal.uchicago.edu/dictionaries/platts/
+   University of Chicago (lookup URLs: SKILL.md, Fetch chain).
    Gives an etymology in square brackets for each headword (letter codes such as A. Arabic,
    P. Persian, S. Sanskrit, H. Hindi, T. Turkish; check the key in its front matter). It is
    the most comprehensive Urdu-English dictionary and the standard reference for tracing

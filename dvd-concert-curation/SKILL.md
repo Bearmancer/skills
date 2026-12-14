@@ -38,7 +38,8 @@ metadata record beside every folder.
 - **Library only.** Finished work lives only in `<library>` (this machine's concert
   library), filed `Classical/` or `Pop/`. Raw discs (whole-disc or whole-title rips
   pending a split) live only in `<library>/Raw/`; a split moves them into their genre
-  folder and deletes the raw in the run that proves coverage. A download volume holds
+  folder and deletes the raw in the run that proves coverage. The library root holds no
+  loose works, and nothing awaiting a split files anywhere but `Raw/`. A download volume holds
   only the untouched source `VIDEO_TS`, `BDMV` or `.iso` until that run.
 - **Keep only the split outputs** (owner, 2026-12-13). Once a split proves coverage, the
   original disc goes too: name it as the `firstcurate.py` manifest's `discSource`; the
