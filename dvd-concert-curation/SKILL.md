@@ -41,9 +41,9 @@ metadata record beside every folder.
   folder and deletes the raw in the run that proves coverage. A download volume holds
   only the untouched source `VIDEO_TS`, `BDMV` or `.iso` until that run.
 - **Keep only the split outputs** (owner, 2026-12-13). Once a split proves coverage, the
-  original disc goes too: name it as the `firstcurate.py` manifest's `discSource`, and
-  the passing run deletes it after the whole-title sources (`disc-deleted` row). The
-  run refuses a `discSource` that is not a disc or that holds the outputs.
+  original disc goes too: name it as the `firstcurate.py` manifest's `discSource`; the
+  passing run deletes it. Accepted shapes and runlog rows: `references/verification.md`,
+  Delete-after-verify.
 - **Per-machine paths.** `<library>`, `<raw>` (`<library>/Raw`) and `<staging>`
   (fast local disk) resolve from `DVD_LIBRARY`/`DVD_STAGING` environment variables
   when set, else this machine's defaults (library `G:/My Drive/Music/Concerts`,

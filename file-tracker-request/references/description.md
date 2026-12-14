@@ -4,9 +4,9 @@ Read at procedure step 3, when building the description.
 
 ## Contents block
 
-Work list → description body: `scripts/format_contents.py --extract extract.json
+`scripts/format_contents.py --extract extract.json
 [--performers performers.json] [--out contents.txt]` renders the block from the
-extraction JSON. Shape: a `Contents:` header, then one block per disc — `Disc N` on its
+extraction JSON (read at procedure step 3 in `../SKILL.md`). Shape: a `Contents:` header, then one block per disc — `Disc N` on its
 own line, then one line per work `Composer — Work [Soloists, Orchestra]` (em dash U+2014;
 performers in square brackets, comma-separated, soloists before orchestra, emitted only
 when a performers entry exists for that disc). Consecutive works by the same composer:

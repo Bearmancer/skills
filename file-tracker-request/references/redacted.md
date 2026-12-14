@@ -98,10 +98,7 @@ Image, Tags, Description and Bounty are always shown and always required.
 
 ## Rules digest (rules.php?p=requests)
 
-One title per request; no discographies, no vague asks. Multiple formats allowed, never all
-of them, never contradictory. Requests may not be more specific than upload rules. Do not
-unfill for trivial reasons; do not unfill on grounds not stated in the request. No bounty
-trading, favouritism, or ransom. A deleted rule-breaking request keeps no bounty.
+`../SKILL.md`, Ground rules.
 
 ## Fill recipe
 
@@ -145,7 +142,7 @@ await page.click("#button");
   post under `data-required` semantics.
 - Master "All" boxes disable their subs, so mixing `all_formats` with hand-picked formats is
   contradictory; pick one style.
-- `#tags` stops at 200 characters — trim, do not append blindly. Tags split on commas
-  only; RED deletes spaces, `;` and `-` inside a tag (`jonathan-nott;exton` →
-  `jonathannottexton`), so join with `, ` and use dots inside multi-word tags.
+- `#tags` stops at 200 characters — trim, do not append blindly. Joining rule: `../SKILL.md`,
+  Defaults. RED deletes spaces, `;` and `-` inside a tag (`jonathan-nott;exton` →
+  `jonathannottexton`).
 - Artist rows after the first share ids; never use `#artist` for anything but row one.

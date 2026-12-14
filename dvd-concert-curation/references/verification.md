@@ -37,7 +37,7 @@ mkvpropedit (TargetTypeValue 50 tags XML), then verify with mkvextract, never ff
   level (`$j.tracks`); the `--` separator is REJECTED in identification mode.
 - mkvpropedit: `--edit info --set title=<t> --tags all:<xml>`; Matroska tags XML lists
   TargetTypeValue 50 (album) before 30 (track).
-- Keep output paths ≤ 240 chars; UTF-8 without BOM for tags/chapters XML.
+- UTF-8 without BOM for tags/chapters XML. Path length limit: `naming-and-chapters.md`.
 - Read the ffprobe return code and stderr before parsing its JSON: a bad path returns JSON
   without `chapters` or `format`, and indexing it raises `KeyError`.
 - Look ffprobe tags up case-insensitively: the key can arrive as `TITLE` or `title`, and a
@@ -203,7 +203,6 @@ Write owner-supplied chapter times last with `mkvpropedit --chapters <xml>`, the
 with `mkvextract chapters -`. mkvmerge `invalid data skipped` warnings are recorded in the
 `tags.json` evidence; no gate checks them.
 
-Contract identical to the base seam: existing outputs are re-verified, never
-overwritten, first failure stops the folder, locked folders untouched, sources kept until proven,
-one lane per folder (`.firstcurate.lock`), runlog beside the manifest as
-`firstcurate-runlog.jsonl`.
+Same contract as the base seam (SKILL.md Ground rules: re-verify never overwrite, stop don't
+repair, sources kept until proven, one writer per folder). Locked folders are untouched; the lock
+is `.firstcurate.lock`; the runlog sits beside the manifest as `firstcurate-runlog.jsonl`.

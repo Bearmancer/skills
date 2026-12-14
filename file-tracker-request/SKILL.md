@@ -19,7 +19,8 @@ Any other tracker: say these notes do not cover it.
 - One title per request; no discographies, no vague asks.
 - Multiple formats allowed, never all, never contradictory (FLAC **or** V0).
 - A request cannot be more specific than the upload rules.
-- Bounty is a reward, not a ransom; no steering to a named filler.
+- Bounty is a reward, not a ransom; no steering to a named filler; no bounty trading or favouritism.
+- No unfilling for trivial reasons or on grounds the request does not state. A deleted rule-breaking request keeps no bounty. Same rules on both sites (OPS calls first-line support "FLS").
 - Submitting spends upload credit and cannot be undone by editing. Confirm exactly
   once: read the finished payload back, get a yes, click Create. Never ask about the
   settled defaults below.
@@ -74,15 +75,14 @@ Excellence**, "ME 1031" really **ME1031-36**.
 
 **Image + cue sources:** when the source rip is a single image with a cue sheet, the
 request still asks for FLAC / Lossless / CD and the body says to split/convert to
-per-track FLAC (owner ruling 2026-11-19). Log, cue and checksum boxes stay unticked.
+per-track FLAC (owner ruling 2026-11-19).
 
 Keep one spelling per ensemble in the Main list (Maazel box: "New Philharmonia" vs
 "New Philharmonic Orchestra"). MB fetches can die mid-read or return 503: retry with
 growing delay, never read a busy reply as a result.
 
-Work list → description body: `scripts/format_contents.py --extract extract.json
-[--performers performers.json] [--out contents.txt]`. Block shape, the mandatory closing
-block and retrofitting old requests: `references/description.md`. The closing text (owner's verbatim wording) also lives in `CLOSING` in `scripts/build_payload.py`: edit both.
+Work list → description body: `scripts/format_contents.py` (usage, block shape, the
+mandatory closing block and retrofitting old requests: `references/description.md`). The closing text (owner's verbatim wording) also lives in `CLOSING` in `scripts/build_payload.py`: edit both.
 
 **Cross-check against the retailer contents listing before posting.** MB composer
 credits contain real errors — on Mehta's _Philharmonic Edition_, _Les préludes_ was
@@ -175,7 +175,7 @@ and Serge Lama holds the composer credit.
 
 This is the post-extract check. MusicBrainz often misfiles performers as composers; the Haitink and Bernstein examples are in `music-lookup-artists/references/sites.md`.
 
-Latinize native-script names before filling (Елена Образцова → Elena Obraztsova). RED may
+RED may
 restore a canonical alias on save — "Seiji Ozawa (小澤征爾)" came back after editing — so
 verify the readback.
 

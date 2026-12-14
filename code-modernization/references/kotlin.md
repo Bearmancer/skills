@@ -4,13 +4,14 @@ Model knowledge of Kotlin skews old, so a superseded form is never written when 
 
 ## Never write
 
+Shared rules (no single-use helpers, wrappers, config objects, stdlib-duplicating dependency): SKILL.md, Shared discipline.
+
 - Comments, KDoc, license banners, `TODO` stubs.
 - Types the compiler infers: `val x: Int = 1`, `fun f(): Unit =`, redundant explicit generics, `as` casts after `is`, `!!` where `?.`, `?:`, `requireNotNull` or a non-null type is available.
 - `@Suppress`, `@file:Suppress("DEPRECATION")`, wildcard imports that dodge a deprecated name, `-Xannotation-default-target`, a dead `else ->` the flow already exhausts.
-- Single-use helpers, one-implementation interfaces, wrapper classes, config objects, `main()` + `if` guard in a script, a builder for three fields.
+- One-implementation interfaces, `main()` + `if` guard in a script, a builder for three fields.
 - `lateinit` for something a constructor parameter can carry; `data class` for a value nobody destructures or prints; `object` holding functions that could be top-level.
 - Defensive `?: emptyList()`, `.also {}` for logging-only, `let` where the receiver is already non-null.
-- Third-party library when stdlib or the JDK does it.
 
 ## Commands
 
@@ -101,12 +102,10 @@ Old to new. `(flag)` marks a form that needs a compiler flag or `@OptIn` the pro
 
 ## Structure cuts
 
-- Inline a function called once. Delete a parameter every caller passes the same value for. Delete an `else` after `return`/`throw`.
-- Return the expression: no `val` assigned and immediately returned.
+- Shared cuts (inline once-called functions, drop constant parameters, drop `else` after `return`/`throw`, return the expression, table-drive branches): SKILL.md, Shared discipline.
 - Scope functions: `apply`/`also`/`let`/`run`/`with` only where they remove lines; a chain of `.also {}` calls is statements, not brevity.
-- Loop over data instead of copy-pasted blocks; table-drive repeated branches with a `when` or a map.
 - Trailing lambda, operator overloads, destructured parameters, default arguments and named arguments instead of builder classes.
-- Stdlib and JDK before a dependency; no abstraction nobody calls.
+- JDK before a dependency, as well as stdlib.
 
 ## Review mode
 
