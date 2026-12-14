@@ -16,11 +16,23 @@ Every MusicBrainz lookup goes through `toolbox audio lookup` (the `audio-tagging
 - JSON shape: `media[].tracks[]`; a track's `title` is omitted when it equals the recording title (106 of 152 tracks on the Végh box) — fall back to `recording.title`. Artist credits are arrays of `{name, artist, joinphrase}`; the credited name is `name` (it can differ from `artist.name`).
 - Release convention: the track-level artist-credit is the composer; recording-level credits mix soloists and ensembles (split by artist type). A second conductor credited only on some discs can leak into Soloists — review Soloists against the release page.
 - Dual credit: MB co-credited Maazel as composer on twelve Serge Lama chansons (the Cleveland CBS box), which moved him out of the Conductor row. When the set's named conductor picks up a composer credit on a subset, keep him as Conductor once the subset is verified against retailer contents. Flag such names in `dual_credit_review` / `conductor_review` (`extract.md`). Pass an explicit conductor when soloists also conduct (Ashkenazy, Perlman, Zukerman).
+- Dual-credit misfiles recur, so check every time. On the Haitink LPO extract MB put Haitink himself, the London Philharmonic, the Philharmonia, Rodney Friend and Ashkenazy into Composer: Haitink belongs in Conductor, the rest in Main. On the Bernstein Harvard Lectures it put Bernstein in Composer; he is the lecturer/conductor and belongs in Conductor.
 - Several MB editions of one box: pick the one a retailer corroborates. The RSO Berlin set has two 14-disc entries, and only barcode ELQ4844904 matches Presto. Record which edition you used.
 - Recording relations: relation dates are `begin`/`end`, never `begin-date`. `recording-level-rels` is a 400 on the recording resource — it belongs on the release GET. Dated `recorded at` example: Kleiber DG `fc7085ae-721c-4d39-a124-8a07a9c924da` (1974-03..04, Musikverein). Huge boxes (240/330-CD) embed recordings without relations; page the recording browse instead.
 - No MB row (archival and radio boxes often have none): run several query variants and record their counts, so that "no MB row" is a measured claim. Then build rows from Discogs and retailer contents. Orchestra house-label live boxes (RCO Live, BPO, LPO, Berlin Classics archival series) are often MB-absent: `label:"RCO Live" AND artist:"<conductor>"` returned 1 non-relevant release and the 15-CD Harnoncourt RCO Live box 0 — for those, go straight to Discogs.
 - MB track-level composer credits contain real errors. Cross-check composers against a retailer contents listing before posting.
 - MB search through a plain web-fetch tool returns 503. Use `toolbox audio lookup`; when that stays blocked, read the human page `musicbrainz.org/release/<mbid>` through Firecrawl or Tavily extract.
+
+Library boxes (partial copies on disk; release MBIDs for the `audio-tagging` skill):
+
+| Box                                   | Release MBID                         |
+| ------------------------------------- | ------------------------------------ |
+| Karajan - Complete EMI Recordings v.1 | b92d6fd5-c9d9-427d-9c97-02a03a1ea384 |
+| Karajan DG Split                      | 4a31ba40-a2d1-4491-b7b3-3bc4abaaca3d |
+| Solti Complete Chicago Recordings     | 4f4e5b1f-29e0-4407-b95b-67d834820ba9 |
+| Solti in Europe (2023)                | 648443f1-5ee6-4f92-b218-53cbd11a6a45 |
+| Solti London (2021)                   | f01d0418-f03c-4c86-b4af-20fd33dbd920 |
+| Mehta Complete Columbia (1965-2015)   | 1a2cbaf9-59d7-43e0-8a09-ee4c20bd2bc9 |
 
 ## Discogs (one token, box notes only)
 
@@ -38,6 +50,7 @@ Every MusicBrainz lookup goes through `toolbox audio lookup` (the `audio-tagging
 - Credits are free-text roles ("Conductor", "Composed By", "Piano", "Orchestra"). Main artists carry no role, so ensembles are detected by name. Classification rules: `extract.md`.
 - Discogs under-credits box sets: the Bernstein Live box lists 12 of 19 soloists. Use it as the tracklist spine and the per-disc split, not as complete credits.
 - Brand-new boxes are often missing from Discogs search. Use Presto as the fallback for an absent row only.
+- Box recording dates come from the release's `notes` field, which transcribes the booklet: `CD 12 44:27` then `Recording: <place>, January 27, 1979 [1-15]; September 25, 1978 [16]`. Blocks can cover several discs (`CD 90 29:36 | 91 69:39`); brackets list the tracks a date covers. API route: `GET api.discogs.com/releases/<id>` with the `DISCOGS_TOKEN` environment variable (anonymous gets 401); the web page is the fallback and needs a real browser. The MusicBrainz release date for a box is the compilation year, never the recording date.
 - Discogs has no recording dates beyond release notes / `Recorded At` credits.
 - Proven box releases (`discogs.com/release/<id>`):
 - Mehta: Complete Warner 21069511; NYP/IPO/VPO/BPO 14177922

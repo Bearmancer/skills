@@ -12,11 +12,9 @@ Pick the source by the layer the word belongs to.
    the most comprehensive Urdu-English dictionary and the standard reference for tracing
    Persian and Arabic words in Urdu. Weakness: it is from 1884, so its Sanskrit/Prakrit
    etymologies are dated (see the Indo-Aryan note below).
-2. **`https://urdu.hawramani.com/<urdu-script>`** — Platts' text as a plain-GET page, carrying the
+2. **The urdu.hawramani.com mirror** (URL and certificate status: SKILL.md, Fetch chain) — Platts' text as a plain-GET page, carrying the
    **Origin** language tag (Arabic, Persian, Sanskrit, Hindi) on its own line. Reachable when DSAL
    is slow, and it is the fallback for confirming the origin language and the sense used in poetry.
-   As of 2026-11-22 its TLS certificate has expired (fetch fails `certificate has expired`); skip it
-   and use rekhtadictionary.com until it is fixed.
 3. **Steingass, _A Comprehensive Persian-English Dictionary_ (1892)**, also on DSAL.
    Use for Persian-origin words and for Arabic words as they were used in Persian.
 4. **Lane's _Arabic-English Lexicon_** for the Arabic root and its core sense when you want
@@ -34,21 +32,10 @@ glossed by this skill, but a poetic Urdu word can still be Indic.
 
 ## Verification procedure
 
+Lookup URLs, fallback hosts, renderers and the metered-credit and bot-block rules live in `SKILL.md` (Fetch chain): follow them for every fetch.
+
 - Look the word up (Platts first) rather than relying on memory. Search the headword in Urdu
   script together with "Platts"; a Roman spelling only serves to find the script, never the lookup.
-- Fastest verified lookup is a plain GET against the DSAL CGI, one call per headword, no MCP and
-  no bot-block:
-  `https://dsal.uchicago.edu/cgi-bin/app/platts_query.py?qs=<URDU-SCRIPT>&searchhws=yes&matchtype=exact`
-  `qs` must be Urdu script, since roman spellings return no hit. Swap `platts_query.py` for
-  `steingass_query.py` for the Persian layer. `https://urdu.hawramani.com/<urdu-script>` is a
-  plain-GET Platts mirror carrying the same entry plus an Origin tag.
-- A dictionary site whose entry loads by script returns boilerplate or a 500 to both plain GET and a
-  static scraper. Two renderers work: ScrapeGraph MCP `scrape({url})`, which returns the rendered
-  markdown with senses, the Origin language tag and the Platts block, Urdu and Devanagari intact; or
-  the harness's own built-in browser tool, opening the entry URL and reading
-  the page text. Prefer ScrapeGraph for one word, the built-in browser tool when credits are spent.
-- Fetch route: research-rigorously `SKILL.md`, section "Fast path: every web call" (server pick and bot-block chain: its routing.md). ScrapeGraph is metered, so check `credits` before a batch. DSAL is
-  bot-protected often enough that a single failed fetch means nothing: move down the chain.
 - Cross-check the origin language across at least two sources when the word is unusual.
 - Batch the lookups: one pass over all the words a song needs, hitting sources concurrently,
   beats one song-length argument per word. Confirm a word once, then reuse it across songs.

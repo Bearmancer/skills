@@ -1,3 +1,11 @@
+"""Fetches synonym candidates, etymology entries and attestation passages; the agent judges.
+
+SKILL.md quotes the output markers verbatim (READ FAILED (<tag>), DATAMUSE FAILED, no Etymonline entry,
+the WIKTIONARY: line prefix, Source: Wiktionary, No qualifying passage): change script and skill together,
+or failure handling breaks. Keep READ FAILED rows out of the cache file so the next run retries them.
+The CACHE path must match the one in SKILL.md.
+"""
+
 import asyncio
 import contextlib
 import json

@@ -32,7 +32,7 @@ A need not in the matrix: use the release-identification order and propose the n
 
 ## Finding and fetching pages
 
-MCPs first: Exa, Tavily and Firecrawl before the built-in web search/fetch. The built-ins are the fallback when an MCP is not connected or its route failed.
+Order: built-in web search/fetch first, then the other connected MCPs (Exa, Tavily, TinyFish, ZenRows), Firecrawl last. A server that is not connected or whose route failed is skipped and ledgered.
 
 - Discovery, static pages, JS-rendered pages and bot-blocked pages: the fetch ladder in `mcp-playbook.md` (Decision ladder) is the only copy. Measured dead routes are in `failures.md`.
 - MusicBrainz: `toolbox audio lookup` (paced, cached, retried); a busy reply is never read as a result. When it stays blocked, read the human release page (`musicbrainz.org/release/<mbid>`) through Tavily extract or zenrows, Firecrawl last. Endpoints and traps: `sites.md`.

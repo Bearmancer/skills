@@ -7,6 +7,8 @@ with ordinary letters (doubling, digraphs, one capital-letter convention) instea
 Contents: Hindustani (Urdu / Hindi) · Punjabi and other Indic · Persian · Arabic · Japanese ·
 Korean · Mandarin · Russian · Everything else
 
+Keep one top-level section per language and the contents line above in step with the sections: `SKILL.md` tells the reader to open only the matching section. In the Hindustani scheme capitals mean retroflex only, so a new rule must not reuse a capital for another meaning.
+
 ---
 
 ## Hindustani (Urdu script, Devanagari)

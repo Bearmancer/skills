@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PAGE = Path(__file__).parents[1] / "assets" / "form.html"
+# BUNDLED (, ; / and the word "and") and SHAPE (required fibery.json keys) must match SKILL.md; change both together.
 BUNDLED = re.compile(r"[,;/]|\band\b", re.IGNORECASE)
 SHAPE = {"projects": ("name", "url"), "issues": ("id", "title", "url", "status"), "labels": ("name",), "documents": ("title", "url")}
 

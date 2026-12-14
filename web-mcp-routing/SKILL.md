@@ -1,6 +1,6 @@
 ---
 name: web-mcp-routing
-description: "Pick the right web-data MCP tool for a job (search, read a page, crawl a site, click or log in, extract fields, build a table, cited research, monitor, code, law, papers, people, jobs) across Firecrawl, TinyFish, Tavily, Exa, ZenRows, Bright Data, Apify and ScrapeGraph; escalation order, failure ledger, anti-patterns. Use before any web search, fetch, scrape or crawl MCP call, when choosing between these servers, or when a route fails, walls, returns a shell or burns credits. Also covers API key rotation: a server out of credits, a 402 or quota error, a key to rotate, `rotate.py`."
+description: "Route web search, fetch, scrape, crawl across Firecrawl, TinyFish, Tavily, Exa, ZenRows, Bright Data, Apify, ScrapeGraph; also key rotation (402, quota, rotate.py). Use before any web MCP call or when a route fails."
 ---
 
 # web-mcp-routing
@@ -69,7 +69,7 @@ Specialists sit beside the ladder: Firecrawl code, law, paper, people, job and p
 
 ## Key rotation
 
-Each keyed server draws from a pool of accounts, and `rotate.py` owns the pools, the active key and the launcher: `uv run <this skill's dir>/rotate.py --service <pool> --client claude|opencode|cli --run <program> [args...]` starts a program with the active key read afresh. Rotate only on explicit credit or key evidence (402, "insufficient credits", a vendor-anchored bad-key code), never on a page's 401 or 403.
+Each keyed server draws from a pool of accounts, and `rotate.py` owns the pools, the active key and the launcher: `uv run <this skill's dir>/rotate.py --service <pool> --client claude|opencode|cli --run <program> [args...]` starts a program with the active key read afresh. Every keyed MCP server launches through `rotate.py`, directly (stdio) or through the shared broker; `hooks/mcp_gate.py` enforces it. Rotate only on explicit credit or key evidence (402, "insufficient credits", a vendor-anchored bad-key code), never on a page's 401 or 403.
 
 - Out of credits: `rotate.py --service <pool> --usage` shows each key's headroom, `--next` or `--set <ACCT>` switches by hand. A server launched without `--follow` keeps the key it started with: reconnect it, or use the CLI through `--run`. A server launched with `--follow` (the proxy) respawns on the new key at the next request, so retry the call; the respawn ends that server's browser and interact sessions, so open the session again.
 - Every keyed server launches through `rotate.py`, either directly (stdio) or through the shared broker (`references/rotation.md`, Shared broker): one local `mcp-proxy` runs each server's `rotate.py --follow` launch once for all Claude windows.
@@ -88,5 +88,7 @@ Every delegation carries the goal, the failed routes so far, the next routes to 
 - `references/failures.md`: triage order, failure classes, vendor error signatures, false successes, route facts.
 - `references/rotation.md`: key rotation commands, pool tables, guard order, bad-key safety, follow mode (the respawn proxy), limits.
 - `references/<server>.md`: one card per server (use it for, start with, skip when, limits, cost, gotchas): `firecrawl`, `tinyfish`, `tavily`, `exa`, `zenrows`, `brightdata`, `apify`, `scrapegraph`.
+- Keep the goal table in `references/routing.md` and the ladder here in step: a tool moved on one moves on the other.
+- Cards carry decisions only (taxonomy and per-tool parameters are the live tool descriptions' job) and name no site; a measured wall on a named site goes in the owning domain skill.
 
 Distilled on 2026-12-12 from `~/.agents/references/mcp/` (server pages dated 2026-12-11; limits and prices are those figures), tool names checked against this host's live lists. Limits and prices drift: re-read a tool's live description before relying on a figure. Regenerate from that set rather than patching a card by hand.

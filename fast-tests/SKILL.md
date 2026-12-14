@@ -1,6 +1,6 @@
 ---
 name: fast-tests
-description: "Speed up slow or flaky tests: measure the bottleneck first (suite over 10 s, test over 5 s), then cut."
+description: "Speed up slow or flaky pytest suites only (bench.py measures pytest, not jest or go): measure the bottleneck first (suite over 10 s, test over 5 s), then cut."
 ---
 
 # Fast tests

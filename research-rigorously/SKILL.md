@@ -1,6 +1,6 @@
 ---
 name: research-rigorously
-description: "Learn, answer, verify or reference a topic rigorously; board-game rules and classical-music picks; every claim ledgered and published."
+description: "Ledgered, cited research published to a site: fact-check claims, board-game rules, classical-music picks, sourced answers and courses. Every claim verified."
 ---
 
 Design record: `references/design.md` (ADRs, numbered; code comments cite them). Agent-internal text: light caveman-style terse compression.
@@ -84,42 +84,18 @@ The `web-mcp-routing` skill owns the account pools, the active key, rotation, us
 
 Inside a run the driver asks `rotate.py` through `scripts/rotation_client.py` and decides retry, next surface or give-up in `scripts/pool_gate.py`; outside a run, call `rotate.py` yourself. If the skill is not installed, the client's error names the install step; or set `WEB_MCP_ROUTING_DIR`.
 
-Trigger: a credit, quota, payment or auth failure (error classes in the table below). A plain 429: retry once first.
+Trigger: a credit, quota, payment or auth failure (error classes: `references/failures.md`). A plain 429: retry once first.
 
-1. Run `uv run <web-mcp-routing dir>/rotate.py --service <name> --next` from anywhere. It writes the active key to the service's User-scope env var and nothing else on the machine. A running shell keeps the old value: retry a CLI route through `rotate.py --service <name> --client cli --run <cli ...>`, which reports the variable set or unset; POST scripts read the active key themselves. A running MCP server keeps its old key until it is re-spawned; the `web-mcp-routing` skill says how each client reconnects. Until then, the retry goes through the service's CLI or script: a service with neither is listed failed (ADR 0048).
+Steps and controls (`rotate.py --service <name> --next`, `--set`, `--usage`, retry through the CLI, `pools --json`): `web-mcp-routing/references/rotation.md`, "Manual rotation notes". Run-specific policy:
+
+1. Until the MCP server is re-spawned, the retry goes through the service's CLI or script: a service with neither is listed failed (ADR 0048). The `web-mcp-routing` skill says how each client reconnects.
 2. Relay its output line verbatim (already masked).
-3. Retry the failed call on the same server. Repeat `--next` per failure until output returns to the first account: pool exhausted, go to the next chain step. `--next` skips accounts marked spent; tell the user in one line.
+3. Retry the failed call on the same server. Repeat `--next` per failure until output returns to the first account: pool exhausted, go to the next chain step. Tell the user in one line when `--next` skips accounts marked spent.
 4. A pool exhausted inside a run stops it with `NEEDS_YOU.md` (ADR 0012, 0025), except inside a page read, where the service is skipped and listed (ADR 0048).
-
-Controls (`rotate.py --help`): `--list`, `--service all --list`, `--set <ACCOUNT>`, `--next --dry-run`, `--fingerprints`, `--usage` (add `--mark` to mark spent keys), `--run <cli ...>`. Services and env vars: `uv run <web-mcp-routing dir>/rotate.py pools --json`.
 
 ## Failure and drop levels: single home
 
-Each failed call is classified once (`rotate.py classify` through `scripts/rotation_client.py`, plus `unavailable` and `unknown`), and the class alone picks the action. `scripts/fetch.py`, `scripts/pool_gate.py` and `scripts/log_attempt.py` follow this table.
-
-| Class                                                                                        | Action                                                                                                                                                                     | Key effect           | Recorded                                       |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------- |
-| `unavailable` (`not available in session`: tool missing from your catalog)                   | next route, then next surface                                                                                                                                              | none                 | link-failure row, code as reported             |
-| `bad_key`, `out_of_credit`                                                                   | rotate the pool (`pool_gate.py`) and retry once through the service's CLI or POST route, never its MCP route; no such route, or pool exhausted: surface skipped and listed | rotate               | link-failure row                               |
-| `rate_limit`                                                                                 | wait once, retry the same surface once, then next surface (a driver rung raises `RateLimited` instead)                                                                     | none                 | link-failure row                               |
-| `blocked` (the page blocks the fetch)                                                        | next surface, no retry                                                                                                                                                     | none                 | link-failure row, status `blocked`             |
-| `unknown` with a status or code                                                              | retry the same surface once; rotate the pool only when two URLs fail with the same signature                                                                               | rotate on the second | link-failure row                               |
-| `unknown` with no status or code, a vendor-failure page, an exa stub, or an unanswerable ask | next surface, no retry                                                                                                                                                     | none                 | link-failure row                               |
-| `empty` (route answered with no readable text)                                               | next surface                                                                                                                                                               | none                 | link-failure row, status `empty`               |
-| `unreported` (a route in the ladder the agent did not report)                                | recorded, never retried                                                                                                                                                    | none                 | link-failure row, code `not reported by agent` |
-
-Drop the smallest thing that cannot succeed, in this order:
-
-| Level     | Dropped when                                                                                                                                                                                                                                                                              | Recorded                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `route`   | the route fails; the next route of the same surface is tried                                                                                                                                                                                                                              | link-failure row, `routes`                                                                                            |
-| `surface` | every route of the surface failed, or its class skips it (table above)                                                                                                                                                                                                                    | one attempt row per fresh answer from the surface (`attempts.jsonl`); a resumed replay of a cached answer writes none |
-| `URL`     | every surface failed, or three failed attempts on its last surface (`MAX_FAILED_TRIES`; a retry counts, a replayed answer does not), or `--max-url-attempts` failed tries across all surfaces; later calls read `not tried`. The publish gate's URL audit may still recheck it (ADR 0042) | link-failure row; `fetch_failures` in the run record                                                                  |
-| `source`  | the URL yields no usable text: no evidence from it; other sources for the same claim still count                                                                                                                                                                                          | `fetch_failures` in the run record                                                                                    |
-| `claim`   | no checked evidence by the round cap, the ask ceiling or a brake, two rounds with no new publisher, or a round failing 3 times: `unchecked`, listed, never asserted; evidence against it: `not-found` or `untrue`                                                                         | ledger                                                                                                                |
-| `run`     | an exhausted key pool stops the run (`NEEDS_YOU.md`, exit 2), except inside a page read, which skips and lists it (ADR 0048); a failed gate fails it (exit 1); the clock or spawn cap only ends gathering, never the run (ADR 0052)                                                       | `REPORT.md`, `NEEDS_YOU.md`                                                                                           |
-
-Checking subagents: one per load-packed batch (AI steps 3), at most `--max-spawns` over the topic. Gathering asks: stop at the ask ceiling, the clock or the spawn cap (`Progress` line). A URL: stops after three failed attempts on its last surface (`MAX_FAILED_TRIES`), or `--max-url-attempts` across all surfaces.
+For the failure-class table, the drop levels and the subagent/URL stop rules, read `references/failures.md`.
 
 ## Rigor home
 

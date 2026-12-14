@@ -27,7 +27,8 @@ metadata record beside every folder.
   (measured +2.74 % on an 18 s card; 39 s passed). Fold short cards, bumps and credits into
   the neighbouring work as an extra chapter instead of cutting them standalone.
 - **Stop, don't repair.** The first failure in a folder stops it and keeps every source.
-  Re-running resumes: passing outputs are re-verified, never overwritten. A
+  Re-running resumes: passing outputs are re-verified (verify-only), never overwritten;
+  failed ones retry. A
   keyframe-at-zero failure is fixed by an owner-approved hand trim of the source, never by the script.
 - **Name early.** Every MKV, staged rips and unidentified clips included, gets a
   descriptive name once ripped or sorted: at naming and cut time filename == segment title == global
@@ -53,7 +54,8 @@ metadata record beside every folder.
   `<staging>`, then copy verified outputs to `<library>` in one sequential pass.
   The library copy proves itself by SHA-256 equality with the staged file plus
   EBML/ffprobe spot checks: identical bytes inherit the staged decode gate, so no
-  check is weakened or re-run at library speed. A rip is valid only once it opens
+  check is weakened or re-run at library speed. All checks run on the staged copy, and a
+  deletion is authorised by the staged pass plus hash equality, never by size. A rip is valid only once it opens
   as Matroska (EBML header, finalized), its ffprobe duration matches the IFO within
   ±15 s and strict decode windows are clean; size alone is never proof.
 - **One pass per file.** Decode gate and silence detection run in a single
@@ -70,14 +72,25 @@ metadata record beside every folder.
   never spills onto another drive: location sprawl is what this rule prevents.
 - **One heavy job per volume.** Before any rip, decode or silence pass, run
   `uv run scripts/preflight.py`; it refuses a second heavy job on a busy volume.
-  Rips and gates on different volumes may overlap.
+  Rips and gates on different volumes may overlap. The script lists running
+  `ffmpeg`/`makemkvcon64` jobs and exits 1 when one already targets the folder's volume:
+  queue instead of contending; contention is measured, never assumed away.
 - **Script-first.** `curate.py`/`firstcurate.py`/`Run-Batch.ps1` run the pipeline;
   the agent supervises, handles exceptions and records decisions. Each step is one
   script invocation, never hand-issued rip/gate/split commands. Completion is an
   exit code (`FOLDER PASS`, `namecheck` rc 0), never a prose claim.
-- **Heartbeat.** Any run over 10 minutes writes a progress file (step, file,
-  bytes done) beside its runlog, updated per output. A supervisor reads that file,
-  never process lists.
+  Exit codes: `0` clean, `1` findings or a stopped folder, `2` bad input
+  (`namecheck.py`, `filings.py`, `preflight.py`). Add no silent fallbacks: a failure
+  prints its result and exits non-zero, so stopping is never repaired quietly.
+  `Run-Batch.ps1` hashes `Invoke-Merge.ps1` and stops the sweep if it changes: never
+  edit the driver mid-batch. `check.py` runs a fixed test list: add a new test file to it
+  or it is skipped. `Dvd-Paths.ps1` is the only place PowerShell defaults roots: hard-code
+  none elsewhere. `merge-manifest.data.psd1` holds one batch's owner rulings; generator
+  logic belongs in `Get-MergeManifest.ps1`.
+- **Heartbeat.** Any run over 10 minutes writes `progress.json` (step, file,
+  bytes done, updated-at) beside its runlog, updated per output. A supervisor reads that
+  file, never process lists; a stale heartbeat (no update within the step's expected
+  window) is a stop to investigate, not a pass.
 - **Preflight once.** The first worker on a disc writes `preflight.json` (tools,
   free space, lock holder, source census, qB save path read through
   arr-api-reference); later workers read it instead of re-probing.
@@ -173,7 +186,7 @@ tier may run scripts and read heartbeats, never hand-drive steps or diagnose a f
 
 1. **Research.** Fill or refresh `tags.json`: composer, work, movements, performers,
    performance date, venue, kind, confidence, evidence URLs. Method and schema:
-   `music-lookup-artists/references/dvd-tags-json.md`. MusicBrainz lookups: `audio-tagging` skill.
+   `music-lookup-artists/references/dvd-tags-json.md`. MusicBrainz lookups: `music-lookup-artists` skill.
    _Done when_ every chapter of every title has an entry and gaps carry explicit flags.
 
 2. **Manifest.** Map every source chapter to exactly one output or an approved drop.
@@ -212,36 +225,8 @@ tier may run scripts and read heartbeats, never hand-drive steps or diagnose a f
 
 ## Filing audit
 
-```
-uv run scripts/filings.py [<library> [<spoken>]]
-```
-
-Roots come from `DVD_LIBRARY`/`DVD_SPOKEN`. It reports six gaps, each an exit 1: a
-standalone non-music file filed inside the concert library (its `tags.json` title is
-majority `talk`, or its name is spoken-word shaped with no record); the same programme
-filed in both libraries (equal ffprobe duration and stream signature); a folder holding
-media with no `tags.json`; a `tags.json` title whose file sits in either library under
-another name — a relocation without a flag (key and nickname ignored, so a plain
-rename never reports); a `tags.json` title whose file exists
-nowhere, unless a `lossAccepted` flag names it; and a `lossAccepted` flag whose file exists. Source-shaped names (`title NN.mkv`, `A1_t00.mkv`, `*_tNN`, `VTS_NN_N`),
-`(title rip)` variants and a title named after the folder's own `disc` field (the
-whole-disc file, deleted in the run that split it) are inputs, not outputs, and are
-skipped. Reads only.
-
-Probe with the right tool: `mkvmerge -J` gives duration and segment title but reports
-chapters as `{"num_entries": N}` only, and needs a Windows-style path (a Git-bash
-`/g/...` path fails with `open file error`). Chapter names come from
-`mkvextract chapters`; duration plus stream signature from `ffprobe -show_format
--show_streams`. `.incomplete` and `_rips` hold raw staged discs, not filings: both are
-skipped.
+For the filing audit procedure, read `references/filing-audit.md`.
 
 ## Title restyle (existing library)
 
-For a merged library with default or incoherent titles or the old naming style:
-
-1. **Survey** every MKV (segment title via `mkvmerge -J`, global TITLE via
-   `mkvextract tags`) and folder name.
-2. **Map** each folder and file to its new name and get owner approval.
-3. **Apply** with `scripts/Apply-Restyle.ps1` and the mapping JSON (`-PreflightOnly` and
-   `-VerifyOnly` modes). It edits metadata and names without re-merging.
-4. **Verify** with step 4 of the pipeline.
+For restyling titles in an existing library, read `references/title-restyle.md`.

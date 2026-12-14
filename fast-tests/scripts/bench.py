@@ -1,6 +1,7 @@
 """Benchmark a pytest suite: process costs, collection, serial/xdist walls, JUnit rankings, subprocess counts, bottlenecks.
 
 Stdlib only; pytest, pytest-xdist and extra packages are installed once with `uv pip install`.
+Maintenance: `--spy` is internal (the script re-invokes itself to count one test's subprocesses), so never document it as a user flag. The spy patches `subprocess.Popen` only (`run` sits on `Popen`; patching both double-counts) and evicts modules and `sys.path` entries the in-process pytest added, restoring replaced ones, else the target's `conftest` overwrites the script's own. Pytest runs with `-W error` and `-p no:cacheprovider`, matching SKILL.md: change both together. A failed run prints `FAILED exit <rc> (not a timing)`; a failure must never print as a timing.
 Usage: uv run scripts/bench.py [suite] [--slow N] [--workers auto] [--no-serial] [--no-xdist]
 """
 

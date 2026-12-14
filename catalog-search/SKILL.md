@@ -19,11 +19,14 @@ Style is a region in facet space, not a tag. Search the traces a style leaves. W
 
 Pick routes before fetching. `references/sources.md`: per-site routes, slug forms, tag ids, the facet-availability table and measured rate limits. `references/playbook.md`: source stack by question type (scene-level, freshness, filmography, aliases, body facts, clause hunting), tag combination, performer facts and splits, clause baselines, the count spread, conflict discipline, session gotchas and worked examples. `references/javbus-genres.tsv` is the complete JAVBus genre registry: grep it, do not read it whole.
 
+Those files record measured results: re-measure rather than edit a figure by hand, and rely on none without a fresh measurement. Each fact lives in one file beside its measurement: method here, per-site routes, walls and figures in `sources.md`, session numbers and gotchas in `playbook.md`.
+
 ## Fetching
 
 - One-off pages (about 20 or fewer, and never a performer roster): fetch MCPs, chosen and driven per the `web-mcp-routing` skill. This skill's owner order (2026-12-09) overrides the `web-mcp-routing` ladder: **tavily, then exa, then firecrawl, then apify** (tinyfish connected separately, used for search plus one IAFD extract). `references/sources.md` records which route worked on which site.
 - Performer rosters (FreeOnes and Babepedia bios): `scripts/fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>`. Concurrency 1 at 1.5 s by default (env-overridable), with a shared 429 backoff and a resumable merge. A new site is one new `SITES` entry in the script plus a `cups.mjs` change before its data reaches the report.
-- One writer per output file. Before you consume a result file, check its row count, schema keys and modified time. `cups.mjs` enforces the keys and prints both, and the mtime-versus-fetch check is part of `references/performer-filter.md`'s pipeline.
+- Shared file contract; change `fetch-resumable.mjs` and `cups.mjs` together: the roster is an array of `{ name }`, the fetcher writes `<outdir>/<site>.json` rows with `name` and `ok`, and `cups.mjs` throws if a row lacks either key. `cups.mjs` reads only `freeones.json` and `babepedia.json`.
+- One writer per output file (the fetcher merges into the existing file, and two sessions once wrote different shapes to one). Before you consume a result file, check its row count, schema keys and modified time. `cups.mjs` enforces the keys and prints both, and the mtime-versus-fetch check is part of `references/performer-filter.md`'s pipeline.
 
 ## Performer rules
 
@@ -37,3 +40,5 @@ Eliminating a work by who is in it is fail-open. Read `references/performer-filt
 ## Reporting
 
 Report codes and series names, not titles alone. Say what was verified (work page opened, count read) and what was inferred. The material is staged commercial content: real non-consent is a crime, not a genre, and the search is for staged scenarios only.
+
+`evals/evals.json` assertions restate rules here and in `references/performer-filter.md` (fail-open verdicts, concurrency 1, `/babe/<Slug>` URL form): update them when those rules change.

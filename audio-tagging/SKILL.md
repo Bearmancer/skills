@@ -1,6 +1,6 @@
 ---
 name: audio-tagging
-description: "Classical FLAC tagging and MusicBrainz/Discogs release lookup: tag or retag a box, find an MBID, fix DISC/TOTAL fields, undo a run."
+description: "Classical FLAC tagging with toolbox: tag or retag a box, fix DISC/TOTAL fields, DATE or missing-value rulings, undo a run. Takes a release id; for lookup use music-lookup-artists."
 ---
 
 # audio-tagging
@@ -15,20 +15,16 @@ Tagging FLAC with `toolbox audio` (published exe on PATH). Each step is one tool
 
 ## Commands
 
-| Command                                                                      | Use                                                                                     |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `toolbox audio probe <path>`                                                 | census of tag keys and DISCNUMBER forms                                                 |
-| `toolbox audio search "<lucene query>"`                                      | release MBIDs matching a query                                                          |
-| `toolbox audio lookup --mbid <id\|url>`                                      | tag mapping of one release                                                              |
-| `toolbox audio lookup --barcode <n>` / `--catno <n>` / `--search "<lucene>"` | matching releases                                                                       |
-| `toolbox audio lookup --work <mbid\|title> [--artist <text>]`                | a work's recordings, parts included                                                     |
-| `toolbox audio lookup --batch <file>`                                        | one release lucene query per line; hits append to `<file>.jsonl`, finished rows skipped |
-| `toolbox audio tag <folder> <release>`                                       | dry run: Reports, Errors, per-file diff, last line `Paired N, Errors N`                 |
-| `toolbox audio tag <folder> <release> --write`                               | write, journalled; prints `Run ID: <id>`                                                |
-| `toolbox audio untag`                                                        | restore every run since the last untag                                                  |
-| `toolbox audio verify <path>`                                                | read back; prints `[]` when clean                                                       |
+| Command                                             | Use                                                                              |
+| --------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `toolbox audio probe <path>`                        | census of tag keys and DISCNUMBER forms                                          |
+| `toolbox audio search` / `toolbox audio lookup ...` | release lookup: adapter documented in `music-lookup-artists/references/sites.md` |
+| `toolbox audio tag <folder> <release>`              | dry run: Reports, Errors, per-file diff, last line `Paired N, Errors N`          |
+| `toolbox audio tag <folder> <release> --write`      | write, journalled; prints `Run ID: <id>`                                         |
+| `toolbox audio untag`                               | restore every run since the last untag                                           |
+| `toolbox audio verify <path>`                       | read back; prints `[]` when clean                                                |
 
-`<release>` is a MusicBrainz UUID or `musicbrainz.org` URL, or a Discogs integer or `discogs.com` URL. `lookup` always prints JSON; add `--refresh` to bypass the cache. Never pass a release-group id.
+`<release>` is a MusicBrainz UUID or `musicbrainz.org` URL, or a Discogs integer or `discogs.com` URL. Never pass a release-group id.
 
 ## Steps
 
@@ -37,7 +33,7 @@ Before step 1, **fresh exe**: compare `git -C C:\Users\Lance\Dev\Toolbox log -1 
 Each step ends in a check; a failed check stops the run.
 
 1. **Probe.** `toolbox audio probe <path>`. Check: exit 0, file count equals the FLAC count on disk (`fd -e flac . <path>`), no unparseable DISCNUMBER (report and stop).
-2. **Find the MBID.** `toolbox audio search` or `lookup --barcode|--catno|--search`, or `lookup --mbid` to inspect one candidate. Check: one CD release that holds every disc and track the folder has, at the same positions; the release may hold more. With several editions, record which and why. A Discogs-only release uses the Discogs id.
+2. **Get the release id** from the `music-lookup-artists` skill (release identification), then tag. Check: one CD release that holds every disc and track the folder has, at the same positions; the release may hold more. With several editions, record which and why. A Discogs-only release uses the Discogs id.
 3. **Dry run.** `toolbox audio tag <path> <release> > dry.txt`. Check: the last line is `Paired N, Errors 0` with N equal to the FLAC count.
 4. **Review.** Read `dry.txt`. Check: no `ERROR` lines; any Error blocks the whole write: report it to the owner and stop, never work around it. Tally changes by key, check LABEL values, check name fields for non-Latin residue (expect none), confirm DATE changes (normally none).
 5. **Write.** Rerun step 3 with `--write`. Check: exit 0 and a `Run ID:` line.
@@ -51,9 +47,21 @@ Success: step 6 returns `[]`.
 - Pairing is by position only: the folder's `CD n` and the file's track number give the slot; tags on disk and lengths never decide it (ADR 0019).
 - Only CD media count as discs; DVD, BD and Digital Media releases give no rows.
 - Pictures and every `REPLAYGAIN_*` key survive; all other keys outside the allowed set are removed (ADR 0010).
-- Discogs runs are fill-only for the metadata keys; MusicBrainz runs write empty for a missing field, except `ARTIST` and an undated `DATE` (ADR 0012).
+- Missing-value runs follow ADR 0012 (ruling below).
 - `TITLE` is the Track title (ADR 0011). `GENRE` is never written (ADR 0010).
+- **DATE stays as written (2026-11-17).** It spans the earliest begin to the latest end across a recording's relations: one exact date is written verbatim (YYYY-MM-DD); same year and month gives YYYY-MM; same year, different months gives YYYY; several years give YYYY-YY or YYYY-YYYY. A MusicBrainz date can be wrong for the actual performance (Solti London Dance Suite: MB 1965-02, actual 1965-05): report the difference, and override DATE only when the owner asks for a named box, with `--dates map.json` (`"disc-track"` -> date; unlisted keys keep source behaviour).
+- Missing value (2026-11-22): a MusicBrainz run writes empty for a field the source lacks, so the on-disk value goes, DATE included (reissue years die). A Discogs run fills only empty fields among the 11 metadata keys and a non-empty on-disk value survives; it writes no DATE. `ARTIST` is the exception on both: no performers from source, the on-disk value stays.
+- Toolbox writes 15 Vorbis keys: ALBUM, ALBUM ARTIST, TITLE, COMPOSER, CONDUCTOR, ORCHESTRA, SOLOISTS, ARTIST, VENUE, DATE, LABEL, DISCNUMBER, TRACKNUMBER, TOTALDISCS, TOTALTRACKS. GENRE, PERFORMER, COMMENT and RATING are never written. Names come as sort names ("Solti, Georg") with honorifics ("Sir") stripped; a non-Latin credit resolves to the artist's primary English alias. LABEL comes from the release's label-info.
+- A folder whose rows are off by more than the ±12 s length tolerance pairs with no tier and is never written: the fix is the MusicBrainz lengths, not the tolerance.
+- MKV video goes through mkvpropedit (`dvd-concert-curation`); APE images are split to per-track FLAC first. Claude Code only: in Claude Chat, hand the tag plan to the owner.
 - Disc and track counts need not match the release. `TOTALDISCS` is the release's CD count; `TOTALTRACKS` is the number of FLACs paired on that disc. Never ask to reconcile a short folder (a folder with no `CD n` names is the exception: it needs every disc).
+
+## Traps
+
+- Concurrent journal appends on a network mount interleave and corrupt lines (2026-12-02, G: drive, 8 threads). Journal from one writer, or rely on the full tag backup JSON as the restore authority.
+- foobar2000 bulk Properties writes its UI placeholder literally and renames Toolbox's fields: re-run Toolbox after any foobar tag pass.
+- G: (Google Drive): a plain recursive listing of a deep path can return empty. Use `fd -e flac . "<path>"` or `[IO.Directory]::EnumerateFiles(path,'*.flac','AllDirectories')`.
+- Huge boxes take longer, because Toolbox backfills credits by browsing recordings.
 
 ## Laptop
 

@@ -20,12 +20,12 @@ How this skill drives the search MCPs. Tool mechanics (what each server bills, c
 | Situation                           | Route                                                                                                |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | MusicBrainz data                    | `toolbox audio lookup` (`sites.md`); if still blocked, Firecrawl or Tavily on the human release page |
-| No URL yet                          | Exa or Tavily search, scoped to the rank-1 site, before any built-in search                          |
+| No URL yet                          | Built-in search first, then Exa or Tavily search scoped to the rank-1 site; Firecrawl search last    |
 | Know the URL, static page           | The known-URL order above                                                                            |
 | Discogs release page                | ZenRows scrape first (proven; plain fetch and Tavily extract measured dead); Firecrawl last          |
 | Know the URL, JS-only or challenged | ZenRows scrape, then Firecrawl scrape last (retry once on a shell)                                   |
 | Old table-layout page (MusicWeb)    | Built-in fetch text mode or Firecrawl; never Tavily extract                                          |
-| MCP not connected or route failed   | Built-in web search or fetch as fallback; append the failure to the ledger                           |
+| Route failed or not connected       | Next route in the order above, Firecrawl last; append the failure to the ledger                      |
 | Every route blocked                 | Next rank; append to the ledger; never retry a failed route                                          |
 
 ## The delegation briefing (mandatory on every call)

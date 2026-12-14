@@ -29,7 +29,7 @@ Any other tracker: say these notes do not cover it.
 - **Bounty scales with disc count** (owner ruling 2026-11-18): 1 disc → 2 GB; 2–10 →
   5 GB; 11–20 → 7 GB; over 20 → 10 GB. Bytes = GB × 1024³. The user naming a number
   overrides the tier. RED: `#amount_box`=<gb>, `#unit`=gb, `Calculate()`. OPS: same
-  number in GiB, fire native `input` on box and unit (jQuery handler; no global to
+  number in GiB (`TIERS` in `scripts/build_payload.py` repeats these tiers: change both), fire native `input` on box and unit (jQuery handler; no global to
   call); hidden `request_tax` reduces the credited bounty.
 - **Classical CD shape:** Music; release type **Anthology (`6` on both sites) for every
   box set or collection — never Compilation**; **Live album** for a single non-box live
@@ -63,16 +63,12 @@ Any other tracker: say these notes do not cover it.
 Sources, their order, bans and per-site traps live in `music-lookup-artists/references/` (`routing.md`,
 `exclusions.md`, `sites.md`); a blocked or empty source → next rank, say which
 failed, and carry the failure ledger into every search-MCP delegation (`mcp-playbook.md`).
-Artist rows and the per-disc work list come from its tracker extract — schema and build
-rules in `music-lookup-artists/references/extract.md`:
+Renaming those files breaks the links here. Artist rows and the per-disc work list come
+from its tracker extract — schema and build rules in `music-lookup-artists/references/extract.md`
+(`scripts/format_contents.py` reads `works[].cd` and `works[].works[].composer/work`: change both together):
 
-1. `toolbox audio lookup --search "<lucene>"` or `--barcode` (`sites.md`) → pick the release whose layout matches; `--mbid` for its credits.
-2. Build `extract.json` from the release credits per `extract.md` (explicit conductor when soloists also conduct).
-3. No MB row → build the same JSON from the Discogs release page, scraped via Exa/Tavily/Firecrawl.
-
-Roles: conductors → 5, composers (track-level credits) → 4, orchestras/choirs/soloists → 1.
-Resolve `dual_credit_review` / `conductor_review` per `music-lookup-artists/references/sites.md`
-(MusicBrainz) before filling, and Latinize native-script artist names (Елена Образцова → Elena
+Run `music-lookup-artists` branch 3, tracker extract (release pick, roles, Discogs fallback,
+`dual_credit_review` / `conductor_review`), then write `extract.json`. Before filling, Latinize native-script artist names (Елена Образцова → Elena
 Obraztsova). The blog's label and catalogue can be short forms - "Memories" was really **Memories
 Excellence**, "ME 1031" really **ME1031-36**.
 
@@ -86,7 +82,7 @@ growing delay, never read a busy reply as a result.
 
 Work list → description body: `scripts/format_contents.py --extract extract.json
 [--performers performers.json] [--out contents.txt]`. Block shape, the mandatory closing
-block and retrofitting old requests: `references/description.md`.
+block and retrofitting old requests: `references/description.md`. The closing text (owner's verbatim wording) also lives in `CLOSING` in `scripts/build_payload.py`: edit both.
 
 **Cross-check against the retailer contents listing before posting.** MB composer
 credits contain real errors — on Mehta's _Philharmonic Edition_, _Les préludes_ was
@@ -127,7 +123,9 @@ opus typos and add any composer the correction introduces to the artist rows.
    every problem (numeric or non-Latin artist names, conductor-as-composer, missing
    catalogue number, bad tags, Discogs image for OPS). Never hand-assemble a payload or
    write an ad-hoc fill script: the 2026-11-24 Nott batch bypassed these scripts and
-   posted artist rows named "1" and merged tags.
+   posted artist rows named "1" and merged tags. The site value maps (release types,
+   bitrate codes, media codes) appear in `references/redacted.md`, `references/orpheus.md`
+   and `build_payload.py`: change all three together.
    Then fill immediately — no skill edits, retros or questions first — per
    `references/browser-fill.md` (main-world injection, DOM-stashed payload,
    `make_bundle.py` + `serve_payload.py`). Done when the readback says `ok:true`.
@@ -175,10 +173,7 @@ Maazel is the one permitted exception because he genuinely co-composed the twelv
 Lama chansons on the Cleveland CBS box; even there he is filed as Conductor for the set
 and Serge Lama holds the composer credit.
 
-MusicBrainz's dual-credit rule misfiles performers as composers often: check every time. On the Haitink LPO extract it put **Haitink himself**, the London Philharmonic,
-the Philharmonia, Rodney Friend and Ashkenazy into Composer; all five had to be moved
-(Haitink to Conductor, the rest to Main). On the Bernstein Harvard Lectures it put
-Bernstein in Composer; he is the lecturer/conductor and belongs in Conductor.
+This is the post-extract check. MusicBrainz often misfiles performers as composers; the Haitink and Bernstein examples are in `music-lookup-artists/references/sites.md`.
 
 Latinize native-script names before filling (Елена Образцова → Elena Obraztsova). RED may
 restore a canonical alias on save — "Seiji Ozawa (小澤征爾)" came back after editing — so
@@ -186,20 +181,7 @@ verify the readback.
 
 ## Raising a bounty after posting
 
-The request edit form does not change the bounty; the **vote form** does. On both sites
-it is the form whose hidden `action` is `vote`, with `#amount_box`, `#unit` and a hidden
-`#amount` holding bytes.
-
-- Set `#amount_box` and `#unit`, then **set `#amount` to the byte total directly** — the
-  page's Calculate does not always re-run on synthetic change events (OPS computed 5 MB
-  for a "5 gb" entry until `#amount` was set explicitly).
-- Click `#button` ("Vote!"). **RED fires a confirm dialog** ("Vote on this request for
-  5 GB? Your new stats will be…"): answer it with `dialog action:accept`; OPS may fire
-  none. A blocked dialog pauses the whole tab: handle it before the next call.
-- OPS enforces a **minimum vote of 100 MiB**.
-- Verify by reloading: `#total_bounty` and the "Top Contributors" line must show the new
-  total. The "Bounty" label near the vote box is the _entered_ amount, not the total
-  (reading it as the total gives a false "nothing changed").
+For raising a bounty after posting (vote form, not edit form), read `references/bounty.md`.
 
 ## Failure modes
 

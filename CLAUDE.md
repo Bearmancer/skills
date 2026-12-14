@@ -51,7 +51,10 @@ Other folders:
 
 ## For AI Agents
 
-- Open a skill's `SKILL.md` before its folder's other files; the `CLAUDE.md` in each folder only describes that folder's contents.
+- Open a skill's `SKILL.md` before its folder's other files. Folders carry no nested `CLAUDE.md`: a rule lives in the `SKILL.md`, reference or script header an agent reads when it needs it. Why: nested files were never loaded, so rules kept there went unread.
+- The pre-commit hook (`.githooks/`) formats and re-stages the whole repository: run `dprint check` first, inspect the index before committing, and fix a failure instead of passing `--no-verify`.
+- The selfcheck workflow triggers only on its path filter: keep that list in step with the `research-rigorously/` folder name, and run the selfcheck in full, never a subset.
+- A spec in `spec/` whose status line reads `proposed` describes a contract not yet implemented. Rewrite a changed decision in place; append no amendment below it.
 - Do not hand-edit generated files. `research-rigorously/references/routing.md` is written by `rr.py gen-routing` from the registry.
 - After any `npx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `npx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
 - Keep a skill's files inside its own folder. A skill reaches another skill by name, not by a relative path.
