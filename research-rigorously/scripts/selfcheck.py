@@ -495,7 +495,8 @@ def _():
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     head = "## Failure and drop levels: single home"
     assert head in text, "SKILL.md has no failure and drop levels section"
-    section = text.split(head, 1)[1].split("\n## ", 1)[0]
+    assert "`references/failures.md`" in text.split(head, 1)[1].split("\n## ", 1)[0], "SKILL.md failure section does not point to references/failures.md"
+    section = (SKILL / "references" / "failures.md").read_text(encoding="utf-8")
     needed = (*registry.ERROR_CLASSES, registry.UNAVAILABLE, "unknown", "empty", "unreported", "route", "surface", "URL", "source", "claim", "run")
     missing = [word for word in needed if f"`{word}`" not in section]
     assert not missing, missing
