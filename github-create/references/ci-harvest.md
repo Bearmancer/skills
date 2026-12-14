@@ -5,5 +5,6 @@ One row per repo doc in `repos/`, counted from its `CI/CD contract` block and Le
 | Repo                                                              | PR workflows | Jobs | Default branch | Recent failed PR runs listed | Learnings |
 | ----------------------------------------------------------------- | ------------ | ---- | -------------- | ---------------------------- | --------- |
 | [Bearmancer/senpi](../repos/Bearmancer__senpi.md)                 | -            | -    | -              | no                           | 3         |
+| [sparfenyuk/mcp-proxy](../repos/sparfenyuk__mcp-proxy.md)         | 3            | 10   | main           | yes                          | 0         |
 | [vercel-labs/agent-skills](../repos/vercel-labs__agent-skills.md) | 2            | 3    | main           | yes                          | 0         |
 | [vercel-labs/skills](../repos/vercel-labs__skills.md)             | 2            | 4    | main           | yes                          | 0         |
