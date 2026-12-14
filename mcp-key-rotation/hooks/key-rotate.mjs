@@ -14,7 +14,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Claude Code hook: rotates a keyed web-data pool when its MCP server or keyed CLI reports a credit or bad-key failure.
-// Source of truth: mcp-key-rotation/hooks/; `rotate.py install --hooks` copies it to ~/.claude/hooks/.
+// Runs from the installed mcp-key-rotation skill's hooks/ folder (registered in ~/.claude/settings.json); never copied.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.KEY_ROTATE_DIR ?? join(homedir(), ".rigor");
 const DAY = 864e5;
@@ -230,9 +230,9 @@ const main = () => {
 	if (!isMcp && tool !== "Bash") return;
 	const loc = locate();
 	if (!loc) {
-		log("none-found install=rotate.py install --hooks");
+		log("none-found install=the mcp-key-rotation skill");
 		process.stderr.write(
-			"key-rotate: rotate.py not found (set KEY_ROTATE_CMD or MCP_KEY_ROTATION_DIR, or run rotate.py install --hooks)\n",
+			"key-rotate: rotate.py not found (set KEY_ROTATE_CMD or MCP_KEY_ROTATION_DIR, or install the mcp-key-rotation skill)\n",
 		);
 		return;
 	}

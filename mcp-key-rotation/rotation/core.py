@@ -986,11 +986,6 @@ def handle_failure(
 # ---------------------------------------------------------------- install and doctor
 
 CLIENT_FILES = {
-    "gate": (("mcp_gate.py", ".mcp-servers/mcp_gate.py"),),
-    "hooks": (
-        ("key-rotate.mjs", ".claude/hooks/key-rotate.mjs"),
-        ("key-rotate.test.mjs", ".claude/hooks/key-rotate.test.mjs"),
-    ),
     "plugin": (("opencode-key-rotate.js", ".config/opencode/plugins/mcp-key-rotate.js"),),
 }
 
@@ -1072,7 +1067,7 @@ def install_command(command, argv, environ=None, here=None, home=None, out=print
         return 1 if bad else 0
     kinds = [kind for kind in CLIENT_FILES if getattr(args, kind)]
     if not kinds:
-        parser.error("name what to install: --gate, --hooks, --plugin")
+        parser.error("name what to install: --plugin")
     try:
         install_files(source, home, kinds, args.dry_run, out)
     except ValueError as exc:

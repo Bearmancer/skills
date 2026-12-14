@@ -345,7 +345,7 @@ class Host:
         return done.returncode, done.stdout, done.stderr
 
     def gate_strict(self):
-        gate = Path.home() / ".mcp-servers" / "mcp_gate.py"
+        gate = self.rotate_path.parent / "hooks" / "mcp_gate.py"
         return subprocess.run([sys.executable, str(gate), "--strict"], capture_output=True, text=True, timeout=60, check=False).returncode
 
     def process_table(self):

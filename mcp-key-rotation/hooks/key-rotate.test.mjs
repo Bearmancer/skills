@@ -1,21 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
 const HOOKS = import.meta.dirname;
 const HOOK = join(HOOKS, "key-rotate.mjs");
-const skillFile = (...parts) =>
-	[
-		join(HOOKS, "..", ...parts),
-		...(process.env.MCP_KEY_ROTATION_DIR ? [join(process.env.MCP_KEY_ROTATION_DIR, ...parts)] : []),
-		join(homedir(), ".claude", "skills", "mcp-key-rotation", ...parts),
-		join(homedir(), ".agents", "skills", "mcp-key-rotation", ...parts),
-	].find(existsSync) ?? join(HOOKS, "..", ...parts);
-const POOLS = skillFile("rotation", "pools.json");
-const PLUGIN = skillFile("hooks", "opencode-key-rotate.js");
+const POOLS = join(HOOKS, "..", "rotation", "pools.json");
+const PLUGIN = join(HOOKS, "opencode-key-rotate.js");
 const ROTATED = "{\"rotated\":true,\"reason\":\"rotated\",\"from\":\"A\",\"to\":\"B\",\"headroom\":null}";
 const answer = (reason, extra = {}) => JSON.stringify({ rotated: false, reason, ...extra });
 
@@ -61,7 +54,6 @@ const envFor = (dir, extra = {}) => {
 			"FAKE_ONCE",
 		]
 	) if (!(name in extra)) delete env[name];
-	if (extra.KEY_ROTATE_CMD && !("MCP_KEY_ROTATION_DIR" in extra)) env.MCP_KEY_ROTATION_DIR = join(POOLS, "..", "..");
 	return env;
 };
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
@@ -549,8 +541,8 @@ test("locator: nothing found does nothing, blocks nothing and logs the install s
 	const { out, r, calls } = run(fail(TOOLS.apify), { dir, hook, env: { KEY_ROTATE_CMD: "", ...withHome(dir) } });
 	assert.equal(out, null);
 	assert.deepEqual(calls, []);
-	assert.match(r.stderr, /rotate\.py install --hooks/);
-	assert.match(readFileSync(join(dir, "hook.log"), "utf8"), /none-found install=rotate\.py install --hooks/);
+	assert.match(r.stderr, /install the mcp-key-rotation skill/);
+	assert.match(readFileSync(join(dir, "hook.log"), "utf8"), /none-found install=the mcp-key-rotation skill/);
 });
 
 test("the OpenCode plugin parses as a module", () => {

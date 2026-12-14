@@ -7,7 +7,8 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // OpenCode plugin: rotates a keyed web-data pool when its MCP tool fails on credit or a vendor-confirmed bad key.
-// Source of truth: mcp-key-rotation/hooks/; `rotate.py install --plugin` copies it to ~/.config/opencode/plugins/.
+// The one copied client file: OpenCode loads a plugin and its packages only from ~/.config/opencode/plugins/, so
+// `rotate.py install --plugin` copies it there and `rotate.py doctor` flags a drifted copy.
 // OpenCode evaluates a plugin module twice per run, so handled events are tracked on globalThis.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.KEY_ROTATE_DIR ?? join(homedir(), ".rigor");

@@ -1,6 +1,6 @@
 """Host gate: every keyed MCP server in both clients must be launched through `rotate.py --run`.
 
-Source of truth: mcp-key-rotation/hooks/; `rotate.py install --gate` copies it to ~/.mcp-servers/mcp_gate.py.
+Runs from the installed mcp-key-rotation skill: `uv run <skill dir>/hooks/mcp_gate.py`; never copied.
 
     mcp_gate.py                  default: a legacy `rr.py keys` entry is a WARN, a rotate.py entry is checked
     mcp_gate.py --only tavily    that server is checked strictly in both clients (repeatable)
