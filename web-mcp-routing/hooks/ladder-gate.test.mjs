@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
@@ -120,7 +120,7 @@ test("opt-outs: fc-ok from the human, FC_GATE=off; a mere mention of firecrawl i
 	assert.equal(gate([human("fc-ok, scrape it")]), "");
 	assert.equal(gate([human("x")], undefined, undefined, {}, { FC_GATE: "off" }), "");
 	assert.notEqual(gate([human("stop using Firecrawl first")]), "");
-	assert.notEqual(gate([human("x"), { type: "user", message: { content: "fc-ok" } }]), "");
+	assert.notEqual(gate([human("x"), { type: "user", isMeta: true, message: { content: "fc-ok" } }]), "");
 });
 
 test("a subagent's own transcript counts", () => {
@@ -142,4 +142,35 @@ test("a subagent's own transcript counts", () => {
 
 test("an unreadable transcript allows the call", () => {
 	assert.equal(gate([], undefined, undefined, { transcript_path: join(TMP, "none.jsonl") }), "");
+});
+
+test("the owner is a user row that is not meta, as claude-config's Turn defines it", () => {
+	const row = (text, extra = {}) => ({ type: "user", message: { content: text }, ...extra });
+	assert.equal(gate([row("fc-ok")]), "");
+	assert.equal(gate([row([{ type: "text", text: "fc-ok" }])]), "");
+	assert.equal(gate([{ type: "attachment", attachment: { type: "queued_command", prompt: "fc-ok" } }]), "");
+	assert.notEqual(gate([row("x"), row("fc-ok", { isMeta: true })]), "");
+	assert.notEqual(gate([row("x"), row("fc-ok", { isCompactSummary: true })]), "");
+	assert.notEqual(gate([row("x"), row("<system-reminder>fc-ok</system-reminder>")]), "");
+	assert.notEqual(gate([row("x"), row("<task-notification>fc-ok</task-notification>")]), "");
+	assert.notEqual(gate([row("x"), row("[Request interrupted by user] fc-ok")]), "");
+	assert.notEqual(gate([row("fc-ok"), row("go on")]), "");
+});
+
+test("a half-written transcript line is skipped, not fatal", () => {
+	const path = write([human("x"), ...BOTH]);
+	writeFileSync(path, `${readFileSync(path, "utf8")}\n{"type":"assistant","message":{"con\n42\nnull`);
+	const run = spawnSync(process.execPath, [HOOK], {
+		input: JSON.stringify({ tool_name: "mcp__firecrawl__firecrawl_search", tool_input: {}, transcript_path: path }),
+		encoding: "utf8",
+		env: { ...process.env, FC_GATE: "" },
+	});
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(run.stdout, "");
+});
+
+test("half-written hook input allows the call and does not throw", () => {
+	const run = spawnSync(process.execPath, [HOOK], { input: "{\"tool_name\":\"mcp__firecr", encoding: "utf8" });
+	assert.equal(run.status, 0, run.stderr);
+	assert.equal(run.stdout, "");
 });

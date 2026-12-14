@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 // Claude Code PreToolUse hook: checks only the session's first Firecrawl call. It is denied until a built-in web tool AND
 // another provider have returned (both on the same URL, for a call that names one). Once one has run, no more checks.
-// Opt out: `fc-ok` in the latest human prompt, or FC_GATE=off. An unreadable transcript allows the call.
+// Opt out: `fc-ok` in the latest owner prompt (a non-meta user row, as claude-config's Turn defines it), or FC_GATE=off.
+// An unreadable transcript allows the call; a half-written line is skipped.
 // Runs from the installed web-mcp-routing skill's hooks/ folder; never copied.
 const GATED = /(?:firecrawl_(?:search|scrape|crawl|map|agent|interact)|alexandria_library_(?:search|read))$/;
 const OTHER =
@@ -33,7 +34,8 @@ const lines = (path) => {
 	try {
 		return readFileSync(path, "utf8").split("\n").flatMap((line) => {
 			try {
-				return [JSON.parse(line)];
+				const entry = JSON.parse(line);
+				return entry && typeof entry === "object" ? [entry] : [];
 			} catch {
 				return [];
 			}
@@ -46,7 +48,19 @@ const lines = (path) => {
 const textOf = (content) =>
 	typeof content === "string"
 		? content
-		: (content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+		: (Array.isArray(content) ? content : []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+
+const promptOf = (entry) =>
+	entry.attachment?.type === "queued_command" ? textOf(entry.attachment.prompt) : textOf(entry.message?.content);
+const isOwner = (entry) => {
+	if (
+		entry.attachment?.type !== "queued_command" && (entry.type !== "user" || entry.isMeta || entry.isCompactSummary)
+	) {
+		return false;
+	}
+	const text = promptOf(entry).trim();
+	return text !== "" && !/^(<task-notification|<system-reminder|\[Request interrupted)/.test(text);
+};
 
 /** Returned cheaper-route calls, Firecrawl calls that ran (a denial is an error result), and the latest opt-out. */
 const history = (entries) => {
@@ -55,7 +69,7 @@ const history = (entries) => {
 	let optOut = false;
 	for (const entry of entries) {
 		const content = entry.message?.content;
-		if (entry.type === "user" && entry.origin?.kind === "human") optOut = OPT_OUT.test(textOf(content));
+		if (isOwner(entry)) optOut = OPT_OUT.test(promptOf(entry));
 		if (!Array.isArray(content)) continue;
 		for (const block of content) {
 			if (entry.type === "assistant" && block.type === "tool_use") {
