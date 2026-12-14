@@ -59,7 +59,11 @@ const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n
 
 function run(payload, { env = {}, args = [], hook = HOOK, dir = sandbox() } = {}) {
 	writeFileSync(join(dir, "fake.mjs"), FAKE);
-	const full = envFor(dir, { MCP_KEY_ROTATION_DIR: POOLS_ROOT, KEY_ROTATE_CMD: JSON.stringify([process.execPath, join(dir, "fake.mjs")]), ...env });
+	const full = envFor(dir, {
+		MCP_KEY_ROTATION_DIR: POOLS_ROOT,
+		KEY_ROTATE_CMD: JSON.stringify([process.execPath, join(dir, "fake.mjs")]),
+		...env,
+	});
 	const call = (p) =>
 		spawnSync(process.execPath, [hook, ...args], { input: JSON.stringify(p), env: full, encoding: "utf8" });
 	const r = call(payload);

@@ -170,7 +170,7 @@ test("a half-written transcript line is skipped, not fatal", () => {
 });
 
 test("half-written hook input allows the call and does not throw", () => {
-	const run = spawnSync(process.execPath, [HOOK], { input: '{"tool_name":"mcp__firecr', encoding: "utf8" });
+	const run = spawnSync(process.execPath, [HOOK], { input: "{\"tool_name\":\"mcp__firecr", encoding: "utf8" });
 	assert.equal(run.status, 0, run.stderr);
 	assert.equal(run.stdout, "");
 });

@@ -53,7 +53,9 @@ const textOf = (content) =>
 const promptOf = (entry) =>
 	entry.attachment?.type === "queued_command" ? textOf(entry.attachment.prompt) : textOf(entry.message?.content);
 const isOwner = (entry) => {
-	if (entry.attachment?.type !== "queued_command" && (entry.type !== "user" || entry.isMeta || entry.isCompactSummary)) {
+	if (
+		entry.attachment?.type !== "queued_command" && (entry.type !== "user" || entry.isMeta || entry.isCompactSummary)
+	) {
 		return false;
 	}
 	const text = promptOf(entry).trim();
