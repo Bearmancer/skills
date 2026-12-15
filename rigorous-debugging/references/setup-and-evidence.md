@@ -41,6 +41,15 @@ Use the `ledger` skill for any session beyond a one-round fix: one `##` section 
 
 **Record, then modify.** Before running anything that creates a file, opens a port, changes source or alters system state, write the artifact and its revert command into the list. Then run it. One list means one walk at cleanup, and a session interrupted midway can be reverted or resumed without guessing.
 
+## Hypothesis table
+
+Write the table before the first edit and before the first probe; a list written after probing is a story about what you already saw. One row per hypothesis, three to five rows, ranked:
+
+| # | Hypothesis (axis) | Prediction: changing Y makes the bug go away | Distinguishing evidence (value, file:line, log, breakpoint) | Fix in two words | Result |
+| - | ----------------- | -------------------------------------------- | ----------------------------------------------------------- | ---------------- | ------ |
+
+Spread the rows across axes: user-code logic, library behaviour, environment and config, async and timing, shared state, an observability gap (the error is raised but swallowed), build-versus-runtime (the code you read is not the code that runs), and binary level. Two rows with identical distinguishing evidence are one; find a real alternative. Fill **Result** as probes land; the user often re-ranks the table instantly, so show it.
+
 ## Output budget
 
 Bound every inspection before running it. Set a frame count, element count or byte range (`bt 10`, `memory read 0x1000 -c 32`, `frame variable --children-count 10 user`, `head -c 4000`); ask for the value that separates hypotheses, not the whole object; page further only when the bounded result says it is needed. Treat any command whose output size you cannot predict as needing a limit. This is not etiquette: a flooded context buries the decisive observation.
@@ -89,6 +98,12 @@ A debug session's state is a snapshot with a lifetime. Before any action that mu
 | Attach refused                                  | Permissions, ptrace scope, SIP, wrong PID                                    | Fix the environment or the target identity; a retry will not change it.        |
 | No stop within the expected window              | The process is running, the breakpoint is unreachable, or the wait was short | Pause and inspect threads rather than waiting longer.                          |
 | Session terminated unexpectedly                 | The debuggee crashed or exited                                               | Capture exit and crash evidence before restarting.                             |
+
+## Cleanup
+
+Walk the ledger's **Artifacts to revert** list, then sweep for what it may have missed: `rg '\[DEBUG-'` finds nothing; no `debugger;`, `breakpoint()`, `dbg!`, stray prints, commented-out trial fixes or unrelated formatting drift; debug ports, processes, env overrides, proxies, scratch files, virtualenvs and caches the session created are gone. Each runtime reference ends with its own cleanup command.
+
+Proof that the diff holds only the fix: `git status` and `git diff --stat`. Outside git, copy the tree **before the first edit** to a directory outside the project (a copy inside it gets collected by test runners and breaks them), then `diff -r` against it at the end and delete the copy.
 
 ## Parallel investigation
 

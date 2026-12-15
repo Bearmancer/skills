@@ -39,7 +39,3 @@ Stop and say so. List what you tried. Ask the user for one of:
 - permission to add temporary instrumentation in that environment.
 
 When the real operation itself cannot run here (paid API, hardware, network isolation), `partial-evidence.md` describes how to combine partial runtime signals into a defensible conclusion. Do not proceed to hypotheses on code reading alone.
-
-## The gate, restated
-
-One named command, already run at least once with its redacted output shown, that is red-capable (drives the real path, asserts the user's exact symptom), deterministic, fast and agent-runnable. No such command, no hypotheses.

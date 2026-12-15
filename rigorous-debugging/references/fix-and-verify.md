@@ -4,7 +4,7 @@ From a confirmed cause to a fix that is proven, minimal and hardened, checked ag
 
 ## Toggle proof, before any fix
 
-The cause is confirmed only when changing it toggles the bug:
+Examples of the toggle that SKILL.md step 9 requires:
 
 | Suspected cause                                | Toggle                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------- |
@@ -21,7 +21,8 @@ Without a toggle you have a correlation, a strong hypothesis, not a mechanism. R
 2. **Correct seam.** The test must exercise the real bug pattern as it occurs at the call site. A seam that is too shallow (one caller when the bug needs several, a unit test that cannot recreate the chain) gives false confidence. If no correct seam exists, report that as a finding: the architecture prevents locking this bug down. Do not invent a seam through internals to make a test pass.
 3. **Name and message.** The test name reads like a bug report (`refinement_turn_returns_empty_content_when_provider_returns_401`, not `test_bug_fix`), and its failure output alone shows what is broken.
 4. **Minimal infrastructure.** Do not start the whole server if a unit test at the right seam captures the mechanism.
-5. **Watch it fail**, and keep the verbatim output. If the red was forced by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed.
+5. **Watch it fail**, and keep the verbatim output. If the red was forced by mutating code or a fixture, `diff` against the pre-edit copy (`setup-and-evidence.md`, "Cleanup") to prove the mutation landed.
+6. **Deterministic red.** The red proof must fail on every pre-fix run (three of three). An owner test that fails only sometimes is not the proof. For a race, write a test that forces the interleaving: inject the delay at the suspected window (monkeypatch the slow call to sleep, hold a lock or event between the two steps) so the pre-fix code fails every time; the injected delay lives only in the test and is fault injection, not a fix.
 
 A test written after the fix may pass with the fix reverted; then it locks something else. The proof is two outputs: red without the fix, green with it.
 
