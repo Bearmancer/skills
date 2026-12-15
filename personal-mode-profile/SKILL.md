@@ -17,12 +17,14 @@ When a request starts a new topic, say so, file a Fibery `Dev/Issue` handoff for
 
 ## Long runs are owner-started lanes
 
-A run longer than about 10 minutes (downloads, splits, feature extraction, remux, sweeps) is never a Claude background task. Hand the owner a ps-wizard script at `~/.local/share/scripts/lanes/<job>.ps1` that calls `Start-Lane` from `~/.local/share/scripts/lane/Lane.psm1`.
+Claude never starts a run longer than about 10 minutes (downloads, splits, feature extraction, remux, sweeps). It writes a ps-wizard script at `~/.local/share/scripts/lanes/<job>.ps1` that calls `Start-Lane` from `~/.local/share/scripts/lane/Lane.psm1`. Then it gives the owner one self-elevating command to start that script, and the owner runs it:
+
+`pwsh -NoProfile -Command "Start-Process pwsh -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<wizard>'"`
 
 - The lane's worker runs detached and writes `~/.local/state/lanes/<name>/heartbeat.log` every 30 s, with %, done/total and ETA.
 - The job reports progress by rewriting the file named in `$LANE_PROGRESS` as `{"done": n, "total": m, "item": "..."}`.
 - Probes and samples under 10 minutes may run inline.
-- Why: TaskStop kills a background task's whole process tree. On 2026-12-16 a plain `Start-Process` child died with its launcher, while the double-spawned lane worker outlived its launcher's TaskStop. On this machine `Win32_Process.Create` returns 8.
+- Why: TaskStop kills a background task's whole process tree. On 2026-12-16 a plain `Start-Process` child died with its launcher, while the double-spawned lane worker outlived its launcher's TaskStop. On this machine `Win32_Process.Create` returns 8. The owner asked for the one-line command on 2026-12-16 ("generate 1 liner cmd 4 me to run").
 
 ## Enforcement
 
