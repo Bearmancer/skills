@@ -97,6 +97,16 @@ exec("process.argv");
 
 Make one loud with a tagged `console.error('[DEBUG-a4f2]', ...)`, recorded and reverted at cleanup.
 
+## Memory leaks
+
+When memory grows across requests or test runs, compare heap snapshots instead of reading code:
+
+1. Warm the process up, then write a snapshot: `node --inspect` and DevTools Memory, or from code `require("node:v8").writeHeapSnapshot()` (it returns the file name). Snapshots hold every string in the heap, secrets included: record each file and delete it at cleanup.
+2. Run the suspect operation N times (N large enough to dwarf noise, for example 1000), force a collection (`node --expose-gc`, then `global.gc()`), and write a second snapshot.
+3. Load both in DevTools, pick **Comparison**, sort by size delta. Objects whose count grew by about N are the leak; their **Retainers** path names what holds them (a listener never removed, a module-level cache or `Map`, a closure kept by a timer).
+
+As a red test, assert on growth, not on an absolute number: record `process.memoryUsage().heapUsed` after `global.gc()`, run the operation N times, collect again, and fail when the growth per iteration exceeds a bound. `node --heapsnapshot-near-heap-limit=2` writes snapshots automatically before an out-of-memory crash.
+
 ## Long-running processes
 
 Run the inspected process and the debugger client in two separate terminals or background shells (on Unix, two tmux sessions; capture a pane non-blockingly with `tmux capture-pane -p -t <session> -S -50`). Record both and stop both at cleanup.

@@ -9,10 +9,9 @@ Many "binaries" are a runtime with a high-level bundle inside (Bun, Node SEA, De
 ```bash
 file ./target
 du -h ./target        # 50 MB or more for a "simple CLI": suspect a bundle
-strings -n 12 ./target | rg -i 'bun|node_modules|webpack|esbuild|deno|pkg/lib|electron|pyinstaller|nexe|NODE_SEA_FUSE|tauri' | head -5
 ```
 
-Any hit: use `bundled-binary.md`. Native (ELF, Mach-O or PE, small, no hits): continue.
+Then run the bundler fingerprint in `bundled-binary.md`, section 1. Any hit: continue there. Native (ELF, Mach-O or PE, small, no hits): continue.
 
 ## The workflow
 

@@ -13,6 +13,8 @@ Run these before forming any hypothesis, and record each result.
 | Full scope on a quiet machine (stop other suites, builds and background agents first)    | Is the suite green when nothing else runs?             |
 | Shuffled order (`-shuffle=on`, `pytest-randomly`, the runner's seed flag), seed recorded | Does a particular order reproduce it?                  |
 
+Bound the sampling: at most 20 reruns per row above, and one fixed-size stress probe (for example 200 iterations) if no row is clear. Stop as soon as one row of the signature table below matches; more samples of a classified flake add cost, not evidence.
+
 ## 2. Read the signature
 
 | Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                           |
@@ -39,7 +41,7 @@ Capture evidence while it is live: who holds the port during the failure window 
 
 - **Contention**: fix the **test infrastructure**, never the single test. Namespace every suite-global resource per run: a fresh temp directory per run, port 0 or ephemeral allocation, unique container names. The bar: two checkouts running the suite at the same time must not interfere.
 - **Order dependence**: find the leaking fixture with the recorded seed, reset it at teardown, and re-run shuffled until that seed class is clean.
-- **Real race**: the main loop, with a failing-first test that reproduces deterministically. Run the race detector before attaching a debugger: `go test -race`, ThreadSanitizer for Rust and C/C++, `PYTHONASYNCIODEBUG=1` for asyncio.
+- **Real race**: the main loop, with a failing-first test that forces the interleaving so it fails every pre-fix run (`fix-and-verify.md`, Red item 6). Run the race detector before attaching a debugger: `go test -race`, ThreadSanitizer for Rust and C/C++, `PYTHONASYNCIODEBUG=1` for asyncio.
 - **Forbidden whatever the cause**: retry wrappers around the test, longer sleeps, `.retry(N)`, quarantine, skip markers, or deleting the test. Each one buries a bug report.
 
 A flake you classified but did not fix is a finding to report, not hide: record its signature, evidence and class, and name it in the final report.

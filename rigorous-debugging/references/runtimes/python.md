@@ -21,6 +21,8 @@ Wrapper gotchas: flags before `uv run` go to uv, not Python (use `uv run -- pyth
 | Post-mortem               | The exception already happened                       | `import pdb; pdb.pm()` after it propagates, or `pytest --pdb`                  |
 | debugpy                   | IDE, remote host, container, or scripted DAP control | `uv run python -m debugpy --listen 127.0.0.1:5678 --wait-for-client script.py` |
 
+For post-mortem on an exception you catch yourself (a test harness, a worker loop), call `pdb.post_mortem(exc.__traceback__)` inside the `except` block; `python -m pdb -c continue script.py` runs a script and drops into post-mortem on any uncaught exception. Remove either before cleanup.
+
 debugpy speaks the Debug Adapter Protocol, a structured boundary an agent can drive without screen-scraping a REPL; prefer it for automation (`tools/dap.md`). `ipdb` (completion, highlighting) and `pudb` (full-screen) beat plain pdb when installed. `PYTHONBREAKPOINT=ipdb.set_trace` swaps the debugger behind `breakpoint()`; `PYTHONBREAKPOINT=0` disables every call. Record any such env var and unset it at cleanup.
 
 At the `(Pdb)` prompt: `l`/`ll` list, `s` step in, `n` next, `r` return, `c` continue, `w` where, `u`/`d` move frames, `a` args, `p`/`pp` print, `!stmt` execute, `b file:line` breakpoint, `cl N` clear. `interact` opens a full REPL with the frame's locals, faster than twenty `p` commands.
