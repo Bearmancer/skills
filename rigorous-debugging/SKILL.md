@@ -1,5 +1,5 @@
 ---
-name: debugging
+name: rigorous-debugging
 description: "Root-cause debugging loop for any bug, test failure, build break, crash, hang, wrong output, flaky test, regression, silent failure or stuck agent: red-capable feedback loop first, then ranked falsifiable hypotheses, toggle-proven cause, failing-first regression test, real-scenario QA and artifact cleanup. Use whenever something is broken, throwing, failing, slow to a regression, or behaving unexpectedly, and when the user says debug, diagnose, fix this bug, why is this failing, or pastes a stack trace, even when the cause looks obvious. Also covers 'why did X happen' causal traces and binaries without source. Not for slow pytest suites (fast-tests), performance tuning (performance-optimization) or Windows shell quoting (shell-gotchas)."
 ---
 
