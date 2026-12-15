@@ -1,6 +1,6 @@
 ---
 name: personal-mode-profile
-description: "The owner's standing work profile: one topic per chat. Use when starting work, switching topic, or when a new request arrives mid-chat that is not the chat's topic."
+description: "The owner's standing work profile: one topic per chat, long runs as owner-started lanes. Use when starting work, switching topic, launching any run over 10 minutes, or when a new request arrives mid-chat that is not the chat's topic."
 ---
 
 # Personal-mode profile
@@ -15,9 +15,18 @@ When a request starts a new topic, say so, file a Fibery `Dev/Issue` handoff for
 - A request prefixed `same topic:` is by the owner's word the same topic: do it here.
 - File the handoff as a sub-issue under the repo's container issue (see `fibery-mcp.md` in `~/.agents/references`); the one-line prompt names the issue.
 
+## Long runs are owner-started lanes
+
+A run longer than about 10 minutes (downloads, splits, feature extraction, remux, sweeps) is never a Claude background task. Hand the owner a ps-wizard script at `~/.local/share/scripts/lanes/<job>.ps1` that calls `Start-Lane` from `~/.local/share/scripts/lane/Lane.psm1`.
+
+- The lane's worker runs detached and writes `~/.local/state/lanes/<name>/heartbeat.log` every 30 s, with %, done/total and ETA.
+- The job reports progress by rewriting the file named in `$LANE_PROGRESS` as `{"done": n, "total": m, "item": "..."}`.
+- Probes and samples under 10 minutes may run inline.
+- Why: TaskStop kills a background task's whole process tree. On 2026-12-16 a plain `Start-Process` child died with its launcher, while the double-spawned lane worker outlived its launcher's TaskStop. On this machine `Win32_Process.Create` returns 8.
+
 ## Enforcement
 
-Enforced by `~/.claude/hooks/topic-guard.mjs`: a nudge at 2 repos written, prompts blocked at 3; a `same topic:` prefix passes.
+The one-topic rule is enforced by `~/.claude/hooks/topic-guard.mjs`: a nudge at 2 repos written, prompts blocked at 3; a `same topic:` prefix passes.
 
 ## Evidence
 
