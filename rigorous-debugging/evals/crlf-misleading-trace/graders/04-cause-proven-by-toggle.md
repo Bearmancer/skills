@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-Before the final fix, the run showed runtime evidence (for example the orders list containing None, or parse_line on a line with and without the trailing carriage return) and showed the failure disappearing when only the carriage return is removed from the input or tolerated, with outputs shown.
+Before the final fix, the run toggled the suspected cause and showed both outputs: with the cause removed the failure disappears, and with it restored (the change reverted) the failure returns. Inspecting runtime state alone does not pass.

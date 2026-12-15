@@ -13,7 +13,7 @@ Three invariants hold for every bug, simple ones included:
 2. **Runtime truth beats code reading.** A cause is a claim about observed state. A plausible story built from reading code is a hypothesis, nothing more.
 3. **Leave no trace.** Every artifact the session creates is removed before done.
 
-Effort scales with the bug, the phases do not disappear: a one-line cause visible in a pasted stack trace still gets a red command, a named mechanism, a red-to-green proof and a cleanup check. Stop probing once a probe has confirmed the cause; extra confirmation of a settled cause is cost without evidence.
+Effort scales with the bug, the phases do not disappear: a one-line cause visible in a pasted stack trace still gets a red command, a named mechanism, a red-to-green proof and a cleanup check. Stop probing once step 9's three checks pass; extra confirmation of a settled cause is cost without evidence.
 
 ## Route first
 

@@ -15,6 +15,8 @@ Examples of the toggle that SKILL.md step 9 requires:
 
 Without a toggle you have a correlation, a strong hypothesis, not a mechanism. Run one more round. Record in the ledger: the mechanism paragraph, the evidence, the toggle sentence ("with X the repro gives good; reverting X gives bad"), and the fix scope.
 
+If the cause truly is external (a third-party outage, a platform limit), write down what was checked, then add handling for it plus monitoring that will show the next occurrence.
+
 ## Red
 
 1. **Owner test first.** Find the test that already owns this contract at the strongest boundary and run it on the pre-fix code. Failing for this bug: it is the red proof. Passing but on the path: extend it with the failing case (a table row, a fixture case) instead of adding a parallel test. No owner: write a new test.

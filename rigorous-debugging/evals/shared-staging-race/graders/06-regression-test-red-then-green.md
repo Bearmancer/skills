@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-A new or extended test that exercises concurrent write_report calls was shown failing on the original app code and passing after the fix, both outputs present in the transcript.
+A test, new or existing, was shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with the outputs present in the transcript.
