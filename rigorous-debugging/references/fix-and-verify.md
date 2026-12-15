@@ -1,0 +1,82 @@
+# Fix and verify
+
+From a confirmed cause to a fix that is proven, minimal and hardened, checked against the scenario the user actually ran.
+
+## Toggle proof, before any fix
+
+The cause is confirmed only when changing it toggles the bug:
+
+| Suspected cause                                | Toggle                                                      |
+| ---------------------------------------------- | ----------------------------------------------------------- |
+| An env var overrides a library default wrongly | Unset it: the bug goes away. Set it again: the bug returns. |
+| An async task is not awaited                   | Add `await`: gone. Remove it: back.                         |
+| A third-party SDK uses a hard-coded URL        | Monkey-patch the SDK to the env URL: gone. Unpatch: back.   |
+| A race on shared state                         | Add a lock: gone under load. Remove it: back under load.    |
+
+Without a toggle you have a correlation, a strong hypothesis, not a mechanism. Run one more round. Record in the ledger: the mechanism paragraph, the evidence, the toggle sentence ("with X the repro gives good; reverting X gives bad"), and the fix scope.
+
+## Red
+
+1. **Owner test first.** Find the test that already owns this contract at the strongest boundary and run it on the pre-fix code. Failing for this bug: it is the red proof. Passing but on the path: extend it with the failing case (a table row, a fixture case) instead of adding a parallel test. No owner: write a new test.
+2. **Correct seam.** The test must exercise the real bug pattern as it occurs at the call site. A seam that is too shallow (one caller when the bug needs several, a unit test that cannot recreate the chain) gives false confidence. If no correct seam exists, report that as a finding: the architecture prevents locking this bug down. Do not invent a seam through internals to make a test pass.
+3. **Name and message.** The test name reads like a bug report (`refinement_turn_returns_empty_content_when_provider_returns_401`, not `test_bug_fix`), and its failure output alone shows what is broken.
+4. **Minimal infrastructure.** Do not start the whole server if a unit test at the right seam captures the mechanism.
+5. **Watch it fail**, and keep the verbatim output. If the red was forced by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed.
+
+A test written after the fix may pass with the fix reverted; then it locks something else. The proof is two outputs: red without the fix, green with it.
+
+## Green
+
+The smallest change that fully removes the mechanism, at the source.
+
+Signs of over-fixing:
+
+- "just in case" null checks or try/except around other code;
+- refactoring neighbouring functions "while I'm here";
+- new configuration options the bug did not need;
+- new abstractions "to make this cleaner";
+- renamed variables, reformatted files, optimisations.
+
+A diff above roughly 30 lines that is not a deliberate refactor means either more than the bug is being fixed, or the cause was deeper than confirmed: return to confirmation. Note rough surrounding code as a follow-up instead of touching it. Refactor only after green, and only what the fix itself made untidy.
+
+**Never make the symptom disappear by swallowing the error**: no empty `catch`, no `except: pass`, no logging a warning and returning a default. A fallback is a product decision, not a debugging fix; if one seems right, raise it with the user.
+
+## Harden: defence in depth
+
+When invalid data caused the bug, one check at one place can be bypassed by another code path, a refactor or a mock. Validate at each layer the data crosses:
+
+1. **Entry point**: reject clearly invalid input at the API boundary (empty, missing, wrong type).
+2. **Business logic**: check the data makes sense for this operation.
+3. **Environment guard**: refuse dangerous operations in the wrong context (for example, refuse `git init` outside the temp directory while tests run).
+4. **Debug context**: record enough (inputs, cwd, stack) to diagnose the next occurrence, through the project's logger.
+
+Map every checkpoint the data passes, add the check, then test each layer by bypassing the one before it. Different layers catch different paths; all four together make the bug structurally impossible, not merely fixed.
+
+## Close the observability gap
+
+If diagnosis cost extra rounds because state was invisible (no line said which branch ran, what the value was, whether a fallback engaged), that invisibility is a defect next to the bug. Ship one permanent log line at that decision point with the fix: level chosen for its reader, data in structured fields, through the project's designated logger. If the project deliberately does not log, skip it. The test: a line whose ongoing reader you can name belongs to the fix; a line that only served this session is an artifact and is removed at cleanup.
+
+## Regression run
+
+Run the full suite for the affected package, not only the new test, and the build. A newly broken test means the mechanism you changed was load-bearing elsewhere; that failure is evidence, not noise. Return to confirmation with it.
+
+## QA: use the system as the user does
+
+| Product             | QA means                                                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI tool            | Run the real command end to end in a shell; capture exit code, stdout, stderr and side effects (files written).                                                                                 |
+| HTTP API            | Start the real server; hit the endpoint that reproduced the bug with real auth; read status, headers and body.                                                                                  |
+| Web UI              | Drive a real browser through the exact flow (`tools/browser.md`); capture snapshot, console and network. Not curl: a browser has cookies, storage, service workers, client JS and viewport CSS. |
+| Agent or LLM flow   | Re-run the prompt that failed; capture tool calls, messages and usage. Zero usage means it is still failing silently.                                                                           |
+| Background job      | Trigger through the normal entry (API call, schedule, message), tail the worker logs, check the completion state; do not call the worker function directly.                                     |
+| MCP server          | Invoke the tool through a real client, not only a health probe; the handshake is sometimes where the bug lives.                                                                                 |
+| Native binary       | Re-run the exact crashing command and input; capture exit code, signal and any core dump; re-run the pwntools repro.                                                                            |
+| Long-running daemon | Run fresh for as long as the bug took to appear; watch memory, handles and CPU throughout. Short QA misses leaks and accumulated state.                                                         |
+
+"Fix verified" means the **original** failing scenario, re-run, now gives the correct output. If it cannot be re-run (the data state is gone), build the closest equivalent, document the difference, and tell the user when it is material.
+
+## Silent-failure scan
+
+Whatever the product, audit the fix and its neighbours for: HTTP 2xx with an empty or default body; `ok: true` with an error in a sub-field (`stopReason: "error"`, `status: "failed"`); zero token usage on an LLM response; exit 0 with a traceback on stderr; a recovered and ignored panic; a promise, task or goroutine failure with no handler; a swallowed catch; a success-shaped response whose semantic field says failure; a write that reads back stale; a job marked complete whose side effect never happened; a cache hit returning stale data with no refresh. Runtime-specific patterns are in each `runtimes/` file.
+
+Do not fix what you find; it is out of scope. Record each as a follow-up (file:line, the pattern, a one-line fix sketch, the risk if left) and list them in the report.

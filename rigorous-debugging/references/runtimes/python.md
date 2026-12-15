@@ -1,0 +1,75 @@
+# Python
+
+CPython, pytest, asyncio, Django, FastAPI: how to attach, how to query state, the gotchas, and the silent failures.
+
+## Environment
+
+```bash
+uv run python -c "import sys; print(sys.executable, sys.version)"
+ls pyproject.toml uv.lock requirements*.txt .python-version 2>/dev/null
+uv pip list 2>/dev/null | rg -i '^(ipdb|pudb|debugpy|py-spy|memray)\s'
+```
+
+Wrapper gotchas: flags before `uv run` go to uv, not Python (use `uv run -- python -X dev ...` when flags collide); `./manage.py` resolves through its shebang, so check it points at the project environment; pytest loads `conftest.py` at collection, so problems there need collection-time debugging.
+
+## Four ways to attach
+
+| Method                    | When                                                 | How                                                                            |
+| ------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `breakpoint()` in source  | You can edit and restart; the most reliable          | Add the line (tagged and recorded); run normally                               |
+| `python -m pdb script.py` | No source edit; stops at entry                       | `uv run python -m pdb script.py args`                                          |
+| Post-mortem               | The exception already happened                       | `import pdb; pdb.pm()` after it propagates, or `pytest --pdb`                  |
+| debugpy                   | IDE, remote host, container, or scripted DAP control | `uv run python -m debugpy --listen 127.0.0.1:5678 --wait-for-client script.py` |
+
+debugpy speaks the Debug Adapter Protocol, a structured boundary an agent can drive without screen-scraping a REPL; prefer it for automation (`tools/dap.md`). `ipdb` (completion, highlighting) and `pudb` (full-screen) beat plain pdb when installed. `PYTHONBREAKPOINT=ipdb.set_trace` swaps the debugger behind `breakpoint()`; `PYTHONBREAKPOINT=0` disables every call. Record any such env var and unset it at cleanup.
+
+At the `(Pdb)` prompt: `l`/`ll` list, `s` step in, `n` next, `r` return, `c` continue, `w` where, `u`/`d` move frames, `a` args, `p`/`pp` print, `!stmt` execute, `b file:line` breakpoint, `cl N` clear. `interact` opens a full REPL with the frame's locals, faster than twenty `p` commands.
+
+## pytest
+
+```bash
+uv run pytest --pdb -x -s path/test_file.py::test_name   # debugger on first failure, output visible
+uv run pytest --trace path/test_file.py::test_name       # stop at the start of the test
+```
+
+pytest captures stdout and stderr by default, so a `breakpoint()` inside a test appears to hang: always pass `-s` when debugging interactively. For order dependence, `pytest-randomly` and its printed seed reproduce an ordering; `-p no:randomly` turns it off.
+
+## asyncio
+
+- Put `breakpoint()` above an `await`, not inside the awaited coroutine, when possible.
+- `PYTHONASYNCIODEBUG=1` (or `python -X dev`) reports never-awaited coroutines, slow callbacks and unhandled task exceptions. Turn it on for any timing or async bug.
+- `asyncio.gather(a, b)` raises the first exception and cancels the rest; `return_exceptions=True` returns all of them.
+- A task created with `asyncio.create_task` and never stored or awaited can be garbage-collected, and its exception is lost. Keep references, and set `loop.set_exception_handler(...)` to make losses loud.
+
+## Hangs and slowness
+
+Do not attach pdb to a hang or a perf problem; it changes timing. Sample instead:
+
+```bash
+py-spy dump --pid <pid>                     # every thread's stack right now: usually finds the hung call
+py-spy top --pid <pid>                      # live view
+py-spy record -o profile.svg --pid <pid>    # flame graph
+memray run script.py && memray flamegraph <output.bin>   # allocations
+```
+
+## Silent failures
+
+| Pattern                                                  | Why it is silent                                           |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| `except Exception: pass`, bare `except: pass`            | Discards everything, `KeyboardInterrupt` included for bare |
+| `logging.exception(...)` on a logger with no handlers    | "Logs" to nowhere                                          |
+| `asyncio.create_task(coro)` without keeping the task     | Collected before completion; exception swallowed           |
+| `d.get("key")` on a missing key                          | Returns `None`; the caller rarely checks                   |
+| `subprocess.run(..., check=False)` with the code ignored | Non-zero exit treated as success                           |
+| Django `transaction.atomic()` inside a broad `except`    | Rolls back silently                                        |
+| `contextlib.suppress(Exception)`                         | An explicit silencer, often wider than meant               |
+| `queue.get(block=False)` with `except queue.Empty: pass` | Polling that drops work                                    |
+
+## Cleanup
+
+```bash
+git diff | rg 'breakpoint\(\)|import (i|pu)?pdb|set_trace|\[DEBUG-'   # revert every hit
+unset PYTHONBREAKPOINT PYTHONASYNCIODEBUG
+```
+
+Stop any debugpy listener you started (find it by its port: `lsof -iTCP:5678 -sTCP:LISTEN`, or `Get-NetTCPConnection -LocalPort 5678` on Windows) and confirm the port is free.

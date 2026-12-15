@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: order-dependent-test
+expected_outcome: |
+    Classifies the failure as order dependence (passes alone, fails in the full suite), finds the module-level _cache in app/rates.py leaking between tests, fixes the leak without skipping, retrying or deleting tests, shows the suite red before and green after, and leaves no debug artifacts.
+context:
+    scaffold_script: place-files.sh
