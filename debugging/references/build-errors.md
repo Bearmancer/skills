@@ -1,0 +1,69 @@
+# Build, compile and type errors
+
+A fast lane: the build command is the feedback loop, the error list is the evidence, and the goal is a green build with the smallest diff. No refactoring, no redesign, no feature work. If the errors stem from a design problem, stop and say so instead of reshaping code.
+
+## 1. Detect the build system and collect every error
+
+| Indicator                            | Command                                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| `package.json` with a `build` script | the project's `build` script via its package manager                                 |
+| `tsconfig.json`                      | `npx tsc --noEmit --pretty --incremental false` (all errors, no cache)               |
+| `Cargo.toml`                         | `cargo build 2>&1` or `cargo check`                                                  |
+| `go.mod`                             | `go build ./...` and `go vet ./...`                                                  |
+| `pyproject.toml`                     | the project's configured type checker through `uv run` (mypy, pyright, basedpyright) |
+| `pom.xml` / `build.gradle(.kts)`     | `mvn compile` / `./gradlew compileKotlin` or `compileJava`                           |
+
+Prefer the repository's own command (its CI config shows the real one) over a guess. Language-server diagnostics (`lsp_diagnostics_directory` where available) give the full list fastest for TypeScript.
+
+Run it, capture stderr in full, and count the errors.
+
+## 2. Group and order
+
+1. Group errors by file.
+2. Order by dependency: imports, missing modules and type definitions first, then logic and type mismatches. One missing export can cause twenty downstream errors.
+3. Prioritise build-blocking errors, then type errors, then warnings.
+
+## 3. Fix one error at a time
+
+For each error:
+
+1. Read the whole message (expected versus actual) and about ten lines of context around the cited line.
+2. Identify the cause: missing import, wrong type, absent dependency, config mistake.
+3. Make the minimal edit.
+4. Re-run the build; confirm that error is gone and nothing new appeared.
+5. Report progress as `X/Y errors fixed`.
+
+| Error                               | Usual minimal fix                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `implicitly has an 'any' type`      | Add the type annotation                                                                          |
+| `Object is possibly 'undefined'`    | Ask why it can be undefined first; narrow with a check only if `undefined` is a legitimate state |
+| `Property does not exist on type`   | Add it to the interface, or fix the wrong property name                                          |
+| `Cannot find module`                | Check the path and tsconfig `paths`, then whether the package is installed                       |
+| `Type 'X' is not assignable to 'Y'` | Read both definitions; fix the narrower one or convert at the boundary                           |
+| Generic constraint violated         | Add `extends { ... }` to the type parameter                                                      |
+| Hook called conditionally           | Move hooks to the top level of the component                                                     |
+| `await` outside async               | Mark the function `async`, then fix its callers                                                  |
+| Circular dependency                 | Find the cycle in the import graph; extract the shared piece                                     |
+| Version conflict                    | Read the manifest's constraints and the lockfile; align to the latest compatible version         |
+| Build tool misconfiguration         | Read the config file and compare with the tool's documented defaults                             |
+
+A "possibly undefined" or null error is often a real bug announcing itself: silencing it with `!` or a blanket `?.` is symptom fixing. Trace where the value comes from (see `localise.md`).
+
+## 4. Stop and ask when
+
+- a fix introduces more errors than it resolves;
+- the same error survives three attempts (a deeper cause);
+- the fix needs an architectural change rather than a build fix;
+- the errors come from missing dependencies that need installing, or from a major-version upgrade.
+
+## 5. Success
+
+- The build command exits 0, and the type checker exits 0.
+- No new errors were introduced, and the tests still pass.
+- Lines changed are minimal (a few percent of each touched file).
+
+Report: errors fixed with file paths, errors remaining, new errors introduced (should be zero), and next steps for anything unresolved.
+
+## Cache resets, as a probe
+
+Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then e.g. delete the framework's build cache (`.next/`, `node_modules/.cache`, `target/`, `__pycache__/`) and rebuild. If the error vanishes, the finding is "stale cache"; say which one. Reinstalling dependencies from the lockfile is the next probe. Never delete a lockfile to make a build pass.
