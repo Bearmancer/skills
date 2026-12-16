@@ -73,6 +73,65 @@ function Clear-PendingInput {
 
 <#
 .SYNOPSIS
+    Returns the full environment record as text lines: the default for every long or unattended run.
+.DESCRIPTION
+    Covers PowerShell and OS versions, user and elevation, PID and parent chain,
+    cwd, execution policies, cultures, console encodings, loaded modules, PATH
+    one entry per line, every environment variable (value masked as *** when the
+    name matches KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH|COOKIE), and
+    fixed-drive free space. Start-WizardRun logs it; lane-worker.ps1 writes it
+    to env.log through this same function.
+#>
+function Get-WizardEnvironmentRecord {
+	[CmdletBinding()]
+	[OutputType([string[]])]
+	param()
+	$lines = [System.Collections.Generic.List[string]]::new()
+	$lines.Add('== PSVersionTable')
+	foreach ($key in $PSVersionTable.Keys) { $lines.Add("$key=$($PSVersionTable[$key])") }
+	$os = Get-CimInstance Win32_OperatingSystem
+	$lines.Add('== OS')
+	$lines.Add("Caption=$($os.Caption) Version=$($os.Version) Build=$($os.BuildNumber) Arch=$($os.OSArchitecture)")
+	$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+	$elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+	$lines.Add('== User')
+	$lines.Add("User=$($identity.Name) Elevated=$elevated")
+	$lines.Add('== Process chain')
+	$id = $PID
+	$seen = @{}
+	while ($id -and -not $seen.ContainsKey($id)) {
+		$seen[$id] = $true
+		$proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+		if (-not $proc) { $lines.Add("PID=$id (gone)"); break }
+		$lines.Add("PID=$($proc.ProcessId) Name=$($proc.Name) ParentPID=$($proc.ParentProcessId) CommandLine=$($proc.CommandLine)")
+		$id = $proc.ParentProcessId
+	}
+	$lines.Add('== Location')
+	$lines.Add("Cwd=$((Get-Location).ProviderPath)")
+	$lines.Add('== Execution policy')
+	foreach ($policy in Get-ExecutionPolicy -List) { $lines.Add("$($policy.Scope)=$($policy.ExecutionPolicy)") }
+	$lines.Add('== Culture')
+	$lines.Add("Culture=$([Globalization.CultureInfo]::CurrentCulture.Name) UICulture=$([Globalization.CultureInfo]::CurrentUICulture.Name)")
+	$lines.Add('== Console encoding')
+	$lines.Add("InputEncoding=$([Console]::InputEncoding.WebName) OutputEncoding=$([Console]::OutputEncoding.WebName)")
+	$lines.Add('== Modules')
+	foreach ($module in Get-Module) { $lines.Add("$($module.Name) $($module.Version)") }
+	$lines.Add('== PATH')
+	foreach ($entry in ($env:PATH -split ';')) { $lines.Add($entry) }
+	$lines.Add('== Environment variables')
+	foreach ($variable in Get-ChildItem Env: | Sort-Object Name) {
+		$value = $variable.Name -match 'KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH|COOKIE' ? '***' : $variable.Value
+		$lines.Add("$($variable.Name)=$value")
+	}
+	$lines.Add('== Fixed drives')
+	foreach ($drive in [IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady }) {
+		$lines.Add("$($drive.Name) FreeGB=$([math]::Round($drive.AvailableFreeSpace / 1GB, 1)) TotalGB=$([math]::Round($drive.TotalSize / 1GB, 1))")
+	}
+	$lines.ToArray()
+}
+
+<#
+.SYNOPSIS
     Starts a run: run folder, wizard.log, transcript, QuickEdit off.
 .DESCRIPTION
     Each run writes only into Desktop\ps-wizard\<wizard name>\<timestamp>\
@@ -80,13 +139,18 @@ function Clear-PendingInput {
     run can never satisfy this run's checks.
 .PARAMETER ScriptPath
     The wizard's own path; defaults to the calling script.
+.PARAMETER Unattended
+    Skips the closing 'Press ENTER' hold in Stop-WizardRun, so a run started
+    without a person at the keyboard (an elevated lane launcher) exits on its own.
 #>
 function Start-WizardRun {
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'The environment record goes to the transcript as well as wizard.log.')]
 	[CmdletBinding(SupportsShouldProcess)]
 	param(
 		[Parameter(Mandatory)][string]$Title,
 		[Parameter(Mandatory)][ValidateRange(1, 64)][int]$Steps,
-		[string]$ScriptPath = ''
+		[string]$ScriptPath = '',
+		[switch]$Unattended
 	)
 	if (-not $ScriptPath) {
 		$ScriptPath = @(Get-PSCallStack | Where-Object { $_.ScriptName -and $_.ScriptName -ne $PSCommandPath } | Select-Object -First 1).ScriptName
@@ -110,11 +174,18 @@ function Start-WizardRun {
 		Installed   = [System.Collections.Generic.List[object]]::new()
 		Checks      = [System.Collections.Generic.List[object]]::new()
 		ConsoleMode = $null
+		Unattended  = [bool]$Unattended
 	}
 	[void](New-Item -ItemType Directory -Path $script:Run.Output -Force)
 	Start-Transcript -LiteralPath $script:Run.Transcript | Out-Null
 	Write-WizardLog "Started '$Title' ($Steps steps) as $([Environment]::UserName) on $((Get-Process -Id $PID).Path) $($PSVersionTable.PSVersion)."
 	Disable-ConsoleQuickEdit
+	Write-WizardLog '== Environment record begin'
+	foreach ($line in Get-WizardEnvironmentRecord) {
+		Write-WizardLog $line
+		Write-Host $line -ForegroundColor DarkGray
+	}
+	Write-WizardLog '== Environment record end'
 	Write-WizardStatus $Title -Level Step
 }
 
@@ -123,7 +194,7 @@ function Start-WizardRun {
     Ends a run: restores the console, stops the transcript, and keeps a window a
     person is watching open until ENTER. Call it in finally.
 .DESCRIPTION
-    The closing hold applies only to an interactive console with a real keyboard
+    A run started with -Unattended skips the hold. The closing hold applies only to an interactive console with a real keyboard
     (someone double-clicked or ran the wizard in a terminal); when input or
     output is redirected, as when the agent launches the run, it exits at once.
     The run's log is created automatically by Start-WizardRun and its path is
@@ -134,6 +205,7 @@ function Stop-WizardRun {
 	param()
 	Restore-ConsoleQuickEdit
 	try { Stop-Transcript | Out-Null } catch { Write-Verbose "Transcript not running: $($_.Exception.Message)" }
+	if ($script:Run -and $script:Run.Unattended) { return }
 	if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
 		Clear-PendingInput
 		[void](Read-Host 'Press ENTER to close this window')
@@ -533,7 +605,7 @@ function Complete-WizardFailure {
 	1
 }
 
-Export-ModuleMember -Function Write-WizardLog, Write-WizardStatus, Start-WizardRun, Stop-WizardRun, Invoke-WizardStep,
+Export-ModuleMember -Function Get-WizardEnvironmentRecord, Write-WizardLog, Write-WizardStatus, Start-WizardRun, Stop-WizardRun, Invoke-WizardStep,
 Assert-WizardPrerequisite, Wait-HumanAction, Read-PlainValue, Read-SecretValue, Get-ExistingValue, Write-PersistedValue,
 Close-BlockingProcess, Invoke-QuickBackup, Invoke-NativeProcess, Get-OptionalFeatureState, Disable-OptionalFeature,
 Register-InstalledSoftware, Test-WizardGoal, Add-ManualFollowUp, Complete-WizardRun, Complete-WizardFailure
