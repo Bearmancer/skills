@@ -21,10 +21,13 @@ Claude never starts a run longer than about 10 minutes (downloads, splits, featu
 
 `pwsh -NoProfile -Command "Start-Process pwsh -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<wizard>'"`
 
-- The lane's worker runs detached and writes `~/.local/state/lanes/<name>/heartbeat.log` every 30 s, with %, done/total and ETA.
+- After the UAC consent nothing needs a key press: the wizard calls `Start-WizardRun -Unattended` and its window closes itself when the lane ends.
+- Logging is maximal by default: the wizard transcript and `wizard.log`, plus `env.log` in `~/.local/state/lanes/<name>/` with the full pwsh environment record (`Get-WizardEnvironmentRecord`, secret-named values masked) and the job's command line, `out.log`, `err.log` and `exit.json` (exit, reason, duration).
+- The lane's worker runs detached and writes `heartbeat.log` every 30 s, with %, done/total and ETA.
+- A stuck lane exits by itself: no progress or output for its stall limit (`Start-Lane -StallMinutes`, default 30) kills the job tree and records exit 124.
 - The job reports progress by rewriting the file named in `$LANE_PROGRESS` as `{"done": n, "total": m, "item": "..."}`.
 - Probes and samples under 10 minutes may run inline.
-- Why: TaskStop kills a background task's whole process tree. On 2026-12-16 a plain `Start-Process` child died with its launcher, while the double-spawned lane worker outlived its launcher's TaskStop. On this machine `Win32_Process.Create` returns 8. The owner asked for the one-line command on 2026-12-16 ("generate 1 liner cmd 4 me to run").
+- Why: TaskStop kills a background task's whole process tree. On 2026-12-16 a plain `Start-Process` child died with its launcher, while the double-spawned lane worker outlived its launcher's TaskStop. On this machine `Win32_Process.Create` returns 8. The owner asked for the one-line command, unattended runs, auto-logging, auto-exit when stuck and maximal environment logging on 2026-12-16 ("generate 1 liner cmd 4 me to run"; "Auto start as admin ... no key press. Auto log. Auto exit ps1 if they get stuck"; "Default to maximal logging always. All environment level info too for pwsh").
 
 ## Enforcement
 
