@@ -11,6 +11,10 @@ Deliver it unasked: any step you cannot do yourself (elevation, a human click or
 
 Wizards run start to finish with no pacing pauses, whoever starts them. The only stops are human-only input: a secret, a typed value, or a hands-on step; an interactive run also ends with one ENTER to close the window (`Stop-WizardRun`; skipped when input or output is redirected, as in agent launches). Settle decisions before the run via the question tool, never mid-run.
 
+A long or detached run (a lane launcher, a job nobody watches after UAC) starts with `Start-WizardRun -Unattended`: `Stop-WizardRun` then skips the closing ENTER hold, so no key press follows the UAC prompt. Such a wizard must also end itself when the job stalls (a stall limit with a process-tree kill, exit code 124), never wait on a hung child.
+
+Logging is maximal by default. `Start-WizardRun` writes an environment record to `wizard.log` and the transcript: `$PSVersionTable`, OS build, user and elevation, PID and parent chain, cwd, execution policies, cultures, console encodings, loaded modules, PATH one entry per line, every environment variable (value `***` when the name matches KEY, TOKEN, SECRET, PASSWORD, PASS, CREDENTIAL, AUTH or COOKIE), and fixed-drive free space. `Get-WizardEnvironmentRecord` returns the same lines for any other script (a detached worker writes them to its own `env.log`); do not copy it.
+
 ## Skeleton
 
 Every wizard is exactly this shape, steps filled in; no comments, no `param()` block.
@@ -40,7 +44,7 @@ exit $code
 
 Never read the module into context; use `Get-Help <function> -Full` for details.
 
-- Run: `Start-WizardRun`, `Invoke-WizardStep`, `Stop-WizardRun`, `Complete-WizardRun` (exit code), `Complete-WizardFailure` (logs, uninstalls registered installs, exit 1)
+- Run: `Start-WizardRun` (`-Unattended` skips the closing hold), `Get-WizardEnvironmentRecord`, `Invoke-WizardStep`, `Stop-WizardRun`, `Complete-WizardRun` (exit code), `Complete-WizardFailure` (logs, uninstalls registered installs, exit 1)
 - Output: `Write-WizardStatus -Level Info|Step|Ok|Warn|Fail` (screen + log), `Write-WizardLog` (log only)
 - Human-only: `Read-SecretValue` (hidden, returns SecureString), `Read-PlainValue` (ENTER keeps current), `Wait-HumanAction -Url` (hands-on step)
 - Values: `Get-ExistingValue`, `Write-PersistedValue -Sink Environment|Registry|File` (accepts SecureString; logs names only)
