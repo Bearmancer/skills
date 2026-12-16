@@ -17,11 +17,11 @@ When a request starts a new topic, say so, file a Fibery `Dev/Issue` handoff for
 
 ## Long runs are owner-started lanes
 
-Claude never starts a run longer than about 10 minutes (downloads, splits, feature extraction, remux, sweeps). It writes a ps-wizard script at `~/.local/share/scripts/lanes/<job>.ps1` that calls `Start-Lane` from `~/.local/share/scripts/lane/Lane.psm1`. Then it gives the owner one self-elevating command to start that script, and the owner runs it:
+Claude never starts a run longer than about 10 minutes (downloads, splits, feature extraction, remux, sweeps). It writes a ps-wizard script at `~/.local/share/scripts/lanes/<job>.ps1` that calls `Start-Lane` from `~/.local/share/scripts/lane/Lane.psm1`. Then it gives the owner one command for an elevated shell to start that script, and the owner runs it:
 
-`pwsh -NoProfile -Command "Start-Process pwsh -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<wizard>'"`
+`pwsh -NoProfile -File "$HOME/.agents/skills/ps-wizard/scripts/open-wizard.ps1" "<wizard>"`
 
-- After the UAC consent nothing needs a key press: the wizard calls `Start-WizardRun -Unattended` and its window closes itself when the lane ends.
+- The launcher shows the window on the owner's desktop even from a background session, and fails loudly when no window appears. Nothing needs a key press: the wizard calls `Start-WizardRun -Unattended` and its window closes itself when the lane ends.
 - Logging is maximal by default: the wizard transcript and `wizard.log`, plus `env.log` in `~/.local/state/lanes/<name>/` with the full pwsh environment record (`Get-WizardEnvironmentRecord`, secret-named values masked) and the job's command line, `out.log`, `err.log` and `exit.json` (exit, reason, duration).
 - The lane's worker runs detached and writes `heartbeat.log` every 30 s, with %, done/total and ETA.
 - A stuck lane exits by itself: no progress or output for its stall limit (`Start-Lane -StallMinutes`, default 30) kills the job tree and records exit 124.
