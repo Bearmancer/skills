@@ -152,6 +152,9 @@ function Start-WizardRun {
 		[string]$ScriptPath = '',
 		[switch]$Unattended
 	)
+	if (-not $Unattended -and (Get-Process -Id $PID).SessionId -eq 0) {
+		throw "'$Title' needs a person, but this process runs in Windows session 0 (a service or background agent host), where nobody can see its window. Open it with ps-wizard\scripts\open-wizard.ps1 <wizard>; a wizard that never asks anything uses Start-WizardRun -Unattended."
+	}
 	if (-not $ScriptPath) {
 		$ScriptPath = @(Get-PSCallStack | Where-Object { $_.ScriptName -and $_.ScriptName -ne $PSCommandPath } | Select-Object -First 1).ScriptName
 	}
