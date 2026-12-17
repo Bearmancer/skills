@@ -16,17 +16,17 @@ Read the manifest to identify the runtime, then open its reference in `runtimes/
 
 Then answer each question. Any "not sure" means you are not ready to attach.
 
-| Question                                                              | Why it matters                                                                                         |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| What actually launches the process?                                   | Wrappers (`uv run`, `tsx`, `cargo run`, supervisors) change how debugger flags propagate.              |
-| Is a debug port in use, or another instance running?                  | Attach to it or stop it deliberately; never compete silently.                                          |
-| Are symbols, source maps and debug info present and correct?          | Release builds, stripped binaries and broken source maps put breakpoints on the wrong lines, silently. |
-| Does the path need env vars, config files or tokens to reach the bug? | A missing variable often takes an early-return path that looks like the bug.                           |
-| Is there an existing failing test or known repro?                     | Amplify it rather than inventing one.                                                                  |
-| Will a watcher or hot reloader restart the process mid-session?       | Restarts drop inspector connections and invalidate breakpoints; turn them off first.                   |
-| Is the code you are reading the code that runs?                       | A stale build, cached wheel, wrong symlink or `dist/` ahead of `src/` makes every reading wrong.       |
+| Question                                                              | Why it matters                                                                                                                                            |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What actually launches the process?                                   | Wrappers (`uv run`, `tsx`, `cargo run`, supervisors) change how debugger flags propagate.                                                                 |
+| Is a debug port in use, or another instance running?                  | Attach to it, or launch your own instance on another port; never stop an instance this session did not start (stopping it is an option in the fix offer). |
+| Are symbols, source maps and debug info present and correct?          | Release builds, stripped binaries and broken source maps put breakpoints on the wrong lines, silently.                                                    |
+| Does the path need env vars, config files or tokens to reach the bug? | A missing variable often takes an early-return path that looks like the bug.                                                                              |
+| Is there an existing failing test or known repro?                     | Amplify it rather than inventing one.                                                                                                                     |
+| Will a watcher or hot reloader restart the process mid-session?       | Restarts drop inspector connections and invalidate breakpoints; launch your own copy with the watcher off, and never alter the user's running watcher.    |
+| Is the code you are reading the code that runs?                       | A stale build, cached wheel, wrong symlink or `dist/` ahead of `src/` makes every reading wrong.                                                          |
 
-On Windows, the Unix commands in the runtime references have equivalents: `Get-NetTCPConnection -LocalPort <port> -State Listen` for `lsof -i :<port>`, `Get-Process` and `Stop-Process -Id <pid>` for `pgrep`/`pkill` (name the parent process before stopping anything), and a background shell or a separate terminal for `tmux` sessions.
+On Windows, the Unix commands in the runtime references have equivalents: `Get-NetTCPConnection -LocalPort <port> -State Listen` for `lsof -i :<port>`, `Get-Process` for `pgrep`/`pkill`, and `Stop-Process -Id <pid>` only for a process this session started (name the parent process first), and a background shell or a separate terminal for `tmux` sessions.
 
 ## Investigation log
 

@@ -1,6 +1,6 @@
 ---
 name: rigorous-debugging
-description: "Autonomous root-cause investigation for anything broken: a bug, HTTP 500, failing or flaky test, build break, crash, hang, wrong output, regression, silent failure, misbehaving service or stuck agent. Builds a red-capable command, generates its own hypotheses from evidence (logs, process, port, file and config state, versions, upstream issue trackers, debugger), researches in a loop until the cause is toggle-proven and every alternative is eliminated, then offers the fix and applies it once approved. Use whenever something is broken, throwing, failing or behaving unexpectedly, and when the user says debug, diagnose, fix this, why is this failing, or pastes a stack trace, even when the cause looks obvious. Also covers 'why did X happen' causal traces and binaries without source."
+description: "Autonomous root-cause investigation for anything broken: a bug, HTTP 500, failing or flaky test, build break, crash, hang, wrong output, regression, silent failure, slow code, performance regression, slow test suite, shell command that hangs or misquotes on Windows, misbehaving service or stuck agent. Builds a red-capable command, generates its own hypotheses from evidence (logs, process, port, file and config state, versions, upstream issue trackers, debugger), researches in a loop until the cause is toggle-proven and every alternative is eliminated, then offers the fix and applies it once approved. Use whenever something is broken, throwing, failing or behaving unexpectedly, and when the user says debug, diagnose, fix this, why is this failing, or pastes a stack trace, even when the cause looks obvious. Also covers 'why did X happen' causal traces and binaries without source."
 ---
 
 # Debugging
@@ -12,27 +12,27 @@ Four invariants hold for every bug, simple ones included:
 1. **No fix without a root cause.** A fix for a symptom is a failure, however green the tests go.
 2. **Runtime truth beats code reading.** A cause is a claim about observed state. A story built from reading code is a hypothesis, nothing more.
 3. **Research to the end.** Generate hypotheses from evidence, test them, derive new ones from what you learn, and stop only at the exit conditions in step 6. Ending a turn on "potential leads" or "proposed actions" is a failure: the user wanted the cause.
-4. **Leave no trace.** Every artifact the session creates is removed before done, and every probe is reversible.
+4. **Leave no trace.** Every artifact the session creates is removed before done, except the investigation log on a not-fixed stop, and every probe is reversible.
 
 Effort scales with the bug, the phases do not disappear: a one-line cause visible in a pasted stack trace still gets a red command, a named mechanism, a red-to-green proof and a cleanup check.
 
 ## Route first
 
-| The situation                                                                    | Go to                                                                                                                 |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| The user asks _why_ something happened and wants an explanation, not a fix       | `references/trace-mode.md`, then stop at the report                                                                   |
-| Build, compile, type or lint errors                                              | `references/build-errors.md` (fast lane; the build command is the loop)                                               |
-| Fails sometimes, a different test each run, passes alone, CI-only                | `references/flaky.md` before the first round                                                                          |
-| An agent run loops, burns tokens, drifts or keeps failing the same tool call     | `references/agent-self-debug.md`                                                                                      |
-| The real operation cannot run here (paid API, missing hardware, blocked network) | `references/partial-evidence.md`                                                                                      |
-| A binary without trustworthy source (stripped, closed, firmware, CTF)            | `references/runtimes/native-binary.md`; it routes to Ghidra, pwndbg, Frida, pwntools and `runtimes/bundled-binary.md` |
-| Slow code, a perf regression, or a slow or flaky test suite                      | `references/performance.md`; measure first                                                                            |
-| A shell command that hangs, misquotes or behaves oddly on Windows                | `references/windows-shell.md`                                                                                         |
-| A running service, web UI, daemon or tool misbehaves (HTTP 500, will not start)  | the loop below; `references/hypothesis-sources.md` lists where its hypotheses come from                               |
-| Designing error types, retries or user-facing error messages (no bug to find)    | not this skill                                                                                                        |
-| Anything else that is broken                                                     | the loop below                                                                                                        |
+| The situation                                                                    | Go to                                                                                                                                                 |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The user asks _why_ something happened and wants an explanation, not a fix       | `references/trace-mode.md`, then stop at the report                                                                                                   |
+| Build, compile, type or lint errors                                              | `references/build-errors.md` (fast lane; the build command is the loop)                                                                               |
+| Fails sometimes, a different test each run, passes alone, CI-only                | `references/flaky.md` before the first round                                                                                                          |
+| An agent run loops, burns tokens, drifts or keeps failing the same tool call     | `references/agent-self-debug.md`                                                                                                                      |
+| The real operation cannot run here (paid API, missing hardware, blocked network) | `references/partial-evidence.md`                                                                                                                      |
+| A binary without trustworthy source (stripped, closed, firmware, CTF)            | `references/runtimes/native-binary.md`; it routes to `references/tools/{ghidra,pwndbg,frida,pwntools}.md` and `references/runtimes/bundled-binary.md` |
+| Slow code, a perf regression, or a slow or flaky test suite                      | `references/performance.md`; measure first                                                                                                            |
+| A shell command that hangs, misquotes or behaves oddly on Windows                | `references/windows-shell.md`                                                                                                                         |
+| A running service, web UI, daemon or tool misbehaves (HTTP 500, will not start)  | the loop below; `references/hypothesis-sources.md` lists where its hypotheses come from                                                               |
+| Designing error types, retries or user-facing error messages (no bug to find)    | not this skill                                                                                                                                        |
+| Anything else that is broken                                                     | the loop below                                                                                                                                        |
 
-Read the runtime's reference (`references/runtimes/python.md`, `node.md`, `rust.md` or `go.md`) when you are about to attach a debugger or profiler, when memory grows, or when a probe's result contradicts your reading of the code. Each holds gotchas that silently waste an hour and its runtime's silent-failure patterns.
+Read the runtime's reference (`references/runtimes/python.md`, `references/runtimes/node.md`, `references/runtimes/rust.md` or `references/runtimes/go.md`) when you are about to attach a debugger or profiler, when memory grows, or when a probe's result contradicts your reading of the code. Each holds gotchas that silently waste an hour and its runtime's silent-failure patterns.
 
 ## The loop
 
@@ -63,7 +63,7 @@ Know what actually runs before you attach: the launcher and its wrappers, ports 
 - [ ] **red-capable**: drives the real bug path and asserts the user's exact symptom, not "didn't crash";
 - [ ] **deterministic**: same verdict every run (flaky bugs: a pinned, high reproduction rate);
 - [ ] **fast**: seconds, not minutes;
-- [ ] **agent-runnable**: runs unattended, or drives the human through the HITL script.
+- [ ] **agent-runnable**: runs unattended. Use the HITL script only as a last resort, when a person must physically act.
 
 Reading errors, checking recent changes and mapping the environment may happen before this command exists. **The research loop may not start without it.** If no loop can be built after working through the menu, that is exhaustion: report per step 6(b), never guess from code.
 
@@ -90,12 +90,12 @@ You generate the hypotheses. The user is never asked for them and never shown th
 
 When a round produces no new lead, reframe (three orthogonal framings, `references/research-loop.md`) before concluding anything: it is a step inside the loop that feeds new hypotheses, not an escalation to the user.
 
-**Probe safety.** Allowed: read-only inspection, and reversible changes with an undo written to the log before running (env override, debugger assignment, a speculative patch on a copy or reverted afterwards, restarting a process this session started). Never: deleting data, killing or restarting a process this session did not start, weakening security or authentication settings, echoing a secret, writing machine-wide or User-level state. If the next probe needs one of these, it is not run: it becomes an option in the fix offer or the unblocker in the exhaustion report. Toggle proofs obey the same rules.
+**Probe safety.** Allowed: read-only inspection, and reversible changes with an undo written to the log before running (env override, debugger assignment, a speculative patch on a copy or reverted afterwards, restarting a process this session started). Never: deleting data, killing or restarting a process this session did not start, weakening security or authentication settings, echoing a secret, writing machine-wide or User-level state. If the next probe needs one of these, it is not run: it becomes an option in the fix offer or the unblocker in the exhaustion report. Toggle proofs obey the same rules. Where a reference conflicts with probe safety, probe safety wins.
 
 **Exit.** Leave the loop only when one of these holds:
 
-- **(a) Confirmed and exclusive.** Step 7's three checks pass **and** every competing hypothesis is eliminated or shown non-contributing, each with recorded evidence.
-- **(b) Exhausted.** A full round, reframe included, yields no new hypothesis and no new evidence. Report the eliminated list and the single cheapest unblocker (access, an artifact, a permission), then stop. Do not pad the report with guesses.
+- **(a) Confirmed and exclusive.** Step 7's three checks pass **and** every competing hypothesis open at confirmation time, plus the strongest alternative from the rebuttal round, is eliminated or shown non-contributing, each with recorded evidence.
+- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. "New evidence" means evidence that changes some hypothesis's status. Report the eliminated list and the single cheapest unblocker (access, an artifact, a permission), then stop. Do not pad the report with guesses.
 
 ### 7. Confirm the root cause
 
@@ -113,7 +113,7 @@ Prepare the fix and prove it red to green on a copy or another reversible path w
 
 ### 9. Offer the final fix
 
-Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). Two to four options: the recommended fix, alternative(s), and report only. Each option states a short scenario and the counterfactual: what happens without it. Anything destructive or security-weakening is offered only as an explicitly labelled option and is never run without the answer. Ask once: an answer already given in the user's request (such as "apply your recommended fix") counts. Format and example: `references/fix-and-verify.md`, "Offer the fix".
+Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). Two to four options: the recommended fix, alternative(s), and report only. Each option states a short scenario and the counterfactual: what happens without it. Anything destructive or security-weakening is offered only as an explicitly labelled option and is never run without its own explicit answer, even when it is the recommended one. Ask once: an answer already given in the user's request (such as "apply your recommended fix") counts, but only for non-destructive options. Format and example: `references/fix-and-verify.md`, "Offer the fix".
 
 ### 10. Execute unattended, verify, clean up, report
 
@@ -132,7 +132,7 @@ Eliminated: <hypothesis ruled out> - <the evidence>   (one line each)
 Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 ```
 
-A report-only answer (option 3) or an exhaustion stop uses the same lines with `Fixed.` replaced by `Not fixed.`, `Test`, `QA` and `Diff` omitted, and one extra line: `Unblocker: <the single cheapest thing that would move the investigation>` (exhaustion only).
+A report-only answer (the report-only option) or an exhaustion stop uses the same lines with `Fixed.` replaced by `Not fixed.`, `Test`, `QA` and `Diff` omitted, and one extra line: `Unblocker: <the single cheapest thing that would move the investigation>` (exhaustion only).
 
 ## Red flags: stop and return to the loop
 

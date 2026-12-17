@@ -41,7 +41,7 @@ Prefer, in order:
 4. Run one discriminating check.
 5. Only then retry, and only if the check supports it.
 
-Bad: the same action three times with slightly different wording. Good: capture, classify, one direct check, change the plan only if the check says so. Report it as the unblocker when the failure is high-risk or blocked outside your control (credentials, a guard, a human step).
+Bad: the same action three times with slightly different wording. Good: capture, classify, one direct check, change the plan only if the check says so. Report it as the unblocker only when the failure is blocked outside your control or needs a step probe safety forbids (credentials, a guard, a human step); otherwise keep investigating.
 
 ```
 Recovery action

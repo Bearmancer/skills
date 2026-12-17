@@ -73,15 +73,15 @@ Once the cause is determined and the fix is prepared, offer it through the user-
 
 Example, for a service returning HTTP 500 because its database file is locked by a stale second instance:
 
-- **Stop the stale instance and restart the service (recommended).** Scenario: PID 4120 is a second copy started at boot that holds the lock; stopping it and starting the service once restores the page, shown on a copy of the data directory. Without it the 500 returns on every request. Destructive to that one process, so it needs your yes.
-- **Change the second instance's port and leave both running.** Scenario: both stay up but share one database, which can corrupt it. Without a choice, the lock persists.
+- **Start the service against a private copy of the data directory (recommended).** Scenario: a second copy started at boot (PID 4120) holds the lock on the live database file; restoring the page from a copy of the data, which this session proved works, needs no process to be stopped. Without it the 500 returns on every request. Non-destructive, so your earlier "apply your recommended fix" covers it.
+- **Stop the stale instance (PID 4120) and restart the service.** Scenario: it removes the lock at the source, so the live data is served again. Without it the lock persists. Destructive to that one process, so it needs its own yes even if you pre-approved the recommended fix.
 - **Report only.** You get the cause and the eliminated alternatives; nothing changes.
 
 Rules for the offer:
 
-- Ask once. An answer already in the user's request counts ("apply your recommended fix"); the user's own words are the approval, nothing else is.
+- Ask once. An answer already in the user's request counts ("apply your recommended fix") for non-destructive options only; the user's own words are the approval, nothing else is. A destructive or security-weakening option always needs its own explicit answer, even when it is the recommended one.
 - Never present the offer before the cause is confirmed and the alternatives eliminated; asking earlier is the consultant failure to avoid.
-- Destructive or security-weakening options appear only as explicitly labelled options and are never executed without the answer.
+- Destructive or security-weakening options appear only as explicitly labelled options and are never executed without their own explicit answer.
 - After the answer, run unattended to completion: apply, regression run, QA on the original scenario, cleanup, report. Asking again mid-way means the offer was incomplete.
 
 ## Regression run

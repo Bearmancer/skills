@@ -1,6 +1,6 @@
 # Build, compile and type errors
 
-A fast lane: the build command is the feedback loop, the error list is the evidence, and the goal is a green build with the smallest diff. No refactoring, no redesign, no feature work. If the errors stem from a design problem, stop and say so instead of reshaping code.
+A fast lane: the build command is the feedback loop, the error list is the evidence, and the goal is a green build with the smallest diff. No refactoring, no redesign, no feature work. If the errors stem from a design problem, do not reshape code to hide it: carry the finding into the fix offer as an architectural option beside the build fix.
 
 ## 1. Detect the build system and collect every error
 
@@ -68,4 +68,4 @@ Report: errors fixed with file paths, errors remaining, new errors introduced (s
 
 ## Cache resets, as a probe
 
-Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then e.g. delete the framework's build cache (`.next/`, `node_modules/.cache`, `target/`, `__pycache__/`) and rebuild. If the error vanishes, the finding is "stale cache"; say which one. Reinstalling dependencies from the lockfile is the next probe. Never delete a lockfile to make a build pass.
+Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then move the framework's build cache aside (`mv .next .next.bak-<hex>`; the same for `node_modules/.cache`, `target/`, `__pycache__/`), never delete it, and rebuild. If the error vanishes, the finding is "stale cache"; say which one, and remove your `.bak-<hex>` copy at cleanup. Reinstalling dependencies from the lockfile changes the environment, so it is an option in the fix offer, not a probe. Never delete a lockfile to make a build pass.

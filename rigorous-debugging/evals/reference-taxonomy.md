@@ -118,3 +118,7 @@ Read when the runtime is known, before attaching a debugger or profiler (`SKILL.
 ## Self-containment
 
 No file names another skill. Material that earlier versions delegated is folded in: the investigation log (`setup-and-evidence.md`), measure-before-optimise and slow-suite measurement (`performance.md`), and Windows shell essentials (`windows-shell.md`). `LICENSES.md` credits sources of ideas and is the one place upstream project names appear.
+
+## Eval grading files
+
+`evals/autonomous-rules.md` holds the normative grading rules for the autonomous loop (internal hypotheses, evidence beyond code each round, the pre-approved fix offer, report shape, no leftovers). `evals/grading.md` is the historical result write-up of one earlier run and links to it.

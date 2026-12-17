@@ -43,21 +43,21 @@ Run them in parallel with one agent each where the user or project allows subage
 2. Disagreement: a conflict between framings is uncertainty that runtime evidence, not more reasoning, must settle; each conflict becomes a distinguishing probe.
 3. Take framing C's decisive queries verbatim into the next round.
 4. New row set of at least three, drawn from the agreements and the disagreements.
-5. Record the reframe in the log, reset the failed-round counter, return to step 1 of the round.
+5. Record the reframe and its number in the log, reset the failed-round counter, and return to step 1 of the round. The round and tool-call budget is never reset: at most two reframes per investigation.
 
-A reframe that still yields no new row and no new evidence is exhaustion (below).
+If the second reframe still yields no hypothesis that is both new and falsifiable by an allowed probe, that is exhaustion (below).
 
 ## Counters
 
-Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix that did not remove the bug counts even if its hypothesis looked confirmed.
+Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round; reframes do not reset it.
 
-| Situation                                                      | Action                                                                                       |
-| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| One failed round, new distinguishing evidence in hand          | One more round with a refined set                                                            |
-| Two consecutive failed rounds, or variations of one hypothesis | Reframe now                                                                                  |
-| About two hours on the same bug, whatever the count            | Reframe now                                                                                  |
-| Two more failed rounds after a reframe, nothing new gathered   | Exhaustion: report                                                                           |
-| Three fixes attempted and failed, each exposing a new problem  | Stop fixing; the pattern points at the design. Offer the architectural alternative in step 9 |
+| Situation                                                                                   | Action                                                                                       |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| One failed round, new distinguishing evidence in hand                                       | One more round with a refined set                                                            |
+| Two consecutive failed rounds, or variations of one hypothesis                              | Reframe now                                                                                  |
+| About two hours on the same bug, whatever the count                                         | Reframe now                                                                                  |
+| Second reframe yields no new falsifiable hypothesis, or 12 rounds or 150 tool calls reached | Exhaustion: report                                                                           |
+| Three fixes attempted and failed, each exposing a new problem                               | Stop fixing; the pattern points at the design. Offer the architectural alternative in step 9 |
 
 Three failed fixes with each revealing new shared state, coupling or breakage elsewhere signal a wrong design, not a wrong hypothesis. Do not attempt a fourth fix; carry the finding into the fix offer as an option (a refactor versus continued symptom repair).
 
@@ -67,9 +67,9 @@ Before declaring a leader confirmed, let the strongest remaining alternative pre
 
 ## Exit
 
-**(a) Confirmed and exclusive.** All three confirmation checks hold (`SKILL.md` step 7) and each competing row is `eliminated` or `non-contributing` with recorded evidence. "Non-contributing" means the alternative is real but removing it does not change the symptom; show that with a toggle, not an opinion. Two causes that both contribute are both part of the root cause: say so, and fix both or name the one left.
+**(a) Confirmed and exclusive.** All three confirmation checks hold (`SKILL.md` step 7) and each competing row open at confirmation time, plus the strongest alternative from the rebuttal round, is `eliminated` or `non-contributing` with recorded evidence. "Non-contributing" means the alternative is real but removing it does not change the symptom; show that with a toggle, not an opinion. Two causes that both contribute are both part of the root cause: say so, and fix both or name the one left.
 
-**(b) Exhausted.** A full round, reframe included, produced no new hypothesis and no new evidence. Stop and report:
+**(b) Exhausted.** After at most two reframes, a round yielded no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget (12 rounds or 150 tool calls from the first round, never reset by a reframe) was hit. "New evidence" means evidence that changes some hypothesis's status; re-reading the same log is not. Stop and report:
 
 ```
 Not fixed.
