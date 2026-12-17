@@ -4,7 +4,7 @@ From a confirmed cause to a fix that is proven, minimal and hardened, checked ag
 
 ## Toggle proof, before any fix
 
-Examples of the toggle that SKILL.md step 9 requires:
+Examples of the toggle that `SKILL.md` step 7 requires. Run it on a copy or a reversible path, with the undo written to the investigation log first:
 
 | Suspected cause                                | Toggle                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------- |
@@ -13,7 +13,7 @@ Examples of the toggle that SKILL.md step 9 requires:
 | A third-party SDK uses a hard-coded URL        | Monkey-patch the SDK to the env URL: gone. Unpatch: back.   |
 | A race on shared state                         | Add a lock: gone under load. Remove it: back under load.    |
 
-Without a toggle you have a correlation, a strong hypothesis, not a mechanism. Run one more round. Record in the ledger: the mechanism paragraph, the evidence, the toggle sentence ("with X the repro gives good; reverting X gives bad"), and the fix scope.
+Without a toggle you have a correlation, a strong hypothesis, not a mechanism. Run one more round. Record in the log: the mechanism paragraph, the evidence, the toggle sentence ("with X the repro gives good; reverting X gives bad"), and the fix scope.
 
 If the cause truly is external (a third-party outage, a platform limit), write down what was checked, then add handling for it plus monitoring that will show the next occurrence.
 
@@ -42,7 +42,7 @@ Signs of over-fixing:
 
 A diff above roughly 30 lines that is not a deliberate refactor means either more than the bug is being fixed, or the cause was deeper than confirmed: return to confirmation. Note rough surrounding code as a follow-up instead of touching it. Refactor only after green, and only what the fix itself made untidy.
 
-**Never make the symptom disappear by swallowing the error**: no empty `catch`, no `except: pass`, no logging a warning and returning a default. A fallback is a product decision, not a debugging fix; if one seems right, raise it with the user.
+**Never make the symptom disappear by swallowing the error**: no empty `catch`, no `except: pass`, no logging a warning and returning a default. A fallback is a product decision, not a debugging fix; if one seems right, it is a labelled option in the fix offer, never the default.
 
 ## Harden: defence in depth
 
@@ -58,6 +58,31 @@ Map every checkpoint the data passes, add the check, then test each layer by byp
 ## Close the observability gap
 
 If diagnosis cost extra rounds because state was invisible (no line said which branch ran, what the value was, whether a fallback engaged), that invisibility is a defect next to the bug. Ship one permanent log line at that decision point with the fix: level chosen for its reader, data in structured fields, through the project's designated logger. If the project deliberately does not log, skip it. The test: a line whose ongoing reader you can name belongs to the fix; a line that only served this session is an artifact and is removed at cleanup.
+
+## Prove the fix before offering it
+
+The red and green above happen before the user is asked, on a copy or another reversible path, so the offer is a verified result and not a proposal:
+
+- **Source or test change**: work in a scratch copy of the tree outside the project (or a throwaway branch or worktree), show the owner test red on the pre-fix code and green with the change, and keep the diff.
+- **A live service's config, data or install**: prepare the exact change and its undo, apply it to a copy of the config or a throwaway instance this session started, and prove what you can read-only (the parser accepts it, the port is free, the migration dry-runs). Say which part is unproven and why.
+- **A fix that is destructive or weakens security** (delete a database, disable authentication, kill a process the session did not start): do not run it, even on the real system as a "test". Describe it as a labelled option and prove the non-destructive alternatives instead.
+
+## Offer the fix
+
+Once the cause is determined and the fix is prepared, offer it through the user-question tool (`AskUserQuestion`; with no such tool, make it exactly one closing question as the last line of the message). One question, two to four options, each with a short scenario and the counterfactual (what happens if the user does not pick it). Always include the recommended fix, any real alternative, and report only. Mark the recommended option and say why in one clause.
+
+Example, for a service returning HTTP 500 because its database file is locked by a stale second instance:
+
+- **Start the service against a private copy of the data directory (recommended).** Scenario: a second copy started at boot (PID 4120) holds the lock on the live database file; restoring the page from a copy of the data, which this session proved works, needs no process to be stopped. Without it the 500 returns on every request. Non-destructive, so your earlier "apply your recommended fix" covers it.
+- **Stop the stale instance (PID 4120) and restart the service.** Scenario: it removes the lock at the source, so the live data is served again. Without it the lock persists. Destructive to that one process, so it needs its own yes even if you pre-approved the recommended fix.
+- **Report only.** You get the cause and the eliminated alternatives; nothing changes.
+
+Rules for the offer:
+
+- Ask once. An answer already in the user's request counts ("apply your recommended fix") for non-destructive options only; the user's own words are the approval, nothing else is. A destructive or security-weakening option always needs its own explicit answer, even when it is the recommended one.
+- Never present the offer before the cause is confirmed and the alternatives eliminated; asking earlier is the consultant failure to avoid.
+- Destructive or security-weakening options appear only as explicitly labelled options and are never executed without their own explicit answer.
+- After the answer, run unattended to completion: apply, regression run, QA on the original scenario, cleanup, report. Asking again mid-way means the offer was incomplete.
 
 ## Regression run
 

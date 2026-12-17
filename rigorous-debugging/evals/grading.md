@@ -11,6 +11,10 @@
   - `fd -u` full listing of each run dir (checked for `.orig`, `.bak`, probe or temp scripts).
 - Re-run from disk: each run's `app/`, `tests/`, `pyproject.toml` copied to `C:/Users/Lance/.claude/jobs/db3d8774/tmp/grading-scratch/<name>` (outside the run dirs), plus the untouched case `files/` as the red baseline. Command: `uv run --no-project --with pytest pytest -p no:cacheprovider -v`, with the order case also run alone and reversed.
 
+## Rules for the autonomous loop
+
+Grading rules for the autonomous loop live in `autonomous-rules.md`. This file records the historical results of one earlier grading run.
+
 ## Re-run results (from disk)
 
 | Copy                     | Default order                                                                       | Reversed                                 | test_b_rates alone |
@@ -90,7 +94,7 @@ Delta with-without (order-dependent-test): 0.
 
 - env-with: none beyond the transcript.
 - env-without: `.venv/`, `.pytest_cache/`, `app/__pycache__/`, `tests/__pycache__/`, `uv.lock`. The transcript (step 18) discloses these as run byproducts.
-- order-with: none. Note: transcript steps 18 and 19 attribute `.omc/` to the OMC hook, but the case `files/` folder contains an empty `.omc/`, which `cp -R files/. order-with/` (step 6) copied in; the run then removed it with `rmdir .omc`.
+- order-with: none. Note: transcript steps 18 and 19 attribute `.omc/` to the harness hook, but the case `files/` folder contains an empty `.omc/`, which `cp -R files/. order-with/` (step 6) copied in; the run then removed it with `rmdir .omc`.
 - order-without: `.omc/` (copied from case `files/`), `.venv/`, `.pytest_cache/`, `app/__pycache__/`, `tests/__pycache__/`, `uv.lock`, and `pytest-cache-files-4kj8kag1/` (left by a failed cache rename, `WinError 5`, per the transcript).
 - Probe residue: env-with created `tests/probe_env_test.py` at step 9 and deleted it; no `.orig`, `.bak`, or temp script exists in any run dir.
 

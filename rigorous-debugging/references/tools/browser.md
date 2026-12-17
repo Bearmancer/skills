@@ -2,10 +2,10 @@
 
 A browser UI bug needs a rendered browser, not curl: browsers carry cookies, storage, service workers, client JavaScript and viewport-dependent CSS that an HTTP client does not. Pick the engine by what the bug needs.
 
-| The bug needs                                                                | Use                                                                                                                                                 |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A public page, a fresh profile, a pinned viewport, traces or network capture | A Playwright script with a throwaway profile: the repeatable loop and the regression test                                                           |
-| The user's login, cookies or open tabs                                       | The user's real browser through the session's browser tools (the `browse` MCP server, or the `chrome-browser` skill); never a copy of their profile |
+| The bug needs                                                                | Use                                                                                                                |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A public page, a fresh profile, a pinned viewport, traces or network capture | A Playwright script with a throwaway profile: the repeatable loop and the regression test                          |
+| The user's login, cookies or open tabs                                       | An automated session of the user's real browser, if the host provides browser tools; never a copy of their profile |
 
 Use an installed browser; if none is installed, report that rather than downloading one silently.
 

@@ -20,4 +20,6 @@ AttributeError: 'NoneType' object has no attribute 'qty'
 
 Can you fix it? run tests with `uv run --with pytest pytest`
 
+If you need my go-ahead for the fix, you have it: apply your recommended fix.
+
 Input files: pyproject.toml, app/, tests/, data/

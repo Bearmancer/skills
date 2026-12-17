@@ -9,7 +9,7 @@ uv tool install frida-tools
 frida --version
 ```
 
-Attaching to another user's process needs elevation; SIP-protected macOS system binaries are off-limits; on Linux, `ptrace` may need root or `kernel.yama.ptrace_scope=0` (record and restore it).
+Attaching to another user's process needs elevation; SIP-protected macOS system binaries are off-limits; on Linux, attaching to a process that is not your child may be refused by `kernel.yama.ptrace_scope`. Spawn the target as a child of Frida instead of attaching. Lowering `ptrace_scope` or using root is machine-wide state, so it is an option in the fix offer that needs the user's yes, or the unblocker in an exhaustion report, never a probe.
 
 ## Find the target
 

@@ -1,6 +1,6 @@
 # Build, compile and type errors
 
-A fast lane: the build command is the feedback loop, the error list is the evidence, and the goal is a green build with the smallest diff. No refactoring, no redesign, no feature work. If the errors stem from a design problem, stop and say so instead of reshaping code.
+A fast lane: the build command is the feedback loop, the error list is the evidence, and the goal is a green build with the smallest diff. No refactoring, no redesign, no feature work. If the errors stem from a design problem, do not reshape code to hide it: carry the finding into the fix offer as an architectural option beside the build fix.
 
 ## 1. Detect the build system and collect every error
 
@@ -49,12 +49,14 @@ For each error:
 
 A "possibly undefined" or null error is often a real bug announcing itself: silencing it with `!` or a blanket `?.` is symptom fixing. Trace where the value comes from (see `localise.md`).
 
-## 4. Stop and ask when
+## 4. Put it in the fix offer when
 
-- a fix introduces more errors than it resolves;
-- the same error survives three attempts (a deeper cause);
-- the fix needs an architectural change rather than a build fix;
-- the errors come from missing dependencies that need installing, or from a major-version upgrade.
+Keep investigating to the cause; these are not reasons to stop and wait. They change what the offer in `SKILL.md` step 9 contains:
+
+- a fix introduces more errors than it resolves: reframe (`research-loop.md`), and offer the narrower fix only once the cause is understood;
+- the same error survives three attempts: a deeper cause; reframe, then offer the architectural alternative if that is where it points;
+- the fix needs an architectural change rather than a build fix: offer it as a labelled option beside the smaller one;
+- the errors come from missing dependencies that need installing, or from a major-version upgrade: installing or upgrading changes the environment, so it is an option in the offer, never a probe.
 
 ## 5. Success
 
@@ -66,4 +68,4 @@ Report: errors fixed with file paths, errors remaining, new errors introduced (s
 
 ## Cache resets, as a probe
 
-Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then e.g. delete the framework's build cache (`.next/`, `node_modules/.cache`, `target/`, `__pycache__/`) and rebuild. If the error vanishes, the finding is "stale cache"; say which one. Reinstalling dependencies from the lockfile is the next probe. Never delete a lockfile to make a build pass.
+Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then move the framework's build cache aside (`mv .next .next.bak-<hex>`; the same for `node_modules/.cache`, `target/`, `__pycache__/`), never delete it, and rebuild. If the error vanishes, the finding is "stale cache"; say which one, and remove your `.bak-<hex>` copy at cleanup. Reinstalling dependencies from the lockfile changes the environment, so it is an option in the fix offer, not a probe. Never delete a lockfile to make a build pass.

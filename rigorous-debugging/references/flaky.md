@@ -17,13 +17,13 @@ Bound the sampling: at most 20 reruns per row above, and one fixed-size stress p
 
 ## 2. Read the signature
 
-| Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                           |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| The same test fails intermittently everywhere                     | A real race in the code under test, or an async test bug (fixed sleep, unawaited promise, polling on time) | The main loop; make it deterministic by waiting on the completion event or injecting a clock        |
-| A different test each run, each passes alone, quiet machine green | Contention between concurrent runs, not the code                                                           | Step 3                                                                                              |
-| Always the same test, only in the full suite, green alone         | Order dependence: a fixture leak, unreset module state, a leaked env var, a shared singleton               | Bisect with the recorded seed; find the leaking test and fix its teardown                           |
-| Only on CI, never locally                                         | Resource ceilings (slower disk or CPU, so timeouts), different parallelism defaults, container clock       | Reproduce locally under constraint (fewer cores, low worker count); raise the signal, not the sleep |
-| Green on a plain rerun of the same commit                         | Still a flake                                                                                              | Classify it with this table before moving on; an unclassified flake is a hidden bug report          |
+| Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                             |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| The same test fails intermittently everywhere                     | A real race in the code under test, or an async test bug (fixed sleep, unawaited promise, polling on time) | The loop in `SKILL.md`; make it deterministic by waiting on the completion event or injecting a clock |
+| A different test each run, each passes alone, quiet machine green | Contention between concurrent runs, not the code                                                           | Step 3                                                                                                |
+| Always the same test, only in the full suite, green alone         | Order dependence: a fixture leak, unreset module state, a leaked env var, a shared singleton               | Bisect with the recorded seed; find the leaking test and fix its teardown                             |
+| Only on CI, never locally                                         | Resource ceilings (slower disk or CPU, so timeouts), different parallelism defaults, container clock       | Reproduce locally under constraint (fewer cores, low worker count); raise the signal, not the sleep   |
+| Green on a plain rerun of the same commit                         | Still a flake                                                                                              | Classify it with this table before moving on; an unclassified flake is a hidden bug report            |
 
 ## 3. Concurrent-run contention checklist
 
@@ -41,7 +41,7 @@ Capture evidence while it is live: who holds the port during the failure window 
 
 - **Contention**: fix the **test infrastructure**, never the single test. Namespace every suite-global resource per run: a fresh temp directory per run, port 0 or ephemeral allocation, unique container names. The bar: two checkouts running the suite at the same time must not interfere.
 - **Order dependence**: find the leaking fixture with the recorded seed, reset it at teardown, and re-run shuffled until that seed class is clean.
-- **Real race**: the main loop, with a failing-first test that forces the interleaving so it fails every pre-fix run (`fix-and-verify.md`, Red item 6). Run the race detector before attaching a debugger: `go test -race`, ThreadSanitizer for Rust and C/C++, `PYTHONASYNCIODEBUG=1` for asyncio.
+- **Real race**: the loop in `SKILL.md`, with a failing-first test that forces the interleaving so it fails every pre-fix run (`fix-and-verify.md`, Red item 6). Run the race detector before attaching a debugger: `go test -race`, ThreadSanitizer for Rust and C/C++, `PYTHONASYNCIODEBUG=1` for asyncio.
 - **Forbidden whatever the cause**: retry wrappers around the test, longer sleeps, `.retry(N)`, quarantine, skip markers, or deleting the test. Each one buries a bug report.
 
 A flake you classified but did not fix is a finding to report, not hide: record its signature, evidence and class, and name it in the final report.

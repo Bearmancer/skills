@@ -64,10 +64,10 @@ pwntools drives the input while pwndbg watches the state: the most repeatable wa
 
 ## Gotchas
 
-- ASLR makes local runs differ; to pin it during debugging, `echo 0 | sudo tee /proc/sys/kernel/randomize_va_space`, recorded, and restore `2` at cleanup.
+- ASLR makes local runs differ; pin it for the target process only, with `setarch -R <cmd>` (or the debugger's default of disabling randomisation). Never change `/proc/sys/kernel/randomize_va_space`: it is machine-wide state, so changing it is an option in the fix offer that needs the user's yes, or the unblocker in an exhaustion report.
 - Cross-architecture `gdb.debug` needs `gdb-multiarch`.
 - A crashed script can leave orphan target processes; stop them at cleanup.
 
 ## Cleanup
 
-Delete session scripts and crash-payload files, stop orphan target processes, restore ASLR, and revert any binary patches.
+Delete session scripts and crash-payload files, stop orphan target processes this session started, and revert any binary patches.

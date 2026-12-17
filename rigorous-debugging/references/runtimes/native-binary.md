@@ -56,7 +56,7 @@ CFLAGS='-g -O1 -fsanitize=address,undefined' CXXFLAGS='-g -O1 -fsanitize=address
 
 The report names the invalid access and the allocation or free stack, often ending the hunt.
 
-Record a triage summary in the ledger: type, architecture, libraries, security flags, interesting strings, first hypothesis surface.
+Record a triage summary in the investigation log: type, architecture, libraries, security flags, interesting strings, first hypothesis surface.
 
 ## 2. Dynamic tracing
 
@@ -101,7 +101,7 @@ Lock the bug with a pwntools script that sends the trigger and asserts the fixed
 
 ## Network capture, when the bug is on the wire
 
-Run the target through mitmproxy (`HTTPS_PROXY=http://127.0.0.1:8888` plus its CA) for CLIs that honour env proxies. Apps that use the system proxy need the OS proxy setting changed and the CA trusted system-wide: record the original proxy state of the active network service first, and restore it and untrust the CA at cleanup. A forgotten system proxy leaves every later connection mis-routed and interceptable.
+Run the target through mitmproxy with a per-process proxy and CA only: `HTTPS_PROXY=http://127.0.0.1:8888` plus `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS` pointing at mitmproxy's CA, set for that one process. Never change the OS proxy setting or trust a CA system-wide: that is machine-wide state, mis-routes and exposes every later connection if forgotten, and is an option in the fix offer that needs the user's yes, or the unblocker in an exhaustion report, never a probe. A target that ignores env proxies is a reason to fall back to the other evidence tiers in `../partial-evidence.md`.
 
 ## Silent failures
 
@@ -109,4 +109,4 @@ Ignored libc return codes (`read`, `write`, `malloc`); a signal handler that swa
 
 ## Cleanup
 
-Record and then remove: debugger sessions, core and crash dumps, `trace.out`/`ltrace.out`, strings dumps (they can hold secrets), scratch Ghidra projects, shim libraries, binary patches (restore the original bytes), proxy settings and trusted CAs, and any ASLR change (`/proc/sys/kernel/randomize_va_space` back to 2).
+Record and then remove: debugger sessions, core and crash dumps, `trace.out`/`ltrace.out`, strings dumps (they can hold secrets), scratch Ghidra projects, shim libraries, binary patches (restore the original bytes), the mitmproxy process and its per-process CA file.
