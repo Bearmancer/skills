@@ -49,12 +49,14 @@ For each error:
 
 A "possibly undefined" or null error is often a real bug announcing itself: silencing it with `!` or a blanket `?.` is symptom fixing. Trace where the value comes from (see `localise.md`).
 
-## 4. Stop and ask when
+## 4. Put it in the fix offer when
 
-- a fix introduces more errors than it resolves;
-- the same error survives three attempts (a deeper cause);
-- the fix needs an architectural change rather than a build fix;
-- the errors come from missing dependencies that need installing, or from a major-version upgrade.
+Keep investigating to the cause; these are not reasons to stop and wait. They change what the offer in `SKILL.md` step 9 contains:
+
+- a fix introduces more errors than it resolves: reframe (`research-loop.md`), and offer the narrower fix only once the cause is understood;
+- the same error survives three attempts: a deeper cause; reframe, then offer the architectural alternative if that is where it points;
+- the fix needs an architectural change rather than a build fix: offer it as a labelled option beside the smaller one;
+- the errors come from missing dependencies that need installing, or from a major-version upgrade: installing or upgrading changes the environment, so it is an option in the offer, never a probe.
 
 ## 5. Success
 

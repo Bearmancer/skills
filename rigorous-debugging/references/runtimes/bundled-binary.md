@@ -71,4 +71,4 @@ Dead code left by tree-shaking (verify it runs before reasoning from it); `proce
 
 ## Cleanup
 
-Delete extracted bundles and asar or PyInstaller extraction directories, strings dumps and helper parsing scripts, after checking the ledger list.
+Delete extracted bundles and asar or PyInstaller extraction directories, strings dumps and helper parsing scripts, after checking the investigation log's list.

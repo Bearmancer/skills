@@ -56,7 +56,7 @@ CFLAGS='-g -O1 -fsanitize=address,undefined' CXXFLAGS='-g -O1 -fsanitize=address
 
 The report names the invalid access and the allocation or free stack, often ending the hunt.
 
-Record a triage summary in the ledger: type, architecture, libraries, security flags, interesting strings, first hypothesis surface.
+Record a triage summary in the investigation log: type, architecture, libraries, security flags, interesting strings, first hypothesis surface.
 
 ## 2. Dynamic tracing
 

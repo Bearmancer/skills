@@ -7,7 +7,7 @@ A loop is a command that goes red on this bug and green once it is fixed. Everyt
 1. **Failing test** at whatever seam reaches the bug: unit, integration or end-to-end. Prefer amplifying an existing failing test over inventing a new one.
 2. **HTTP script** (`curl`, `httpie`) against a running dev server, asserting status, headers and body.
 3. **CLI invocation** with a fixture input, diffing stdout against a known-good snapshot.
-4. **Headless browser script** (Playwright) that drives the UI and asserts on DOM, console or network; see `tools/browser.md`.
+4. **Automated browser session** (Playwright, or the host's browser tools) that drives the UI and asserts on DOM, console or network; see `tools/browser.md`.
 5. **Replay a captured trace**: save a real request, payload or event log to disk and replay it through the code path in isolation.
 6. **Throwaway harness**: a minimal subset of the system (one service, mocked dependencies) that reaches the bug path with one call.
 7. **Property or fuzz loop**: for "sometimes wrong output", run a thousand random inputs and look for the failure mode.
@@ -32,10 +32,10 @@ The goal is a **higher reproduction rate**, not a clean repro. Loop the trigger 
 
 ## When no loop is possible
 
-Stop and say so. List what you tried. Ask the user for one of:
+Work through the menu above before concluding there is none, and try the reversible ways of making one: a captured artifact the system already holds (logs, a core or crash dump, a saved request, a state file), a recording proxy, temporary tagged instrumentation that you record and revert. When the real operation itself cannot run here (paid API, hardware, network isolation), `partial-evidence.md` describes how to combine partial runtime signals into a defensible conclusion. Do not proceed to hypotheses on code reading alone.
+
+If nothing works, that is exhaustion (`SKILL.md` step 6, exit b): stop and report what you tried and the single cheapest unblocker, one of:
 
 - access to the environment that reproduces it;
 - a redacted captured artifact: HAR file, log dump, core dump, or a screen recording with timestamps;
 - permission to add temporary instrumentation in that environment.
-
-When the real operation itself cannot run here (paid API, hardware, network isolation), `partial-evidence.md` describes how to combine partial runtime signals into a defensible conclusion. Do not proceed to hypotheses on code reading alone.
