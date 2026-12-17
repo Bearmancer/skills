@@ -49,7 +49,7 @@ If the second reframe still yields no hypothesis that is both new and falsifiabl
 
 ## Counters
 
-Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round; reframes do not reset it.
+Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round; reframes do not reset it. A round is one generate-probe-record cycle; a toggle proof or fix proof counts as one round; the 150-tool-call cap is the hard stop either way.
 
 | Situation                                                                                   | Action                                                                                       |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |

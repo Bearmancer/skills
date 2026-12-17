@@ -102,9 +102,9 @@ A debug session's state is a snapshot with a lifetime. Before any action that mu
 
 ## Cleanup
 
-Walk the log's **Artifacts to revert** list, then sweep for what it may have missed: `rg '\[DEBUG-'` finds nothing; no `debugger;`, `breakpoint()`, `dbg!`, stray prints, commented-out trial fixes or unrelated formatting drift; debug ports, processes, env overrides, proxies, scratch files, virtualenvs and caches the session created are gone. Each runtime reference ends with its own cleanup command.
+Walk the log's **Artifacts to revert** list, then sweep for what it may have missed: `rg '\[DEBUG-'` finds nothing; no `debugger;`, `breakpoint()`, `dbg!`, stray prints, commented-out trial fixes or unrelated formatting drift; debug ports, processes, env overrides, proxies, scratch files, virtualenvs and in-project caches the session created are gone. Tool caches outside the project (package-manager global caches) are not session artifacts; leave them. Each runtime reference ends with its own cleanup command.
 
-Proof that the diff holds only the fix: `git status` and `git diff --stat`. Outside git, copy the tree **before the first edit** to a directory outside the project (a copy inside it gets collected by test runners and breaks them), then `diff -r` against it at the end and delete the copy.
+Proof that the diff holds only the fix: `git status` and `git diff --stat`. Outside git, copy the tree **before the first edit** to a directory outside the project (a copy inside it gets collected by test runners and breaks them), then `diff -ruN` against it at the end (its stat is the report's `Diff:` line) and delete the copy.
 
 ## Parallel investigation
 

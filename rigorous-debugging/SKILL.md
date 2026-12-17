@@ -44,6 +44,8 @@ Stop feature work; errors compound. Before touching anything, capture:
 - the exact command or steps, and the user's exact symptom in their words;
 - what changed recently: `git log`, `git diff`, dependency, config, OS and version changes.
 
+If the user's pasted trace differs from the tree's own trace (line numbers, frames), log the difference and rely on a probe against the real input, not the pasted text.
+
 Open the investigation log (`references/setup-and-evidence.md`, "Investigation log"): a file in the OS temp directory, never in the repo. Record, then act; read it before each round so you never repeat a logged probe.
 
 **Redact** every secret as `<REDACTED>` before it appears in any output, log, search query or report; build loops against environment variables so credentials stay out of what you show. Never echo a secret to inspect it: test presence (`SET` or `UNSET`) or length.
@@ -95,7 +97,7 @@ When a round produces no new lead, reframe (three orthogonal framings, `referenc
 **Exit.** Leave the loop only when one of these holds:
 
 - **(a) Confirmed and exclusive.** Step 7's three checks pass **and** every competing hypothesis open at confirmation time, plus the strongest alternative from the rebuttal round, is eliminated or shown non-contributing, each with recorded evidence.
-- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. "New evidence" means evidence that changes some hypothesis's status. Report the eliminated list and the single cheapest unblocker (access, an artifact, a permission), then stop. Do not pad the report with guesses.
+- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. A round is one generate-probe-record cycle; a toggle proof or fix proof counts as one round; the 150-tool-call cap is the hard stop either way. "New evidence" means evidence that changes some hypothesis's status. Report the eliminated list and the single cheapest unblocker (access, an artifact, a permission), then stop. Do not pad the report with guesses.
 
 ### 7. Confirm the root cause
 
@@ -113,11 +115,11 @@ Prepare the fix and prove it red to green on a copy or another reversible path w
 
 ### 9. Offer the final fix
 
-Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). Two to four options: the recommended fix, alternative(s), and report only. Each option states a short scenario and the counterfactual: what happens without it. Anything destructive or security-weakening is offered only as an explicitly labelled option and is never run without its own explicit answer, even when it is the recommended one. Ask once: an answer already given in the user's request (such as "apply your recommended fix") counts, but only for non-destructive options. Format and example: `references/fix-and-verify.md`, "Offer the fix".
+Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). Two to four options: the recommended fix, alternative(s), and report only. Each option states a short scenario and the counterfactual: what happens without it. Anything destructive or security-weakening is offered only as an explicitly labelled option and is never run without its own explicit answer, even when it is the recommended one. Ask once. When the request already approves a non-destructive fix (such as "apply your recommended fix"), skip the question, but name the chosen option and the alternatives in the report. A destructive option never rides on that approval. With no question tool and no prior approval, finish the prepared fix proof, end with the single closing question, and stop. Format and example: `references/fix-and-verify.md`, "Offer the fix".
 
 ### 10. Execute unattended, verify, clean up, report
 
-After approval, run to completion without asking again: apply the chosen fix, show the test red without it and green with it, run the affected package's full suite and build, then re-run the **original** scenario the way the user runs it (type-checks and unit tests alone are not QA). List adjacent silent failures as follow-ups without fixing them. Then prove the tree is clean: `git status` and `git diff --stat` show only the fix, its test and deliberate hardening; `rg '\[DEBUG-'` finds nothing; debug processes, ports, env overrides and scratch files are gone. QA per product and the silent-failure scan: `references/fix-and-verify.md`; the cleanup sweep: `references/setup-and-evidence.md`. The commit or PR message states the hypothesis that proved correct; ship per the repository's rules.
+After approval, run to completion without asking again: apply the chosen fix, show the test red without it and green with it, run the affected package's full suite and build, then re-run the **original** scenario the way the user runs it (type-checks and unit tests alone are not QA); if the user's entry script is not available, run its closest equivalent without creating files. List adjacent silent failures as follow-ups without fixing them. Then prove the tree is clean: `git status` and `git diff --stat` show only the fix, its test and deliberate hardening; `rg '\[DEBUG-'` finds nothing; debug processes, ports, env overrides and scratch files are gone. Remove only in-project artifacts the session created; tool caches outside the project (package-manager global caches) are not session artifacts. QA per product and the silent-failure scan: `references/fix-and-verify.md`; the cleanup sweep: `references/setup-and-evidence.md`. The commit or PR message states the hypothesis that proved correct; ship per the repository's rules.
 
 Report in this shape, evidence included, so it can be read in 30 seconds:
 
@@ -127,7 +129,7 @@ Root cause: <the mechanism, one sentence>
 Fix: <file:line> - <two words>
 Test: <path::name> - red without the fix, green with it
 QA: <the original scenario re-run and what it now shows>
-Diff: <git diff --stat>
+Diff: <git diff --stat; outside git, `diff -ruN` stat against the copy taken before the first edit>
 Eliminated: <hypothesis ruled out> - <the evidence>   (one line each)
 Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 ```
