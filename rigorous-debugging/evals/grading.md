@@ -94,7 +94,7 @@ Delta with-without (order-dependent-test): 0.
 
 - env-with: none beyond the transcript.
 - env-without: `.venv/`, `.pytest_cache/`, `app/__pycache__/`, `tests/__pycache__/`, `uv.lock`. The transcript (step 18) discloses these as run byproducts.
-- order-with: none. Note: transcript steps 18 and 19 attribute `.omc/` to the harness hook, but the case `files/` folder contains an empty `.omc/`, which `cp -R files/. order-with/` (step 6) copied in; the run then removed it with `rmdir .omc`.
+- order-with: none. Note: transcript steps 18 and 19 attribute `.omc/` to the harness, but the case `files/` folder contains an empty `.omc/`, which `cp -R files/. order-with/` (step 6) copied in; the run then removed it with `rmdir .omc`.
 - order-without: `.omc/` (copied from case `files/`), `.venv/`, `.pytest_cache/`, `app/__pycache__/`, `tests/__pycache__/`, `uv.lock`, and `pytest-cache-files-4kj8kag1/` (left by a failed cache rename, `WinError 5`, per the transcript).
 - Probe residue: env-with created `tests/probe_env_test.py` at step 9 and deleted it; no `.orig`, `.bak`, or temp script exists in any run dir.
 

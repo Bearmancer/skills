@@ -55,7 +55,7 @@ Module maintenance:
 
 - Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1` (unlisted is private) and keep its `.SYNOPSIS`; the module uses tab indentation.
 - `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
-- Wizards and `test-launch.ps1` import the module from the installed copy (`$HOME\.agents\skills\ps-wizard`, else `$HOME\.claude\skills\ps-wizard`), not this folder. Why: `npx skills` installed under `.claude\skills` only on one PC. Refresh the installed copy first or the smoke test runs old code.
+- Wizards and `test-launch.ps1` import the module from the installed copy (`$HOME\.agents\skills\ps-wizard`, else `$HOME\.claude\skills\ps-wizard`), not this folder. Why: `bunx skills` installed under `.claude\skills` only on one PC. Refresh the installed copy first or the smoke test runs old code.
 - When this file adds a regex-catchable wizard rule, add the check to `scripts/verify-wizard.ps1` (`$patterns` table or a named check). Wizards stay comment-free; the module keeps help blocks.
 - Never log or print a secret value; `test-launch.ps1` fails when it reaches `wizard.log`, `transcript.log` or PSReadLine history.
 
@@ -80,7 +80,7 @@ Judgement rules the verifier cannot check:
 - Delete exact known paths only, never globs; print the resolved list first. A missing target is not grounds to prune a PATH entry or shortcut (offline share).
 - Run a downloaded installer only after a Valid Authenticode signature from the expected signer, or a SHA-256 published apart from the download.
 - Read existing config before writing it; never hardcode a source the machine already declares.
-- Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable (the analyzer and the hook reject it).
+- Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable (the analyzer rejects it).
 - Mark a reboot only when a disable/install reports it. Scheduled tasks: read `references/windows-task-scheduler.md` first.
 - Never add a port exclusion (`netsh int ipv4 add excludedportrange`) on a port a process already holds. Why: it exits 1 with "being used by another process" (Bazarr held the port). Probe the port first.
 - Never verify secret handling with a real secret; use a synthetic value of the same shape.

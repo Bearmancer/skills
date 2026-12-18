@@ -36,7 +36,7 @@ When several match, the outer shell (Tauri, Electron) is first and the inner JS 
 - **Node SEA**: locate `NODE_SEA_BLOB` (a PE resource, a Mach-O section in the `NODE_SEA` segment, or an ELF note) and carve it; `strings` shows source only for SEAs built without code cache or snapshot. `node --build-sea` and `--experimental-sea-config` build blobs; they do not inspect one.
 - **pkg**: carve at the offset in the `PAYLOAD_POSITION:<n>` marker.
 - **Deno**: carve at the `ESZIP_V2` offset and walk it with the eszip parser; `deno info` works only on source files.
-- **Electron**: `npx @electron/asar extract app.asar ./extracted/`. For an asar embedded in the executable, use a Pickle-aware extractor that validates the JSON header (`{"files":`) before claiming a match; four-byte pattern matches are false positives.
+- **Electron**: `bunx @electron/asar extract app.asar ./extracted/`. For an asar embedded in the executable, use a Pickle-aware extractor that validates the JSON header (`{"files":`) before claiming a match; four-byte pattern matches are false positives.
 - **PyInstaller**: `uv run python pyinstxtractor.py ./target`, then decompile the `.pyc` files (`decompyle3` for 3.7 to 3.8, `pycdc` for newer bytecode); fall back to `pyi-archive_viewer`. Do not run the binary and snoop its temp extraction directory: it executes untrusted code and catches only a time window.
 
 ## 4. Read the source

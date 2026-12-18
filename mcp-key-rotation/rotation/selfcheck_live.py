@@ -52,10 +52,10 @@ def _():
     from rotation.selfcheck import env
 
     with env(SGAI_API_KEY=secret):
-        code = launcher.main(run=fake_run, which=lambda name: "C:/node/npx.cmd")
+        code = launcher.main(run=fake_run, which=lambda name: "C:/bun/bunx.exe")
     argv = seen[0][0]
     assert code == 7, "the exit code propagates"
-    assert argv[0] == "C:/node/npx.cmd" and argv[1:4] == ["-y", "mcp-remote@0.17.2", "https://sgai-mcp-main.onrender.com/mcp"]
+    assert argv[0] == "C:/bun/bunx.exe" and argv[1:3] == ["mcp-remote@0.17.2", "https://sgai-mcp-main.onrender.com/mcp"]
     assert "X-API-Key:$" + "{SGAI_API_KEY}" in argv and secret not in " ".join(argv), "the literal placeholder, never a value"
     assert launcher.main(run=fake_run, which=lambda name: None) == 127
 

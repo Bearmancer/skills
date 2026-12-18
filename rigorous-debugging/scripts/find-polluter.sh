@@ -4,7 +4,7 @@ set -uo pipefail
 
 if [ $# -lt 4 ]; then
   echo "usage: find-polluter.sh <path-that-appears> <search-dir> <file-glob> <test-command...>" >&2
-  echo "example: find-polluter.sh .git src '*.test.ts' npm test --" >&2
+  echo "example: find-polluter.sh .git src '*.test.ts' bun test --" >&2
   exit 2
 fi
 

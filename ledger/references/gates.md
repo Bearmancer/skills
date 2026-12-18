@@ -79,7 +79,7 @@ Write-after-act keeps the gates supplied; re-entry keeps them alive across turns
 
 ## Enforcement is discipline, not tooling
 
-The gates are behavioral rules for any agent in any harness. Hooks or pre-action checks may reinforce them (for example, block an action matching a quarantined attempt unless new evidence is recorded), but they work without tooling.
+The gates are behavioral rules for any agent in any harness. Pre-action checks may reinforce them (for example, block an action matching a quarantined attempt unless new evidence is recorded), but they work without tooling.
 
 ## When a gate blocks you
 

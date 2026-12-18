@@ -45,7 +45,7 @@ Other folders:
 
 - `dprint.json` sets the formatter for JSON, Markdown, YAML, TOML, Python, PowerShell and other text files. It excludes `research-rigorously/references/routing.md`.
 - `.githooks/pre-commit` runs `dprint fmt` on the whole repo, then re-stages the files the commit staged. It runs only when a clone sets `core.hooksPath` to `.githooks`.
-- The selfcheck workflow runs the full `research-rigorously` selfcheck on pull requests and on pushes to `master` that touch `research-rigorously/`. `web-mcp-routing-selfcheck.yml` runs `rotate.py selfcheck`, `node --test` on both skills' hooks and `mcp_gate.py --selftest` on ubuntu and windows for `mcp-key-rotation/` and `web-mcp-routing/`; neither skill reads the other's files. Run each full suite, not a subset. `research-rigorously` CI needs no other skill.
+- The selfcheck workflow runs the full `research-rigorously` selfcheck on pull requests and on pushes to `master` that touch `research-rigorously/`. `web-mcp-routing-selfcheck.yml` runs `rotate.py selfcheck`, `node --test` on `mcp-key-rotation/`'s hooks and `mcp_gate.py --selftest` on ubuntu and windows for `mcp-key-rotation/` and `web-mcp-routing/`; neither skill reads the other's files. Run each full suite, not a subset. `research-rigorously` CI needs no other skill.
 - A hook or test that runs nested `git` commands unsets the inherited `GIT_*` variables. After any failed hook, check `core.bare` on the real repo. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
 - The tracker is Fibery, not GitHub Issues: `Dev/Issue` rows under the `Skills` project (`https://lord-lance.fibery.io/Dev/Project/84`). Write triage and harbor records in an issue's `Dev/Comments` field. Never rewrite `Dev/Description`. Why: GitHub issues were migrated and closed on 2026-12-04, and the owner added `Dev/Comments` for records on 2026-12-13.
 - A commit or PR trailer names the model that the session's attribution reminder gives. Why: owner ruling 2026-12-13 (Fibery #675), replacing the conflicting Sonnet and Haiku notes.
@@ -58,7 +58,7 @@ Other folders:
 - The selfcheck workflow triggers only on its path filter: keep that list in step with the `research-rigorously/` folder name, and run the selfcheck in full, never a subset.
 - A spec in `spec/` whose status line reads `proposed` describes a contract not yet implemented. Rewrite a changed decision in place; append no amendment below it.
 - Do not hand-edit generated files. `research-rigorously/references/routing.md` is written by `rr.py gen-routing` from the registry.
-- After any `npx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `npx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
+- After any `bunx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `bunx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
 - Keep a skill's files inside its own folder. A skill reaches another skill by name, not by a relative path.
 
 ## Dependencies

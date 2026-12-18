@@ -22,7 +22,7 @@ from pathlib import Path
 from rotation import core
 
 RETIRE_CAP = 1800.0  # seconds a retiring child may keep an in-flight call before it is killed
-STARTUP_WINDOW = 20.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup (a cold uv or npx start under load can take 10 s before the bridge answers)
+STARTUP_WINDOW = 20.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup (a cold uv or bunx start under load can take 10 s before the bridge answers)
 AUTH_ERROR = re.compile(r"\b401\b")
 STARTUP_VERIFY_MS = 60_000  # one startup-triggered verification per pool per minute, shared through keystate
 STARTUP_BUDGET = 22.0  # seconds from spawn for a startup rescue to decide: the host gives up on the connect at 30

@@ -37,7 +37,7 @@ A step is done when it ran on a real input and wrote a passing result to disk. S
 
 When the owner says stop or hard stop, end all work, start nothing, and resume only on the owner's word.
 
-- Why: 2026-12-16 "hard stop" and "stop everythin". The Stop hook was removed that day (`~/.claude` PR #32) after it kept blocking.
+- Why: 2026-12-16 "hard stop" and "stop everythin".
 
 ## Retired tools stay retired
 
@@ -59,7 +59,7 @@ The lead checks an agent claim that contradicts the disk (`fd`, `ls`) before rel
 
 ## Evidence
 
-Owner ruling 2026-12-15 (session 7e212743): a chat that began as hook work grew to torrents, the site, Discogs, box tagging and Daily-Sync; the owner asked to be forced or nudged back on course. It reverses the #356 "no new rule" close.
+Owner ruling 2026-12-15 (session 7e212743): a chat that began on one task grew to torrents, the site, Discogs, box tagging and Daily-Sync; the owner asked to be forced or nudged back on course. It reverses an earlier "no new rule" close.
 
 ## Layering
 

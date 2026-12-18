@@ -32,6 +32,6 @@ jobs:
               with:
                   node-version: "22"
             - name: Run the hook tests
-              run: node --test "mcp-key-rotation/hooks/*.test.mjs" "web-mcp-routing/hooks/*.test.mjs"
+              run: node --test "mcp-key-rotation/hooks/*.test.mjs"
             - name: Run the gate selftest
               run: uv run mcp-key-rotation/hooks/mcp_gate.py --selftest

@@ -39,7 +39,7 @@ Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `s
 - per-test repo or process setup instead of a template
 - timeout or sleep simulation of a failure
 - unmocked external tools in unit tests
-- per-test `uv` launches, or a hook launching `uv` per tool call (~95 ms each)
+- per-test `uv` launches (~95 ms each)
 - asserts that cannot fail (`or True`, broad `raises(Exception)`, no mutation proof)
 - test counts that differ between runs (functions versus parametrized items: 137 versus 184)
 

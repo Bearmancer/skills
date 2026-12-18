@@ -5,7 +5,7 @@ description: "Classical FLAC tagging with toolbox: tag or retag a box, fix DISC/
 
 # audio-tagging
 
-Tagging FLAC with `toolbox audio` (published exe on PATH). Each step is one toolbox command; the skill adds only order and checks.
+Tagging FLAC with `toolbox audio` (published exe on PATH of a device that has the Toolbox checkout). Each step is one toolbox command; the skill adds only order and checks.
 
 ## Invariants
 
@@ -28,7 +28,7 @@ Tagging FLAC with `toolbox audio` (published exe on PATH). Each step is one tool
 
 ## Steps
 
-Before step 1, **fresh exe**: compare `git -C C:\Users\Lance\Dev\Toolbox log -1 --format=%ci -- src` with the LastWriteTime of `artifacts\publish\src\App\release\toolbox.exe`. If the source is newer, run `dotnet publish C:\Users\Lance\Dev\Toolbox\src\App -c Release`. Check: the exe is newer than the last `src` commit.
+Before step 1, **fresh exe**: compare `git -C <Toolbox checkout> log -1 --format=%ci -- src` with the LastWriteTime of `artifacts\publish\src\App\release\toolbox.exe`. If the source is newer, run `dotnet publish <Toolbox checkout>\src\App -c Release`. Check: the exe is newer than the last `src` commit.
 
 Each step ends in a check; a failed check stops the run.
 
