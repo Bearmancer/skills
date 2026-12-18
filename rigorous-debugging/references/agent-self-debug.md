@@ -27,7 +27,7 @@ Failure capture
 | `429`, quota or credit errors                 | A retry storm or missing backoff            | Count repeated calls and their spacing; switch to another credential the user has provided rather than retrying |
 | A file missing after a write, a stale diff    | Wrong cwd, wrong branch or worktree, a race | Re-check the path, cwd, `git status` and the file on disk                                                       |
 | Tests still failing after a "fix"             | Wrong hypothesis                            | Isolate the exact failing test and re-derive the cause (`SKILL.md`, step 3)                                     |
-| A guard or hook denied a command              | A policy block, not a bug                   | Read the denial; use the stated replacement; never route around it                                              |
+| A guard denied a command                      | A policy block, not a bug                   | Read the denial; use the stated replacement; never route around it                                              |
 
 Then classify: is this a logic, state, environment or policy failure? Did the run lose the real objective and start optimising a sub-task? Is it deterministic or transient? What is the smallest reversible action that would test the diagnosis?
 

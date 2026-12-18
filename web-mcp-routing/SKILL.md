@@ -19,7 +19,7 @@ Never remove, stop or unregister any web MCP server, even one that is idle or un
 
 ## Firecrawl is last
 
-Order for every web job: the built-in tool (`WebSearch`; `WebFetch`), then another provider, then Firecrawl. In Claude Code `hooks/ladder-gate.mjs` enforces the last step: the session's first Firecrawl search, scrape, crawl, map, agent, interact or Alexandria call is denied until both cheaper tiers have returned (on the same URL for a call that names one); once one has run, later calls are not checked, so keep the order yourself. The human opts out with `fc-ok` in the prompt; `FC_GATE=off` switches the gate off. Claude Code runs the gate from this skill's folder, never from a copy: register `node <this skill's dir>/hooks/ladder-gate.mjs` in `~/.claude/settings.json` (the skill does not register itself) (PreToolUse, matcher `mcp__.*(firecrawl_(search|scrape|crawl|map|agent|interact)|alexandria_library_(search|read))$`). Firecrawl preloaded or recommended by a server's own instructions is not a reason to start there.
+Order for every web job: the built-in tool (`WebSearch`; `WebFetch`), then another provider, then Firecrawl. Keep the order yourself. Firecrawl preloaded or recommended by a server's own instructions is not a reason to start there.
 
 ## Procedure
 
