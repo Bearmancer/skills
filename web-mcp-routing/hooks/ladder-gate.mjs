@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 // Claude Code PreToolUse hook: checks only the session's first Firecrawl call. It is denied until a built-in web tool AND
 // another provider have returned (both on the same URL, for a call that names one). Once one has run, no more checks.
-// Opt out: `fc-ok` in the latest owner prompt (a non-meta user row, as claude-config's Turn defines it), or FC_GATE=off.
+// Opt out: `fc-ok` in the latest owner prompt (a non-meta user row), or FC_GATE=off.
 // An unreadable transcript allows the call; a half-written line is skipped.
 // Runs from the installed web-mcp-routing skill's hooks/ folder; never copied.
 const GATED = /(?:firecrawl_(?:search|scrape|crawl|map|agent|interact)|alexandria_library_(?:search|read))$/;

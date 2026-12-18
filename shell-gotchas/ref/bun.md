@@ -2,7 +2,7 @@
 
 - `Bun.$` runs in the tool's default cwd (the home dir), not your working directory — every mutating command (`bun install`, `bun run`, `git commit`) carries its own `cd <target> &&` or a `-C` flag. A misdirected `bun install` writes packages into `~/node_modules`, where removal hits `EPERM`.
 - Interpolating an array as one `${arr}` template slot sends a SINGLE argument — the shell never word-splits it, so `git -C ${wd} ${args}` fails with a cryptic exit 128. Spread each element (`${args[0]} ${args[1]}`) or loop them explicitly.
-- Any `npx` invocation in a non-interactive shell needs `-y`; without it, it prompts to install and hangs.
+- Run package executables with `bunx`, never `npx`.
 - `gh pr view --json mergeable` reads `UNKNOWN` right after every push while GitHub recomputes — bound the recheck (e.g. 4 × 20 s poll inside one cell, breaking early on non-UNKNOWN) instead of ad-hoc retries, and fold the whole wait into the monitor from the Bash section; likewise cap exploratory directory walks (`readdir` slice, `depth`, `head`): one fixups tree walk dumped hundreds of unasked-for lines into the cell output.
 
 - A Windows path with backslashes passed through a `Bun.$` template loses them: `git clone <url> C:\Users\me\x` cloned into a relative folder named `Usersmex` under the cwd. Pass forward-slash paths (`C:/Users/me/x`) and read the destination back.

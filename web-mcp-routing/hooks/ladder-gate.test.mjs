@@ -144,7 +144,7 @@ test("an unreadable transcript allows the call", () => {
 	assert.equal(gate([], undefined, undefined, { transcript_path: join(TMP, "none.jsonl") }), "");
 });
 
-test("the owner is a user row that is not meta, as claude-config's Turn defines it", () => {
+test("the owner is a user row that is not meta", () => {
 	const row = (text, extra = {}) => ({ type: "user", message: { content: text }, ...extra });
 	assert.equal(gate([row("fc-ok")]), "");
 	assert.equal(gate([row([{ type: "text", text: "fc-ok" }])]), "");

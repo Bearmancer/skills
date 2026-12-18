@@ -208,7 +208,7 @@ def selftest():
     fired = [reasons("exa", bad_exa)[0], reasons("scrapegraph", bad_sg)[0], reasons("tinyfish", bad_tf)[0], reasons("fetch", bad_keyless)[0], reasons("tavily", literal)[0]]
     expect("bad fixtures fire: unlaunched exa, scrapegraph, headersHelper (keyed and keyless), a literal value", all(fired) and "uses headersHelper" in fired[2] and "literal header or env value" in fired[4])
     hosted = entry("uv", "run", "C:/skill/rotate.py", "--service", "scrapegraph", "--client", "claude", "--follow", "--run", "uv", "run", "--no-project", "C:/skill/rotation/launchers/scrapegraph_hosted.py")
-    ref_argv = ["uv", "run", "rotate.py", "--service", "scrapegraph", "--client", "claude", "--follow", "--run", "npx", "-y", "mcp-remote@0.17.2", "--header", "X-API-Key:${SGAI_API_KEY}"]
+    ref_argv = ["uv", "run", "rotate.py", "--service", "scrapegraph", "--client", "claude", "--follow", "--run", "bunx", "mcp-remote@0.17.2", "--header", "X-API-Key:${SGAI_API_KEY}"]
     with_ref = entry_from(ref_argv, {"command": "uv", "args": ref_argv[1:]})
     expect("the scrapegraph hosted launcher entry passes --strict, and a ${} header in the config is DRIFT", reasons("scrapegraph", hosted, "CC", True) == ([], []) and "contains an {env:} or ${} reference" in reasons("scrapegraph", with_ref, "CC", True)[0])
     secret = "sk-SELFTEST-SECRET"

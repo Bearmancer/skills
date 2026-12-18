@@ -55,7 +55,7 @@ Module maintenance:
 
 - Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1` (unlisted is private) and keep its `.SYNOPSIS`; the module uses tab indentation.
 - `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
-- Wizards and `test-launch.ps1` import the module from the installed copy (`$HOME\.agents\skills\ps-wizard`, else `$HOME\.claude\skills\ps-wizard`), not this folder. Why: `npx skills` installed under `.claude\skills` only on one PC. Refresh the installed copy first or the smoke test runs old code.
+- Wizards and `test-launch.ps1` import the module from the installed copy (`$HOME\.agents\skills\ps-wizard`, else `$HOME\.claude\skills\ps-wizard`), not this folder. Why: `bunx skills` installed under `.claude\skills` only on one PC. Refresh the installed copy first or the smoke test runs old code.
 - When this file adds a regex-catchable wizard rule, add the check to `scripts/verify-wizard.ps1` (`$patterns` table or a named check). Wizards stay comment-free; the module keeps help blocks.
 - Never log or print a secret value; `test-launch.ps1` fails when it reaches `wizard.log`, `transcript.log` or PSReadLine history.
 

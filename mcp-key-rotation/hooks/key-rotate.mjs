@@ -14,7 +14,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Claude Code hook: rotates a keyed web-data pool when its MCP server or keyed CLI reports a credit or bad-key failure.
-// Runs from the installed mcp-key-rotation skill's hooks/ folder (registered in ~/.claude/settings.json); never copied.
+// Runs from the installed mcp-key-rotation skill's hooks/ folder (register it in ~/.claude/settings.json); never copied.
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.KEY_ROTATE_DIR ?? join(homedir(), ".rigor");
 const DAY = 864e5;

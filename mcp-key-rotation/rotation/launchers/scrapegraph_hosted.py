@@ -16,16 +16,16 @@ PACKAGE = "mcp-remote@0.17.2"
 PLACEHOLDER = "X-API-Key:$" + "{SGAI_API_KEY}"
 
 
-def build_argv(npx):
-    return [npx, "-y", PACKAGE, URL, "--transport", "http-only", "--header", PLACEHOLDER]
+def build_argv(bunx):
+    return [bunx, PACKAGE, URL, "--transport", "http-only", "--header", PLACEHOLDER]
 
 
 def main(run=subprocess.run, which=shutil.which):
-    npx = which("npx")
-    if not npx:
-        print("npx not found on PATH", file=sys.stderr)
+    bunx = which("bunx")
+    if not bunx:
+        print("bunx not found on PATH", file=sys.stderr)
         return 127
-    return run(build_argv(npx), check=False).returncode
+    return run(build_argv(bunx), check=False).returncode
 
 
 if __name__ == "__main__":

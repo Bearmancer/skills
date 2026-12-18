@@ -7,7 +7,7 @@ A fast lane: the build command is the feedback loop, the error list is the evide
 | Indicator                            | Command                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------ |
 | `package.json` with a `build` script | the project's `build` script via its package manager                                 |
-| `tsconfig.json`                      | `npx tsc --noEmit --pretty --incremental false` (all errors, no cache)               |
+| `tsconfig.json`                      | `bunx tsc --noEmit --pretty --incremental false` (all errors, no cache)              |
 | `Cargo.toml`                         | `cargo build 2>&1` or `cargo check`                                                  |
 | `go.mod`                             | `go build ./...` and `go vet ./...`                                                  |
 | `pyproject.toml`                     | the project's configured type checker through `uv run` (mypy, pyright, basedpyright) |

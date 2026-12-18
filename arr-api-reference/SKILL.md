@@ -68,7 +68,7 @@ Add `.torrent` files with `add_qbt_torrents`: it targets this machine's WebUI by
 
 Gotchas (silent no-op on known hashes, login bypass): "qBittorrent" in `references/api-reference.md`. Done when the torrent count rose by the number added. The SSH aliases and remote WebUI ports are in the device doc.
 
-Remote work goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which a host-wide `python-rules` guard blocks where it is installed. One-off commands and file transfer: `paramiko-run <alias> <command>`, `paramiko-run <alias> put <remote-dir> <file...>` or `get <remote-file> <local-dir>`, with the `~/.ssh/config` aliases. It exits 1 when remote output is not UTF-8: run remote Python with `-X utf8` and remote pwsh 7 with `[Console]::OutputEncoding=[Text.Encoding]::UTF8`.
+On a device that has `~/.ssh` and `paramiko-run`, remote work goes through Python `paramiko`, not the `ssh`/`scp`/`sftp` CLIs, which a host-wide `python-rules` guard blocks where it is installed. One-off commands and file transfer: `paramiko-run <alias> <command>`, `paramiko-run <alias> put <remote-dir> <file...>` or `get <remote-file> <local-dir>`, with the `~/.ssh/config` aliases. It exits 1 when remote output is not UTF-8: run remote Python with `-X utf8` and remote pwsh 7 with `[Console]::OutputEncoding=[Text.Encoding]::UTF8`.
 
 ## Bazarr
 

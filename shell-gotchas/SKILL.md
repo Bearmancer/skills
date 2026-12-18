@@ -30,7 +30,7 @@ Each per-tool section moved verbatim to `ref/`. Read the file whose symptom word
 - `ref/powershell.md` (PowerShell): PowerShell and pwsh: Cannot overwrite variable, string interpolation, $LASTEXITCODE, ParserError, native exe arguments dropped, ErrorAction, Start-Process, here-string, NativeCommandError, MSIX/Store pwsh, PATH.
 - `ref/git-bash.md` (Bash tool (git-bash on Windows)): git-bash and the Bash tool: cwd reset, rg/grep denied by guard, MSYS path mangling, trailing backslash, unexpected EOF, schtasks flags, pipeline blocked, fd, py_compile.
 - `ref/process-blocks.md` (Process and shell blocks): Process and shell blocks: pgrep/pkill missing, guard-blocked commands and safe forms, binary read refused, UnicodeEncodeError.
-- `ref/bun.md` (Bun eval kernel (Bun.$)): Bun eval kernel Bun.$: cwd is home, array as one argument, npx hang, lost backslashes, kernel restart, $ in String.replace.
+- `ref/bun.md` (Bun eval kernel (Bun.$)): Bun eval kernel Bun.$: cwd is home, array as one argument, lost backslashes, kernel restart, $ in String.replace.
 - `ref/json.md` (JSON tools): JSON tools: BOM/UTF-16, jq/jaq, trailing commas, az --query, ConvertTo-Json depth, quotes in --jq, heredoc backslashes.
 - `ref/gh.md` (gh CLI): gh CLI: auth prompt hang, sub-issues, gh api flags, --json fields, event listen hints, --state all rejected.
 - `ref/dotnet.md` (.NET CLI): .NET CLI: JsonSerializerIsReflectionDisabled, NU1102 restore failure.

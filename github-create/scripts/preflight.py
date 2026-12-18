@@ -599,7 +599,7 @@ def stale(run=sh):
     out = []
     probes = (
         ("gh", ["gh", "--version"], ["gh", "api", "repos/cli/cli/releases/latest", "--jq", ".tag_name"], "winget upgrade GitHub.cli"),
-        ("codegraph", ["codegraph", "--version"], ["npm", "view", "@colbymchenry/codegraph", "version"], "npm i -g @colbymchenry/codegraph@latest"),
+        ("codegraph", ["codegraph", "--version"], ["bun", "pm", "view", "@colbymchenry/codegraph", "version"], "bun add -g @colbymchenry/codegraph@latest"),
     )
     for name, have, want, fix in probes:
         h, w = vtuple(run(have)), vtuple(run(want))
