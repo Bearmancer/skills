@@ -137,6 +137,7 @@ class Child:
         self.stopping = False  # the proxy closed it on purpose: never a startup rejection
         self.answered = False
         self.write_lock = threading.Lock()
+        self.drain = None  # the stderr relay thread; teardown joins it so the child's last words reach the host
 
     def send(self, raw):
         try:
@@ -197,7 +198,8 @@ class Proxy:
     def spent_reply(self, ident, method, raw):
         """What a proxy with no child answers: it keeps the host connected until a key is live again."""
         if method == "initialize":
-            version = ((json.loads(raw).get("params") or {}).get("protocolVersion")) or "2025-06-18"
+            params = json.loads(raw).get("params")
+            version = (params.get("protocolVersion") if isinstance(params, dict) else None) or "2025-06-18"
             self.to_host(result_line(ident, {"protocolVersion": version, "capabilities": {"tools": {"listChanged": True}}, "serverInfo": {"name": f"rotate-{self.vendor}", "version": "1"}}))
         elif method == "ping":
             self.to_host(result_line(ident, {}))
@@ -230,7 +232,8 @@ class Proxy:
                 print(f"warning: job object failed ({exc}); falling back to taskkill /T", file=sys.stderr, flush=True)
         child = Child(proc, keyline, job)
         threading.Thread(target=self.child_loop, args=(child,), daemon=True).start()
-        threading.Thread(target=self.drain_stderr, args=(child,), daemon=True).start()
+        child.drain = threading.Thread(target=self.drain_stderr, args=(child,), daemon=True)
+        child.drain.start()
         return child
 
     def begin(self, keyline, event, skip_initialize=False):
@@ -239,6 +242,9 @@ class Proxy:
             return None
         child = self.launch(keyline)
         if child is None:
+            return None
+        if self.done.is_set():  # teardown ran between the check above and the launch: nobody else will stop this child
+            self.stop(child)
             return None
         with self.lock:
             self.current = child
@@ -294,6 +300,8 @@ class Proxy:
         child = self.current
         if child is not None:
             self.stop(child)
+            if child.drain is not None:
+                child.drain.join(timeout=1.0)
 
     def tick_loop(self):
         """Spent mode: re-read the marks when the earliest one ends (a credit mark at the reset, a bad_key mark after 7 days) or after TICK."""
@@ -478,16 +486,22 @@ class Proxy:
         live = core.resolve(self.vendor)
         if child is self.current and live is not None and live.fp == child.fp:
             if core.check(self.vendor, child.keyline, core.flagged_text_mcp(msg)) is None:
-                with self.lock:
-                    entry = self.pending.pop(key(ident), None)
-                if entry is not None:
+                if self.take(ident, child) is not None:
                     self.to_host(raw)
                 return
         self.swap(child, ROTATED)
-        with self.lock:
-            entry = self.pending.pop(key(ident), None)
+        entry = self.take(ident, child)
         if entry is not None:
             self.answer(entry[0], entry[1], ROTATED)
+
+    def take(self, ident, child):
+        """Pop the pending entry of `ident` only when `child` is the one it was sent to: a replayed id on a newer child stays."""
+        with self.lock:
+            entry = self.pending.get(key(ident))
+            if entry is None or entry[3] is not child:
+                return None
+            del self.pending[key(ident)]
+            return entry
 
     def swap(self, child, text):
         """Acts only when `child` is current and the live key differs from its own: one rotation, however many jobs it triggers."""

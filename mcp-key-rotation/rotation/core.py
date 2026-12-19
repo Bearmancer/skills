@@ -34,7 +34,6 @@ USAGE_DEADLINE = 10
 KEPT_BYTES = 256 * 1024
 FIELDS = {"env", "command", "fixed_env", "usage", "spent_below"}
 SOURCE_FIELDS = {"url", "header", "prefix", "remaining", "used", "limit", "reset", "source"}
-BILLING_READ_PATHS = {"/trials/free_tier"}
 CHECK_LOCK = threading.Lock()
 LOGGED = set()
 
@@ -264,12 +263,20 @@ class Usage(NamedTuple):
     error: str | None
 
 
+class _Refuse(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_args, **_kwargs):
+        return None  # a 3xx stays a non-2xx reply: the key header never follows a redirect
+
+
+NO_REDIRECT = urllib.request.build_opener(_Refuse)
+
+
 def usage_call(source, key, timeout):
     """One GET with the source's header and prefix: (status, body bytes); (None, b"") when the vendor cannot be reached."""
     headers = {"User-Agent": "rotate.py", "Accept": "application/json", source["header"]: source["prefix"] + key}
     request = urllib.request.Request(source["url"], headers=headers, method="GET")  # noqa: S310 - https vendor URLs from vendors.json
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:  # noqa: S310
+        with NO_REDIRECT.open(request, timeout=timeout) as reply:  # noqa: S310
             return reply.status, reply.read(2_000_000)
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read(2_000_000)
@@ -315,7 +322,7 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
         elif status is None:
             problem = "no reply"
         elif not 200 <= status < 300:
-            problem = "needs billing.read" if urllib.parse.urlsplit(source["url"]).path in BILLING_READ_PATHS else "refused"
+            problem = "key lacks permission" if status in (401, 403) else "refused"
         else:
             try:
                 data = json.loads(body.decode("utf-8", "replace"))
@@ -457,8 +464,9 @@ def spawn(argv, env, stdin, windows=os.name == "nt", **streams):
 
 def tee(pipe, sink, kept, tail):
     while chunk := pipe.read1(65536):
-        sink.write(chunk)
-        sink.flush()
+        with contextlib.suppress(OSError, ValueError):  # a closed sink must not stop the drain: the child would block on a full pipe
+            sink.write(chunk)
+            sink.flush()
         tail[0] = chunk[-1:]
         kept.extend(chunk[: KEPT_BYTES - len(kept)])
 
@@ -575,7 +583,13 @@ def app_servers(app, path):
         data = json.loads(strip_jsonc(path.read_text(encoding="utf-8")))
     except (OSError, ValueError):
         return {}
-    servers = data.get("mcpServers", {}) if app == "claude_code" else data.get("mcp", {}).get("servers", {})
+    if not isinstance(data, dict):
+        return {}
+    if app == "claude_code":
+        servers = data.get("mcpServers", {})
+    else:
+        mcp = data.get("mcp", {})
+        servers = mcp.get("servers", {}) if isinstance(mcp, dict) else {}
     return servers if isinstance(servers, dict) else {}
 
 

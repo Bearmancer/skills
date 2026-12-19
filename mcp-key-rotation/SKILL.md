@@ -27,8 +27,9 @@ C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\La
 
 ## Launcher outcome contract
 
-- Script form exits with the program's code when no key switched. After a switch it exits 75 (retry once) with the last stderr line `{"vendor": ..., "outcome": "rotated", "label": ..., "fingerprint": ...}` naming the new live key. When no key is live it exits 69 with the last stderr line `{"vendor": ..., "outcome": "spent", "resets": "<ISO>"}`.
-- Follow mode answers every request pending at a switch: a `tools/call` gets an `isError` result with the text `key rotated; retry once`. When every key is spent it stays up and answers each `tools/call` with `all <vendor> keys spent; first resets <ISO>`.
+- Script form exits with the program's code when no key switched. After a switch it exits 75 (retry once) with the last stderr line `{"vendor": ..., "outcome": "rotated", "label": ..., "fingerprint": ...}` naming the new live key. When no key is live it exits 69 with the last stderr line `{"vendor": ..., "outcome": "spent", "resets": "<ISO>"}`; `resets` is `null` when no reset time is known.
+- Follow mode answers every request pending at a switch: a `tools/call` gets an `isError` result with the text `key rotated; retry once`. When every key is spent it stays up and answers each `tools/call` with `all <vendor> keys spent; first resets <ISO>`, or `first resets unknown` when no reset time is known.
+- `next <vendor>` with every key already spent prints `from`, `to` and `resets` as `null` and exits 0.
 - A rotation ends that server's browser and interact sessions: open the session again.
 
 ## When a server's tools vanish, or every call says its keys are spent

@@ -614,7 +614,7 @@ def _():
         box.reply("brightdata", key, 200, {"balance": 3}, source=0)
         box.reply("brightdata", key, 403, "forbidden", source=1)
         usage = read(box, "brightdata", key)
-        assert usage.spent is None and usage.remaining == [3, None] and usage.error == "trials/free_tier 403: needs billing.read", usage
+        assert usage.spent is None and usage.remaining == [3, None] and usage.error == "trials/free_tier 403: key lacks permission", usage
         assert core.check("brightdata", keyline, "x") is None and box.mark("brightdata", keyline.fp) is None
 
 
@@ -892,7 +892,7 @@ def _():
         box.reply("brightdata", key, 200, {"balance": 3}, source=0)
         box.reply("brightdata", key, 403, "forbidden", source=1)
         row = box.state("brightdata")["keys"][0]
-        assert row["usage"]["spent"] is None and row["usage"]["remaining"] == [3, None] and row["usage"]["error"] == "trials/free_tier 403: needs billing.read", row
+        assert row["usage"]["spent"] is None and row["usage"]["remaining"] == [3, None] and row["usage"]["error"] == "trials/free_tier 403: key lacks permission", row
         assert row["mark"] is None and row["changed"] is None and row["live"]
 
 
