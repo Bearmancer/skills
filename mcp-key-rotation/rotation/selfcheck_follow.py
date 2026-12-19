@@ -1,32 +1,61 @@
-"""The `--follow` proxy checks (F1 to F19), registered into the same bar as `selfcheck.py`.
+"""The gate, negative, log and follow cases: `rotate.py run <vendor> --follow` driven as a process against `stub_mcp.py`.
 
-Each check drives a real stub MCP server (`e2e/stub_mcp.py`) through the proxy, in this process (threads and
-pipes) or as `rotate.py --follow` (a process, for the Job Object and the argv rule). Temp dirs and a file-store
-profile only; no network, no real state, no key printed.
+Registered into the same bar as `selfcheck.py` (it imports this module just before its last case). Each case builds a temp
+HOME and a temp copy of the skill whose `vendors.json` runs the stub for every vendor and whose usage URLs hit a 127.0.0.1
+stub. A case that needs a short timer patches the constant in its temp copy of `follow.py` or `core.py`: no production
+seam. Nothing here touches the network, the real HOME or a real key.
 """
 
 import contextlib
-import hashlib
+import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-from pathlib import Path
+from datetime import timedelta
 
-from rotation import core, follow, usage
-from rotation.selfcheck import SKILL, Reads, check, cli, env, failure, gen_of, zz
+from rotation import core
+from rotation.selfcheck import LOG, Box, check, fire, pair, tav, zen
 
-STUB = SKILL / "rotation" / "e2e" / "stub_mcp.py"
-INIT = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "selfcheck", "version": "1"}}
-META = {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}
-PYNAME = Path(sys.executable).name
+ROTATED = "key rotated; retry once"
+SPENT_BODY = {
+    "tavily": tav(1000, 1000),
+    "firecrawl": fire(0),
+    "zenrows": zen(5000, 5000),
+    "apify": {"data": {"current": {"monthlyUsageUsd": 5.0}, "limits": {"maxMonthlyUsageUsd": 5.0}, "monthlyUsageCycle": {"endAt": "2099-01-05T00:00:00Z"}}},
+    "exa": {"object": "list", "data": []},  # the agent runs list has no balance: a spent Exa key answers like a healthy one
+}
+HEALTHY_BODY = {
+    "tavily": tav(10, 1000),
+    "firecrawl": fire(50),
+    "zenrows": zen(100, 5000),
+    "apify": {"data": {"current": {"monthlyUsageUsd": 1.0}, "limits": {"maxMonthlyUsageUsd": 5.0}, "monthlyUsageCycle": {"endAt": "2099-01-05T00:00:00Z"}}},
+    "exa": {"object": "list", "data": []},
+}
+BRIGHTDATA = {"spent": ({"balance": 0}, {"left_credits": 0}), "healthy": ({"balance": 3}, {"left_credits": 5})}
+# Each vendor's flagged text as its MCP server prints it (plan 1b): a bad key, then a spent account.
+FLAGGED = {
+    "firecrawl": ("Tool 'firecrawl_scrape' execution failed: Unauthorized: Invalid token", "Tool 'firecrawl_scrape' execution failed: Insufficient credits. Please upgrade your plan."),
+    "tavily": ('Tavily API error: {"detail":{"error":"Unauthorized: missing or invalid API key."}}', 'Tavily API error: {"detail":{"error":"This request exceeds your plan\'s set usage limit."}}'),
+    "zenrows": ('Zenrows error 401: {"code":"AUTH002","detail":"Invalid API key.","status":401}', 'Zenrows error 402: {"code":"AUTH004","detail":"The API key has spent its credit allowance.","status":402}'),
+    "exa": ("web_search_exa error (401): Invalid API key. Provide a valid key using 'Authorization: Bearer <key>'", "web_search_exa error (402): You have exceeded your credit limit."),
+    "apify": ("User was not found or authentication token is not valid", "Monthly usage hard limit exceeded"),
+    "brightdata": ("Sign-in failed: Bright Data didn't accept the credentials. Details: Invalid credentials", "Usage limit reached: The Bright Data account is out of free credits or funds."),
+}
 
 
-def sha(params):
-    return hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:12]
+def vendor_usage(box, vendor, key, how, delay=0):
+    """Set the stub usage reply for `key`: `bad_key` (401 on every source), `spent` or `healthy`."""
+    for source in range(len(box.vendors[vendor]["usage"])):
+        if how == "bad_key":
+            box.reply(vendor, key, 401, "Invalid credentials", source=source, delay=delay)
+        elif vendor == "brightdata":
+            box.reply(vendor, key, 200, BRIGHTDATA[how][source], source=source, delay=delay)
+        else:
+            box.reply(vendor, key, 200, (SPENT_BODY if how == "spent" else HEALTHY_BODY)[vendor], delay=delay)
 
 
 def wait_until(pred, timeout=15.0, what="condition"):
@@ -39,44 +68,103 @@ def wait_until(pred, timeout=15.0, what="condition"):
     raise AssertionError(f"timed out waiting for {what}")
 
 
+def alive(pid):
+    pid = int(pid)
+    if os.name == "nt":
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def patch(box, module, name, value):
+    """Change one module constant in the case's temp copy of the skill."""
+    path = box.skill / "rotation" / f"{module}.py"
+    text, count = re.subn(rf"^{name} = [^#\n]*", f"{name} = {value}  ", path.read_text(encoding="utf-8"), count=1, flags=re.M)
+    assert count == 1, (module, name)
+    path.write_text(text, encoding="utf-8")
+
+
+def text_of(message):
+    return message["result"]["content"][0]["text"]
+
+
+class Rig:
+    """Every vendor's `command` in the case's copy runs the stub; the stub's behaviour is a JSON file the case rewrites."""
+
+    def __init__(self, box, behave=None):
+        self.box = box
+        command = [sys.executable, "-I", str(box.skill / "rotation" / "stub_mcp.py")]
+        for entry in box.vendors.values():
+            entry["command"] = command
+        box.write_vendors()
+        self.logs, self.behave_path = box.tmp / "stub", box.tmp / "behave.json"
+        self.behave(behave or {})
+
+    def behave(self, table):
+        self.behave_path.write_text(json.dumps(table), encoding="utf-8")
+
+    def lines(self, name):
+        path = self.logs / name
+        return [line.split() for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def starts(self):
+        return [(row[1], row[2]) for row in self.lines("start.log") if row[0] == "start"]
+
+    def grandchildren(self):
+        return [row[1] for row in self.lines("start.log") if row[0] == "grandchild"]
+
+    def msgs(self, pid):
+        return [row[2] for row in self.lines("msgs.log") if row[0] == "msg" and row[1] == str(pid)]
+
+    def pid_of(self, fp):
+        return next(pid for pid, started in self.starts() if started == fp)
+
+
 class Host:
-    """A fake MCP host: drives a `follow.Proxy` in this process, or `rotate.py --follow` as a process; records every line out."""
+    """A fake MCP host: `rotate.py run <vendor> --follow` as a child process, its stdout read and its stderr drained on threads."""
 
-    def __init__(self, z, *, process=False, cmd=None, **proxy_kw):
-        self.z, self.out, self.times, self.code, self.proc, self.proxy = z, [], [], None, None, None
-        self.lock = threading.Lock()
-        cmd = cmd or [sys.executable, str(STUB)]
-        if process:
-            path = os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])
-            argv = [sys.executable, str(SKILL / "rotate.py"), "--service", "zzrot", "--client", "claude", "--follow", "--run", PYNAME, *cmd[1:]]
-            self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "PATH": path})  # noqa: S603
-            self.stdin, self.stdout = self.proc.stdin, self.proc.stdout
-            self.thread = None
-        else:
-            r_in, w_in = os.pipe()
-            r_out, w_out = os.pipe()
-            self.stdin, self.stdout = os.fdopen(w_in, "wb"), os.fdopen(r_out, "rb")
-            self.proxy = follow.Proxy(cmd, info=core._services()["zzrot"], pool="zzrot", client="claude", host_in=os.fdopen(r_in, "rb"), host_out=os.fdopen(w_out, "wb"), state_root=z.state_root, state_path=z.state, **proxy_kw)
-            self.thread = threading.Thread(target=self._run, daemon=True)
-            self.thread.start()
-        self.reader = threading.Thread(target=self._read, daemon=True)
-        self.reader.start()
-
-    def _run(self):
-        try:
-            self.code = self.proxy.run()
-        finally:
-            self.proxy.host_out.close()
+    def __init__(self, box, rig, vendor):
+        names = {entry["env"] for entry in box.vendors.values()}
+        env = {k: v for k, v in os.environ.items() if k not in names}
+        env.update(STUB_LOG_DIR=str(rig.logs), STUB_BEHAVE=str(rig.behave_path))
+        self.proc = subprocess.Popen([sys.executable, "-I", str(box.skill / "rotate.py"), "run", vendor, "--follow"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)  # noqa: S603
+        self.out, self.err, self.raw, self.lock = [], bytearray(), bytearray(), threading.Lock()
+        self.started = time.monotonic()
+        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._drain, daemon=True).start()
 
     def _read(self):
-        for line in iter(self.stdout.readline, b""):
+        for line in iter(self.proc.stdout.readline, b""):
             with self.lock:
-                self.out.append(json.loads(line))
-                self.times.append(time.monotonic())
+                self.raw.extend(line)
+                with contextlib.suppress(ValueError):
+                    self.out.append(json.loads(line))
+
+    def _drain(self):
+        while chunk := self.proc.stderr.read1(65536):
+            self.err.extend(chunk)
 
     def send(self, message):
-        self.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
-        self.stdin.flush()
+        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
+        self.proc.stdin.flush()
+
+    def call(self, ident, query="ok"):
+        self.send({"id": ident, "method": "tools/call", "params": {"name": "stub_search", "arguments": {"query": query}}})
+
+    def handshake(self, ident=1):
+        self.send({"id": ident, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "selfcheck", "version": "1"}}})
+        reply = self.response(ident)
+        self.send({"method": "notifications/initialized"})
+        return reply
 
     def seen(self, pred):
         with self.lock:
@@ -85,595 +173,736 @@ class Host:
     def response(self, ident, timeout=20.0):
         return wait_until(lambda: self.seen(lambda m: m.get("id") == ident and "method" not in m), timeout, f"response {ident}")
 
-    def at(self, ident):
-        with self.lock:
-            return next(t for m, t in zip(self.out, self.times, strict=True) if m.get("id") == ident and "method" not in m)
+    def notification(self, method, timeout=15.0):
+        return wait_until(lambda: self.seen(lambda m: m.get("method") == method and "id" not in m), timeout, method)
 
     def close(self, timeout=20.0):
         with contextlib.suppress(OSError, ValueError):
-            self.stdin.close()
-        if self.proc is not None:
-            self.code = self.proc.wait(timeout=timeout)
-        else:
-            self.thread.join(timeout)
-            assert not self.thread.is_alive(), "the proxy did not exit after host EOF"
-        self.reader.join(5)
-        return self.code
+            self.proc.stdin.close()
+        return self.proc.wait(timeout=timeout)
+
+    def finish(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        LOG.extend((bytes(self.raw).decode("utf-8", "replace"), bytes(self.err).decode("utf-8", "replace")))
 
 
 @contextlib.contextmanager
-def hosting(z, mode="legacy", **kw):
-    """Stub environment, a Host, and a guaranteed close (also tears every child down on a failed assertion)."""
-    changes = {"STUB_LOG_DIR": str(z.tmp / "stub"), "STUB_MODE": mode, "STUB_EXHAUSTED": None, "STUB_DISCOVER": kw.pop("discover", None), "STUB_EXIT_FPS": kw.pop("exit_fps", None), "STUB_ERROR_FPS": kw.pop("error_fps", None), "ROTATE_PROFILE": str(z.profile)}
-    with env(**changes):
-        host = Host(z, **kw)
-        try:
-            yield host
-        finally:
-            with contextlib.suppress(Exception):
-                host.close()
-            if host.proc is not None:
-                host.proc.kill()
+def hosting(box, rig, vendor):
+    host = Host(box, rig, vendor)
+    try:
+        yield host
+    finally:
+        host.finish()
 
 
-def lines(z, name):
-    path = z.tmp / "stub" / name
-    return [line.split() for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+def log_lines(box):
+    path = box.home / ".rigor" / "follow.log"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
-def methods(z, pid):
-    return [row[2] for row in lines(z, "msgs.log") if row[0] == "msg" and row[1] == str(pid)]
+def events(box, name):
+    return [line for line in log_lines(box) if f" {name} " in line]
 
 
-def pids(z):
-    seen = []
-    for row in lines(z, "start.log"):
-        if row[0] == "start" and row[1] not in seen:
-            seen.append(row[1])
-    return seen
+def age_stamp(box, vendor, fp, seconds=core.CHECK_INTERVAL + 1):
+    stamp = box.home / ".rigor" / "checks" / vendor / fp
+    old = time.time() - seconds
+    os.utime(stamp, (old, old))
 
 
-def alive(pid):
-    return core.process_created(int(pid)) is not None
+def setup(box, behave=None, vendor="tavily", keys=2, usage=("healthy",)):
+    """The rig, the keys and each key's usage reply (`usage` lists one `how` per key, the last repeating)."""
+    rig = Rig(box, behave)
+    rows = pair(box, vendor, count=keys)
+    for index, (_label, key, _fp) in enumerate(rows):
+        vendor_usage(box, vendor, key, usage[min(index, len(usage) - 1)])
+    return rig, rows
 
 
-def gone(pids_, timeout=10.0):
-    wait_until(lambda: not any(alive(p) for p in pids_), timeout, f"processes {pids_} to exit")
+# ---------------------------------------------------------------- gate
 
 
-def handshake(h, discover=True, answered=True):
-    if discover:
-        h.send({"id": 1, "method": "server/discover", "params": {}})
-        if answered:
-            h.response(1)
-    h.send({"id": 2, "method": "initialize", "params": INIT})
-    h.response(2)
-    h.send({"method": "notifications/initialized"})
-    h.send({"id": 3, "method": "tools/list", "params": {}})
-    h.response(3)
+def gate_case(vendor, how):
+    def case():
+        exa = (vendor, how) == ("exa", "credit")
+        if exa:  # Exa's usage source has no balance: a spent text with a 2xx agent runs reply writes no mark
+            negative_case(vendor, FLAGGED[vendor][1])()
+        with Box() as box:
+            rig, ((_, ka, fa), (lb, _, fb)) = setup(box, {"*": {"text": FLAGGED[vendor][0 if how == "bad_key" else 1]}}, vendor, usage=("bad_key" if how == "bad_key" else "spent", "healthy"))
+            if exa:  # its only spent signal: the agent runs list answers 402 after a flagged reply
+                box.reply(vendor, ka, 402, {"error": "The API key has exceeded its spending budget"})
+            with hosting(box, rig, vendor) as host:
+                host.handshake()
+                host.call(10, "flag")
+                reply = host.response(10)
+                assert reply["result"]["isError"] is True and text_of(reply) == ROTATED, reply
+                assert box.mark(vendor, fa)["kind"] == ("bad_key" if how == "bad_key" else "credit"), box.mark(vendor, fa)
+                host.call(11)
+                assert text_of(host.response(11)) == f"ok fp={fb}"
+            rotated = events(box, "rotated")
+            assert len(rotated) == 1 and f" {lb} {fb}" in rotated[0], rotated
+
+    return case
 
 
-def call(h, ident, query="q", meta=None):
-    params = {"name": "zzrot_search", "arguments": {"query": query}}
-    if meta:
-        params["_meta"] = meta
-    h.send({"id": ident, "method": "tools/call", "params": params})
-    return h.response(ident)
+for _vendor in sorted(FLAGGED):
+    for _how in ("bad_key", "credit"):
+        check(f"gate.{_vendor}.{_how}")(gate_case(_vendor, _how))
 
 
-def text(reply):
-    return reply["result"]["content"][0]["text"]
-
-
-def follow_log(z, phases=False):
-    path = z.state_root / "follow.log"
-    rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
-    return [row for row in rows if row[2].startswith("phase-") == phases]
-
-
-def fresh(tmp, name, **kw):
-    return zz(Path(tmp) / name, **kw)
-
-
-def rotate_credit(z):
-    answer = failure(z)
-    assert answer["reason"] == "rotated", answer
-    return answer
-
-
-def new_pid(z, old):
-    return next(p for p in pids(z) if p not in old)
-
-
-@check("follow.respawn-on-fingerprint-change", "F1")
+@check("gate.throttle-one-call-per-fingerprint")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f1")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            assert text(call(h, 10)) == f"ok fp={z.fp['A']}"
-            first = pids(z)
-            rotate_credit(z)
-            assert text(call(h, 11)) == f"ok fp={z.fp['B']}"
-            second = new_pid(z, first)
-            rows = [row for row in follow_log(z) if row[2] == "respawn"]
-            assert len(rows) == 1 and rows[0][1] == "zzrot" and rows[0][3:5] == [z.fp["A"], z.fp["B"]] and rows[0][5].isdigit() and second, rows
-            assert gen_of(z) == 1
-            log = (z.state_root / "follow.log").read_text(encoding="utf-8")
-            assert not any(v in log for v in z.values.values()), "follow.log carries a key"
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box, behave={"*": {"text": "Tavily API error: boom"}})
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            for ident in (10, 11):
+                host.call(ident, "flag")
+                reply = host.response(ident)
+                assert reply["result"]["isError"] is True and text_of(reply) == "Tavily API error: boom", "a check that marks nothing releases the reply unchanged"
+        assert len(box.hits("tavily")) == 1 and (box.home / ".rigor" / "checks" / "tavily" / fa).is_file()
+        assert len(rig.starts()) == 1 and box.mark("tavily", fa) is None
 
 
-@check("follow.no-respawn-when-fingerprint-unchanged", "F2")
+@check("gate.throttle-expires")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f2")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box, behave={"*": {"text": "Tavily API error: boom"}})
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "flag")
+            host.response(10)
+            assert len(box.hits("tavily")) == 1
+            age_stamp(box, "tavily", fa)
+            host.call(11, "flag")
+            host.response(11)
+        assert len(box.hits("tavily")) == 2
+
+
+@check("gate.concurrent-flagged-single-call")
+def _():
+    with Box() as box:
+        rig, ((_, ka, _), _) = setup(box, behave={"*": {"text": "Tavily API error: boom"}})
+        vendor_usage(box, "tavily", ka, "healthy", delay=0.6)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            for ident in (10, 11, 12, 13):
+                host.call(ident, "flag")
+            replies = [host.response(ident) for ident in (10, 11, 12, 13)]
+            assert all(text_of(r) == "Tavily API error: boom" for r in replies), replies
+        assert len(box.hits("tavily")) == 1, box.hits("tavily")
+
+
+@check("gate.initialize-error-not-checked-outside-startup")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box, behave={"*": {"start": "error-init", "text": "upstream HTTP 401"}}, usage=("bad_key",))
+        patch(box, "follow", "STARTUP_WINDOW", "0.0")
+        with hosting(box, rig, "tavily") as host:
+            reply = host.handshake()
+            assert reply["error"]["message"] == "upstream HTTP 401", reply
+        assert box.hits("tavily") == [] and box.mark("tavily", fa) is None and len(rig.starts()) == 1
+
+
+@check("gate.throttle-shared-across-processes")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box, behave={"*": {"text": "Tavily API error: boom"}})
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "flag")
+            host.response(10)
+        assert len(box.hits("tavily")) == 1
+        failed = box.run("run", "tavily", "--", sys.executable, "-I", "-c", "import sys; sys.stderr.write('Tavily API error: boom'); sys.exit(1)")
+        assert failed.code == 1 and len(box.hits("tavily")) == 1, "the second process found the stamp and made no usage call"
+        age_stamp(box, "tavily", fa)
+        box.run("run", "tavily", "--", sys.executable, "-I", "-c", "import sys; sys.exit(1)")
+        assert len(box.hits("tavily")) == 2
+
+
+# ---------------------------------------------------------------- negative
+
+
+def negative_case(vendor, text, query="flag"):
+    def case():
+        with Box() as box:
+            rig, ((_, _, fa), _) = setup(box, {"*": {"text": text}}, vendor)
+            with hosting(box, rig, vendor) as host:
+                host.handshake()
+                host.call(10, query)
+                reply = host.response(10)
+                assert bool(reply["result"].get("isError")) is (query == "flag") and (text_of(reply) == text or query == "page"), reply
+                host.call(11)
+                assert text_of(host.response(11)) == f"ok fp={fa}", "the key did not switch"
+            assert len(box.hits(vendor)) == (1 if query == "flag" else 0), box.hits(vendor)
+            assert box.mark(vendor, fa) is None and events(box, "rotated") == []
+
+    return case
+
+
+check("negative.unflagged-page-text")(negative_case("tavily", "x", "page"))
+check("negative.bare-402")(negative_case("tavily", "HTTP 402"))
+check("negative.rate-limit-tavily-429")(negative_case("tavily", 'Tavily API error: {"detail":{"error":"Too many requests. 429"}}'))
+check("negative.rate-limit-zenrows-auth006")(negative_case("zenrows", 'Zenrows error 429: {"code":"AUTH006","detail":"Concurrency limit reached."}'))
+check("negative.exa-payment-required")(negative_case("exa", 'web_search_exa error (402): This request carried no API key. {"tag":"X402_PAYMENT_REQUIRED"}'))
+
+
+# ---------------------------------------------------------------- log
+
+
+@check("log.checked-once-per-text-and-outcome")
+def _():
+    with Box() as box:
+        rig, ((_, ka, fa), (_, kb, fb)) = setup(box, behave={"*": {"text": "Tavily API error: same text"}})
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "flag")
+            host.response(10)
+            assert len(events(box, "checked")) == 1
+            age_stamp(box, "tavily", fa)
+            host.call(11, "flag")
+            host.response(11)
+            assert len(events(box, "checked")) == 1, "the same text with the same outcome is logged once"
+            age_stamp(box, "tavily", fa)
+            vendor_usage(box, "tavily", ka, "bad_key")
+            host.call(12, "flag")
+            assert text_of(host.response(12)) == ROTATED
+            assert len(events(box, "checked")) == 2, "the same text with a second outcome is a second line"
+            host.call(13, "flag")
+            host.response(13)
+            assert len(events(box, "checked")) == 2, "another key, same text, same outcome as line one"
+        assert [" none " in line or " bad_key " in line for line in events(box, "checked")] == [True, True]
+
+
+LINE = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ (?P<vendor>\S+) (?P<event>start|rotated|spent|checked|exit) (?P<label>\S+) (?P<fp>-|[0-9a-f]{12})(?: (?P<rest>.*))?$")
+
+
+@check("log.line-format")
+def _():
+    with Box() as box:
+        rig, ((la, ka, fa), (lb, kb, fb)) = setup(box, behave={"*": {"text": "Tavily API error: x"}}, usage=("healthy", "spent"))
+        failed = box.run("run", "tavily", "--", sys.executable, "-I", "-c", "import sys; sys.stderr.write('boom'); sys.exit(1)")
+        assert failed.code == 1
+        age_stamp(box, "tavily", fa)
+        vendor_usage(box, "tavily", ka, "bad_key")
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "flag")
+            assert text_of(host.response(10)) == ROTATED
+            host.call(11, "flag")
+            assert text_of(host.response(11)) == ROTATED
+            host.call(12)
+            assert "all tavily keys spent" in text_of(host.response(12))
+        lines = log_lines(box)
+        seen = {}
+        for line in lines:
+            match = LINE.match(line)
+            assert match and match["vendor"] == "tavily", line
+            seen.setdefault(match["event"], []).append(match)
+            if match["event"] == "spent":
+                assert match["label"] == "-" and match["fp"] == "-", line
+            else:
+                assert match["label"] in (la, lb) and match["fp"] in (fa, fb), line
+            assert "fakekey" not in line, line
+        assert set(seen) == {"start", "rotated", "spent", "checked", "exit"}, sorted(seen)
+        assert {m["rest"].split()[0] for m in seen["checked"]} == {"none", "bad_key", "credit"}, [m["rest"] for m in seen["checked"]]
+        assert seen["exit"][0]["rest"] == "code 1" and [m["fp"] for m in seen["rotated"]] == [fb]
+
+
+# ---------------------------------------------------------------- follow: mapped from the old proxy cases
+
+
+@check("follow.external-next-switches")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa), (lb, _, fb)) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10)
+            assert text_of(host.response(10)) == f"ok fp={fa}"
+            assert box.run("next", "tavily").code == 0
+            host.call(11)
+            assert text_of(host.response(11)) == f"ok fp={fb}"
+        assert len(events(box, "rotated")) == 1 and box.hits("tavily") == []
+
+
+@check("follow.no-respawn-unchanged")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
             for ident in (10, 11, 12):
-                assert text(call(h, ident)) == f"ok fp={z.fp['A']}"
-            assert len(pids(z)) == 1 and not follow_log(z), "no key change, no respawn"
-            assert len(lines(z, "calls.log")) == 3
+                host.call(ident)
+                assert text_of(host.response(ident)) == f"ok fp={fa}"
+        assert len(rig.starts()) == 1 and events(box, "rotated") == []
 
 
-@check("follow.legacy-handshake-replay", "F3")
+@check("follow.handshake-replayed")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f3")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            call(h, 10)
-            old = pids(z)
-            rotate_credit(z)
-            call(h, 11)
-            fresh_pid = new_pid(z, old)
-            assert methods(z, fresh_pid) == ["initialize", "notifications/initialized", "tools/call"], methods(z, fresh_pid)
-            sent = {row[2]: row[4] for row in lines(z, "msgs.log") if row[0] == "msg" and row[1] == fresh_pid}
-            assert sent["initialize"] == sha(INIT), "the replayed initialize differs from the one the client sent"
-            ids = {row[3] for row in lines(z, "msgs.log") if row[0] == "msg" and row[1] == fresh_pid and row[2] == "initialize"}
-            assert all(i.startswith('"rotate-init-') for i in ids), ids
-            with h.lock:
-                answered = [m.get("id") for m in h.out if "method" not in m]
-            assert all(isinstance(i, int) for i in answered), f"a private replay answer reached the host: {answered}"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            box.run("next", "tavily")
+            host.call(10)
+            assert text_of(host.response(10)) == f"ok fp={fb}"
+            seen = rig.msgs(rig.pid_of(fb))
+            assert seen[:3] == ["initialize", "notifications/initialized", "tools/call"], seen
+            assert host.seen(lambda m: str(m.get("id", "")).startswith("rotate-")) is None, "the replayed initialize answer never reaches the host"
 
 
-@check("follow.auto-probe-fallback-never-replays-discover", "F4")
+@check("follow.discover-not-replayed")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, mode, discover in (("e32602", "legacy", "32602"), ("silent", "silent", None)):
-            z = fresh(tmp, name)
-            with env(ROTATE_PROFILE=str(z.profile)), hosting(z, mode=mode, discover=discover) as h:
-                handshake(h, answered=mode != "silent")
-                if mode == "silent":
-                    assert h.seen(lambda m: m.get("id") == 1) is None, "the proxy answered a discover the child ignored"
-                else:
-                    assert h.response(1)["error"]["code"] == -32602, "discover must be relayed unchanged"
-                call(h, 10)
-                old = pids(z)
-                rotate_credit(z)
-                assert text(call(h, 11)) == f"ok fp={z.fp['B']}"
-                assert methods(z, new_pid(z, old)) == ["initialize", "notifications/initialized", "tools/call"], (name, methods(z, new_pid(z, old)))
-        z = fresh(tmp, "probe")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, process=True) as h:
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            h.response(1)
-            wait_until(lambda: pids(z), 10, "the probe's child")
-            probe = pids(z)
-            assert h.close() == 0
-            gone(probe)
-        assert not list((z.state_root / "children" / "zzrot").glob("*.json")), "a probe-only launch left a child entry"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.send({"id": 2, "method": "server/discover"})
+            assert host.response(2)["error"]["code"] == -32601
+            host.handshake()
+            box.run("next", "tavily")
+            host.call(10)
+            host.response(10)
+            assert "server/discover" in rig.msgs(rig.pid_of(fa)) and "server/discover" not in rig.msgs(rig.pid_of(fb))
 
 
-@check("follow.stateless-v2-passthrough", "F5")
+@check("follow.unknown-method-passthrough")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f5")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, mode="v2") as h:
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert h.response(1)["result"]["supportedVersions"] == ["2026-07-28"]
-            assert text(call(h, 10, meta=META)) == f"ok fp={z.fp['A']}"
-            old = pids(z)
-            rotate_credit(z)
-            assert text(call(h, 11, meta=META)) == f"ok fp={z.fp['B']}"
-            fresh_pid = new_pid(z, old)
-            assert methods(z, fresh_pid) == ["tools/call"], f"a stateless session replays nothing: {methods(z, fresh_pid)}"
-            sent = [row[4] for row in lines(z, "msgs.log") if row[0] == "msg" and row[1] == fresh_pid]
-            assert sent == [sha({"name": "zzrot_search", "arguments": {"query": "q"}, "_meta": META})], "_meta must pass through untouched"
-        z = fresh(tmp, "f5b")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, discover="unsupported") as h:
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert h.response(1)["error"] == {"code": -32010, "message": "UnsupportedProtocolVersionError"}, "a modern error must be relayed unchanged"
+    with Box() as box:
+        rig, _ = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            for ident, method in ((2, "server/discover"), (3, "made/up"), (4, "resources/list")):
+                host.send({"id": ident, "method": method, "params": {"x": 1}})
+                reply = host.response(ident)
+                assert reply["error"] == {"code": -32601, "message": "Method not found"}, reply
 
 
-@check("follow.session-state-replay", "F6")
+@check("follow.new-child-next-key")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f6")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            h.send({"id": 20, "method": "logging/setLevel", "params": {"level": "debug"}})
-            for ident, uri in ((21, "zz://a"), (22, "zz://b")):
-                h.send({"id": ident, "method": "resources/subscribe", "params": {"uri": uri}})
-            h.send({"id": 23, "method": "resources/unsubscribe", "params": {"uri": "zz://b"}})
-            h.response(23)
-            call(h, 10)
-            old = pids(z)
-            rotate_credit(z)
-            call(h, 11)
-            fresh_pid = new_pid(z, old)
-            assert methods(z, fresh_pid) == ["initialize", "notifications/initialized", "logging/setLevel", "resources/subscribe", "tools/call"], methods(z, fresh_pid)
-            rows = [row for row in lines(z, "msgs.log") if row[0] == "msg" and row[1] == fresh_pid and row[2] == "resources/subscribe"]
-            assert rows[0][4] == sha({"uri": "zz://a"}), "only the subscription that was never cancelled is replayed"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10)
+            host.response(10)
+            box.run("next", "tavily")
+            host.call(11)
+            host.response(11)
+            pid_a, pid_b = rig.pid_of(fa), rig.pid_of(fb)
+            assert pid_a != pid_b and rig.msgs(pid_a).count("tools/call") == 1 and rig.msgs(pid_b).count("tools/call") == 1
 
 
-@check("follow.new-requests-route-to-new-child", "F7")
+@check("follow.cancel-and-server-request-routing")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f7")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            h.send({"id": 30, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "slow:3"}}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the slow call to arrive")
-            rotate_credit(z)
-            quick = call(h, 31)
-            assert text(quick) == f"ok fp={z.fp['B']}", "a new request must not wait for the old call"
-            assert h.seen(lambda m: m.get("id") == 30) is None, "the slow call finished too early to prove routing"
-            assert text(h.response(30)) == f"slow ok fp={z.fp['A']}" and h.at(31) < h.at(30)
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "ask")
+            ask = wait_until(lambda: host.seen(lambda m: m.get("method") == "sampling/createMessage"), what="the server request")
+            host.send({"id": "nope", "result": {}})
+            host.send({"id": ask["id"], "result": {}})
+            assert text_of(host.response(10)) == "asked"
+            pid_a = rig.pid_of(fa)
+            wait_until(lambda: [r for r in rig.lines("msgs.log") if r[0] == "resp"], what="the answer at the stub")
+            assert [r[2] for r in rig.lines("msgs.log") if r[0] == "resp"] == ['"srv-1"'], "only the answer to a known id reaches the child"
+            host.send({"method": "notifications/cancelled", "params": {"requestId": 99}})
+            wait_until(lambda: "notifications/cancelled" in rig.msgs(pid_a), what="the forwarded cancel")
+            host.call(11, "ask")
+            wait_until(lambda: len([m for m in host.out if m.get("method") == "sampling/createMessage"]) == 2, what="the second server request")
+            box.run("next", "tavily")
+            host.call(12)
+            assert text_of(host.response(12)) == f"ok fp={fb}"
+            host.send({"id": "srv-1", "result": {}})
+            time.sleep(0.4)
+            assert "resp" not in [r[0] for r in rig.lines("msgs.log") if r[1] == rig.pid_of(fb)], "an answer to the old child's request is dropped"
 
 
-@check("follow.id-map-cancel-and-server-requests", "F8")
+@check("follow.child-tree-killed")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f8")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            h.send({"id": 40, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "ask:1.5"}}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the slow call to arrive")
-            old = pids(z)
-            rotate_credit(z)
-            call(h, 41)
-            h.send({"method": "notifications/cancelled", "params": {"requestId": 40}})
-            wait_until(lambda: "notifications/cancelled" in methods(z, old[0]), 10, "the cancel to reach the old child")
-            assert "notifications/cancelled" not in methods(z, new_pid(z, old)), "a cancel must go to the child that owns the id"
-            wait_until(lambda: any(row[0] == "resp" and row[1] == old[0] for row in lines(z, "msgs.log")), 10, "the old child's server request to be answered")
-            assert [row[3] for row in lines(z, "msgs.log") if row[0] == "resp" and row[1] == old[0]] == ["error"], "a retiring child's own request must get an error"
-            assert h.seen(lambda m: m.get("method") == "sampling/createMessage") is None, "a retiring child's request reached the host"
-            h.response(40)
-            h.send({"id": 42, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "ask:0"}}})
-            request = wait_until(lambda: h.seen(lambda m: m.get("method") == "sampling/createMessage"), 10, "the current child's request")
-            h.send({"id": request["id"], "result": {}})
-            h.response(42)
-            wait_until(lambda: [row for row in lines(z, "msgs.log") if row[0] == "resp" and row[1] != old[0] and row[3] == "ok"], 10, "the host's answer to reach the current child")
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, {"*": {"grandchild": True}})
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10)
+            host.response(10)
+            wait_until(lambda: len(rig.grandchildren()) == 1, what="the first grandchild")
+            first, first_pid = rig.grandchildren()[0], rig.pid_of(fa)
+            box.run("next", "tavily")
+            host.call(11)
+            host.response(11)
+            wait_until(lambda: not alive(first) and not alive(first_pid), what="the old tree to die")
+            wait_until(lambda: len(rig.grandchildren()) == 2, what="the second grandchild")
+            second, second_pid = rig.grandchildren()[1], rig.pid_of(fb)
+            assert alive(second) and alive(second_pid)
+            host.close()
+            wait_until(lambda: not alive(second) and not alive(second_pid), what="the new tree to die")
 
 
-@check("follow.retire-on-empty-and-cap", "F9")
+@check("follow.fingerprint-after-rotation")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f9")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            h.send({"id": 30, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "slow:1.5"}}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the call")
-            old = pids(z)
-            rotate_credit(z)
-            call(h, 31)
-            assert alive(old[0]), "the old child must live while a call is in flight"
-            h.response(30)
-            gone(old)
-        z = fresh(tmp, "f9cap")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, retire_cap=0.6) as h:
-            handshake(h)
-            h.send({"id": 30, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "slow:60"}}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the call")
-            old = pids(z)
-            rotate_credit(z)
-            call(h, 31)
-            reply = h.response(30)
-            assert reply["error"] == {"code": -32000, "message": "server restarted: key rotated; retry"}, reply
-            gone(old)
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb), (_, _, fc)) = setup(box, keys=3)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            for ident, want in ((10, fa), (11, fb), (12, fc)):
+                if ident > 10:
+                    box.run("next", "tavily")
+                host.call(ident)
+                assert text_of(host.response(ident)) == f"ok fp={want}"
+            host.call(13)
+            assert text_of(host.response(13)) == f"ok fp={fc}"
+        assert [fp for _pid, fp in rig.starts()] == [fa, fb, fc] and len(events(box, "rotated")) == 2
 
 
-@check("follow.tree-kill-job-object-and-fallback", "F10")
+@check("follow.host-eof-tears-down")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        wrapper = Path(tmp) / "tree.py"
-        wrapper.write_text(
-            "import os, subprocess, sys, time\ngrand = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\nopen(sys.argv[1], 'a').write(f'{os.getpid()} {grand.pid}\\n')\nfor _ in sys.stdin:\n    pass\ntime.sleep(120)\n",
-            encoding="utf-8",
-        )
-
-        def tree(z, **kw):
-            marks = z.tmp / "tree.log"
-            return [sys.executable, str(wrapper), str(marks)], marks
-
-        variants = [("job", None)]
-        if sys.platform == "win32":
-            variants.append(("taskkill", follow.Job))
-        for label, patched in variants:
-            z = fresh(tmp, f"f10{label}")
-            cmd, marks = tree(z)
-            saved = follow.Job
-            if patched is not None:
-
-                class NoJob:
-                    def __init__(self, proc):
-                        raise OSError("job assignment forced to fail")
-
-                follow.Job = NoJob
-            try:
-                with env(ROTATE_PROFILE=str(z.profile)), hosting(z, cmd=cmd) as h:
-                    wait_until(marks.exists, 10, "the wrapper to start")
-                    pair = marks.read_text(encoding="utf-8").split()
-                    h.close()
-                    gone(pair)
-            finally:
-                follow.Job = saved
-        if sys.platform == "win32":
-            z = fresh(tmp, "f10hard")
-            cmd, marks = tree(z)
-            with env(ROTATE_PROFILE=str(z.profile)), hosting(z, process=True, cmd=[sys.executable, str(wrapper), str(marks)]) as h:
-                wait_until(marks.exists, 15, "the wrapper to start")
-                pair = marks.read_text(encoding="utf-8").split()
-                h.proc.kill()
-                gone(pair)
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10)
+            host.response(10)
+            pid = rig.pid_of(fa)
+            assert host.close() == 0
+            wait_until(lambda: not alive(pid), what="the child to die")
 
 
-@check("follow.argv-rule-run-on-path", "F11")
+@check("follow.startup-reject-rescued")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f11")
-        path = os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])
-        with env(ROTATE_PROFILE=str(z.profile), PATH=path):
-            assert Path(usage.resolve_on_path(PYNAME)).name.lower().startswith("python")
-            code, _out, err = cli(["--service", "zzrot", "--follow", "--run", sys.executable, "x"])
-            assert code != 0 and "give a program name found on PATH" in err, err
-            code, _out, err = cli(["--service", "zzrot", "--follow", "--run", "zz-no-such-program-here"])
-            assert code != 0 and "not found on PATH" in err, err
-            code, _out, err = cli(["--service", "zzrot", "--follow"])
-            assert code == 2 and "--follow goes with --run" in err, (code, err)
-            if sys.platform == "win32":
-                shim = Path(tmp) / "bin"
-                shim.mkdir()
-                (shim / "zzshim.cmd").write_text("@echo off\n", encoding="utf-8")
-                with env(PATH=str(shim)):
-                    code, _out, err = cli(["--service", "zzrot", "--follow", "--run", "zzshim"])
-                    assert code != 0 and "only .exe" in err, err
-        gate = SKILL / "hooks" / "mcp_gate.py"
-        done = subprocess.run([sys.executable, str(gate), "--selftest"], capture_output=True, text=True, check=False)
-        assert done.returncode == 0 and "no --follow" in done.stdout, "the gate selftest must cover the --follow rule"
+    with Box() as box:
+        rig, ((_, _, fa), (lb, _, fb)) = setup(box, usage=("bad_key", "healthy"))
+        rig.behave({fa: {"start": "exit"}})
+        with hosting(box, rig, "tavily") as host:
+            reply = host.handshake()
+            assert reply["result"]["serverInfo"]["name"] == f"stub-{fb}", reply
+            assert box.mark("tavily", fa)["kind"] == "bad_key"
+            host.call(10)
+            assert text_of(host.response(10)) == f"ok fp={fb}"
+        assert len(events(box, "rotated")) == 1 and len(box.hits("tavily")) == 1
 
 
-@check("follow.started-fp-rerecorded-after-respawn", "F12")
+@check("follow.startup-error-answer-rescued")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f12")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z) as h:
-            handshake(h)
-            call(h, 10)
-            entry = z.state_root / "children" / "zzrot" / f"{os.getpid()}.json"
-            assert json.loads(entry.read_text(encoding="utf-8"))["started_fp"] == z.fp["A"]
-            rotate_credit(z)
-            call(h, 11)
-            assert json.loads(entry.read_text(encoding="utf-8"))["started_fp"] == z.fp["B"], "the child registry still names the old key"
-            assert failure(z, min_interval=0)["reason"] == "rotated", "a respawned child on the active key must not look stale"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, usage=("bad_key", "healthy"))
+        rig.behave({fa: {"start": "error-init", "text": "upstream HTTP 401"}})
+        with hosting(box, rig, "tavily") as host:
+            reply = host.handshake()
+            assert reply["result"]["serverInfo"]["name"] == f"stub-{fb}", reply
+            assert box.mark("tavily", fa)["kind"] == "bad_key"
+        assert len(box.hits("tavily")) == 1
 
 
-@check("follow.listen-cancel-and-replay", "F13")
+@check("follow.startup-crash-valid-key-exits")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f13")
-        listen = {"_meta": META, "notifications": {"toolsListChanged": True}}
-        ack = "notifications/subscriptions/acknowledged"
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, mode="v2") as h:
-            h.send({"id": 50, "method": "subscriptions/listen", "params": listen})
-            wait_until(lambda: h.seen(lambda m: m.get("method") == ack), 10, "the first acknowledgement")
-            call(h, 51, meta=META)
-            old = pids(z)
-            rotate_credit(z)
-            assert text(call(h, 52, meta=META)) == f"ok fp={z.fp['B']}"
-            fresh_pid = new_pid(z, old)
-            gone(old)  # the listen id does not hold the old child: it retires although the listen never completed
-            assert "notifications/cancelled" in methods(z, old[0]), "the old child must be told to cancel the listen"
-            sent = [row for row in lines(z, "msgs.log") if row[0] == "msg" and row[1] == fresh_pid and row[2] == "subscriptions/listen"]
-            assert len(sent) == 1 and sent[0][3] == "50" and sent[0][4] == sha(listen), "the listen must be re-sent verbatim under the host's own id"
-            call(h, 53, query="tick", meta=META)
-            tick = wait_until(lambda: h.seen(lambda m: m.get("method") == "notifications/zzrot/tick"), 10, "a notification on the new stream")
-            assert tick["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"] == 50
-            with h.lock:
-                acks = [m for m in h.out if m.get("method") == ack]
-                closing = [m for m in h.out if m.get("id") == 50 or m.get("method") == "notifications/cancelled"]
-            assert len(acks) == 1, f"the new child's acknowledgement must be swallowed ({len(acks)} reached the host)"
-            assert not closing, f"the stream must stay open for the host: {closing}"
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box)
+        rig.behave({fa: {"start": "exit"}})
+        with hosting(box, rig, "tavily") as host:
+            host.send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+            reply = host.response(1)
+            assert reply["error"]["message"] == "server exited", reply
+            assert host.proc.wait(timeout=20) == 3
+        assert box.mark("tavily", fa) is None and len(box.hits("tavily")) == 1 and len(events(box, "exit")) == 1
 
 
-@check("follow.host-eof-tears-down-every-child", "F14")
+@check("follow.startup-already-rotated-no-usage-call")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = fresh(tmp, "f14")
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, mode="v2", process=True) as h:
-            h.send({"id": 60, "method": "subscriptions/listen", "params": {"_meta": META}})
-            wait_until(lambda: h.seen(lambda m: m.get("method") == "notifications/subscriptions/acknowledged"), 20, "the acknowledgement")
-            h.send({"id": 61, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "slow:60"}, "_meta": META}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the slow call")
-            rotate_credit(z)
-            call(h, 62, meta=META)
-            kids = pids(z)
-            assert len(kids) == 2 and all(alive(p) for p in kids), "a current child and a retiring one were expected"
-            assert h.close() == 0, "host EOF must end the proxy cleanly"
-            gone(kids)
-        assert not list((z.state_root / "children" / "zzrot").glob("*.json")), "the proxy left its child entry"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, usage=("bad_key", "healthy"))
+        rig.behave({fa: {"start": "exit", "delay": 1.5}})
+        with hosting(box, rig, "tavily") as host:
+            host.send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+            wait_until(lambda: rig.starts(), what="the first child")
+            assert box.run("next", "tavily").code == 0
+            reply = host.response(1)
+            assert reply["result"]["serverInfo"]["name"] == f"stub-{fb}", reply
+        assert box.hits("tavily") == [], "the key had already rotated: no usage call"
 
 
-def exit_file(z, *accounts):
-    path = z.tmp / "exit.txt"
-    path.write_text("\n".join(z.fp[a] for a in accounts) + "\n", encoding="utf-8")
-    return str(path)
-
-
-def verified(tmp, name, **kw):
-    return fresh(tmp, name, verified=True, **kw)
-
-
-def handler(reads, seen=None):
-    def handle(pool, **kw):
-        if seen is not None:
-            seen.append(kw)
-        return core.handle_failure(pool, **reads.kw, **kw)
-
-    return handle
-
-
-@check("follow.startup-reject-rescued", "F15")
+@check("follow.stop-is-not-startup-reject")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = verified(tmp, "f15")
-        reads = Reads(usage_code=401)
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, exit_fps=exit_file(z, "A"), handle=handler(reads)) as h:
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert h.response(1)["error"]["code"] == -32601, "the pending request must be answered by the new child"
-            assert reads.calls == ["usage"] and gen_of(z) == 1 and core.KeyState(z.state).data["generation"]["zzrot"] == 1
-            rows = [row for row in follow_log(z) if row[2] == "startup-reject"]
-            assert len(rows) == 1 and rows[0][3:5] == [z.fp["A"], z.fp["B"]], follow_log(z)
-            handshake(h, discover=False)
-            assert text(call(h, 10)) == f"ok fp={z.fp['B']}"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, usage=("bad_key", "healthy"))
+        with hosting(box, rig, "tavily") as host:
+            host.send({"id": 5, "method": "hang/x"})
+            wait_until(lambda: rig.starts(), what="the first child")
+            time.sleep(0.4)
+            box.run("next", "tavily")
+            host.call(10)
+            assert text_of(host.response(10)) == f"ok fp={fb}"
+            assert host.response(5)["error"]["message"] == ROTATED
+            assert host.proc.poll() is None
+        assert box.hits("tavily") == [] and events(box, "exit") == []
 
 
-@check("follow.startup-error-answer-rescued", "F15b")
+@check("follow.startup-rescue-fits-budget")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = verified(tmp, "f15b")
-        reads = Reads(usage_code=401)
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=handler(reads)) as h:
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert "HTTP 400" in h.response(1)["error"]["message"], "a non-401 error passes through and proves nothing"
-            h.send({"id": 2, "method": "initialize", "params": INIT})
-            assert "result" in h.response(2), "the held upstream 401 must never reach the host; the new child answers"
-            assert reads.calls == ["usage"] and gen_of(z) == 1
-            rows = [row for row in follow_log(z) if row[2] == "startup-reject"]
-            assert len(rows) == 1 and rows[0][3:5] == [z.fp["A"], z.fp["B"]], follow_log(z)
-            h.send({"method": "notifications/initialized"})
-            assert text(call(h, 10)) == f"ok fp={z.fp['B']}"
+    with Box() as box:
+        rig, rows = setup(box, vendor="brightdata", usage=("bad_key",))
+        for _label, key, _fp in rows:
+            vendor_usage(box, "brightdata", key, "bad_key", delay=1.5)
+        rig.behave({rows[0][2]: {"start": "exit", "delay": 1.0}})
+        patch(box, "follow", "STARTUP_BUDGET", "2.6")
+        with hosting(box, rig, "brightdata") as host:
+            begun = time.monotonic()
+            host.send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+            reply = host.response(1)
+            elapsed = time.monotonic() - begun
+        assert "error" in reply and elapsed < 4.5, (elapsed, reply)
+        assert len(box.hits("brightdata")) == 1, "the second source is not called with under 1 s of the budget left"
+        assert all(box.mark("brightdata", fp) is None for _l, _k, fp in rows)
 
 
-@check("follow.startup-crash-with-valid-key", "F16")
+@check("follow.startup-window-cold-start")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        for name, reads in (("valid", Reads(usage_code=200)), ("inconclusive", Reads())):
-            z = verified(tmp, f"f16{name}")
-            with env(ROTATE_PROFILE=str(z.profile)), hosting(z, exit_fps=exit_file(z, "A"), handle=handler(reads)) as h:
-                h.send({"id": 1, "method": "server/discover", "params": {}})
-                reply = h.response(1)
-                assert reply["error"]["message"] == "server exited at startup" and reply["error"]["code"] == -32000, reply
-                assert h.close() == 1, "the proxy must exit non-zero so the client sees a disconnect"
-            assert gen_of(z) == 0 and len(pids(z)) == 1 and not follow_log(z), f"{name}: nothing may rotate or respawn"
-            assert reads.calls, f"{name}: the verification must have run"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, usage=("bad_key", "healthy"))
+        rig.behave({fa: {"start": "exit", "delay": 2.5}})
+        patch(box, "follow", "STARTUP_WINDOW", "8.0")
+        with hosting(box, rig, "tavily") as host:
+            reply = host.handshake()
+            assert reply["result"]["serverInfo"]["name"] == f"stub-{fb}", "a child that exits after a slow start, inside the window, is rescued"
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box, usage=("bad_key", "healthy"))
+        rig.behave({fa: {"start": "exit", "delay": 2.5}})
+        patch(box, "follow", "STARTUP_WINDOW", "1.0")
+        with hosting(box, rig, "tavily") as host:
+            host.send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+            assert host.response(1)["error"]["message"] == "server exited"
+            assert host.proc.wait(timeout=20) == 3
+        assert box.hits("tavily") == [], "an exit after the window is not a startup rejection"
 
 
-@check("follow.startup-reject-already-rotated-skips-verification", "F17")
+# ---------------------------------------------------------------- follow: extra and new cases
+
+
+@check("follow.one-child")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = verified(tmp, "f17a")
-        reads, seen = Reads(usage_code=200), []
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, exit_fps=exit_file(z, "A"), handle=handler(reads, seen)) as h:
-            rotate_credit(z)  # the key moved while the child (still on A) was idle
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert h.response(1)["error"]["code"] == -32601
-            assert not reads.calls and not seen, "a failed child on a key already rotated away must not trigger a verification"
-            assert [row[2] for row in follow_log(z)] == ["respawn"]
-        z = verified(tmp, "f17b")
-        reads = Reads(usage_code=200)
-
-        def rotated_meanwhile(pool, **kw):
-            assert core.rotate_service("zzrot", 0, "credit")["rotated"]
-            return core.handle_failure(pool, **reads.kw, **kw)
-
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, exit_fps=exit_file(z, "A"), handle=rotated_meanwhile) as h:
-            h.send({"id": 1, "method": "server/discover", "params": {}})
-            assert h.response(1)["error"]["code"] == -32601
-            assert not reads.calls, "an already-rotated answer must not read the vendor"
-            assert z.fp["B"] in (z.state_root / "follow.log").read_text(encoding="utf-8")
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10)
+            host.response(10)
+            pid_a = rig.pid_of(fa)
+            box.run("next", "tavily")
+            host.call(11)
+            host.response(11)
+            pid_b = rig.pid_of(fb)
+            wait_until(lambda: not alive(pid_a), what="the old child to stop")
+            assert alive(pid_b) and len(rig.starts()) == 2
 
 
-@check("follow.proxy-initiated-exits-are-not-rejections", "F18")
+@check("follow.mark-answers-in-flight-and-restarts")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = verified(tmp, "f18a")
-        reads, seen = Reads(usage_code=401), []
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, handle=handler(reads, seen)) as h:
-            handshake(h)
-            h.send({"id": 30, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "slow:30"}}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the call")
-            h.close()
-        assert not seen and not reads.calls, "host EOF with a request pending is not a startup rejection"
-        z = verified(tmp, "f18b")
-        reads, seen = Reads(usage_code=401), []
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, retire_cap=0.4, handle=handler(reads, seen)) as h:
-            handshake(h)
-            h.send({"id": 30, "method": "tools/call", "params": {"name": "zzrot_search", "arguments": {"query": "slow:30"}}})
-            wait_until(lambda: lines(z, "calls.log"), 10, "the call")
-            old = pids(z)
-            rotate_credit(z)
-            call(h, 31)
-            h.response(30)
-            gone(old)
-            time.sleep(0.3)
-        assert not seen and not reads.calls and len(pids(z)) == 2, "a retirement kill is not a startup rejection"
-        z = verified(tmp, "f18c")
-        reads, seen = Reads(usage_code=401), []
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, exit_fps=exit_file(z, "A"), handle=handler(reads, seen)) as h:
-            h.send({"method": "notifications/initialized"})  # a probe-style launch: nothing pending when the child goes
-            assert wait_until(lambda: h.thread.is_alive() is False, 10, "the proxy to follow its child out") is True
-        assert h.code == 3 and not seen and not reads.calls and len(pids(z)) == 1, "a request-less exit must not verify or respawn"
+    with Box() as box:
+        rig, ((_, _, fa), (lb, _, fb)) = setup(box, {"*": {"text": "Tavily API error: out"}}, usage=("spent", "healthy"))
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "hang")
+            host.call(11, "flag")
+            for ident in (10, 11):
+                reply = host.response(ident)
+                assert reply["result"]["isError"] is True and text_of(reply) == ROTATED, reply
+            assert box.mark("tavily", fa)["kind"] == "credit"
+            host.call(12)
+            assert text_of(host.response(12)) == f"ok fp={fb}"
+        assert len(rig.starts()) == 2 and len(events(box, "rotated")) == 1
 
 
-@check("follow.startup-verify-limiter-shared", "F19")
+@check("follow.parallel-pending-all-answered")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = verified(tmp, "f19")
-        script = "import sys, time; from rotation import follow; print(follow.claim_startup_verify(sys.argv[1] and __import__('pathlib').Path(sys.argv[1]), 'zzrot', int(time.time() * 1000)))"
-        procs = [subprocess.Popen([sys.executable, "-c", script, str(z.state)], cwd=SKILL, stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(SKILL)}) for _ in range(2)]  # noqa: S603
-        results = sorted(p.communicate(timeout=60)[0].strip() for p in procs)
-        assert results == ["False", "True"], f"two processes both claimed the startup verification: {results}"
-        z = verified(tmp, "f19b")
-        reads, seen = Reads(usage_code=200, delay=0.3), []
-        with env(ROTATE_PROFILE=str(z.profile)):
-            with hosting(z, exit_fps=exit_file(z, "A"), handle=handler(reads, seen), verify_wait=1.0) as one:
-                one.send({"id": 1, "method": "server/discover", "params": {}})
-                with hosting(z, exit_fps=exit_file(z, "A"), handle=handler(reads, seen), verify_wait=1.0) as two:
-                    two.send({"id": 1, "method": "server/discover", "params": {}})
-                    for host in (one, two):
-                        assert host.response(1)["error"]["message"] == "server exited at startup"
-        assert len(seen) == 1 and reads.calls == ["usage"], f"one verification for two proxies expected: {len(seen)} handle calls, reads {reads.calls}"
-        assert core.KeyState(z.state).data["startup_verify_at_ms"].get("zzrot"), "the limiter timestamp must be in the state file"
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, {"*": {"text": "Tavily API error: bad"}}, usage=("bad_key", "healthy"))
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            for ident in (10, 11, 12):
+                host.call(ident, "hang")
+            host.call(13, "flag")
+            for ident in (10, 11, 12, 13):
+                reply = host.response(ident)
+                assert reply["result"]["isError"] is True and text_of(reply) == ROTATED, (ident, reply)
+            host.call(14)
+            assert text_of(host.response(14)) == f"ok fp={fb}"
 
 
-@check("follow.startup-rescue-fits-the-connect-budget", "F20")
+@check("follow.non-toolcall-pending-gets-jsonrpc-error")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = verified(tmp, "f20a")
-        reads, seen = Reads(usage_code=401), []
-        began = time.monotonic()
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=handler(reads, seen)) as h:
-            h.send({"id": 2, "method": "initialize", "params": INIT})
-            assert "result" in h.response(2), "the held 401 must be rescued by the new child"
-        assert time.monotonic() - began < follow.STARTUP_BUDGET, "the whole rescue must end well inside the host's 30 s connect timeout"
-        assert seen[0]["headroom"] is False, "a startup rescue must not read every key's usage"
-        rows = follow_log(z, phases=True)
-        assert [row[2] for row in rows] == ["phase-held", "phase-claim", "phase-verify", "phase-answered"], rows
-        assert rows[1][4] == "won" and rows[2][4].startswith("rotated:"), rows
-        z = verified(tmp, "f20b")
-
-        def stuck(pool, **kw):
-            time.sleep(6)
-            return {"reason": "rotated"}
-
-        began = time.monotonic()
-        with env(ROTATE_PROFILE=str(z.profile)), hosting(z, error_fps=exit_file(z, "A"), handle=stuck, startup_budget=1.5) as h:
-            h.send({"id": 2, "method": "initialize", "params": INIT})
-            assert h.response(2)["error"]["message"] == "server exited at startup"
-        assert time.monotonic() - began < 5, "a stuck verification must be cut at the budget, not run to the host's timeout"
-        assert any(row[2] == "phase-verify" and row[4].startswith("no-answer:") for row in follow_log(z, phases=True)), follow_log(z, phases=True)
+    with Box() as box:
+        rig, _ = setup(box, {"*": {"text": "Tavily API error: bad"}}, usage=("bad_key", "healthy"))
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.send({"id": 10, "method": "hang/list"})
+            host.call(11, "flag")
+            listing, call = host.response(10), host.response(11)
+            assert "result" not in listing and listing["error"] == {"code": -32000, "message": ROTATED}, listing
+            assert call["result"]["isError"] is True and text_of(call) == ROTATED
+            assert not [m for m in host.out if m.get("id") == 1 and "error" in m], "initialize never gets an isError result"
 
 
-@check("follow.startup-window-covers-a-cold-start-inside-the-budget", "F21")
+@check("follow.child-exit-fails-pending")
 def _():
-    assert 10.0 < follow.STARTUP_WINDOW < follow.STARTUP_BUDGET < 30.0, "a 401 after a 10 s cold start must still be a startup rejection, and the rescue must end before the host's 30 s connect timeout"
+    with Box() as box:
+        rig, ((_, _, fa), _) = setup(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "hang")
+            host.call(11, "exit")
+            for ident in (10, 11):
+                reply = host.response(ident)
+                assert reply["result"]["isError"] is True and text_of(reply) == "server exited", reply
+            assert host.proc.wait(timeout=20) == 5
+        assert len(events(box, "exit")) == 1 and box.hits("tavily") == [] and box.mark("tavily", fa) is None
+
+
+def spent_rig(box):
+    """One key with a credit mark: the proxy starts with no child."""
+    rig, ((_, _, fa),) = setup(box, keys=1)
+    until = core.utcnow() + timedelta(days=1)
+    box.put_mark("tavily", fa, "credit", until)
+    return rig, fa, core.iso(until)
+
+
+@check("follow.spent-stays-up-answers-iserror")
+def _():
+    with Box() as box:
+        rig, fa, until = spent_rig(box)
+        with hosting(box, rig, "tavily") as host:
+            reply = host.handshake()
+            assert reply["result"]["serverInfo"]["name"] == "rotate-tavily" and reply["result"]["capabilities"] == {"tools": {"listChanged": True}}, reply
+            assert reply["result"]["protocolVersion"] == "2025-06-18"
+            host.send({"id": 2, "method": "tools/list"})
+            assert host.response(2)["result"] == {"tools": []}
+            for ident in (3, 4):
+                host.call(ident)
+                reply = host.response(ident)
+                assert reply["result"]["isError"] is True and text_of(reply) == f"all tavily keys spent; first resets {until}", reply
+            assert host.proc.poll() is None and rig.starts() == []
+        assert len(events(box, "spent")) == 1
+
+
+@check("follow.spent-ping-and-other-requests")
+def _():
+    with Box() as box:
+        rig, fa, until = spent_rig(box)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.send({"id": 2, "method": "ping"})
+            assert host.response(2)["result"] == {}
+            for ident, method in ((3, "logging/setLevel"), (4, "resources/list"), (5, "made/up")):
+                host.send({"id": ident, "method": method})
+                reply = host.response(ident)
+                assert reply["error"] == {"code": -32000, "message": f"all tavily keys spent; first resets {until}"}, reply
+            before = len(host.out)
+            host.send({"method": "notifications/cancelled", "params": {"requestId": 3}})
+            host.send({"id": 6, "method": "ping"})
+            host.response(6)
+            assert len(host.out) == before + 1, "a notification is dropped without an answer"
+            assert rig.starts() == []
+
+
+@check("follow.spent-recovers-and-lists-changed")
+def _():
+    with Box() as box:
+        rig, fa, _until = spent_rig(box)
+        patch(box, "follow", "TICK", "0.3")
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            assert rig.starts() == []
+            (box.home / ".rigor" / "marks" / "tavily" / fa).unlink()
+            host.notification("notifications/tools/list_changed")
+            host.send({"id": 2, "method": "tools/list"})
+            assert host.response(2)["result"]["tools"][0]["name"] == "stub_search"
+            host.call(3)
+            assert text_of(host.response(3)) == f"ok fp={fa}"
+            seen = rig.msgs(rig.pid_of(fa))
+            assert seen[:2] == ["initialize", "notifications/initialized"], seen
+        assert len(rig.starts()) == 1 and len(events(box, "start")) == 1
+
+
+@check("follow.concurrent-mark-single-swap")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, {"*": {"text": "Tavily API error: bad"}}, usage=("bad_key", "healthy"))
+        vendor_usage(box, "tavily", core.read_secrets("tavily")[0][0].key, "bad_key", delay=0.5)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            for ident in (10, 11, 12, 13):
+                host.call(ident, "flag")
+            for ident in (10, 11, 12, 13):
+                assert text_of(host.response(ident)) == ROTATED
+            host.call(14)
+            assert text_of(host.response(14)) == f"ok fp={fb}"
+        assert len(box.hits("tavily")) == 1 and len(rig.starts()) == 2 and len(events(box, "rotated")) == 1, (len(box.hits("tavily")), rig.starts())
+
+
+@check("follow.flagged-after-external-next-no-usage-call")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa), (_, _, fb)) = setup(box, {"*": {"text": "Tavily API error: late"}}, usage=("bad_key", "healthy"))
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "slowflag:1.5")
+            wait_until(lambda: "tools/call" in rig.msgs(rig.pid_of(fa)), what="the call at the stub")
+            box.run("next", "tavily")
+            reply = host.response(10)
+            assert reply["result"]["isError"] is True and text_of(reply) == ROTATED, reply
+            host.call(11)
+            assert text_of(host.response(11)) == f"ok fp={fb}"
+        assert box.hits("tavily") == [] and len(rig.starts()) == 2
+
+
+@check("follow.startup-rescue-last-key-spent")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa),) = setup(box, keys=1, usage=("spent",))
+        rig.behave({fa: {"start": "exit"}})
+        with hosting(box, rig, "tavily") as host:
+            reply = host.handshake()
+            assert reply["result"]["serverInfo"]["name"] == "rotate-tavily", reply
+            assert box.mark("tavily", fa)["kind"] == "credit"
+            host.call(10)
+            assert text_of(host.response(10)).startswith("all tavily keys spent; first resets ")
+            assert host.proc.poll() is None
+        assert len(events(box, "spent")) == 1
+
+
+@check("follow.spent-recovers-bad-key-mark-expiry")
+def _():
+    with Box() as box:
+        rig, ((_, _, fa),) = setup(box, {"*": {"text": "Tavily API error: bad"}}, keys=1, usage=("bad_key",))
+        patch(box, "core", "BAD_KEY_DAYS", "0.00005")
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "flag")
+            assert text_of(host.response(10)) == ROTATED
+            mark = box.mark("tavily", fa)
+            assert mark["kind"] == "bad_key"
+            host.call(11)
+            assert text_of(host.response(11)).startswith("all tavily keys spent")
+            host.notification("notifications/tools/list_changed", timeout=20)
+            host.call(12)
+            assert text_of(host.response(12)) == f"ok fp={fa}"
+        assert box.mark("tavily", fa) is None and len(rig.starts()) == 2
+
+
+@check("follow.check-off-reader-thread")
+def _():
+    with Box() as box:
+        rig, ((_, ka, _), _) = setup(box, {"*": {"text": "Tavily API error: slow check"}})
+        vendor_usage(box, "tavily", ka, "healthy", delay=2.5)
+        with hosting(box, rig, "tavily") as host:
+            host.handshake()
+            host.call(10, "flag")
+            wait_until(lambda: len(box.hits("tavily")) == 1, what="the usage call to start")
+            began = time.monotonic()
+            host.call(11)
+            assert text_of(host.response(11)).startswith("ok fp=")
+            assert time.monotonic() - began < 1.5, "an unflagged reply waited behind the usage call"
+            assert host.seen(lambda m: m.get("id") == 10) is None, "the flagged reply is still held"
+            assert text_of(host.response(10)) == "Tavily API error: slow check"

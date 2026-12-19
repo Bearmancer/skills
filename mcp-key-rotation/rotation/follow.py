@@ -1,40 +1,33 @@
-"""`rotate.py --follow --run <child>`: a stdio proxy that moves the next request to a child holding the new key.
+"""`rotate.py run <vendor> --follow`: a stdio proxy between the host and one MCP server child holding the live key.
 
-The proxy relays line-delimited JSON-RPC between the host (stdin, stdout) and one MCP server child. It has no
-classifier and never replays a call: the hook or plugin rotates the key and tells the model to retry; the proxy
-only notices, before forwarding a request, that the active key's fingerprint is not the one its child started
-with, spawns a new child, replays what the client sent as its handshake, and routes every later request to it.
-The old child (retiring) finishes the ids already in flight, bounded by a cap. Stdlib only; never prints a key.
+It relays line-delimited JSON-RPC between the host (stdin, stdout) and one child. A reply to a `tools/call` that is flagged
+(`isError`, or a JSON-RPC error) is held while one gate worker thread asks `core.check`; a mark written means the live key
+moved, so the worker answers every pending id with `key rotated; retry once`, stops the child, starts one on the new live
+key and replays the host's handshake. With no live key the proxy stays up with no child (spent mode) and starts the real
+server by itself when a key is live again. Stdlib only; never prints a key.
 """
 
 import contextlib
 import ctypes
 import json
-import re
 import os
+import queue
 import signal
 import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 from rotation import core
 
-RETIRE_CAP = 1800.0  # seconds a retiring child may keep an in-flight call before it is killed
-STARTUP_WINDOW = 20.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup (a cold uv or bunx start under load can take 10 s before the bridge answers)
-AUTH_ERROR = re.compile(r"\b401\b")
-STARTUP_VERIFY_MS = 60_000  # one startup-triggered verification per pool per minute, shared through keystate
+STARTUP_WINDOW = 20.0  # a child that exits this soon, before answering, with a request pending, was rejected at startup (a cold bunx start can take 10 s)
 STARTUP_BUDGET = 22.0  # seconds from spawn for a startup rescue to decide: the host gives up on the connect at 30
-INIT_WAIT = 30.0  # how long a respawn waits for the new child to answer the replayed initialize
+INIT_WAIT = 30.0  # how long a restart waits for the new child to answer the replayed initialize
 SHUTDOWN_WAIT = 2.0
 MAX_RESCUES = 3
+TICK = 30.0  # the longest the spent-mode tick sleeps before it re-reads the marks
 PRIVATE = "rotate-"  # ids of messages the proxy itself sends to a child; their responses never reach the host
-LISTEN = "subscriptions/listen"
-ACK = "notifications/subscriptions/acknowledged"
-SUBSCRIPTION_ID = "io.modelcontextprotocol/subscriptionId"
-RESTARTED = "server restarted: key rotated; retry"
-RELAYED_WHILE_RETIRING = ("notifications/progress", "notifications/message")
+ROTATED = "key rotated; retry once"
 
 
 def key(ident):
@@ -43,6 +36,14 @@ def key(ident):
 
 def error_line(ident, message, code=-32000):
     return json.dumps({"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message}}).encode("utf-8")
+
+
+def result_line(ident, result):
+    return json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}).encode("utf-8")
+
+
+def text_result(ident, text):
+    return result_line(ident, {"isError": True, "content": [{"type": "text", "text": text}]})
 
 
 # ---------------------------------------------------------------- process tree control
@@ -76,7 +77,7 @@ class _Extended(ctypes.Structure):
 class Job:
     """A Windows Job Object with kill-on-close: when the proxy dies, however it dies, the child tree dies with it.
 
-    One job per child, so a retiring child's whole uv -> python -> node chain can be killed alone.
+    One job per child, so a child's whole bun -> node chain can be killed alone.
     """
 
     def __init__(self, proc):
@@ -126,39 +127,17 @@ def kill_tree(proc, job=None):
         proc.kill()
 
 
-# ---------------------------------------------------------------- the shared startup-verify limiter
-
-
-def claim_startup_verify(state_path, pool, now_ms, window_ms=STARTUP_VERIFY_MS):
-    """True for exactly one caller per window across processes: the timestamp lives in keystate under rotation_lock."""
-    state = core.KeyState(state_path)
-    with core.rotation_lock(state.lock_dir, pool):
-        state.refresh()
-        last = int(state.data["startup_verify_at_ms"].get(pool, 0))
-        if last and now_ms - last < window_ms:
-            return False
-        state._mutate(lambda d: d["startup_verify_at_ms"].__setitem__(pool, now_ms))  # noqa: SLF001
-        return True
-
-
 # ---------------------------------------------------------------- the proxy
 
 
 class Child:
-    def __init__(self, proc, fp, job):
-        self.proc, self.fp, self.job = proc, fp, job
-        self.spawned, self.spawned_ms = time.monotonic(), int(time.time() * 1000)
-        self.pending = {}  # id key -> (method, raw request line); listen requests are not here
-        self.retiring = False
-        self.deadline = None
+    def __init__(self, proc, keyline, job):
+        self.proc, self.keyline, self.fp, self.job = proc, keyline, keyline.fp, job
+        self.spawned = time.monotonic()
         self.stopping = False  # the proxy closed it on purpose: never a startup rejection
         self.answered = False
-        self.ack_swallow = set()
         self.write_lock = threading.Lock()
-
-    def busy(self):
-        """True while a call (not a `server/discover` probe) is in flight, which keeps a retiring child alive."""
-        return any(method != "server/discover" for method, _raw in self.pending.values())
+        self.drain = None  # the stderr relay thread; teardown joins it so the child's last words reach the host
 
     def send(self, raw):
         try:
@@ -171,48 +150,30 @@ class Child:
 
 
 class Proxy:
-    def __init__(self, cmd, *, info, pool, client, host_in, host_out, state_root, state_path, env_path=None, handle=None, retire_cap=RETIRE_CAP, startup_window=STARTUP_WINDOW, init_wait=INIT_WAIT, verify_wait=20.0, startup_budget=STARTUP_BUDGET):
-        self.cmd, self.info, self.pool, self.client = cmd, info, pool, client
+    def __init__(self, vendor, host_in, host_out):
+        self.vendor, self.entry = vendor, core.load_vendors()[vendor]
         self.host_in, self.host_out = host_in, host_out
-        self.state_root, self.state_path, self.env_path = state_root, state_path, env_path
-        self.handle = handle or core.handle_failure
-        self.retire_cap, self.startup_window, self.init_wait, self.verify_wait, self.startup_budget = retire_cap, startup_window, init_wait, verify_wait, startup_budget
-        self.lock = threading.RLock()  # the maps below; held briefly, never while writing to a child
-        self.route = threading.RLock()  # serialises what the host thread and a startup rescue send to the current child
+        self.lock = threading.RLock()  # current, pending, server_requests; held briefly, never while writing to a child
+        self.route = threading.RLock()  # held by the host thread while it registers and forwards a request, and by the worker across a child change
         self.out_lock = threading.Lock()
-        self.done = threading.Event()
+        self.done, self.wake = threading.Event(), threading.Event()
         self.exit_code = None
-        self.children = []
         self.current = None
-        self.owner = {}  # id key -> the child that owns the answer (listen ids included)
+        self.pending = {}  # id key -> (id, method, raw request, child)
         self.server_requests = {}  # id key of a server-initiated request -> the child that sent it
-        self.listens = {}  # id key -> (id, raw listen request)
-        self.initialize = self.initialized = self.log_level = None
-        self.subscriptions = {}
-        self.handshake_open = True
+        self.initialize = self.initialized = None
         self.waiters = {}
         self.private = 0
-        self.rescuing = False
         self.rescues = 0
-        self.rescue_t0 = None
+        self.jobs = queue.Queue()
 
     # ---- plumbing
-
-    def log(self, event, old_fp, new_fp, pid):
-        with contextlib.suppress(OSError):
-            path = Path(self.state_root) / "follow.log"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as fh:
-                fh.write(f"{int(time.time() * 1000)} {self.pool} {event} {old_fp} {new_fp} {pid}\n")
-
-    def phase(self, name, child, detail="-"):
-        """A timestamped startup-rescue line in follow.log: `phase-<name> +<seconds since the child spawned> <detail> <child pid>`."""
-        self.log(f"phase-{name}", f"+{time.monotonic() - child.spawned:.1f}s", detail, child.proc.pid)
 
     def finish(self, code):
         if self.exit_code is None:
             self.exit_code = code
         self.done.set()
+        self.wake.set()
 
     def to_host(self, raw):
         try:
@@ -226,42 +187,137 @@ class Proxy:
         self.private += 1
         return f"{PRIVATE}{kind}-{self.private}"
 
-    def active(self):
-        value = core.get_active_value(self.info["env"], self.info.get("store"))
-        return value, (core.fingerprint(value) if value else None)
+    def answer(self, ident, method, text):
+        """A `tools/call` gets an `isError` result; any other method a JSON-RPC error."""
+        self.to_host(text_result(ident, text) if method == "tools/call" else error_line(ident, text))
 
-    def spawn(self, value):
-        env = {**os.environ, self.info["env"]: value} if value else None
+    def spent_text(self):
+        resets = core.earliest_reset(self.vendor)
+        return f"all {self.vendor} keys spent; first resets {core.iso(resets) if resets else 'unknown'}"
+
+    def spent_reply(self, ident, method, raw):
+        """What a proxy with no child answers: it keeps the host connected until a key is live again."""
+        if method == "initialize":
+            params = json.loads(raw).get("params")
+            version = (params.get("protocolVersion") if isinstance(params, dict) else None) or "2025-06-18"
+            self.to_host(result_line(ident, {"protocolVersion": version, "capabilities": {"tools": {"listChanged": True}}, "serverInfo": {"name": f"rotate-{self.vendor}", "version": "1"}}))
+        elif method == "ping":
+            self.to_host(result_line(ident, {}))
+        elif method == "tools/list":
+            self.to_host(result_line(ident, {"tools": []}))
+        else:
+            self.answer(ident, method, self.spent_text())
+
+    def enter_spent(self):
+        with self.lock:
+            self.current = None
+        core.log_event("spent", self.vendor, None)
+        self.wake.set()
+
+    # ---- children
+
+    def launch(self, keyline):
         kwargs = {"start_new_session": True} if sys.platform != "win32" else {}
-        proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, **kwargs)  # noqa: S603
+        try:
+            proc = core.spawn(self.entry["command"], core.child_env(self.vendor, keyline.key), subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+        except OSError as exc:
+            print(f"rotate: {exc}", file=sys.stderr, flush=True)
+            self.finish(127)
+            return None
         job = None
         if sys.platform == "win32":
             try:
                 job = Job(proc)
             except OSError as exc:
                 print(f"warning: job object failed ({exc}); falling back to taskkill /T", file=sys.stderr, flush=True)
-        fp = core.fingerprint(value) if value else None
-        child = Child(proc, fp, job)
-        with contextlib.suppress(OSError):
-            core.register_child(self.state_root, self.pool, self.client, fp)
-        with self.lock:
-            self.children.append(child)
+        child = Child(proc, keyline, job)
         threading.Thread(target=self.child_loop, args=(child,), daemon=True).start()
+        child.drain = threading.Thread(target=self.drain_stderr, args=(child,), daemon=True)
+        child.drain.start()
         return child
 
-    # ---- host side
+    def begin(self, keyline, event, skip_initialize=False):
+        """Gate worker (or `run`) holding `route`: start a child on `keyline`, make it current, replay the host's handshake."""
+        if self.done.is_set():
+            return None
+        child = self.launch(keyline)
+        if child is None:
+            return None
+        if self.done.is_set():  # teardown ran between the check above and the launch: nobody else will stop this child
+            self.stop(child)
+            return None
+        with self.lock:
+            self.current = child
+        core.log_event(event, self.vendor, keyline)
+        if not skip_initialize:
+            self.replay(child)
+        return child
 
-    def start(self):
-        value, _fp = self.active()
-        self.current = self.spawn(value)
-        threading.Thread(target=self.host_loop, daemon=True).start()
-        threading.Thread(target=self.housekeeping, daemon=True).start()
+    def replay(self, child):
+        """Hand the new child what the host sent as its handshake, with a private id for the initialize."""
+        if self.initialize is None:
+            return
+        ident = self.private_id("init")
+        event = self.waiters[ident] = threading.Event()
+        child.send(json.dumps({**json.loads(self.initialize), "id": ident}).encode("utf-8"))
+        deadline = time.monotonic() + INIT_WAIT
+        while not event.wait(0.05) and child.proc.poll() is None and time.monotonic() < deadline:
+            pass
+        if self.initialized is not None:
+            child.send(self.initialized)
+
+    def stop(self, child):
+        child.stopping = True
+        with contextlib.suppress(OSError, ValueError):
+            child.proc.stdin.close()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            child.proc.wait(timeout=SHUTDOWN_WAIT)
+        kill_tree(child.proc, child.job)
+
+    def drain_stderr(self, child):
+        with contextlib.suppress(OSError, ValueError):
+            for chunk in iter(lambda: child.proc.stderr.read1(65536), b""):
+                sys.stderr.buffer.write(chunk)
+                sys.stderr.buffer.flush()
+
+    # ---- lifecycle
 
     def run(self):
-        self.start()
+        threading.Thread(target=self.gate_loop, daemon=True).start()
+        live = core.resolve(self.vendor)
+        with self.route:
+            if live is None:
+                self.enter_spent()
+            else:
+                self.begin(live, "start")
+        threading.Thread(target=self.host_loop, daemon=True).start()
+        threading.Thread(target=self.tick_loop, daemon=True).start()
         self.done.wait()
         self.teardown()
         return 0 if self.exit_code is None else self.exit_code
+
+    def teardown(self):
+        child = self.current
+        if child is not None:
+            self.stop(child)
+            if child.drain is not None:
+                child.drain.join(timeout=1.0)
+
+    def tick_loop(self):
+        """Spent mode: re-read the marks when the earliest one ends (a credit mark at the reset, a bad_key mark after 7 days) or after TICK."""
+        while not self.done.is_set():
+            wait = TICK
+            if self.current is None:
+                if core.resolve(self.vendor) is not None:
+                    self.jobs.put(("recover", None))
+                else:
+                    until = core.earliest_reset(self.vendor)
+                    if until is not None:
+                        wait = min(TICK, max(0.05, (until - core.utcnow()).total_seconds() + 0.5))
+            self.wake.wait(wait)
+            self.wake.clear()
+
+    # ---- host side
 
     def host_loop(self):
         try:
@@ -272,56 +328,53 @@ class Proxy:
         finally:
             self.finish(0)
 
+    def sync(self):
+        """Before a request: when the live key is not the child's (a `next`, a mark from elsewhere, a recovery), change child first."""
+        child, live = self.current, core.resolve(self.vendor)
+        if child is None and live is None or child is not None and live is not None and live.fp == child.fp:
+            return
+        done = threading.Event()
+        self.jobs.put(("swap", child, done) if child is not None else ("recover", done))
+        done.wait()
+
     def from_host(self, raw):
         try:
             msg = json.loads(raw)
         except ValueError:
             msg = None
         if not isinstance(msg, dict):
-            self.current.send(raw)
+            child = self.current
+            if child is not None:
+                child.send(raw)
             return
         method, ident = msg.get("method"), msg.get("id")
-        if method is None:  # the host's answer to a server-initiated request
+        if method is None:  # the host's answer to a server-initiated request: only to the child that asked
             with self.lock:
-                child = self.server_requests.pop(key(ident), self.current)
-            child.send(raw)
+                child = self.server_requests.pop(key(ident), None)
+            if child is not None:
+                child.send(raw)
             return
         if ident is None:
-            self.notification_from_host(method, msg, raw)
+            with self.lock:
+                if method == "notifications/initialized" and self.initialized is None:
+                    self.initialized = raw
+                child = self.current
+            if child is not None:
+                child.send(raw)
             return
-        if method not in ("server/discover", "initialize") and not self.rescuing:
-            self.check_rotation()
+        if method not in ("initialize", "server/discover"):
+            self.sync()
         with self.route:
             with self.lock:
                 child = self.current
-                if method not in ("server/discover", "initialize"):
-                    self.handshake_open = False
-                if method == "initialize" and self.handshake_open and self.initialize is None:
+                if method == "initialize" and self.initialize is None:
                     self.initialize = raw
-                elif method == "logging/setLevel":
-                    self.log_level = raw
-                elif method == "resources/subscribe":
-                    self.subscriptions[json.dumps((msg.get("params") or {}).get("uri"))] = raw
-                elif method == "resources/unsubscribe":
-                    self.subscriptions.pop(json.dumps((msg.get("params") or {}).get("uri")), None)
-                self.owner[key(ident)] = child
-                if method == LISTEN:
-                    self.listens[key(ident)] = (ident, raw)
-                else:
-                    child.pending[key(ident)] = (method, raw)
-            child.send(raw)
-
-    def notification_from_host(self, method, msg, raw):
-        with self.route:
-            with self.lock:
-                if method == "notifications/initialized" and self.handshake_open and self.initialized is None:
-                    self.initialized = raw
-                target = self.current
-                if method == "notifications/cancelled":
-                    rid = key((msg.get("params") or {}).get("requestId"))
-                    target = self.owner.get(rid, self.current)
-                    self.listens.pop(rid, None)
-            target.send(raw)
+                if child is not None:
+                    self.pending[key(ident)] = (ident, method, raw, child)
+            if child is None:
+                self.spent_reply(ident, method, raw)
+            else:
+                child.send(raw)
 
     # ---- child side
 
@@ -332,244 +385,194 @@ class Proxy:
                 self.from_child(child, raw)
         self.child_gone(child)
 
+    def in_window(self, child):
+        return child is self.current and not child.stopping and not child.answered and self.rescues < MAX_RESCUES and time.monotonic() - child.spawned <= STARTUP_WINDOW
+
     def from_child(self, child, raw):
         try:
             msg = json.loads(raw)
         except ValueError:
             msg = None
-        if self.startup_error(child, msg):
-            threading.Thread(target=self.startup_rejected, args=(child,), daemon=True).start()
-            return
-        child.answered = child.answered or not (isinstance(msg, dict) and msg.get("method") is None and "error" in msg)  # only a success proves the key
-        if child.answered and self.rescue_t0 is not None and child is self.current:
-            self.phase("answered", child, f"{time.monotonic() - self.rescue_t0:.1f}s")
-            self.rescue_t0 = None
+        if not (isinstance(msg, dict) and msg.get("method") is None and "error" in msg):
+            child.answered = True  # only a success proves the key
         if not isinstance(msg, dict):
             if child is self.current:
                 self.to_host(raw)
             return
         method, ident = msg.get("method"), msg.get("id")
-        retire = refuse = False
-        with self.lock:
-            if method is None:  # a response
-                if isinstance(ident, str) and ident.startswith(PRIVATE):
-                    event = self.waiters.pop(ident, None)
-                    if event:
-                        event.set()
-                    return
-                if self.owner.get(key(ident)) is not child:
-                    return
-                self.owner.pop(key(ident), None)
-                child.pending.pop(key(ident), None)
-                self.listens.pop(key(ident), None)
-                retire = child.retiring and not child.busy()
-                relay = True
-            elif ident is not None:  # a server-initiated request
-                if child is self.current:
-                    self.server_requests[key(ident)] = child
-                    relay = True
-                else:
-                    refuse = True
-                    relay = False
-            else:
-                relay = self.relay_notification(child, method, msg)
-        if refuse:
-            child.send(error_line(ident, RESTARTED))
-        if relay:
+        if method is None:  # a response
+            if isinstance(ident, str) and ident.startswith(PRIVATE):
+                event = self.waiters.pop(ident, None)
+                if event:
+                    event.set()
+                return
+            with self.lock:
+                entry = self.pending.get(key(ident))
+            if entry is None or entry[3] is not child:
+                return  # answered already by a swap, or from a child that is gone
+            if entry[1] == "tools/call" and core.flagged_text_mcp(msg) is not None:
+                self.jobs.put(("reply", child, msg, raw))
+                return
+            if entry[1] == "initialize" and "error" in msg and self.in_window(child):
+                self.jobs.put(("rescue", child, msg, None))
+                return
+            with self.lock:
+                self.pending.pop(key(ident), None)
             self.to_host(raw)
-        if retire:
-            self.stop_async(child)
-
-    def relay_notification(self, child, method, msg):
-        params = msg.get("params") or {}
-        if method == "notifications/cancelled":
-            return self.owner.get(key(params.get("requestId"))) is child
-        if method == ACK and child.ack_swallow:
-            sub = (params.get("_meta") or {}).get(SUBSCRIPTION_ID)
-            hit = key(sub) if sub is not None else next(iter(child.ack_swallow))
-            if hit in child.ack_swallow:
-                child.ack_swallow.discard(hit)
-                return False
-        if child.retiring:
-            return method in RELAYED_WHILE_RETIRING
-        return child is self.current
-
-    # ---- rotation
-
-    def check_rotation(self):
-        value, fp = self.active()
-        if fp and fp != self.current.fp:
-            self.respawn(value, fp, "respawn")
-
-    def replay(self, new, resend=()):
-        """Hand the new child what the client sent as its handshake, then its session state. Never `server/discover`."""
-        if self.initialize is not None and not any(method == "initialize" for _k, (method, _r) in resend):
-            ident = self.private_id("init")
-            event = self.waiters[ident] = threading.Event()
-            new.send(json.dumps({**json.loads(self.initialize), "id": ident}).encode("utf-8"))
-            deadline = time.monotonic() + self.init_wait
-            while not event.wait(0.05) and new.proc.poll() is None and time.monotonic() < deadline:
-                pass
-            if self.initialized is not None:
-                new.send(self.initialized)
-        for raw in [self.log_level, *self.subscriptions.values()]:
-            if raw is not None:
-                new.send(json.dumps({**json.loads(raw), "id": self.private_id("replay")}).encode("utf-8"))
-
-    def respawn(self, value, fp, event, resend=()):
-        old = self.current
-        try:
-            new = self.spawn(value)
-        except OSError as exc:
-            print(f"error: respawn failed: {type(exc).__name__}", file=sys.stderr, flush=True)
-            self.fail_pending(old, "server restart failed")
-            self.finish(1)
-            return
-        self.log(event, old.fp, fp, new.proc.pid)
-        self.replay(new, resend)
-        with self.route:
-            with self.lock:
-                listens = list(self.listens.items())
-                for ident_key, _entry in listens:
-                    self.owner[ident_key] = new
-                    new.ack_swallow.add(ident_key)
-                self.current = new
-                old.retiring, old.deadline = True, time.monotonic() + self.retire_cap
-                for ident_key, (method, raw) in resend:
-                    new.pending[ident_key] = (method, raw)
-                    self.owner[ident_key] = new
-                old.pending = {k: v for k, v in old.pending.items() if k not in dict(resend)}
-                idle = not old.busy()
-            for _ident_key, (ident, raw) in listens:
-                old.send(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": ident}}).encode("utf-8"))
-                new.send(raw)
-            for _ident_key, (_method, raw) in resend:
-                new.send(raw)
-        if idle:
-            self.stop_async(old)
-
-    def stop_async(self, child):
-        threading.Thread(target=self.stop, args=(child,), daemon=True).start()
-
-    def stop(self, child):
-        child.stopping = True
-        with contextlib.suppress(OSError, ValueError):
-            child.proc.stdin.close()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            child.proc.wait(timeout=SHUTDOWN_WAIT)
-        kill_tree(child.proc, child.job)
-
-    def fail_pending(self, child, message):
-        with self.lock:
-            lost = list(child.pending)
-            child.pending = {}
-            for ident_key in lost:
-                self.owner.pop(ident_key, None)
-        for ident_key in lost:
-            self.to_host(error_line(json.loads(ident_key), message))
-
-    def housekeeping(self):
-        while not self.done.wait(0.05):
-            with self.lock:
-                late = [c for c in self.children if c.retiring and not c.stopping and c.deadline is not None and time.monotonic() > c.deadline]
-            for child in late:
-                child.stopping = True
-                self.fail_pending(child, RESTARTED)
-                self.stop_async(child)
-
-    def teardown(self):
-        with self.lock:
-            kids = list(self.children)
-        for child in kids:
-            child.stopping = True
-            with contextlib.suppress(OSError, ValueError):
-                child.proc.stdin.close()
-        deadline = time.monotonic() + SHUTDOWN_WAIT
-        for child in kids:
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                child.proc.wait(timeout=max(0.0, deadline - time.monotonic()))
-        for child in kids:
-            kill_tree(child.proc, child.job)
-
-    # ---- a child that exited
+        elif ident is not None:  # a server-initiated request
+            if child is self.current:
+                with self.lock:
+                    self.server_requests[key(ident)] = child
+                self.to_host(raw)
+        elif child is self.current:
+            self.to_host(raw)
 
     def child_gone(self, child):
         with contextlib.suppress(subprocess.TimeoutExpired):
             child.proc.wait(timeout=SHUTDOWN_WAIT)
         code = child.proc.returncode
-        with self.lock:
-            current = child is self.current
-            startup = current and not child.stopping and not child.answered and bool(child.pending) and time.monotonic() - child.spawned <= self.startup_window and not self.done.is_set()
-            if startup:
-                self.rescuing = True
         if self.done.is_set() or child.stopping:
             return
-        if startup:
-            self.startup_rejected(child)
-            return
-        self.fail_pending(child, "server exited")
-        if current:
-            self.finish(code or 0)
-
-    def startup_error(self, child, msg):
-        """A bridge that stays up and answers an upstream 401 before any success is a startup rejection too; hold the error."""
         with self.lock:
-            hit = isinstance(msg, dict) and msg.get("method") is None and AUTH_ERROR.search(str((msg.get("error") or {}).get("message"))) and child is self.current and not child.stopping and not child.answered and not self.rescuing and bool(child.pending) and time.monotonic() - child.spawned <= self.startup_window and not self.done.is_set()
-            self.rescuing = self.rescuing or hit
-        return hit
-
-    def startup_rejected(self, child):
-        """A server that refuses to start on its key makes no tool call, so no hook sees it: rotate here."""
-        self.phase("held", child)
-        self.rescue_t0 = time.monotonic()
-        try:
-            answer = self.decide_startup(child)
-            if answer is not None and self.rescues < MAX_RESCUES:
-                self.rescues += 1
-                value, fp = self.active()
-                with self.lock:
-                    resend = list(child.pending.items())
-                self.respawn(value, fp, "startup-reject" if answer == "rotated" else "respawn", resend)
+            if child is not self.current:
                 return
-        finally:
-            self.rescuing = False
-        self.fail_pending(child, "server exited at startup")
-        self.finish(1)
+            startup = bool(self.pending) and self.in_window(child)
+        if startup:
+            self.jobs.put(("rescue", child, None, code))
+        else:
+            self.fail_exit(child, code)
 
-    def decide_startup(self, child):
-        """The answer that lets the proxy respawn ('rotated', 'already-rotated', 'stale-child'), or None."""
-        _value, fp = self.active()
-        if fp and fp != child.fp:
-            self.phase("decided", child, "already-rotated")
-            return "already-rotated"  # rotated away already: respawn on the current key without verifying
-        left = self.startup_budget - (time.monotonic() - child.spawned)
-        claimed = claim_startup_verify(self.state_path, self.pool, int(time.time() * 1000))
-        self.phase("claim", child, "won" if claimed else "lost")
-        if not claimed:
-            deadline = time.monotonic() + max(0.0, min(self.verify_wait, left))  # another proxy owns the verification; follow its outcome
-            while time.monotonic() < deadline:
-                _value, fp = self.active()
-                if fp and fp != child.fp:
-                    self.phase("decided", child, "already-rotated")
-                    return "already-rotated"
-                time.sleep(0.1)
-            self.phase("decided", child, "claim-lost-timeout")
-            return None
-        began, box = time.monotonic(), {}
+    def fail_exit(self, child, code):
+        """Any child exit the proxy did not ask for: answer every pending id, log it, exit with the child's code (the host restarts the server)."""
+        with self.lock:
+            lost = list(self.pending.values())
+            self.pending.clear()
+        for ident, method, _raw, _child in lost:
+            self.answer(ident, method, "server exited")
+        core.log_event("exit", self.vendor, child.keyline, f"code {code}")
+        self.finish(code or 0)
 
-        def run():
-            box["reason"] = self.handle(self.pool, client=self.client, route="mcp", cls="bad_key", call_started=child.spawned_ms, env_path=self.env_path, state_root=self.state_root, headroom=False)["reason"]  # no per-key usage reads: the rescue must fit the host's connect timeout
+    # ---- the gate worker: the only thread that calls core.check or changes child
 
-        worker = threading.Thread(target=run, daemon=True)
-        worker.start()
-        worker.join(max(1.0, self.startup_budget - (time.monotonic() - child.spawned)))
-        answer = box.get("reason", "no-answer")
-        self.phase("verify", child, f"{answer}:{time.monotonic() - began:.1f}s")
-        _value, fp = self.active()
-        return answer if answer in ("rotated", "already-rotated", "stale-child") and fp and fp != child.fp else None
+    def gate_loop(self):
+        while True:
+            job = self.jobs.get()
+            done = job[-1] if isinstance(job[-1], threading.Event) else None
+            try:
+                {"swap": self.job_swap, "recover": self.job_recover, "reply": self.job_reply, "rescue": self.job_rescue}[job[0]](*job[1:])
+            except Exception as exc:  # noqa: BLE001 - the worker must outlive one bad job
+                print(f"rotate: gate worker: {type(exc).__name__}", file=sys.stderr, flush=True)
+            finally:
+                if done is not None:
+                    done.set()
+
+    def job_swap(self, child, _done):
+        self.swap(child, ROTATED)
+
+    def job_recover(self, _done):
+        with self.route:
+            if self.current is not None or self.done.is_set():
+                return
+            live = core.resolve(self.vendor)
+            if live is None:
+                return
+            child = self.begin(live, "start")
+            if child is not None and self.initialize is not None:
+                self.to_host(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}).encode("utf-8"))
+
+    def job_reply(self, child, msg, raw):
+        """A flagged `tools/call` reply, held: swap when the key already moved or one usage call writes a mark; else release it unchanged."""
+        ident = msg.get("id")
+        live = core.resolve(self.vendor)
+        if child is self.current and not self.moved(child, live):
+            if core.check(self.vendor, child.keyline, core.flagged_text_mcp(msg)) is None:
+                if self.take(ident, child) is not None:
+                    self.to_host(raw)
+                return
+        self.swap(child, ROTATED)
+        entry = self.take(ident, child)
+        if entry is not None:
+            self.answer(entry[0], entry[1], ROTATED)
+
+    def take(self, ident, child):
+        """Pop the pending entry of `ident` only when `child` is the one it was sent to: a replayed id on a newer child stays."""
+        with self.lock:
+            entry = self.pending.get(key(ident))
+            if entry is None or entry[3] is not child:
+                return None
+            del self.pending[key(ident)]
+            return entry
+
+    def moved(self, child, live):
+        """True when `child` is current and the live key `live` (from `core.resolve`) is not its own: the one guard of every rotation."""
+        return child is self.current and (live is None or live.fp != child.fp)
+
+    def swap(self, child, text):
+        """Acts only when `moved`: one rotation, however many jobs it triggers."""
+        with self.route:
+            with self.lock:
+                live = core.resolve(self.vendor)
+                if not self.moved(child, live):
+                    return
+                lost = list(self.pending.values())
+                self.pending.clear()
+                self.server_requests.clear()
+                self.current = None
+            for ident, method, _raw, _child in lost:
+                self.answer(ident, method, text)
+            self.stop(child)
+            if live is None:
+                self.enter_spent()
+            else:
+                self.begin(live, "rotated")
+
+    def job_rescue(self, child, held, code):
+        """A server that refuses to start on its key makes no tool call: one check decides whether to restart on another key."""
+        with self.lock:
+            if child is not self.current or child.stopping or self.done.is_set():
+                return
+        live = core.resolve(self.vendor)
+        if live is not None and live.fp == child.fp:
+            left = min(core.USAGE_DEADLINE, STARTUP_BUDGET - (time.monotonic() - child.spawned))
+            if left >= 1:
+                text = core.flagged_text_mcp(held) if held else f"server exited at startup (code {code})"
+                core.check(self.vendor, child.keyline, text, left)
+            live = core.resolve(self.vendor)
+        if live is not None and live.fp == child.fp:  # no mark: the key is not at fault
+            if held is None:
+                self.fail_exit(child, code)
+            else:
+                with self.lock:
+                    self.pending.pop(key(held.get("id")), None)
+                self.to_host(json.dumps(held).encode("utf-8"))
+            return
+        self.rescues += 1
+        with self.route:
+            with self.lock:
+                if child is not self.current:
+                    return
+                resend = list(self.pending.values())
+                self.pending.clear()
+                self.current = None
+            self.stop(child)
+            if live is None:
+                self.enter_spent()
+                for ident, method, raw, _child in resend:
+                    self.spent_reply(ident, method, raw)
+                return
+            new = self.begin(live, "rotated", skip_initialize=any(method == "initialize" for _i, method, _r, _c in resend))
+            if new is None:
+                return
+            for ident, method, raw, _child in resend:
+                with self.lock:
+                    self.pending[key(ident)] = (ident, method, raw, new)
+                new.send(raw)
 
 
-def run_follow(cmd, *, info, pool, client, state_root, state_path, env_path=None, handle=None, **kwargs):
-    """Run the proxy on this process's stdin and stdout; returns the exit code."""
-    proxy = Proxy(cmd, info=info, pool=pool, client=client, host_in=sys.stdin.buffer, host_out=sys.stdout.buffer, state_root=state_root, state_path=state_path, env_path=env_path, handle=handle, **kwargs)
-    return proxy.run()
+def run_follow(vendor):
+    """Run the proxy on this process's stdin and stdout, then exit with its code. `os._exit`: the host thread may still be blocked
+    reading stdin, and a normal interpreter shutdown aborts on that held lock."""
+    code = Proxy(vendor, sys.stdin.buffer, sys.stdout.buffer).run()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)

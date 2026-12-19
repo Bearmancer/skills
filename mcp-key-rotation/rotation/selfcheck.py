@@ -1,18 +1,19 @@
-"""The rotation check bar: `rotate.py selfcheck`.
+"""The rotation check bar: `rotate.py selfcheck [--list] [-k SUBSTR]`.
 
-One line per check (PASS name / FAIL name: reason), a final count, exit 0 only when every check passes.
-No credentials, no network, no real state: every check runs in temp dirs with injected read seams, a
-file-store profile, and the registry writes (HKCU, broadcast) replaced by tripwires.
+Offline. Every case builds a temp HOME (`HOME` and `USERPROFILE`) with fake `~/.secrets/<Vendor>.env` files and fake app
+configs, and a temp copy of the skill whose `vendors.json` points every usage URL at a stub on 127.0.0.1. Behaviour cases
+run `rotate.py` as a child through `python -I`; mark-level cases call `core` in-process under the same temp HOME.
+`safety.no-fake-key-in-output` is the last case: every earlier case appends its output and `follow.log` to one shared
+log, and that case scans it.
 """
 
-import argparse
 import contextlib
-import hashlib
-import io
+import http.server
 import json
 import os
-import re
 import secrets as rnd
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,1301 +24,975 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from rotation import core, usage
+from rotation import core
 
-SKILL = core.ROOT.parent
 CHECKS = []
-REAL_REGISTRY = (core.get_user, core.set_user, core.broadcast_change)
-TABLE_BEGIN, TABLE_END = "<!-- pools-tables:begin -->", "<!-- pools-tables:end -->"
+LOG = []
+FAKE_KEYS = set()
+PY = [sys.executable, "-I", "-c"]
 
 
-def check(name, source):
+def check(name):
     def deco(fn):
-        CHECKS.append((name, source, fn))
+        CHECKS.append((name, fn))
         return fn
 
     return deco
 
 
-# ---------------------------------------------------------------- helpers
+# ---------------------------------------------------------------- fixtures
 
 
-def raises(exc, fn):
-    try:
-        fn()
-    except exc:
-        return True
-    return False
+def fake_key(tag):
+    key = f"fakekey-{tag}-{rnd.token_hex(10)}"
+    FAKE_KEYS.add(key)
+    return key
 
 
-@contextlib.contextmanager
-def env(**changes):
-    saved = {k: os.environ.get(k) for k in changes}
-    try:
-        for key, value in changes.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-        yield
-    finally:
-        for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
+def tav(used, limit):
+    return {"account": {"plan_usage": used, "plan_limit": limit}}
 
 
-def cli(argv, stdin=None, **seams):
-    out, err, code = io.StringIO(), io.StringIO(), 0
-    old = sys.stdin
-    if stdin is not None:
-        sys.stdin = io.StringIO(stdin)
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                core.main(argv, **seams)
-            except SystemExit as exc:
-                code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-    finally:
-        sys.stdin = old
-    return code, out.getvalue(), err.getvalue()
+def fire(remaining, plan=1000, end="2099-01-05T00:00:00Z"):
+    return {"data": {"remainingCredits": remaining, "planCredits": plan, "billingPeriodEnd": end}}
 
 
-def zz(tmp, *, keys="ABC", active="A", reset="unknown", verified=False, text=(), status=(401,), verify=("usage", "probe"), fixture=None, with_usage=True):
-    """A synthetic pool `zzrot` with a file store: values, secrets, state root and the profile file."""
-    tmp = Path(tmp)
-    secrets_dir = tmp / "secrets"
-    secrets_dir.mkdir(parents=True, exist_ok=True)
-    values = {k: f"zz{k.lower()}-{rnd.token_hex(8)}" for k in keys}
-    (secrets_dir / "Zzrot.env").write_text("".join(f"{k}_ZZROT_API_KEY={v}\n" for k, v in values.items()), encoding="utf-8")
-    store = tmp / "active.json"
-    store.write_text(json.dumps({"ZZROT_API_KEY": values[active]}), encoding="utf-8")
-    bad = {"status": list(status), "text": list(text), "verified": verified}
-    if fixture:
-        bad["fixture"] = fixture
-    pool = {
-        "env": "ZZROT_API_KEY",
-        "pattern": r"^(?P<acct>[A-Z0-9]+)_ZZROT_API_KEY$",
-        "secrets_dir": str(secrets_dir),
-        "state_root": str(tmp / "state"),
-        "store": {"kind": "file", "path": str(store)},
-        "reset": reset,
-        "verify": list(verify),
-        "probe": {"method": "GET", "url": "https://zz.invalid/probe", "header": "X-Key", "prefix": ""},
-        "errors": {"bad_key": bad, "out_of_credit": ["402"]},
-    }
-    if with_usage:
-        pool["usage"] = {"url": "https://zz.invalid/usage", "header": "X-Key", "prefix": ""}
-    profile = tmp / "profile.json"
-    profile.write_text(json.dumps({"pools": {"zzrot": pool}}), encoding="utf-8")
-    return SimpleNamespace(
-        tmp=tmp,
-        values=values,
-        store=store,
-        state_root=tmp / "state",
-        state=tmp / "state" / "keystate.json",
-        profile=profile,
-        fp={k: core.fingerprint(v) for k, v in values.items()},
-    )
+def zen(used, limit, end="2099-01-05T00:00:00Z"):
+    return {"usage_credits": used, "credit_limit": limit, "period_ends_at": end}
 
 
-def active_of(z):
-    value = json.loads(z.store.read_text(encoding="utf-8")).get("ZZROT_API_KEY")
-    return next((k for k, v in z.values.items() if v == value), None)
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        table, path = self.server.table, urllib.parse.urlsplit(self.path).path
+        key = next((v.removeprefix("Bearer ") for v in self.headers.values() if (path, v.removeprefix("Bearer ")) in table), None)
+        spec = table.get((path, key)) or table.get((path, None)) or {"status": 401, "body": {"error": "Unauthorized"}}
+        self.server.hits.append((path, key))
+        time.sleep(spec.get("delay", 0))
+        body = spec["body"] if isinstance(spec["body"], str) else json.dumps(spec["body"])
+        with contextlib.suppress(OSError):
+            self.send_response(spec["status"])
+            self.send_header("Content-Length", str(len(body.encode())))
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+    def log_message(self, *_):
+        pass
 
 
-def gen_of(z, pool="zzrot"):
-    return core.KeyState(z.state).generation(pool)
+class Box:
+    """A temp HOME, a temp copy of the skill whose usage URLs hit the stub, and the stub itself."""
+
+    def __enter__(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="rotcheck-"))
+        self.home, self.skill = self.tmp / "home", self.tmp / "skill"
+        self.home.mkdir()
+        self.skill.mkdir()
+        shutil.copy2(core.SKILL_DIR / "rotate.py", self.skill / "rotate.py")
+        shutil.copytree(core.SKILL_DIR / "rotation", self.skill / "rotation", ignore=shutil.ignore_patterns("__pycache__"))
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads, self.server.table, self.server.hits = True, {}, []
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.vendors = json.loads((core.SKILL_DIR / "vendors.json").read_text(encoding="utf-8"))
+        for entry in self.vendors.values():
+            for source in entry["usage"]:
+                source["url"] = f"http://127.0.0.1:{self.server.server_port}{urllib.parse.urlsplit(source['url']).path}"
+        self.write_vendors()
+        self.saved = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "NO_PROXY", "no_proxy")}
+        os.environ.update(HOME=str(self.home), USERPROFILE=str(self.home), NO_PROXY="*", no_proxy="*")
+        self.saved_dir, core.SKILL_DIR = core.SKILL_DIR, self.skill
+        core.LOGGED.clear()
+        return self
+
+    def __exit__(self, *_):
+        core.SKILL_DIR = self.saved_dir
+        for key, value in self.saved.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+        self.server.shutdown()
+        self.server.server_close()
+        with contextlib.suppress(OSError):
+            LOG.append((self.home / ".rigor" / "follow.log").read_text(encoding="utf-8"))
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write_vendors(self):
+        (self.skill / "vendors.json").write_text(json.dumps(self.vendors), encoding="utf-8")
+
+    def secrets(self, vendor, lines):
+        """Write `~/.secrets/<Vendor>.env`: (label, key) pairs become `label=key`, strings are written as they are."""
+        folder = self.home / ".secrets"
+        folder.mkdir(exist_ok=True)
+        text = "".join((f"{line[0]}={line[1]}" if isinstance(line, tuple) else line) + "\n" for line in lines)
+        (folder / f"{vendor.capitalize()}.env").write_text(text, encoding="utf-8")
+
+    def path(self, vendor, source=0):
+        return urllib.parse.urlsplit(self.vendors[vendor]["usage"][source]["url"]).path
+
+    def reply(self, vendor, key, status=200, body=None, source=0, delay=0):
+        self.server.table[(self.path(vendor, source), key)] = {"status": status, "body": body if body is not None else {}, "delay": delay}
+
+    def hits(self, vendor=None):
+        return [h for h in self.server.hits if vendor is None or h[0] in {self.path(vendor, i) for i in range(len(self.vendors[vendor]["usage"]))}]
+
+    def run(self, *args, extra_env=None, timeout=60):
+        env = {k: v for k, v in os.environ.items() if k not in {e["env"] for e in self.vendors.values()}}
+        env.update(extra_env or {})
+        done = subprocess.run([sys.executable, "-I", str(self.skill / "rotate.py"), *args], capture_output=True, env=env, timeout=timeout, stdin=subprocess.DEVNULL)  # noqa: S603
+        out, err = done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+        LOG.extend((out, err))
+        return SimpleNamespace(code=done.returncode, out=out, err=err)
+
+    def mark(self, vendor, fp):
+        path = self.home / ".rigor" / "marks" / vendor / fp
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def put_mark(self, vendor, fp, kind, until):
+        assert core.write_mark(vendor, fp, kind, until)
+
+    def state(self, vendor):
+        done = self.run("state", vendor)
+        assert done.code == 0, done.err
+        return json.loads(done.out)["vendors"][vendor]
 
 
-def failure(z, **kw):
-    kw.setdefault("headroom", False)
-    kw.setdefault("client", "claude")
-    kw.setdefault("route", "mcp")
-    kw.setdefault("cls", "credit")
-    return core.handle_failure("zzrot", **kw)
+def pair(box, vendor, count=2, tag=None):
+    """`count` fake keys written to the vendor's secrets file; returns [(label, key, fp)]."""
+    rows = [(chr(65 + i), fake_key(f"{tag or vendor}{i}")) for i in range(count)]
+    box.secrets(vendor, rows)
+    return [(label, key, core.fingerprint(key)) for label, key in rows]
 
 
-class Reads:
-    """Injected verify reads that count their calls and never touch the network."""
-
-    def __init__(self, usage_code=None, probe_code=None, delay=0.0):
-        self.codes = {"usage": usage_code, "probe": probe_code}
-        self.calls = []
-        self.delay = delay
-        self.lock = threading.Lock()
-
-    def reader(self, method):
-        def read(_pool, _key):
-            with self.lock:
-                self.calls.append(method)
-            time.sleep(self.delay)
-            return self.codes[method]
-
-        return read
-
-    @property
-    def kw(self):
-        return {"usage_read": self.reader("usage"), "probe_read": self.reader("probe")}
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
-# ---------------------------------------------------------------- rendered tables (references/rotation.md equals pools.json)
-
-POOL_COLS = ("pool", "env", "account pattern", "reset", "usage read", "verify chain", "mcp kind")
-ERR_COLS = ("pool", "bad_key status", "bad_key text", "bad_key verified", "out_of_credit", "rate_limit", "blocked", "unverified")
+# ---------------------------------------------------------------- cli
 
 
-def _cell(value):
-    if value in (None, [], ""):
-        return "none"
-    items = value if isinstance(value, list) else [value]
-    return ", ".join(f"`{item}`" for item in items).replace("|", "\\|")
-
-
-def render_tables(pools=None):
-    pools = pools if pools is not None else core.base_pools()["pools"]
-    first, second = [], []
-    for name in sorted(pools):
-        p = pools[name]
-        usage_cell = None if p["usage"] is None else (" ".join(p["usage"]["cli"]) if "cli" in p["usage"] else p["usage"]["url"])
-        first.append([_cell(name), _cell(p["env"]), _cell(p["pattern"]), _cell(p["reset"]), _cell(usage_cell), _cell(p["verify"]), _cell(p["mcp"]["kind"])])
-        e = p["errors"]
-        bad = e["bad_key"]
-        second.append([_cell(name), _cell([str(s) for s in bad["status"]]), _cell(bad["text"]), _cell("true" if bad["verified"] else "false"), _cell(e.get("out_of_credit")), _cell(e.get("rate_limit")), _cell(e.get("blocked")), _cell(p["unverified"])])
-    return [(POOL_COLS, first), (ERR_COLS, second)]
-
-
-def render_markdown():
-    blocks = []
-    for header, rows in render_tables():
-        lines = ["| " + " | ".join(header) + " |", "| " + " | ".join("---" for _ in header) + " |"]
-        lines += ["| " + " | ".join(row) + " |" for row in rows]
-        blocks.append("\n".join(lines))
-    return "\n\n".join(blocks)
-
-
-def parse_tables(text):
-    tables, current = [], None
-    for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("|"):
-            current = None
-            continue
-        cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip("|"))]
-        if all(re.fullmatch(r":?-{3,}:?", c) for c in cells):
-            continue
-        if current is None:
-            current = []
-            tables.append(current)
-        current.append(cells)
-    return tables
-
-
-# ---------------------------------------------------------------- moved from research-rigorously (21)
-
-
-@check("mech.key-line-warning", "moved")
+@check("cli.four-commands")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        env_file = tmp / "tavily.env"
-        env_file.write_text("ACCT1_TAVILY_API_KEY=secretvalue123\nBAREKEYNOEQUALS\n", encoding="utf-8")
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            dotenv = core.get_dotenv_map(env_file)
-        warning = err.getvalue()
-        assert str(env_file) in warning and "1 line" in warning, warning
-        assert "BAREKEYNOEQUALS" not in warning and "secretvalue123" not in warning
-        assert core.get_pool(dotenv, "tavily")
+    sub = next(a for a in core.build_parser()._actions if a.__class__.__name__ == "_SubParsersAction")
+    assert set(sub.choices) == {"run", "next", "state", "selfcheck"}, set(sub.choices)
+    with Box() as box:
+        assert box.run("bogus").code == 2
+        assert box.run().code == 2
+        assert box.run("run", "tavily").code == 2
+        assert box.run("run", "nosuchvendor", "--follow").code == 2
+        listed = box.run("selfcheck", "--list")
+        assert listed.code == 0 and "cli.four-commands" in listed.out
 
 
-@check("keys.unknown-rotation-24h", "moved")
+@check("cli.old-flag-exits-2")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            state = core.KeyState(z.state)
-            assert not state.note_unknown_failure("zzrot", "500:X", "https://x.test/1")
-            assert state.note_unknown_failure("zzrot", "500:X", "https://x.test/2")
-            answer = core.rotate_service("zzrot", 0, "unknown")
-            assert answer["rotated"] and gen_of(z) == 1, answer
-            entry = json.loads(z.state.read_text(encoding="utf-8"))["keys"]["zzrot"][z.fp["A"]]
-            assert entry["reset"] == "unknown", entry
-            stamp = datetime.strptime(entry["exhausted_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
-            assert core.reset_at(stamp, "unknown") - stamp == timedelta(hours=24)
-            assert not core.rotate_service("zzrot", 0, "unknown")["rotated"] and gen_of(z) == 1
-            assert core.KeyState(z.state).data["unknown"] == {}, "a rotation clears the unknown-failure counts"
+    with Box() as box:
+        assert box.run("--service", "tavily", "--next").code == 2
 
 
-@check("keys.credit-rotation-registry-reset", "moved")
+@check("cli.next-output")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp, reset="monthly")
-        with env(ROTATE_PROFILE=str(z.profile)):
-            assert core.rotate_service("zzrot", 0, "credit")["rotated"]
-            assert json.loads(z.state.read_text(encoding="utf-8"))["keys"]["zzrot"][z.fp["A"]]["reset"] == "monthly"
+    with Box() as box:
+        (la, ka, fa), (lb, kb, fb) = pair(box, "tavily")
+        first = box.run("next", "tavily")
+        out = json.loads(first.out)
+        assert first.code == 0 and out["vendor"] == "tavily"
+        assert out["from"] == {"label": la, "fingerprint": fa} and out["to"] == {"label": lb, "fingerprint": fb}, out
+        assert out["resets"] in {core.iso(core.first_of_next_month(core.utcnow() + d)) for d in (timedelta(0), timedelta(seconds=-5))}
+        assert box.mark("tavily", fa) == {"kind": "credit", "until": out["resets"]}
+        second = json.loads(box.run("next", "tavily").out)
+        assert second["from"] == {"label": lb, "fingerprint": fb} and second["to"] is None
+        third = json.loads(box.run("next", "tavily").out)
+        assert third["from"] is None and third["to"] is None
 
 
-@check("registry.unavailable-class", "moved")
+@check("cli.no-path-argument")
 def _():
-    assert core.classify("exa", None, "not available in session") == "unavailable"
-    assert core.classify("exa", 500, "X") == "unknown"
+    parser = core.build_parser()
+    options = set()
+    for action in parser._actions:
+        if action.__class__.__name__ == "_SubParsersAction":
+            for sub in action.choices.values():
+                options.update(o for a in sub._actions for o in a.option_strings)
+    assert options == {"-h", "--help", "--follow", "--list", "-k"}, options
+    with Box() as box:
+        assert box.run("state", str(box.home)).code == 2
+        assert box.run("state", "--secrets", str(box.home)).code == 2
+        assert box.run("next", "tavily", "--config", str(box.home)).code == 2
 
 
-@check("keys.mark-without-stamp-is-available", "moved")
+# ---------------------------------------------------------------- lint
+
+
+def lint_with(change):
+    vendors = core.load_vendors()
+    change(vendors)
+    return core.lint_vendors(vendors)
+
+
+@check("lint.vendors-six-entries")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "keystate.json"
-        path.write_text(json.dumps({"keys": {"exa": {"fp1": {"reset": "unknown"}}}}), encoding="utf-8")
-        assert core.KeyState(path).is_available("exa", "fp1")
+    assert core.lint_vendors(core.load_vendors()) == []
+    assert lint_with(lambda v: v.pop("exa"))
+    assert lint_with(lambda v: v.update(tinyfish=dict(v["exa"])))
 
 
-@check("keys.guard-pools-survives-mark-without-stamp", "moved")
+@check("lint.fields-present")
 def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        marks = {fp: {"reset": "unknown"} for fp in ("fp1", "fp2", "fp3")}
-        z.state.parent.mkdir(parents=True, exist_ok=True)
-        z.state.write_text(json.dumps({"keys": {pool: marks for pool in [*core.base_pools()["services"], "zzrot"]}}), encoding="utf-8")
-        with env(ROTATE_PROFILE=str(z.profile)):
-            for pool in core._services():
-                report = core.state_report(pool, env_path=Path(tmp) / "none", state_root=z.state_root if pool != "zzrot" else None)
-                assert report["exhausted"] is False, pool
+    assert lint_with(lambda v: v["tavily"].pop("spent_below"))
+    assert lint_with(lambda v: v["tavily"].pop("fixed_env"))
+    assert lint_with(lambda v: v["tavily"].update(extra=1))
 
 
-@check("registry.transport-errors-unavailable", "moved")
+@check("lint.usage-source")
 def _():
-    for code in ("Connection closed", "MCP error -32000: Connection closed", "ECONNRESET", "socket hang up", "request timed out"):
-        assert core.classify("exa", None, code) == core.UNAVAILABLE, code
-    assert core.classify("exa", 401, "401") == "bad_key"
+    assert lint_with(lambda v: v["tavily"]["usage"][0].update(source=""))
+    assert lint_with(lambda v: v["tavily"]["usage"][0].pop("source"))
+    assert lint_with(lambda v: v["tavily"].update(usage=[]))
+    assert all(len(core.load_vendors()[n]["usage"]) == (2 if n == "brightdata" else 1) for n in core.load_vendors())
 
 
-@check("keys.usage-rows", "moved")
+@check("lint.command-pinned")
 def _():
-    calls = []
-
-    def fake_get(url, headers, timeout=15.0):
-        calls.append((url, dict(headers)))
-        return 200, b'{"account": {"plan_usage": 12, "plan_limit": 1000}}'
-
-    dotenv = {"ACCT1_TAVILY_API_KEY": "secretkeyvalue123456"}
-    rows = core.usage_rows(dotenv, ["tavily"], get=fake_get, state_path=None)
-    text = "\n".join(rows)
-    assert "used=12 limit=1000 reset=n/a" in text and "ACCT1" in text
-    assert "secretkeyvalue123456" not in text
-    assert calls and all("secretkeyvalue123456" not in url for url, _headers in calls)
+    assert lint_with(lambda v: v["exa"].update(command=["bun", "x", "exa-mcp-server@latest"]))
+    assert lint_with(lambda v: v["exa"].update(command=["bun", "x", "exa-mcp-server"]))
+    assert not lint_with(lambda v: v["exa"].update(command=["bun", "x", "@scope/pkg@1.2.3"]))
 
 
-@check("keys.run-loader", "moved")
+@check("lint.spent-below-number")
 def _():
-    seen = []
-
-    def fake_run(command, env=None, check=False):
-        seen.append((command, env))
-        return SimpleNamespace(returncode=7)
-
-    real = core.get_active_value
-    with tempfile.TemporaryDirectory() as tmp:
-        try:
-            for value, word in (("tvfakevalue123456", "set"), (None, "unset")):
-                core.get_active_value = lambda name, store=None, value=value: value
-                code, out, err = cli(["--service", "tavily", "--env-path", "absent", "--state-root", tmp, "--run", "tvly", "--json"], run=fake_run)
-                assert code == 7 and out == "", (code, out)
-                assert err.splitlines() == [f"TAVILY_API_KEY: {word}"], err
-                command, child_env = seen[-1]
-                assert command == ["tvly", "--json"], command
-                assert (child_env["TAVILY_API_KEY"] == value) if value else child_env is None
-            command = ["tvly", "extract", "--", "-x", "--service", "exa", "--run"]
-            code, _out, _err = cli(["--service", "tavily", "--state-root", tmp, "--run", *command], run=fake_run)
-            assert code == 7 and seen[-1][0] == command, (code, seen[-1][0])
-            calls = len(seen)
-            for flags in (["--list"], ["--usage"], ["--fingerprints"], ["--set", "A1"], ["--next"], ["--dry-run"]):
-                code, _out, err = cli(["--service", "tavily", *flags, "--env-path", "absent", "--run", "tvly"], run=fake_run)
-                assert code == 2 and flags[0] in err and len(seen) == calls, (flags, code, err)
-        finally:
-            core.get_active_value = real
-    assert "--run" in (SKILL / "references" / "rotation.md").read_text(encoding="utf-8")
+    for bad in (-1, "0", True, None):
+        assert lint_with(lambda v, bad=bad: v["zenrows"].update(spent_below=bad)), bad
+    for good in (0, 5, 0.5):
+        assert not lint_with(lambda v, good=good: v["zenrows"].update(spent_below=good)), good
 
 
-@check("keys.run-resolves-path-only", "moved")
+# ---------------------------------------------------------------- secrets
+
+
+@check("secrets.first-readable-live")
 def _():
-    name, suffix = "bea582probe", ".exe" if sys.platform == "win32" else ""
-    seen = []
-    real_path, real_run, real = os.environ["PATH"], core.subprocess.run, core.get_active_value
-    with tempfile.TemporaryDirectory() as tmp:
-        here, there = Path(tmp) / "here", Path(tmp) / "there"
-        for folder in (here, there):
+    with Box() as box:
+        box.secrets("tavily", ["junk", ("A", "ka"), ("B", "kb")])
+        assert core.resolve("tavily").label == "A"
+        assert core.resolve("tavily").fp == core.fingerprint("ka") and len(core.fingerprint("ka")) == 12
+
+
+@check("secrets.skip-blank-and-hash")
+def _():
+    with Box() as box:
+        box.secrets("tavily", ["", "   ", "# X=y", ("A", "k1")])
+        keys, unreadable = core.read_secrets("tavily")
+        assert [(k.line, k.label, k.key) for k in keys] == [(4, "A", "k1")] and unreadable == []
+
+
+@check("secrets.unreadable-line-number-only")
+def _():
+    with Box() as box:
+        box.secrets("tavily", ["novalue-secret-text", "B=", ("A", fake_key("t"))])
+        keys, unreadable = core.read_secrets("tavily")
+        assert [k.label for k in keys] == ["A"] and unreadable == [1, 2]
+        done = box.run("state", "tavily")
+        assert json.loads(done.out)["vendors"]["tavily"]["unreadable_lines"] == [1, 2]
+        assert "novalue-secret-text" not in done.out + done.err
+
+
+@check("secrets.move-line-changes-live")
+def _():
+    with Box() as box:
+        box.secrets("tavily", [("A", "ka"), ("B", "kb")])
+        assert core.resolve("tavily").label == "A"
+        box.secrets("tavily", [("B", "kb"), ("A", "ka")])
+        assert core.resolve("tavily").label == "B"
+
+
+@check("secrets.stem-case-insensitive")
+def _():
+    for name in ("tavily.env", "TAVILY.env", "Tavily.ENV"):
+        with Box() as box:
+            folder = box.home / ".secrets"
             folder.mkdir()
-        for file in (here / f"{name}{suffix}", here / "onlyhere.exe", there / f"{name}{suffix}", there / "batch.cmd"):
-            file.write_bytes(b"")
-            file.chmod(0o755)
+            (folder / name).write_text("A=k1\n", encoding="utf-8")
+            assert core.resolve("tavily").label == "A", name
+            assert core.resolve("exa") is None
+
+
+@check("secrets.no-quote-or-export-stripping")
+def _():
+    with Box() as box:
+        box.secrets("tavily", ['A="quoted"', "export B=v2", " C = k3 "])
+        keys, _ = core.read_secrets("tavily")
+        assert [(k.label, k.key) for k in keys] == [("A", '"quoted"'), ("export B", "v2"), ("C", "k3")]
+
+
+# ---------------------------------------------------------------- marks
+
+
+@check("marks.path-and-json")
+def _():
+    with Box() as box:
+        ((_, _, fp), (_, _, fp2)) = pair(box, "tavily")
+        until = core.utcnow() + timedelta(days=3)
+        box.put_mark("tavily", fp, "credit", until)
+        path = box.home / ".rigor" / "marks" / "tavily" / fp
+        assert path.is_file() and json.loads(path.read_text(encoding="utf-8")) == {"kind": "credit", "until": core.iso(until)}
+        assert core.read_mark("tavily", fp) == {"kind": "credit", "until": core.iso(until)}
+        assert core.resolve("tavily").fp == fp2
+        core.clear_mark("tavily", fp)
+        assert not path.exists()
+
+
+@check("marks.expired-credit-deleted")
+def _():
+    with Box() as box:
+        ((_, _, fp), _) = pair(box, "tavily")
+        box.put_mark("tavily", fp, "credit", core.utcnow() - timedelta(seconds=5))
+        assert core.read_mark("tavily", fp) is None and box.mark("tavily", fp) is None
+        assert core.resolve("tavily").fp == fp
+
+
+@check("marks.bad-key-expires-in-7-days")
+def _():
+    with Box() as box:
+        key = fake_key("bk")
+        box.secrets("tavily", [("A", key)])
+        box.reply("tavily", key, 401, {"detail": {"error": "Unauthorized"}})
+        keyline = core.resolve("tavily")
+        assert core.check("tavily", keyline, "Tavily API error: bad") == "bad_key"
+        mark = box.mark("tavily", keyline.fp)
+        assert mark["kind"] == "bad_key" and abs((core.parse_iso(mark["until"]) - (core.utcnow() + timedelta(days=7))).total_seconds()) < 10, mark
+        assert core.resolve("tavily") is None
+
+
+@check("marks.expired-bad-key-deleted")
+def _():
+    with Box() as box:
+        ((_, _, fp), _) = pair(box, "tavily")
+        box.put_mark("tavily", fp, "bad_key", core.utcnow() - timedelta(days=1))
+        assert core.read_mark("tavily", fp) is None and box.mark("tavily", fp) is None
+
+
+@check("marks.orphan-deleted-by-state")
+def _():
+    with Box() as box:
+        rows = pair(box, "tavily")
+        for _, key, _ in rows:
+            box.reply("tavily", key, 200, tav(5, 1000))
+        for folder in ("marks", "checks"):
+            orphan = box.home / ".rigor" / folder / "tavily" / "deadbeef0000"
+            orphan.parent.mkdir(parents=True)
+            orphan.write_text("{}", encoding="utf-8")
+        assert box.state("tavily")["keys"]
+        for folder in ("marks", "checks"):
+            assert not (box.home / ".rigor" / folder / "tavily" / "deadbeef0000").exists(), folder
+
+
+@check("marks.torn-read-no-crash")
+def _():
+    with Box() as box:
+        ((_, _, fa), (lb, _, fb)) = pair(box, "tavily")
+        path = box.home / ".rigor" / "marks" / "tavily" / fa
+        path.parent.mkdir(parents=True)
+        path.write_text('{"kind": "cre', encoding="utf-8")
+        assert core.read_mark("tavily", fa)["kind"] == "unreadable" and core.resolve("tavily").fp == fb
+        path.write_text('{"kind": "credit", "until": null}', encoding="utf-8")
+        assert core.read_mark("tavily", fa)["kind"] == "unreadable"
+        path.write_text("{}", encoding="utf-8")
+        real = Path.read_text
+
+        def locked(self, *a, **k):
+            if self.name == fa:
+                raise PermissionError("locked")
+            return real(self, *a, **k)
+
+        Path.read_text = locked
         try:
-            core.subprocess.run = lambda command, **kwargs: seen.append(command)
-            core.get_active_value = lambda name, store=None: None
-            with contextlib.chdir(here):
-                os.environ["PATH"] = os.pathsep.join([".", "", str(there)])
-                core.run_on_path([name, "a&b"])
-                assert Path(seen[-1][0]).parent == there and seen[-1][1:] == ["a&b"], seen
-                for bad in ("onlyhere.exe", f".{os.sep}{name}{suffix}", str(here / f"{name}{suffix}")):
-                    assert raises(FileNotFoundError, lambda bad=bad: core.run_on_path([bad])), bad
-                if sys.platform == "win32":
-                    assert raises(OSError, lambda: core.run_on_path(["batch", "a&b"]))
-                assert len(seen) == 1, seen
-            code, _out, err = cli(["--service", "tavily", "--state-root", tmp, "--run", "no-such-bea582-tool"])
-            assert code == 1 and "no-such-bea582-tool" in err, (code, err)
+            assert core.read_mark("tavily", fa)["kind"] == "unreadable" and core.resolve("tavily").fp == fb
         finally:
-            os.environ["PATH"], core.subprocess.run, core.get_active_value = real_path, real_run, real
+            Path.read_text = real
 
 
-@check("keys.usage-formats", "moved")
+@check("marks.locked-replace-no-crash")
 def _():
-    replies = {
-        "api.tavily.com/usage": {"account": {"plan_usage": 12, "plan_limit": 1000}},
-        "scrapegraphai.com/api/credits": {"remaining": 480, "used": 20},
-        "zenrows.com/v1/subscriptions/self/details": {"usage_credits": 1649, "credit_limit": 5000, "period_ends_at": "2026-12-14T23:01:31Z"},
-        "apify.com/v2/users/me/limits": {
-            "data": {
-                "monthlyUsageCycle": {"endAt": "2026-12-01T23:59:59.999Z"},
-                "current": {"monthlyUsageUsd": 7.079914212226868e-07},
-                "limits": {"maxMonthlyUsageUsd": 5},
-            }
-        },
-    }
+    with Box() as box:
+        target = box.home / ".rigor" / "marks" / "tavily" / "aaaaaaaaaaaa"
+        real, calls = os.replace, []
 
-    def get(url, headers, timeout=15.0):
-        for part, reply in replies.items():
-            if part in url:
-                return 200, json.dumps(reply).encode()
-        return 403, b"forbidden"
+        def locked(*_):
+            calls.append(1)
+            raise PermissionError("locked")
 
-    seen = []
-
-    def run(command, env=None, **kwargs):
-        seen.append((command, env["TINYFISH_API_KEY"]))
-        return SimpleNamespace(returncode=0, stdout=b'{"available_balance": "3.50", "currency": "USD"}')
-
-    def missing(command, **kwargs):
-        raise FileNotFoundError(command[0])
-
-    assert core.usage_fields("tavily", "k", get) == (12, 1000, None, "")
-    assert core.usage_fields("scrapegraph", "k", get) == (20, 500, None, "480 credits left")
-    assert core.usage_fields("zenrows", "k", get) == (1649, 5000, "2026-12-14T23:01:31Z", "")
-    assert core.usage_fields("apify", "k", get) == ("$0.00", "$5.00", "2026-12-01T23:59:59.999Z", "")
-    assert "token lacks" in core.usage_fields("brightdata", "k", get)[3]
-    funded = core.usage_fields("brightdata", "k", lambda url, headers: (200, b'{"balance": 2, "credit": 0}'))
-    assert funded == (None, None, None, "balance $2, credit $0"), funded
-    assert core.usage_fields("tinyfish", "k", get, run) == (None, None, None, "wallet balance 3.50 USD")
-    assert seen == [(["tinyfish", "wallet", "status"], "k")], seen
-    assert core.usage_fields("tinyfish", "k", get, missing) == (None, None, None, "FileNotFoundError")
-    rows = core.usage_rows({"ACCT1_EXA_API_KEY": "exfakevalue123456"}, sorted(core._services()), get=get)
-    assert sorted(row.split()[0] for row in rows) == sorted([*core.USAGE_URLS, "tinyfish"]), rows
-    assert all(row.endswith("used=n/a limit=n/a reset=n/a (pool empty)") for row in rows), rows
-
-
-@check("keys.run-needs-one-service", "moved")
-def _():
-    seen = []
-    real = core.get_active_value
-    try:
-        core.get_active_value = lambda name, store=None: None
-        for service in ([], ["--service", "all"]):
-            code, _out, err = cli([*service, "--run", "tvly"], run=lambda command, **kwargs: seen.append(command) or SimpleNamespace(returncode=0))
-            assert code == 2 and "--run needs one --service" in err and not seen, (service, code, err, seen)
-    finally:
-        core.get_active_value = real
-
-
-@check("keys.usage-error-note-hides-key", "moved")
-def _():
-    key = "fakekeyvalue123456"
-    for service in core.USAGE_URLS:
-        for status in (401, 403, 500):
-            fields = core.usage_fields(service, key, lambda url, headers, status=status: (status, key.encode()))
-            assert str(status) in fields[3] and key not in core.usage_cells(*fields), (service, status)
-
-
-def _usage_get(left):
-    def get(url, headers, timeout=15.0):
-        value = next(k for k in left if k in json.dumps(headers))
-        reply = {"remainingCredits": left[value], "planCredits": 1000, "billingPeriodEnd": "2099-01-01T00:00:00Z"}
-        return 200, json.dumps({"data": reply}).encode()
-
-    return get
-
-
-@check("keys.usage-mark-spent", "moved")
-def _():
-    left = {"fcspentvalue000000": 0, "fcfreshvalue000000": 500}
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Firecrawl.env").write_text("SPENT=fcspentvalue000000\nFRESH=fcfreshvalue000000\n", encoding="utf-8")
-        cli(["--service", "firecrawl", "--usage", "--mark", "--env-path", str(tmp), "--state-root", str(tmp)], get=_usage_get(left))
-        state, now = core.KeyState(tmp / "keystate.json"), datetime.now(UTC)
-        assert not state.is_available("firecrawl", core.fingerprint("fcspentvalue000000"), now), "spent key not marked"
-        assert state.is_available("firecrawl", core.fingerprint("fcfreshvalue000000"), now), "fresh key marked"
-
-
-@check("keys.usage-mark-zero-balance", "moved")
-def _():
-    bodies = {"bdemptyvalue000000": b'{"balance": 0, "credit": 0}', "bdfundedvalue000000": b'{"balance": 2, "credit": 0}'}
-
-    def get(url, headers):
-        return 200, bodies[headers["Authorization"].removeprefix("Bearer ")]
-
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Brightdata.env").write_text("EMPTY=bdemptyvalue000000\nFUNDED=bdfundedvalue000000\n", encoding="utf-8")
-        cli(["--service", "brightdata", "--usage", "--mark", "--env-path", str(tmp), "--state-root", str(tmp)], get=get)
-        state, now = core.KeyState(tmp / "keystate.json"), datetime.now(UTC)
-        assert not state.is_available("brightdata", core.fingerprint("bdemptyvalue000000"), now), "zero-balance key not marked"
-        assert state.is_available("brightdata", core.fingerprint("bdfundedvalue000000"), now), "funded key marked"
-
-
-@check("keys.usage-without-mark-writes-nothing", "moved")
-def _():
-    left = {"fcspentvalue000000": 0}
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Firecrawl.env").write_text("SPENT=fcspentvalue000000\n", encoding="utf-8")
-        cli(["--service", "firecrawl", "--usage", "--env-path", str(tmp), "--state-root", str(tmp)], get=_usage_get(left))
-        assert not (tmp / "keystate.json").exists(), "read-only --usage wrote keystate"
-
-
-@check("keys.next-skips-marked", "moved")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Firecrawl.env").write_text("ALPHA=fcalphavalue000000\nBETA=fcbetavalue0000000\nGAMMA=fcgammavalue000000\n", encoding="utf-8")
-        core.KeyState(tmp / "keystate.json").mark_exhausted("firecrawl", core.fingerprint("fcbetavalue0000000"), reset="monthly")
-        real = core.get_active_value
-        core.get_active_value = lambda name, store=None: "fcalphavalue000000"
+        os.replace = locked
         try:
-            _code, out, _err = cli(["--service", "firecrawl", "--next", "--dry-run", "--env-path", str(tmp), "--state-root", str(tmp)])
+            assert core.write_atomic(target, "x") is False
         finally:
-            core.get_active_value = real
-        assert "-> GAMMA(" in out, out
+            os.replace = real
+        assert len(calls) == 5 and not target.exists() and not list(target.parent.glob("*.tmp*"))
+        calls.clear()
 
+        def flaky(src, dst):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError("locked")
+            real(src, dst)
 
-@check("keys.reset-uses-vendor-timestamp", "moved")
-def _():
-    start = datetime(2026, 12, 9, 7, 0, 0, tzinfo=UTC)
-    assert core.reset_at(start, "2027-01-02T10:43:14.745Z") == datetime(2027, 1, 2, 10, 43, 14, 745000, tzinfo=UTC)
-
-
-@check("keys.firecrawl", "moved")
-def _():
-    info = core.base_pools()["pools"]["firecrawl"]
-    assert info["env"] == "FIRECRAWL_API_KEY" and "acct" in re.compile(info["pattern"]).groupindex
-    assert core.USAGE_URLS["firecrawl"][0].endswith("credit-usage")
-
-    def get(url, headers, timeout=15.0):
-        assert "credit-usage" in url
-        reply = {"remainingCredits": 940, "planCredits": 1000, "billingPeriodEnd": "2026-12-01T00:00:00Z"}
-        return 200, json.dumps({"data": reply}).encode()
-
-    fields = core.usage_fields("firecrawl", "fcsecretvalue123", get)
-    assert fields == (60, 1000, "2026-12-01T00:00:00Z", "940 credits left"), fields
-    assert "fcsecretvalue123" not in core.usage_cells(*fields)
-    with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "Firecrawl.env").write_text("FIRECRAWL_API_KEY=fcsecretvalue123\n", encoding="utf-8")
-        dotenv = core.get_dotenv_map(Path(tmp))
-        pool = core.get_pool(dotenv, "firecrawl")
-        assert pool and "fcsecretvalue123" in pool.values(), pool
-
-
-@check("keys.firecrawl-errors", "moved")
-def _():
-    assert core.classify("firecrawl", status=402, code="402") == "out_of_credit"
-    assert core.classify("firecrawl", status=401, code="401") == "bad_key"
-    assert core.classify("firecrawl", status=429, code="429") == "rate_limit"
-
-
-@check("keys.only-service-env-files", "moved")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "Tavily.env").write_text("A_TAVILY_API_KEY=secret123\n", encoding="utf-8")
-        (tmp / "GitHub.env").write_text("GITHUB_TOKEN=other\n", encoding="utf-8")
-        files = core.env_files(tmp)
-        assert [f.name for f, _ in files] == ["Tavily.env"], files
-        dotenv = core.get_dotenv_map(tmp)
-        assert "GITHUB_TOKEN" not in dotenv
-        assert core.get_pool(dotenv, "tavily")
-
-
-# ---------------------------------------------------------------- new: data and documents (N1 to N3)
-
-
-@check("rotate.pools-schema", "N1")
-def _():
-    base = core.base_pools()
-    assert base["schema"] == 1 and base["services"] == sorted(base["pools"]) and len(base["services"]) == 8
-    required = ("env", "pattern", "reset", "reset_source", "mcp", "tool_aliases", "section_aliases", "errors", "unverified", "usage", "verify")
-    for name, pool in base["pools"].items():
-        assert all(k in pool for k in required), (name, [k for k in required if k not in pool])
-        assert "acct" in re.compile(pool["pattern"]).groupindex, name
-        assert pool["mcp"]["kind"] == "env" and pool["mcp"]["env"] == pool["env"], name
-        assert pool["reset"] in ("monthly", "unknown") or core._vendor_reset(pool["reset"]), name
-        bad = pool["errors"]["bad_key"]
-        assert set(bad) >= {"status", "text", "verified"} and isinstance(bad["verified"], bool), name
-        assert set(pool["verify"]) <= {"usage", "probe"} and pool["tool_aliases"], name
-    credit = core.credit_regex()
-    assert credit.search("HTTP 402: insufficient credits") and not credit.search("ok, 402 rows")
-
-
-@check("rotate.doc-tables-match-pools", "N2")
-def _():
-    text = (SKILL / "references" / "rotation.md").read_text(encoding="utf-8")
-    assert TABLE_BEGIN in text and TABLE_END in text, "rotation.md lacks the table markers"
-    block = text.split(TABLE_BEGIN, 1)[1].split(TABLE_END, 1)[0]
-    found = parse_tables(block)
-    want = [[list(header), *rows] for header, rows in render_tables()]
-    want = [[[cell.replace("\\|", "|") for cell in row] for row in table] for table in want]
-    assert found == want, "rotation.md tables differ from pools.json: regenerate them from render_markdown()"
-
-
-@check("rotate.signature-classes", "N3")
-def _():
-    expected = (
-        ("apify", "token-not-provided", "bad_key"),
-        ("apify", "rate-limit-exceeded", "rate_limit"),
-        ("apify", "not-enough-usage-to-run-paid-actor", "out_of_credit"),
-        ("brightdata", "Bright Data didn't accept the credentials", "bad_key"),
-        ("tavily", "failed to fetch url", "blocked"),
-        ("exa", "source_not_available", "blocked"),
-    )
-    for pool, signature, cls in expected:
-        assert core.classify(pool, None, signature) == cls, (pool, signature)
-    for pool, row in core.base_pools()["pools"].items():
-        for phrase in row["errors"]["bad_key"]["text"]:
-            for other, other_row in core.base_pools()["pools"].items():
-                for cls in ("out_of_credit", "rate_limit", "blocked"):
-                    assert phrase.lower() not in [str(x).lower() for x in other_row["errors"].get(cls, [])], (pool, phrase, other, cls)
-
-
-def _classify_pool(pool):
-    def run():
-        fixture = core.load_fixtures()["pools"][pool]
-        row = core.base_pools()["pools"][pool]
-        assert fixture["source"] and fixture["verified"] is row["errors"]["bad_key"]["verified"], pool
-        for case in fixture["classify"]:
-            got = core.classify(pool, case["status"], case["code"])
-            assert got == case["expect"], (pool, case, got)
-        assert core.classify_text(pool, fixture["credit_text"], "mcp", True) == "credit", pool
-        if "credit_captured" in fixture:  # a live vendor credit error, verbatim
-            assert core.classify_text(pool, fixture["credit_captured"], "mcp", True) == "credit", (pool, "credit_captured")
-
-    return run
-
-
-for _letter, _pool in zip("abcdefgh", core.base_pools()["services"], strict=True):
-    check(f"rotate.classify-{_pool}", f"N4{_letter}")(_classify_pool(_pool))
-
-
-# ---------------------------------------------------------------- new: guards, stores, profile (N5 to N15)
-
-
-@check("rotate.mcp-success-402-no-rotation", "N5")
-def _():
-    for pool in core.base_pools()["services"]:
-        for text in ("ok, 402 rows returned", "Payment Required is the heading of the page you asked for", "HTTP 402: insufficient credits"):
-            assert core.classify_text(pool, text, "mcp", flagged_error=False) == "unknown", (pool, text)
-    assert core.classify_text("exa", "Payment Required", "mcp", flagged_error=True) == "credit"
-
-
-@check("rotate.call-started-once", "N6")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            started = int(time.time() * 1000) - 5
-            barrier, answers = threading.Barrier(4), []
-
-            def caller():
-                barrier.wait()
-                answers.append(failure(z, call_started=started))
-
-            threads = [threading.Thread(target=caller) for _ in range(4)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            reasons = sorted(a["reason"] for a in answers)
-            assert reasons == ["already-rotated"] * 3 + ["rotated"], reasons
-            assert gen_of(z) == 1 and active_of(z) == "B", (gen_of(z), active_of(z))
-
-
-@check("rotate.if-generation-serializes", "N7")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            barrier, answers = threading.Barrier(4), []
-
-            def caller():
-                barrier.wait()
-                answers.append(core.rotate_service("zzrot", 0, "credit"))
-
-            threads = [threading.Thread(target=caller) for _ in range(4)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            assert sorted(a["reason"] for a in answers) == ["already-rotated"] * 3 + ["rotated"], answers
-            assert gen_of(z) == 1
-            code, out, _err = cli(["rotate", "--service", "zzrot", "--if-generation", "1"])
-            answer = json.loads(out)
-            assert code == 0 and answer["rotated"] and gen_of(z) == 2, (code, out)
-            code, out, _err = cli(["rotate", "--service", "zzrot", "--if-generation", "1"])
-            assert json.loads(out)["reason"] == "already-rotated" and gen_of(z) == 2
-
-
-@check("rotate.unreadable-profile-exit-3", "N8")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        broken = tmp / "broken.json"
-        broken.write_text("{not json", encoding="utf-8")
-        state = tmp / "state"
-        state.mkdir()
-        for profile in (str(tmp / "missing.json"), str(broken), "[1]"):
-            with env(ROTATE_PROFILE=profile):
-                for argv in (["pools", "--json"], ["--fingerprints"], ["state", "--json", "--state-root", str(state)], ["classify", "--service", "exa", "--code", "401"], ["--service", "tavily", "--next", "--state-root", str(state)]):
-                    code, out, err = cli(argv)
-                    assert code == 3 and out == "", (profile, argv, code, out)
-                    assert "unreadable" in err
-        assert list(state.iterdir()) == [] and sorted(p.name for p in tmp.iterdir()) == ["broken.json", "state"]
-
-
-class _Tripwire:
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, *args, **kwargs):
-        self.calls.append(args)
-        raise AssertionError("a file-store profile touched the registry")
-
-
-@check("rotate.file-store-no-registry-writes", "N9")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        wire = _Tripwire()
-        saved = core.set_user, core.broadcast_change, core.get_user, core.winreg
-        core.set_user = core.broadcast_change = core.get_user = wire
-        core.winreg = SimpleNamespace(CreateKey=wire, OpenKey=wire, SetValueEx=wire, QueryValueEx=wire)
+        os.replace = flaky
         try:
-            with env(ROTATE_PROFILE=str(z.profile), ZZROT_API_KEY=None):
-                assert failure(z, call_started=int(time.time() * 1000) - 5)["rotated"]
-                _code, out, _err = cli(["--service", "zzrot", "--set", "C"])
-                assert "-> C(" in out and active_of(z) == "C", out
-                assert "ZZROT_API_KEY" not in os.environ, "a file store must not set the process environment"
+            assert core.write_atomic(target, "x") is True
         finally:
-            core.set_user, core.broadcast_change, core.get_user, core.winreg = saved
-        assert not wire.calls, wire.calls
+            os.replace = real
+        assert target.read_text(encoding="utf-8") == "x" and len(calls) == 3
 
 
-@check("rotate.winreg-none", "N10")
+@check("marks.unreadable-counts-live")
 def _():
-    saved = core.winreg, core.get_user, core.set_user, core.broadcast_change
-    core.winreg = None
-    core.get_user, core.set_user, core.broadcast_change = REAL_REGISTRY
-    try:
-        with env(ROTATE_N10_PROBE="from-process-env"):
-            assert core.get_user("ROTATE_N10_PROBE") is None
-            assert core.set_user("ROTATE_N10_PROBE", "x") is None and core.broadcast_change() is None
-            assert core.get_active_value("ROTATE_N10_PROBE") == "from-process-env"
-            assert core.get_active_value("ROTATE_N10_ABSENT") is None
-    finally:
-        core.winreg, core.get_user, core.set_user, core.broadcast_change = saved
+    with Box() as box:
+        ((_, ka, fa), (_, kb, fb)) = pair(box, "tavily")
+        path = box.home / ".rigor" / "marks" / "tavily" / fa
+        path.parent.mkdir(parents=True)
+        path.write_text("garbage", encoding="utf-8")
+        assert core.read_mark("tavily", fa)["kind"] == "unreadable" and core.resolve("tavily").fp == fb
+        box.reply("tavily", ka, 200, tav(5, 1000))
+        box.reply("tavily", kb, 200, tav(5, 1000))
+        rows = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
+        assert rows[fa]["changed"] == "cleared" and not path.exists(), rows[fa]
 
 
-@check("rotate.manual-records-rotated-at", "N11")
+# ---------------------------------------------------------------- reset
+
+
+@check("reset.usage-field")
+def _():
+    with Box() as box:
+        (_, ka, fa), (_, kb, fb) = pair(box, "firecrawl")
+        box.reply("firecrawl", ka, 200, fire(0, end="2099-01-05T00:00:00Z"))
+        box.reply("firecrawl", kb, 200, fire(0, end="2000-01-05T00:00:00Z"))
+        rows = {r["fingerprint"]: r for r in box.state("firecrawl")["keys"]}
+        assert box.mark("firecrawl", fa) == {"kind": "credit", "until": "2099-01-05T00:00:00Z"}
+        assert rows[fa]["usage"]["reset"] == "2099-01-05T00:00:00Z"
+        assert box.mark("firecrawl", fb)["until"] == core.iso(core.first_of_next_month(core.utcnow())), "a past reset falls through to the 1st of next month"
+
+
+@check("reset.first-of-next-month")
+def _():
+    def at(*ymdhms):
+        return datetime(*ymdhms, tzinfo=UTC)
+
+    cases = [(at(2026, 12, 19, 10, 0, 0), at(2027, 1, 1)), (at(2026, 1, 31, 23, 59, 59), at(2026, 2, 1)), (at(2026, 12, 31, 23, 59, 59), at(2027, 1, 1)), (at(2027, 2, 28, 0, 0, 1), at(2027, 3, 1))]
+    for now, want in cases:
+        assert core.first_of_next_month(now) == want, now
+        assert core.credit_until(core.Usage(200, True, [0], [None], None, None), now) == want
+    now = at(2026, 12, 19)
+    assert core.credit_until(core.Usage(200, True, [0], [None], at(2026, 12, 25), None), now) == at(2026, 12, 25)
+    assert core.credit_until(core.Usage(200, True, [0], [None], at(2026, 12, 1), None), now) == at(2027, 1, 1)
+
+
+# ---------------------------------------------------------------- usage
+
+
+def read(box, vendor, key, entry=None, deadline=10):
+    return core.usage_read(entry or box.vendors[vendor], key, deadline)
+
+
+def keyed(box, vendor, tag="u"):
+    key = fake_key(tag)
+    box.secrets(vendor, [("A", key)])
+    return key, core.resolve(vendor)
+
+
+@check("usage.401-bad-key")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "tavily")
+        box.reply("tavily", key, 401, {"detail": {"error": "Unauthorized: missing or invalid API key."}})
+        usage = read(box, "tavily", key)
+        assert usage.status == 401 and usage.spent is None and usage.error is None and core.is_bad_key(usage)
+        assert core.check("tavily", keyline, "x") == "bad_key" and box.mark("tavily", keyline.fp)["kind"] == "bad_key"
+    with Box() as box:
+        key, keyline = keyed(box, "brightdata")
+        for source in (0, 1):
+            box.reply("brightdata", key, 401, "Invalid credentials", source=source)
+        assert core.is_bad_key(read(box, "brightdata", key))
+    with Box() as box:  # a 402 answer counts as spent: the key gets a credit mark until the fallback reset
+        key, keyline = keyed(box, "tavily")
+        box.reply("tavily", key, 402, {"detail": "The API key has exceeded its spending budget"})
+        usage = read(box, "tavily", key)
+        assert usage.status == 402 and usage.spent is True and usage.error is None and core.is_spent(usage) and "spending budget" in usage.bodies[0], usage
+        assert core.check("tavily", keyline, "x") == "credit"
+        assert box.mark("tavily", keyline.fp) == {"kind": "credit", "until": core.iso(core.first_of_next_month(core.utcnow()))}
+
+
+@check("usage.remaining-at-spent-below-credit")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "firecrawl")
+        box.reply("firecrawl", key, 200, fire(0))
+        usage = read(box, "firecrawl", key)
+        assert usage.spent is True and core.is_spent(usage) and usage.remaining == [0] and usage.limit == [1000]
+        assert core.check("firecrawl", keyline, "Tool failed") == "credit"
+        assert box.mark("firecrawl", keyline.fp) == {"kind": "credit", "until": "2099-01-05T00:00:00Z"}
+
+
+@check("usage.remaining-positive-no-mark")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "firecrawl")
+        box.reply("firecrawl", key, 200, fire(7))
+        usage = read(box, "firecrawl", key)
+        assert usage.spent is False and usage.remaining == [7]
+        assert core.check("firecrawl", keyline, "Tool failed") is None and box.mark("firecrawl", keyline.fp) is None
+
+
+@check("usage.unknown-no-mark")
+def _():
+    bodies = [(200, {"data": {}}), (200, "not json"), (200, [1]), (200, {"data": {"remainingCredits": "5"}}), (200, {"data": {"remainingCredits": None}}), (500, {"error": "x"}), (403, {"error": "x"})]
+    for status, body in bodies:
+        with Box() as box:
+            key, keyline = keyed(box, "firecrawl")
+            box.reply("firecrawl", key, status, body)
+            usage = read(box, "firecrawl", key)
+            assert usage.spent is None and usage.error and not core.is_bad_key(usage), (status, body, usage)
+            assert core.check("firecrawl", keyline, "x") is None and box.mark("firecrawl", keyline.fp) is None
+
+
+@check("usage.network-error-no-mark")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "tavily")
+        box.vendors["tavily"]["usage"][0]["url"] = f"http://127.0.0.1:{free_port()}/usage"
+        box.write_vendors()
+        usage = read(box, "tavily", key)
+        assert usage.status is None and usage.spent is None and usage.error
+        assert core.check("tavily", keyline, "x") is None and box.mark("tavily", keyline.fp) is None
+
+
+@check("usage.limit-minus-used")
+def _():
+    with Box() as box:
+        key, _ = keyed(box, "zenrows")
+        for used, spent in ((4000, False), (5000, True), (6000, True)):
+            box.reply("zenrows", key, 200, zen(used, 5000))
+            usage = read(box, "zenrows", key)
+            assert usage.spent is spent and usage.remaining == [5000 - used] and usage.limit == [5000], (used, usage)
+        entry = json.loads(json.dumps(box.vendors["firecrawl"]))
+        entry["usage"][0]["used"] = "data.used"
+        fkey = fake_key("f")
+        box.reply("firecrawl", fkey, 200, {"data": {"remainingCredits": 0, "planCredits": 1000, "used": 1025}})
+        assert read(box, "firecrawl", fkey, entry).spent is True
+        box.reply("firecrawl", fkey, 200, {"data": {"remainingCredits": 500, "planCredits": 1000, "used": 1025}})
+        assert read(box, "firecrawl", fkey, entry).spent is False, "a remaining path wins over limit minus used"
+
+
+@check("usage.every-source-spent-brightdata")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "brightdata")
+        box.reply("brightdata", key, 200, {"balance": -0.01}, source=0)
+        box.reply("brightdata", key, 200, {"left_credits": 0}, source=1)
+        usage = read(box, "brightdata", key)
+        assert usage.spent is True and usage.remaining == [-0.01, 0]
+        assert core.check("brightdata", keyline, "Usage limit reached") == "credit"
+
+
+@check("usage.brightdata-one-source-above-not-spent")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "brightdata")
+        for balance, credits in ((-0.01, 5), (2, 0), (5, -5)):
+            box.reply("brightdata", key, 200, {"balance": balance}, source=0)
+            box.reply("brightdata", key, 200, {"left_credits": credits}, source=1)
+            assert read(box, "brightdata", key).spent is False, (balance, credits)
+        assert core.check("brightdata", keyline, "x") is None and box.mark("brightdata", keyline.fp) is None
+        box.reply("brightdata", key, 402, "payment required", source=0)
+        box.reply("brightdata", key, 200, {"left_credits": 5}, source=1)
+        usage = read(box, "brightdata", key)
+        assert usage.status == 402 and usage.spent is False, "a 402 on one source with the other above spent_below is not spent"
+        assert core.check("brightdata", keyline, "y") is None and box.mark("brightdata", keyline.fp) is None
+
+
+@check("usage.brightdata-mixed-401-unknown")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "brightdata")
+        box.reply("brightdata", key, 200, {"balance": 3}, source=0)
+        box.reply("brightdata", key, 401, "Invalid credentials", source=1)
+        usage = read(box, "brightdata", key)
+        assert usage.spent is None and not core.is_bad_key(usage) and usage.error and "trials/free_tier" in usage.error, usage
+        assert core.check("brightdata", keyline, "x") is None and box.mark("brightdata", keyline.fp) is None
+
+
+@check("usage.brightdata-missing-billing-read-visible-unknown")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "brightdata")
+        box.reply("brightdata", key, 200, {"balance": 3}, source=0)
+        box.reply("brightdata", key, 403, "forbidden", source=1)
+        usage = read(box, "brightdata", key)
+        assert usage.spent is None and usage.remaining == [3, None] and usage.error == "trials/free_tier 403: key lacks permission", usage
+        assert core.check("brightdata", keyline, "x") is None and box.mark("brightdata", keyline.fp) is None
+
+
+@check("usage.spent-below-threshold")
+def _():
+    with Box() as box:
+        key, _ = keyed(box, "firecrawl")
+        entry = json.loads(json.dumps(box.vendors["firecrawl"]))
+        entry["spent_below"] = 5
+        for remaining, spent in ((5, True), (6, False), (4.99, True), (0, True)):
+            box.reply("firecrawl", key, 200, fire(remaining))
+            assert read(box, "firecrawl", key, entry).spent is spent, remaining
+
+
+@check("usage.tavily-plan-credits")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "tavily")
+        assert len(box.vendors["tavily"]["usage"]) == 1
+        box.reply("tavily", key, 200, tav(1001, 1000))
+        usage = read(box, "tavily", key)
+        assert usage.spent is True and usage.remaining == [-1] and usage.limit == [1000] and usage.reset is None
+        now = core.utcnow()
+        assert core.credit_until(usage, now) == core.first_of_next_month(now)
+        box.reply("tavily", key, 200, tav(10, 1000))
+        assert read(box, "tavily", key).spent is False
+        box.reply("tavily", key, 200, tav(10, None))
+        assert read(box, "tavily", key).spent is None
+
+
+@check("usage.deadline-caps-total")
+def _():
+    assert core.USAGE_DEADLINE == 10
+    with Box() as box:
+        key, _ = keyed(box, "brightdata")
+        box.reply("brightdata", key, 200, {"balance": 3}, source=0, delay=1.5)
+        box.reply("brightdata", key, 200, {"left_credits": 3}, source=1, delay=1.5)
+        start = time.monotonic()
+        usage = read(box, "brightdata", key, deadline=2.0)
+        elapsed = time.monotonic() - start
+        assert elapsed < 2.4 and usage.spent is None and "deadline" in usage.error, (elapsed, usage)
+        assert len(box.hits("brightdata")) == 1, "the second source is not called with under 1 s left"
+
+
+# ---------------------------------------------------------------- script
+
+
+def run_script(box, vendor, code, *args, extra_env=None):
+    return box.run("run", vendor, "--", *PY, code, *args, extra_env=extra_env)
+
+
+def last_line(text):
+    return json.loads(text.rstrip().splitlines()[-1])
+
+
+@check("script.child-exit-code")
+def _():
+    with Box() as box:
+        (_, ka, _), _ = pair(box, "tavily")
+        box.reply("tavily", ka, 200, tav(1, 1000))
+        done = run_script(box, "tavily", "import sys; print('out'); sys.exit(3)")
+        assert done.code == 3 and done.out.replace("\r\n", "\n") == "out\n"
+        assert run_script(box, "tavily", "pass").code == 0
+        assert box.mark("tavily", core.fingerprint(ka)) is None
+
+
+@check("script.rotated-75")
+def _():
+    with Box() as box:
+        (la, ka, fa), (lb, kb, fb) = pair(box, "tavily")
+        box.reply("tavily", ka, 401, {"detail": {"error": "Unauthorized"}})
+        code = f"import os, sys, hashlib; fp = hashlib.sha256(os.environ['TAVILY_API_KEY'].encode()).hexdigest()[:12]; print(fp); sys.exit(1 if fp == '{fa}' else 0)"
+        failed = run_script(box, "tavily", code)
+        assert failed.code == 75 and last_line(failed.err) == {"vendor": "tavily", "outcome": "rotated", "label": lb, "fingerprint": fb}, failed
+        assert box.mark("tavily", fa)["kind"] == "bad_key"
+        retry = run_script(box, "tavily", code)
+        assert retry.code == 0 and retry.out.strip() == fb
+
+
+@check("script.spent-69")
+def _():
+    with Box() as box:
+        ((_, ka, fa),) = pair(box, "tavily", count=1)
+        box.reply("tavily", ka, 200, tav(1001, 1000))
+        marker = box.home / "ran"
+        code = f"import sys, pathlib; pathlib.Path(r'{marker}').write_text('x'); sys.stderr.write('Payment required'); sys.exit(1)"
+        failed = run_script(box, "tavily", code)
+        want = {"vendor": "tavily", "outcome": "spent", "resets": core.iso(core.first_of_next_month(core.utcnow()))}
+        assert failed.code == 69 and last_line(failed.err) == want, failed
+        marker.unlink()
+        again = run_script(box, "tavily", code)
+        assert again.code == 69 and last_line(again.err) == want and not marker.exists(), "no key is live: nothing is started"
+
+
+@check("script.stdout-json-error-only")
+def _():
+    flagged = (1, "boom", '{"error": "json-boom"}')
+    assert core.flagged_text_script(0, "e", '{"error": 1}') is None
+    assert "json-boom" in core.flagged_text_script(*flagged) and "boom" in core.flagged_text_script(*flagged)
+    assert core.flagged_text_script(1, "e", '{"result": "plain-boom"}') == "e"
+    assert core.flagged_text_script(1, "e", "plain-boom") == "e"
+    cases = [('sys.stdout.write(\'{"error": "json-boom"}\')', True), ('sys.stdout.write(\'{"result": "plain-boom"}\')', False), ("sys.stdout.write('plain-boom')", False)]
+    for write, expect_in_log in cases:
+        with Box() as box:
+            ((_, ka, _),) = pair(box, "tavily", count=1)
+            box.reply("tavily", ka, 200, tav(1, 1000))
+            assert run_script(box, "tavily", f"import sys; {write}; sys.exit(1)").code == 1
+            log = (box.home / ".rigor" / "follow.log").read_text(encoding="utf-8")
+            assert " checked " in log and ("-boom" in log) is expect_in_log, (write, log)
+
+
+# ---------------------------------------------------------------- env
+
+
+@check("env.strips-other-vendor-vars")
+def _():
+    with Box() as box:
+        ((_, key, fp),) = pair(box, "exa", count=1)
+        names = {entry["env"] for entry in box.vendors.values()}
+        stale = {name: fake_key(f"stale-{name}") for name in names}
+        done = run_script(box, "exa", "import os, json, hashlib; names = json.loads(os.environ['WATCH']); print(json.dumps({n: n in os.environ for n in names})); print(hashlib.sha256(os.environ['EXA_API_KEY'].encode()).hexdigest()[:12])", extra_env={**stale, "WATCH": json.dumps(sorted(names))})
+        present, fingerprint = done.out.splitlines()
+        assert done.code == 0 and {n for n, there in json.loads(present).items() if there} == {"EXA_API_KEY"}, done
+        assert fingerprint == fp, "the child holds the live key, not the stale variable"
+
+
+@check("env.zenrows-autosignup-false")
+def _():
+    with Box() as box:
+        pair(box, "zenrows", count=1)
+        done = run_script(box, "zenrows", "import os; print(os.environ.get('ZENROWS_AUTO_SIGNUP'))", extra_env={"ZENROWS_AUTO_SIGNUP": "true"})
+        assert done.out.strip() == "false"
+
+
+# ---------------------------------------------------------------- state
+
+
+@check("state.shape")
+def _():
+    with Box() as box:
+        ka, kb = fake_key("sa"), fake_key("sb")
+        box.secrets("tavily", [("A", ka), "novalue", ("B", kb)])
+        box.reply("tavily", ka, 200, tav(10, 1000))
+        box.reply("tavily", kb, 200, tav(1001, 1000))
+        done = box.run("state")
+        report = json.loads(done.out)
+        assert set(report) == {"vendors", "apps"} and set(report["vendors"]) == {"apify", "brightdata", "exa", "firecrawl", "tavily", "zenrows"}
+        tavily = report["vendors"]["tavily"]
+        assert set(tavily) == {"keys", "unreadable_lines"} and tavily["unreadable_lines"] == [2]
+        first, second = tavily["keys"]
+        assert set(first) == {"line", "label", "fingerprint", "live", "mark", "usage", "changed"}
+        assert set(first["usage"]) == {"status", "spent", "remaining", "limit", "reset", "error", "body"}
+        assert (first["line"], first["label"], first["live"], first["changed"], first["mark"]) == (1, "A", True, None, None), first
+        assert first["usage"] == {"status": 200, "spent": False, "remaining": [990], "limit": [1000], "reset": None, "error": None, "body": [None]}
+        assert (second["line"], second["live"], second["changed"], second["mark"]["kind"]) == (3, False, "marked", "credit"), second
+        assert report["vendors"]["exa"] == {"keys": [], "unreadable_lines": []}
+        assert set(report["apps"]) == {"claude_code", "opencode", "unexpected"}
+
+
+@check("state.marks-401")
+def _():
+    with Box() as box:
+        (_, ka, fa), (_, kb, fb) = pair(box, "tavily")
+        box.reply("tavily", ka, 401, {"detail": {"error": f"INVALID_API_KEY {ka}"}})
+        box.reply("tavily", kb, 200, tav(1, 1000))
+        rows = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
+        excerpt = rows[fa]["usage"]["body"][0]
+        assert "INVALID_API_KEY" in excerpt and ka not in excerpt and "[masked]" in excerpt and rows[fb]["usage"]["body"] == [None], excerpt
+        assert rows[fa]["changed"] == "marked" and rows[fa]["usage"]["status"] == 401 and rows[fa]["mark"]["kind"] == "bad_key" and not rows[fa]["live"]
+        assert abs((core.parse_iso(rows[fa]["mark"]["until"]) - (core.utcnow() + timedelta(days=7))).total_seconds()) < 60 and rows[fb]["live"]
+        again = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
+        assert again[fa]["changed"] is None and again[fa]["mark"] == rows[fa]["mark"]
+
+
+@check("state.marks-spent")
+def _():
+    with Box() as box:
+        (_, ka, fa), (_, kb, fb) = pair(box, "firecrawl")
+        box.reply("firecrawl", ka, 200, fire(0, end="2099-03-01T00:00:00Z"))
+        box.reply("firecrawl", kb, 200, fire(40))
+        rows = {r["fingerprint"]: r for r in box.state("firecrawl")["keys"]}
+        assert rows[fa]["changed"] == "marked" and rows[fa]["mark"] == {"kind": "credit", "until": "2099-03-01T00:00:00Z"} and rows[fa]["usage"]["spent"] is True
+        assert rows[fb]["changed"] is None and rows[fb]["live"]
+
+
+@check("state.clears-credit")
+def _():
+    with Box() as box:
+        (_, ka, fa), _ = pair(box, "tavily")
+        box.put_mark("tavily", fa, "credit", core.utcnow() + timedelta(days=9))
+        box.reply("tavily", ka, 200, tav(5, 1000))
+        row = box.state("tavily")["keys"][0]
+        assert row["changed"] == "cleared" and row["mark"] is None and row["live"] and box.mark("tavily", fa) is None
+
+
+@check("state.clears-bad-key")
+def _():
+    with Box() as box:
+        (_, ka, fa), (_, kb, fb) = pair(box, "tavily")
+        for fp in (fa, fb):
+            box.put_mark("tavily", fp, "bad_key", core.utcnow() + timedelta(days=3))
+        box.reply("tavily", ka, 200, tav(5, 1000))
+        box.reply("tavily", kb, 401, {"detail": {"error": "Unauthorized"}})
+        rows = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
+        assert rows[fa]["changed"] == "cleared" and box.mark("tavily", fa) is None
+        assert rows[fb]["changed"] is None and box.mark("tavily", fb)["kind"] == "bad_key", "a 401 never clears a bad_key mark"
+    with Box() as box:  # Exa-style no-balance source: a clean 2xx proves the key good, never spent
+        (_, ka, fa), (_, kb, fb), (_, kc, fc) = pair(box, "exa", 3)
+        until = core.utcnow() + timedelta(days=3)
+        box.put_mark("exa", fa, "bad_key", until)
+        box.put_mark("exa", fb, "credit", until)
+        (core.marks_dir("exa") / fc).write_text("{", encoding="utf-8")
+        for key in (ka, kb, kc):
+            box.reply("exa", key, 200, {"object": "list", "data": []})
+        rows = {r["fingerprint"]: r for r in box.state("exa")["keys"]}
+        assert rows[fa]["changed"] == "cleared" and box.mark("exa", fa) is None
+        assert rows[fb]["changed"] is None and box.mark("exa", fb)["kind"] == "credit" and not rows[fb]["live"], "a no-balance 2xx never clears a credit mark"
+        assert rows[fc]["changed"] == "cleared" and box.mark("exa", fc) is None, "an unreadable mark is rewritten by a clean 2xx"
+
+
+@check("state.unknown-unchanged")
+def _():
+    with Box() as box:
+        (_, ka, fa), (_, kb, fb) = pair(box, "tavily")
+        until = core.utcnow() + timedelta(days=3)
+        box.put_mark("tavily", fa, "credit", until)
+        box.put_mark("tavily", fb, "bad_key", until)
+        box.reply("tavily", ka, 500, "oops")
+        box.reply("tavily", kb, 200, "not json")
+        rows = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
+        assert all(r["changed"] is None and r["usage"]["spent"] is None and r["mark"] for r in rows.values()), rows
+    with Box() as box:
+        key, _ = keyed(box, "brightdata")
+        box.reply("brightdata", key, 200, {"balance": 3}, source=0)
+        box.reply("brightdata", key, 401, "Invalid credentials", source=1)
+        row = box.state("brightdata")["keys"][0]
+        assert row["changed"] is None and row["mark"] is None and row["usage"]["spent"] is None
+
+
+def put_config(box, name, text):
+    path = box.home / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def cc(vendor):
+    return {"type": "stdio", "command": core.PYTHON, "args": ["-I", core.SKILL_PATH, "run", vendor, "--follow"]}
+
+
+def oc(vendor):
+    return {"type": "local", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", vendor, "--follow"]}
+
+
+@check("state.apps-ok-missing-differs")
+def _():
+    with Box() as box:
+        differs = cc("exa")
+        differs["args"] = ["-I", core.SKILL_PATH, "run", "exa"]
+        put_config(box, ".claude.json", json.dumps({"mcpServers": {"tavily": cc("tavily"), "exa": differs, "browse": {"type": "stdio", "command": "x"}}}))
+        jsonc = '{\n  // servers\n  "mcp": {"servers": {\n    "tavily": ' + json.dumps(oc("tavily")) + ',  /* trailing comma next */\n    "zenrows": ' + json.dumps({**oc("zenrows"), "disabled": True}) + ",\n  }},\n}\n"
+        put_config(box, ".config/opencode/opencode.jsonc", jsonc)
+        apps = json.loads(box.run("state").out)["apps"]
+        assert apps["claude_code"] == {"apify": "missing", "brightdata": "missing", "exa": "differs", "firecrawl": "missing", "tavily": "ok", "zenrows": "missing"}, apps
+        assert apps["opencode"]["tavily"] == "ok" and apps["opencode"]["zenrows"] == "differs" and apps["opencode"]["exa"] == "missing"
+        assert apps["unexpected"] == []
+        assert json.loads(box.run("state", "tavily").out)["apps"]["claude_code"] == {"tavily": "ok"}
+    with Box() as box:
+        apps = json.loads(box.run("state").out)["apps"]
+        assert set(apps["claude_code"].values()) == {"missing"} and set(apps["opencode"].values()) == {"missing"}
+
+
+@check("state.apps-unexpected")
+def _():
+    with Box() as box:
+        servers = {"tinyfish": cc("tinyfish"), "scrapegraph": cc("scrapegraph"), "tavily": {**cc("tavily"), "env": {"TAVILY_API_KEY": "x"}}, "exa": {**cc("exa"), "headersHelper": "node h.mjs"}, "apify": {**cc("apify"), "type": "stdio", "args": ["--token", "${APIFY_TOKEN}"]}, "browse": {"type": "stdio", "command": "x", "env": {"A": "b"}}}
+        put_config(box, ".claude.json", json.dumps({"mcpServers": servers}))
+        put_config(box, ".config/opencode/opencode.jsonc", json.dumps({"mcp": {"servers": {"firecrawl": {**oc("firecrawl"), "environment": {"FIRECRAWL_API_KEY": "{env:FIRECRAWL_API_KEY}"}}, "zenrows": oc("zenrows")}}}))
+        unexpected = json.loads(box.run("state").out)["apps"]["unexpected"]
+        text = "\n".join(unexpected)
+        for name in ("claude_code tinyfish", "claude_code scrapegraph", "claude_code tavily", "claude_code exa", "claude_code apify", "opencode firecrawl"):
+            assert name in text, (name, unexpected)
+        assert "opencode zenrows" not in text and "browse" not in text and "headersHelper" in text and "{env:" in text and "${" in text
+
+
+@check("state.brightdata-billing-read-visible")
+def _():
+    with Box() as box:
+        key, keyline = keyed(box, "brightdata")
+        box.reply("brightdata", key, 200, {"balance": 3}, source=0)
+        box.reply("brightdata", key, 403, "forbidden", source=1)
+        row = box.state("brightdata")["keys"][0]
+        assert row["usage"]["spent"] is None and row["usage"]["remaining"] == [3, None] and row["usage"]["error"] == "trials/free_tier 403: key lacks permission", row
+        assert row["mark"] is None and row["changed"] is None and row["live"]
+
+
+# ---------------------------------------------------------------- safety
+
+
+@check("safety.windows-non-exe-refused")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            cli(["--service", "zzrot", "--next", "--dry-run"])
-            assert not z.state.exists(), "--dry-run wrote state"
-            before = int(time.time() * 1000)
-            cli(["--service", "zzrot", "--next"])
-            first = core.KeyState(z.state).rotated_at_ms("zzrot")
-            assert first >= before and active_of(z) == "B" and gen_of(z) == 0
-            time.sleep(0.01)
-            cli(["--service", "zzrot", "--set", "C"])
-            assert core.KeyState(z.state).rotated_at_ms("zzrot") > first and active_of(z) == "C" and gen_of(z) == 0
-
-
-@check("rotate.stale-child", "N12")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            core.register_child(z.state_root, "zzrot", "claude", z.fp["A"])
-            assert core.rotate_service("zzrot", 0, "credit")["rotated"] and active_of(z) == "B" and gen_of(z) == 1
-            answer = failure(z, call_started=int(time.time() * 1000) - 60_000)
-            assert answer["reason"] == "stale-child" and not answer["rotated"], answer
-            assert gen_of(z) == 1 and active_of(z) == "B", "a stale child must not move the active key on"
-            core.register_child(z.state_root, "zzrot", "claude", z.fp["B"], pid=os.getpid())
-            assert failure(z, call_started=int(time.time() * 1000) + 60_000)["reason"] == "rotated", "a child on the active key lets the rotation go ahead"
-
-
-@check("rotate.child-registry", "N13")
-def _():
-    procs = []
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        try:
-            with env(ROTATE_PROFILE=str(z.profile)):
-                live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-                procs.append(live)
-                path = core.register_child(z.state_root, "zzrot", "claude", z.fp["A"], pid=live.pid)
-                assert [e["pid"] for e in core.live_children(z.state_root, "zzrot")] == [live.pid]
-                assert live.poll() is None, "the liveness check must not kill the process it inspects"
-                assert core.live_children(z.state_root, "zzrot", "opencode") == [] and len(core.live_children(z.state_root, "zzrot", "claude")) == 1
-                assert live.poll() is None and path.exists()
-                entry = json.loads(path.read_text(encoding="utf-8"))
-                entry["created"] = (entry["created"] or 0) + 1
-                path.write_text(json.dumps(entry), encoding="utf-8")
-                assert core.live_children(z.state_root, "zzrot") == [] and not path.exists(), "a pid with another creation time is a reused pid"
-                assert live.poll() is None
-                dying = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-                procs.append(dying)
-                gone = core.register_child(z.state_root, "zzrot", "claude", z.fp["A"], pid=dying.pid)
-                dying.kill()
-                dying.wait()
-                assert core.live_children(z.state_root, "zzrot") == [] and not gone.exists(), "a dead pid is ignored and pruned"
-                seen = []
-
-                def fake_run(command, env=None, check=False):
-                    folder = core.children_dir(z.state_root, "zzrot")
-                    seen.extend(json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json"))
-                    return SimpleNamespace(returncode=0)
-
-                code, _out, _err = cli(["--service", "zzrot", "--client", "opencode", "--run", "probe"], run=fake_run)
-                folder = core.children_dir(z.state_root, "zzrot")
-                assert code == 0 and [e["client"] for e in seen] == ["opencode"] and seen[0]["started_fp"] == z.fp["A"], seen
-                assert seen[0]["pid"] == os.getpid() and list(folder.glob("*.json")) == [], "a launch entry is removed on exit"
-
-                def failing_run(command, env=None, check=False):
-                    raise RuntimeError("probe-only launch died")
-
-                code, _out, _err = cli(["--service", "zzrot", "--client", "opencode", "--run", "probe"], run=failing_run)
-                assert code == 1 and list(folder.glob("*.json")) == [], "a probe launch that fails leaves no entry"
-                assert core.rotate_service("zzrot", 0, "credit")["rotated"]
-                core.register_child(z.state_root, "zzrot", "claude", z.fp["A"])
-                answer = failure(z, route="bash", min_interval=0)
-                assert answer["reason"] == "rotated", "an idle MCP child on the old key must not block a Bash failure"
-        finally:
-            for proc in procs:
-                if proc.poll() is None:
-                    proc.kill()
-                proc.wait()
-
-
-@check("rotate.bash-credit-text-classifies", "N14")
-def _():
-    text = "Error: 402 Payment Required"
-    assert core.classify_text("tavily", text, "bash", flagged_error=False) == "credit"
-    assert core.classify_text("tavily", text, "mcp", flagged_error=False) == "unknown"
-    assert core.classify_text("tavily", text, "mcp", flagged_error=True) == "credit"
-    assert core.classify_text("tavily", "all good", "bash", flagged_error=False) == "unknown"
-
-
-@check("rotate.isolated-launch", "N15")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        planted = "zzplanted-secret-value-123456"
-        profile = json.loads(z.profile.read_text(encoding="utf-8"))
-        profile["extra_accounts"] = {"zzrot": {"PLANTED": planted}}
-        z.profile.write_text(json.dumps(profile), encoding="utf-8")
-        child_env = {**os.environ, "ROTATE_PROFILE": str(z.profile)}
-        script = str(SKILL / "rotate.py")
-        for argv in (["pools", "--json"], ["state", "--json", "--service", "zzrot"], ["--fingerprints", "--service", "zzrot"]):
-            proc = subprocess.run([sys.executable, "-I", script, *argv], capture_output=True, text=True, cwd=tmp, env=child_env, check=False)
-            assert proc.returncode == 0, (argv, proc.returncode, proc.stderr[-200:])
-            assert planted not in proc.stdout and all(v not in proc.stdout for v in z.values.values()), argv
-        listing = json.loads(subprocess.run([sys.executable, "-I", script, "pools", "--json"], capture_output=True, text=True, cwd=tmp, env=child_env, check=False).stdout)
-        assert "zzrot" in listing["pools"] and "tavily" in listing["pools"]
-
-
-# ---------------------------------------------------------------- new: bad-key verification (N16 to N26)
-
-
-@check("rotate.bad-key-verification-matrix", "N16")
-def _():
-    def fresh(tmp, sub, **kw):
-        z = zz(Path(tmp) / sub, **kw)
-        return z
-
-    with tempfile.TemporaryDirectory() as tmp:
-        confirmed = fresh(tmp, "confirmed", verified=True)
-        with env(ROTATE_PROFILE=str(confirmed.profile)):
-            reads = Reads(usage_code=401)
-            answer = failure(confirmed, cls="bad_key", **reads.kw)
-            assert answer["reason"] == "rotated" and gen_of(confirmed) == 1 and reads.calls == ["usage"], (answer, reads.calls)
-            entry = json.loads(confirmed.state.read_text(encoding="utf-8"))["keys"]["zzrot"][confirmed.fp["A"]]
-            assert entry["reset"] == "unknown", "a bad key is marked with reset unknown"
-            only = fresh(tmp, "only", verified=True)
-        with env(ROTATE_PROFILE=str(only.profile)):
-            reads = Reads(usage_code=401)
-            assert failure(only, cls="bad_key", verify_only=True, **reads.kw) == {"verdict": "confirmed"}
-            assert gen_of(only) == 0 and active_of(only) == "A" and not json.loads(only.state.read_text(encoding="utf-8"))["keys"], "--verify-only rotates and marks nothing"
-        credit = fresh(tmp, "credit", verified=True, reset="monthly")
-        with env(ROTATE_PROFILE=str(credit.profile)):
-            reads = Reads(usage_code=401)
-            assert failure(credit, cls="credit", **reads.kw)["reason"] == "rotated" and reads.calls == [], "credit does no verification read"
-            assert json.loads(credit.state.read_text(encoding="utf-8"))["keys"]["zzrot"][credit.fp["A"]]["reset"] == "monthly"
-        valid = fresh(tmp, "valid", verified=True)
-        with env(ROTATE_PROFILE=str(valid.profile)):
-            answer = failure(valid, cls="bad_key", **Reads(usage_code=200).kw)
-            assert answer["reason"] == "key-valid" and gen_of(valid) == 0 and active_of(valid) == "A"
-        no403 = fresh(tmp, "no403", verified=True)
-        with env(ROTATE_PROFILE=str(no403.profile)):
-            reads = Reads(usage_code=403, probe_code=200)
-            assert failure(no403, cls="bad_key", **reads.kw)["reason"] == "key-valid" and reads.calls == ["usage", "probe"], "a 403 is inconclusive and moves to the probe"
-        alone = fresh(tmp, "alone", verified=True, verify=("usage",))
-        with env(ROTATE_PROFILE=str(alone.profile)):
-            assert failure(alone, cls="bad_key", **Reads(usage_code=403).kw)["reason"] == "unverifiable" and gen_of(alone) == 0, "a 403 does not confirm by default"
-        shape = fresh(tmp, "shape", verified=True, verify=("usage",), status=(401, 403), fixture="vendor-403")
-        with env(ROTATE_PROFILE=str(shape.profile)):
-            assert failure(shape, cls="bad_key", **Reads(usage_code=403).kw)["reason"] == "rotated", "a 403 confirms for a pool with a body-anchored fixture"
-        fall = fresh(tmp, "fall", verified=True)
-        with env(ROTATE_PROFILE=str(fall.profile)):
-            reads = Reads(usage_code=403, probe_code=401)
-            assert failure(fall, cls="bad_key", **reads.kw)["reason"] == "rotated" and reads.calls == ["usage", "probe"], "a permission 403 falls through to the probe"
-        assert 403 not in core.base_pools()["pools"]["brightdata"]["errors"]["bad_key"]["status"] and core.base_pools()["pools"]["brightdata"]["verify"] == ["usage", "probe"]
-        flaky = fresh(tmp, "flaky", verified=True)
-        with env(ROTATE_PROFILE=str(flaky.profile)):
-            for code in (None, 500, 503):
-                other = fresh(tmp, f"flaky{code}", verified=True)
-                with env(ROTATE_PROFILE=str(other.profile)):
-                    answer = failure(other, cls="bad_key", **Reads(usage_code=code, probe_code=code).kw)
-                    assert answer["reason"] == "unverifiable" and gen_of(other) == 0, code
-        startup = fresh(tmp, "startup", verified=True)
-        with env(ROTATE_PROFILE=str(startup.profile)):
-            assert startup and core.classify_text("zzrot", "any vendor text at all", "mcp", True) == "unknown", "verified with empty text never rotates on tool-failure text"
-            assert failure(startup, cls="bad_key", **Reads(usage_code=401).kw)["reason"] == "rotated", "verified with empty text rotates on the startup path"
-        unverified = fresh(tmp, "unverified", verified=False)
-        with env(ROTATE_PROFILE=str(unverified.profile)):
-            reads = Reads(usage_code=401)
-            answer = failure(unverified, cls="bad_key", **reads.kw)
-            assert answer["reason"] == "unverifiable" and not reads.calls and gen_of(unverified) == 0, answer
-
-
-@check("rotate.bad-key-text-mcp-only", "N17")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp, verified=True, text=("zz-key-rejected",))
-        loose = zz(Path(tmp) / "loose", verified=False, text=("zz-key-rejected",))
-        with env(ROTATE_PROFILE=str(z.profile)):
-            assert core.classify_text("zzrot", "Tool said ZZ-KEY-REJECTED for you", "mcp", True) == "bad_key"
-            assert core.classify_text("zzrot", "Tool said zz-key-rejected for you", "bash", False) == "unknown"
-            assert core.classify_text("zzrot", "Error: 402 Payment Required zz-key-rejected", "bash", False) == "credit"
-            assert core.classify_text("zzrot", "zz-key-rejected", "mcp", False) == "unknown"
-            assert core.classify_text("zzrot", "HTTP 401 Unauthorized", "mcp", True) == "unknown"
-        with env(ROTATE_PROFILE=str(loose.profile)):
-            assert core.classify_text("zzrot", "zz-key-rejected", "mcp", True) == "unknown", "an unverified pool never classifies bad_key"
-
-
-@check("rotate.extra-accounts-decoy", "N18")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        secrets_dir = tmp / "secrets"
-        secrets_dir.mkdir()
-        (secrets_dir / "Tavily.env").write_text("ONE_TAVILY_API_KEY=tvreal-one-0000000001\nTWO_TAVILY_API_KEY=tvreal-two-0000000002\n", encoding="utf-8")
-        store = tmp / "active.json"
-        store.write_text(json.dumps({"TAVILY_API_KEY": "tvreal-one-0000000001"}), encoding="utf-8")
-        profile = tmp / "profile.json"
-        profile.write_text(
-            json.dumps(
-                {
-                    "pools": {"tavily": {"secrets_dir": str(secrets_dir), "state_root": str(tmp / "state"), "store": {"kind": "file", "path": str(store)}}},
-                    "extra_accounts": {"tavily": {"DECOY": "tvdecoy-not-a-real-key-000"}},
-                }
-            ),
-            encoding="utf-8",
-        )
-        digest = lambda: hashlib.sha256(b"".join(p.read_bytes() for p in sorted(secrets_dir.iterdir()))).hexdigest()  # noqa: E731
-        before = digest()
-        with env(ROTATE_PROFILE=str(profile)):
-            _code, out, _err = cli(["--fingerprints", "--service", "tavily"])
-            accounts = [line.split("\t")[2] for line in out.splitlines()]
-            assert accounts == ["DECOY", "ONE", "TWO"], accounts
-            cli(["--service", "tavily", "--set", "DECOY"])
-            assert json.loads(store.read_text(encoding="utf-8"))["TAVILY_API_KEY"] == "tvdecoy-not-a-real-key-000"
-            _code, out, _err = cli(["--fingerprints", "--service", "tavily"])
-            assert [line.split("\t")[3] for line in out.splitlines()] == ["active", "-", "-"], out
-            cli(["--service", "tavily", "--set", "ONE"])
-            assert json.loads(store.read_text(encoding="utf-8"))["TAVILY_API_KEY"] == "tvreal-one-0000000001"
-        assert digest() == before, "the secrets directory must not be written"
-
-
-@check("rotate.backup-restore-pool", "N19")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            core.KeyState(z.state).mark_exhausted("other", "fpother000000", reset="monthly")
-            core.KeyState(z.state).bump_generation("other")
-            assert core.rotate_service("zzrot", 0, "credit")["rotated"]
-            core.KeyState(z.state).store_verdict("zzrot", z.fp["B"], 1, "key-valid", 1)
-            sections = lambda name: {s: json.dumps(core.KeyState(z.state).data[s].get(name), sort_keys=True) for s in core.SECTIONS}  # noqa: E731
-            backup = Path(tmp) / "backup.json"
-            code, _out, _err = cli(["state", "--backup-pool", str(backup), "--service", "zzrot", "--state-root", str(z.state_root)])
-            text = backup.read_text(encoding="utf-8")
-            assert code == 0 and not any(v in text for v in z.values.values()), "a backup holds no key value"
-            want_zz, want_other = sections("zzrot"), sections("other")
-            assert json.loads(text)["present"]["generation"] == 1
-            assert core.rotate_service("zzrot", 1, "credit")["rotated"] and gen_of(z) == 2
-            core.KeyState(z.state).bump_generation("other")
-            other_after = sections("other")
-            code, _out, _err = cli(["state", "--restore-pool", str(backup), "--service", "zzrot", "--state-root", str(z.state_root)])
-            assert code == 0 and sections("zzrot") == want_zz and gen_of(z) == 1, "the pool section round-trips, generation included"
-            assert sections("other") == other_after != want_other, "another pool's section is left byte-identical"
-
-
-@check("rotate.negative-fixtures", "N20")
-def _():
-    calls = []
-    real = core.handle_failure
-    core.handle_failure = lambda *a, **k: calls.append(a) or {"rotated": False}
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            armed = {n: {"errors": {"bad_key": {"verified": True}}} for n in core.base_pools()["services"]}
-            profile = tmp / "profile.json"
-            profile.write_text(json.dumps({"pool_overrides": armed}), encoding="utf-8")
-            fixtures = core.load_fixtures()["pools"]
-            for profile_env in (None, str(profile)):
-                with env(ROTATE_PROFILE=profile_env):
-                    for pool in core.base_pools()["services"]:
-                        negatives = fixtures[pool]["negative"]
-                        assert {n["label"] for n in negatives} == {"target-site 401", "target-site 403", "bare unauthorized"}, pool
-                        for item in negatives:
-                            cls = core.classify_text(pool, item["text"], "mcp", flagged_error=True)
-                            assert cls == "unknown", (pool, item["label"], cls)
-                            assert core.classify(pool, None, item["text"]) != "bad_key", (pool, item["label"])
-            assert not calls, "a negative fixture reached handle-failure"
-            state = tmp / "state"
-            with env(ROTATE_PROFILE=str(profile)):
-                for pool in core.base_pools()["services"]:
-                    assert core.state_report(pool, env_path=tmp / "none", state_root=state)["generation"] == 0
-            assert not state.exists(), "a negative fixture wrote state"
-    finally:
-        core.handle_failure = real
-
-
-@check("rotate.pools-lint", "N21")
-def _():
-    assert core.lint_pools(core.base_pools()["pools"], core.load_fixtures()) == []
-    good = {"errors": {"bad_key": {"status": [401], "text": ["vendor-anchored-phrase"], "verified": False}}, "verify": ["usage"], "usage": {"url": "u"}}
-
-    def problems(**bad):
-        pool = {**good, "errors": {"bad_key": {**good["errors"]["bad_key"], **bad}}}
-        return core.lint_pools({"p": pool})
-
-    assert problems() == []
-    for phrase in ("40100000", "short", "unauthorized", "Unauthorized", "forbidden", "invalid", "denied", "401"):
-        assert problems(text=[phrase]), phrase
-    assert problems(status=[401, 403]) and not problems(status=[401, 403], fixture="shape")
-    assert core.lint_pools({"p": {"errors": {"bad_key": {"status": [], "text": [], "verified": True}}, "verify": []}})
-    assert core.lint_pools({"p": {"errors": {"bad_key": {"status": [], "text": [], "verified": True}}, "verify": ["probe"]}})
-    for pool in core.base_pools()["pools"].values():
-        bad = pool["errors"]["bad_key"]
-        assert all(s == 401 or bad.get("fixture") for s in bad["status"]), "403 appears only with a fixture"
-
-
-@check("rotate.credit-failure-from-old-key-server", "N25")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        credits = {"left": 5}
-        with env(ROTATE_PROFILE=str(z.profile)):
-            get = lambda url, headers: (200, json.dumps({"balance": credits["left"]}).encode())  # noqa: E731
-            assert failure(z)["rotated"] and active_of(z) == "B"
-            started = int(time.time() * 1000) + 1
-            answer = failure(z, call_started=started, headroom=True, get=get)
-            assert answer["reason"] == "already-rotated" and not answer["rotated"] and active_of(z) == "B" and gen_of(z) == 1, "a failure from a server still on the old key must not spend the new one"
-            credits["left"] = 0
-            assert failure(z, call_started=started + 1, headroom=True, get=get)["rotated"] and active_of(z) == "C", "a really spent key still rotates"
-
-
-@check("rotate.clear-mark", "N26")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp)
-        with env(ROTATE_PROFILE=str(z.profile)):
-            assert failure(z)["rotated"] and active_of(z) == "B"
-            before = z.store.read_text(encoding="utf-8")
-            assert not core.KeyState(z.state).is_available("zzrot", z.fp["A"])
-            code, out, _err = cli(["--service", "zzrot", "--clear-mark", "A"])
-            assert code == 0 and "cleared" in out and core.KeyState(z.state).is_available("zzrot", z.fp["A"]), out
-            assert z.store.read_text(encoding="utf-8") == before and gen_of(z) == 1, "the active key and generation are untouched"
-            assert cli(["--service", "zzrot", "--clear-mark", "NOPE"])[0] == 1
-
-
-@check("rotate.captured-bad-key-phrases", "N24")
-def _():
-    generic = "<html><head><title>401 Unauthorized</title></head><body><h1>Unauthorized</h1><p>The server could not verify that you are authorized.</p></body></html>"
-    fixtures = core.load_fixtures()["pools"]
-    for pool, row in core.base_pools()["pools"].items():
-        bad = row["errors"]["bad_key"]
-        assert bad["verified"] == ("captured" in fixtures[pool]), pool
-        if bad["verified"]:
-            assert core.classify_text(pool, fixtures[pool]["captured"], "mcp", True) == "bad_key", pool
-            assert core.classify_text(pool, generic, "mcp", True) == "unknown", pool
-
-
-@check("usage.spent-dollars-and-balances", "N27")
-def _():
-    assert usage._spent("$5.07", "$5.00") and not usage._spent("$0.01", "$5.00"), "a dollar limit is a limit"
-    assert usage._spent(1000, 1000) and not usage._spent(224, 1000) and not usage._spent(0, 0)
-    assert usage._spent("n/a", "n/a", "balance $-0.01, credit $0") and usage._spent("n/a", "n/a", "balance $0, credit $0")
-    assert not usage._spent("n/a", "n/a", "balance $2, credit $0") and not usage._spent(471, 500, "29 credits left")
-
-
-@check("usage.cli-never-inherits-stdin", "N28")
-def _():
-    seen = {}
-    real = usage.subprocess.run
-    usage.subprocess.run = lambda argv, **kw: seen.update(kw) or subprocess.CompletedProcess(argv, 0, b"", b"")
-    try:
-        usage.run_on_path(["uv", "--version"], capture_output=True, timeout=5)
-    finally:
-        usage.subprocess.run = real
-    assert seen.get("stdin") is subprocess.DEVNULL, "a vendor CLI must never inherit stdin: under --follow it is the MCP host pipe"
-
-
-@check("rotate.leak-scan", "N22")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        z = zz(tmp, keys="AB")
-        value = "zz/le+ak=va\\lue-1234567890"
-        profile = json.loads(z.profile.read_text(encoding="utf-8"))
-        profile["extra_accounts"] = {"zzrot": {"PLANT": value}}
-        z.profile.write_text(json.dumps(profile), encoding="utf-8")
-        tmp = Path(tmp)
-        files = {
-            "plain": value,
-            "url": urllib.parse.quote(value, safe=""),
-            "plus": urllib.parse.quote_plus(value),
-            "json": json.dumps({"key": value}),
-            "real": z.values["B"],
-            "clean": "0b2c1c4e-91a7-4c1e-8f40-6d7a2b9e5f33 toolu_01ABCdefGHIjklMNOpqrSTUv msg_01XyZ0123456789abcdefghi",
-        }
-        for name, text in files.items():
-            (tmp / f"{name}.txt").write_text(text, encoding="utf-8")
-        with env(ROTATE_PROFILE=str(z.profile)):
-            for name in files:
-                code, out, err = cli(["leak-scan", str(tmp / f"{name}.txt")])
-                want = 0 if name == "clean" else 1
-                assert code == want and out.split("\t")[-1].strip() == ("no-hit" if want == 0 else "hit"), (name, code, out)
-                assert value not in out + err and z.values["B"] not in out + err, "leak-scan echoed a match"
-            code, out, _err = cli(["leak-scan", str(tmp / "clean.txt"), str(tmp / "plain.txt")])
-            assert code == 1 and [line.split("\t")[1] for line in out.splitlines()] == ["no-hit", "hit"]
-
-
-@check("rotate.evaluation-order-single-flight", "N24")
-def _():
-    assert core.VERIFY_WAIT == 20.0 and core.VERIFY_METHOD_TIMEOUT == 5.0 and core.VERIFY_CHAIN_BUDGET == 12.0
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        stale = zz(tmp / "stale", verified=True)
-        with env(ROTATE_PROFILE=str(stale.profile)):
-            core.register_child(stale.state_root, "zzrot", "claude", stale.fp["A"])
-            assert core.rotate_service("zzrot", 0, "credit")["rotated"]
-            reads = Reads(usage_code=200)
-            assert failure(stale, cls="bad_key", **reads.kw)["reason"] == "stale-child" and not reads.calls, "stale-child answers before any vendor call"
-            assert failure(stale, cls="bad_key", route="bash", call_started=1, **reads.kw)["reason"] == "already-rotated" and not reads.calls, "already-rotated answers before any vendor call"
-        many = zz(tmp / "many", verified=True)
-        with env(ROTATE_PROFILE=str(many.profile)):
-            reads, barrier, answers = Reads(usage_code=401, delay=0.3), threading.Barrier(6), []
-            started = int(time.time() * 1000) - 5
-
-            def caller():
-                barrier.wait()
-                answers.append(failure(many, cls="bad_key", call_started=started, **reads.kw))
-
-            threads = [threading.Thread(target=caller) for _ in range(6)]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            assert reads.calls == ["usage"], reads.calls
-            assert sorted(a["reason"] for a in answers) == ["already-rotated"] * 5 + ["rotated"] and gen_of(many) == 1
-        cache = zz(tmp / "cache", verified=True)
-        with env(ROTATE_PROFILE=str(cache.profile)):
-            reads, t0 = Reads(usage_code=200), 1_000_000
-            assert failure(cache, cls="bad_key", now_ms=t0, **reads.kw)["reason"] == "key-valid"
-            assert failure(cache, cls="bad_key", now_ms=t0 + 1000, **reads.kw)["reason"] == "key-valid" and len(reads.calls) == 1, "the stored verdict is reused"
-            assert failure(cache, cls="bad_key", now_ms=t0 + 600_000 - 1000, **reads.kw)["reason"] == "key-valid" and len(reads.calls) == 1
-            assert failure(cache, cls="bad_key", now_ms=t0 + 601_000, **reads.kw)["reason"] == "key-valid" and len(reads.calls) == 2, "key-valid expires after 10 minutes"
-            cache.store.write_text(json.dumps({"ZZROT_API_KEY": cache.values["B"]}), encoding="utf-8")
-            failure(cache, cls="bad_key", now_ms=t0 + 602_000, **reads.kw)
-            assert len(reads.calls) == 3, "a changed fingerprint is re-verified"
-        flaky = zz(tmp / "flaky", verified=True, verify=("usage",))
-        with env(ROTATE_PROFILE=str(flaky.profile)):
-            reads, t0 = Reads(usage_code=None), 5_000_000
-            assert failure(flaky, cls="bad_key", now_ms=t0, **reads.kw)["reason"] == "unverifiable" and len(reads.calls) == 1
-            assert failure(flaky, cls="bad_key", now_ms=t0 + 30_000, **reads.kw)["reason"] == "unverifiable" and len(reads.calls) == 1
-            assert failure(flaky, cls="bad_key", now_ms=t0 + 61_000, **reads.kw)["reason"] == "unverifiable" and len(reads.calls) == 2, "unverifiable is retried only after 60 s"
-        waiter = zz(tmp / "waiter", verified=True)
-        with env(ROTATE_PROFILE=str(waiter.profile)):
-            saved, state = core.VERIFY_WAIT, core.KeyState(waiter.state)
-            core.VERIFY_WAIT = 0.4
+        marker = Path(tmp) / "ran"
+        for name in ("tool.cmd", "tool.bat"):
+            script = Path(tmp) / name
+            script.write_text(f'@echo off\r\necho x > "{marker}"\r\n' if os.name == "nt" else f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
+            script.chmod(0o755)
             try:
-                with core.file_lock(state.lock_dir / "verify-zzrot.lock", timeout=1.0):
-                    started = time.monotonic()
-                    reads = Reads(usage_code=401)
-                    answer = failure(waiter, cls="bad_key", **reads.kw)
-                    assert answer["reason"] == "unverifiable" and not reads.calls and time.monotonic() - started < 5, answer
-            finally:
-                core.VERIFY_WAIT = saved
-            assert gen_of(waiter) == 0
-
-
-@check("rotate.verify-chains-declared", "N25")
-def _():
-    pools = core.base_pools()["pools"]
-    for name, pool in pools.items():
-        chain = pool["verify"]
-        assert chain and set(chain) <= {"usage", "probe"}, name
-        assert all(pool.get(method) for method in chain), (name, "a method in the chain has no declaration")
-    assert pools["exa"]["verify"] == ["probe"] and pools["exa"]["usage"] is None
-    for name in ("brightdata", "tinyfish", "tavily"):
-        assert pools[name]["verify"] == ["usage", "probe"], name
-    for name in ("apify", "firecrawl", "scrapegraph", "zenrows"):
-        assert pools[name]["verify"] == ["usage"], name
-
-
-@check("rotate.pool-overrides-arm-phrase", "N26")
-def _():
-    pools_json = core.POOLS_PATH.read_bytes()
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        secrets_dir = tmp / "secrets"
-        secrets_dir.mkdir()
-        (secrets_dir / "Exa.env").write_text("ONE_EXA_API_KEY=exreal-one-0000000001\nTWO_EXA_API_KEY=exreal-two-0000000002\n", encoding="utf-8")
-        store = tmp / "active.json"
-        store.write_text(json.dumps({"EXA_API_KEY": "exreal-one-0000000001"}), encoding="utf-8")
-
-        def profile_with(override):
-            path = tmp / f"p{rnd.token_hex(3)}.json"
-            body = {"pools": {"exa": {"secrets_dir": str(secrets_dir), "state_root": str(tmp / "state"), "store": {"kind": "file", "path": str(store)}}}, "pool_overrides": {"exa": {"errors": {"bad_key": override}}}}
-            path.write_text(json.dumps(body), encoding="utf-8")
-            return path
-
-        armed = profile_with({"text": ["exa-armed-phrase-one"], "verified": True})
-        with env(ROTATE_PROFILE=None):
-            assert core.classify_text("exa", "exa-armed-phrase-one", "mcp", True) == "unknown"
-        with env(ROTATE_PROFILE=str(armed)):
-            assert core.classify_text("exa", "the call said EXA-ARMED-PHRASE-ONE", "mcp", True) == "bad_key"
-            _code, out, _err = cli(["classify", "--service", "exa", "--route", "mcp", "--text-stdin"], stdin="exa-armed-phrase-one")
-            assert json.loads(out) == {"class": "bad_key"}
-            _code, out, _err = cli(["pools", "--json"])
-            listing = json.loads(out)["pools"]
-            assert listing["exa"].get("armed-by-profile") is True and not any(row.get("armed-by-profile") for n, row in listing.items() if n != "exa")
-            answer = core.handle_failure("exa", client="claude", route="mcp", cls="bad_key", headroom=False, probe_read=lambda p, k: 401)
-            assert answer["reason"] == "rotated" and answer["to"] == "TWO", answer
-        assert core.POOLS_PATH.read_bytes() == pools_json, "an override must not write pools.json"
-        for override in ({"text": ["unauthorized"], "verified": True}, {"text": ["401401401"], "verified": True}, {"status": [401, 403], "verified": True}, {"text": ["short"], "verified": True}):
-            with env(ROTATE_PROFILE=str(profile_with(override))):
-                code, out, err = cli(["pools", "--json"])
-                assert code == 3 and out == "" and "lint" in err, (override, code)
-        unknown = tmp / "unknown.json"
-        unknown.write_text(json.dumps({"pool_overrides": {"nosuchpool": {}}}), encoding="utf-8")
-        with env(ROTATE_PROFILE=str(unknown)):
-            assert cli(["pools", "--json"])[0] == 3
-
-
-@check("rotate.install-doctor", "N23")
-def _install_doctor():
-    """`install` copies with a backup, `doctor` sees drift after a one-byte edit, `--dry-run` writes nothing, a missing rotate.py fails."""
-    with tempfile.TemporaryDirectory() as tmp:
-        home = Path(tmp) / "home"
-        log = []
-        run = lambda command, argv, **kw: core.install_command(command, argv, environ={}, here=SKILL, home=home, out=log.append, **kw)  # noqa: E731
-        assert list(core.CLIENT_FILES) == ["plugin"], "only the OpenCode plugin is copied; every other client runs from the skill folder"
-        assert run("install", ["--plugin", "--dry-run"]) == 0, f"install --dry-run failed: {log}"
-        assert not home.exists(), "--dry-run wrote files"
-        assert run("doctor", []) == 1, "doctor must flag the files that are not installed"
-        plugin = home / ".config" / "opencode" / "plugins" / "mcp-key-rotate.js"
-        plugin.parent.mkdir(parents=True)
-        plugin.write_text("old plugin\n", encoding="utf-8")
-        assert run("install", ["--plugin"]) == 0
-        assert plugin.with_name("mcp-key-rotate.js.bak").read_text(encoding="utf-8") == "old plugin\n", "the old file was not saved"
-        for kind, src, dst in core.client_pairs(SKILL, home, core.CLIENT_FILES):
-            assert dst.read_bytes() == src.read_bytes(), f"{kind} copy differs"
-        assert not (home / ".claude").exists() and not (home / ".mcp-servers").exists(), "install copied a client that runs from the skill folder"
-        plugin.with_name("mcp-key-rotate.js.bak").unlink()
-        assert run("doctor", []) == 0
-        before = plugin.stat().st_mtime_ns
-        assert run("install", ["--plugin"]) == 0 and plugin.stat().st_mtime_ns == before, "an unchanged file was rewritten"
-        assert not plugin.with_name("mcp-key-rotate.js.bak").exists(), "an unchanged install must not make a backup"
-        plugin.write_bytes(plugin.read_bytes() + b" ")
-        assert run("doctor", []) == 1 and any("DRIFT" in line and "mcp-key-rotate.js" in line for line in log), "doctor missed a one-byte edit"
-        bare = Path(tmp) / "bare"
-        bare.mkdir()
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = core.install_command("install", ["--plugin"], environ={}, here=bare, home=bare, out=log.append)
-        assert code != 0 and "rotate.py not found" in err.getvalue(), "install ran without a rotate.py"
-        assert not (bare / ".config").exists()
-
-
-from rotation import selfcheck_follow  # noqa: E402,F401 - registers the F1 to F19 `--follow` checks
-from rotation import selfcheck_live  # noqa: E402,F401 - registers the live harness's offline checks
-
-# ---------------------------------------------------------------- runner
-
-
-@contextlib.contextmanager
-def isolated():
-    """No check may read or write the real registry or pick up a real key from the environment."""
-    wire = _Tripwire()
-    saved = (core.set_user, core.broadcast_change, core.get_user)
-    names = [info["env"] for info in core.base_pools()["pools"].values()]
-    roots = (core.DEFAULT_STATE_ROOT, core.DEFAULT_SECRETS)
-    core.set_user = core.broadcast_change = wire
-    core.get_user = lambda name: None
-    with tempfile.TemporaryDirectory() as sandbox:
-        core.DEFAULT_STATE_ROOT, core.DEFAULT_SECRETS = Path(sandbox) / "state", Path(sandbox) / "secrets"
-        try:
-            with env(ROTATE_PROFILE=None, **dict.fromkeys(names)):
-                yield
-            assert not core.DEFAULT_STATE_ROOT.exists(), "a check wrote the default state root"
-        finally:
-            core.set_user, core.broadcast_change, core.get_user = saved
-            core.DEFAULT_STATE_ROOT, core.DEFAULT_SECRETS = roots
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--list", action="store_true", help="print every check name")
-    ap.add_argument("-k", metavar="SUBSTR", help="run checks whose name contains SUBSTR (the full suite is the bar)")
-    args = ap.parse_args(argv)
-    if args.list:
-        for name, source, _fn in CHECKS:
-            print(f"{name} [{source}]")
-        return 0
-    selected = [c for c in CHECKS if not args.k or args.k in c[0]]
-    if not selected:
-        print(f"selfcheck: no check matches {args.k!r}", file=sys.stderr)
-        return 2
-    failed = 0
-    started = time.perf_counter()
-    with isolated():
-        for name, _source, fn in selected:
-            try:
-                fn()
-            except Exception as exc:  # noqa: BLE001 - a failed check is reported, not raised
-                failed += 1
-                print(f"FAIL {name}: {' '.join(str(exc).split())[:300]}")
+                core.spawn([str(script)], dict(os.environ), subprocess.DEVNULL, windows=True)
+            except OSError as exc:
+                assert "only .exe" in str(exc), exc
             else:
-                print(f"PASS {name}")
-    print(f"\n{len(selected) - failed}/{len(selected)} checks passed in {time.perf_counter() - started:.2f}s")
+                raise AssertionError(f"{name} was started")
+        time.sleep(0.3)
+        assert not marker.exists()
+    try:
+        core.spawn(["definitely-not-a-program-xyz"], dict(os.environ), subprocess.DEVNULL, windows=False)
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("a missing program was accepted")
+    proc = core.spawn([sys.executable, "-I", "-c", "pass"], dict(os.environ), subprocess.DEVNULL, windows=False)
+    assert proc.wait() == 0
+
+
+@check("safety.interpreter-matches-skill-md")
+def _():
+    text = (core.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    assert core.PYTHON in text and core.SKILL_PATH in text
+    assert f"{core.PYTHON} -I {core.SKILL_PATH} run <vendor> --follow" in text, "the client entry line"
+
+
+from rotation import selfcheck_follow  # noqa: E402, F401 - registers the gate, negative, log and follow cases before the last case
+
+
+@check("safety.no-fake-key-in-output")
+def _():
+    def leaks(texts):
+        return sorted({key for key in FAKE_KEYS for text in texts if key in text})
+
+    planted = fake_key("planted")
+    assert leaks([f"out {planted} out"]) == [planted], "the scan finds a planted key"
+    with Box() as box:
+        (_, ka, fa), _ = pair(box, "tavily")
+        box.reply("tavily", ka, 200, tav(5, 1000))
+        keyline = core.resolve("tavily")
+        core.log_event("checked", "tavily", keyline, f'{{"isError": true, "text": "key {ka} refused"}}', "none")
+        box.run("state", "tavily")
+        box.run("next", "tavily")
+        run_script(box, "tavily", "import sys; sys.stderr.write('failed'); sys.exit(1)")
+        log = (box.home / ".rigor" / "follow.log").read_text(encoding="utf-8")
+        assert "[masked]" in log and ka not in log and fa in log
+    assert leaks(LOG) == [], "a fake key reached output or follow.log"
+
+
+def run(list_only, substr):
+    chosen = [(name, fn) for name, fn in CHECKS if substr in name]
+    if list_only:
+        print("\n".join(name for name, _ in chosen))
+        return 0
+    failed = []
+    for name, fn in chosen:
+        try:
+            fn()
+            print(f"PASS {name}", file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001 - a case fails on any error
+            failed.append(name)
+            print(f"FAIL {name}: {type(exc).__name__}: {exc}", file=sys.stderr)
+    print(json.dumps({"passed": len(chosen) - len(failed), "failed": failed}))
     return 1 if failed else 0

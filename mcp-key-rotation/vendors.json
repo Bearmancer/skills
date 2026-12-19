@@ -1,0 +1,120 @@
+{
+	"apify": {
+		"env": "APIFY_TOKEN",
+		"command": ["bun", "x", "@apify/actors-mcp-server@0.25.1"],
+		"fixed_env": {},
+		"usage": [
+			{
+				"url": "https://api.apify.com/v2/users/me/limits",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"remaining": null,
+				"used": "data.current.monthlyUsageUsd",
+				"limit": "data.limits.maxMonthlyUsageUsd",
+				"reset": "data.monthlyUsageCycle.endAt",
+				"source": "https://docs.apify.com/api/v2/users-me-limits-get"
+			}
+		],
+		"spent_below": 0
+	},
+	"brightdata": {
+		"env": "API_TOKEN",
+		"command": ["bun", "x", "@brightdata/mcp@5.1.0"],
+		"fixed_env": {},
+		"usage": [
+			{
+				"url": "https://api.brightdata.com/customer/balance",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"remaining": "balance",
+				"used": null,
+				"limit": null,
+				"reset": null,
+				"source": "https://docs.brightdata.com/api-reference/account-management-api/Get_total_balance_through_API"
+			},
+			{
+				"url": "https://api.brightdata.com/trials/free_tier",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"remaining": "left_credits",
+				"used": null,
+				"limit": null,
+				"reset": null,
+				"source": "https://docs.brightdata.com/api-reference/account-management-api/Get_free_tier_credits"
+			}
+		],
+		"spent_below": 0
+	},
+	"exa": {
+		"env": "EXA_API_KEY",
+		"command": ["bun", "x", "exa-mcp-server@3.7.0"],
+		"fixed_env": {},
+		"usage": [
+			{
+				"url": "https://api.exa.ai/agent/runs?limit=1",
+				"header": "x-api-key",
+				"prefix": "",
+				"remaining": null,
+				"used": null,
+				"limit": null,
+				"reset": null,
+				"source": "https://exa.ai/docs/exa-spec.yaml (GET /agent/runs, listAgentRuns; https://exa.ai/docs/reference/agent-api/list-runs)"
+			}
+		],
+		"spent_below": 0
+	},
+	"firecrawl": {
+		"env": "FIRECRAWL_API_KEY",
+		"command": ["bun", "x", "firecrawl-mcp@3.46.0"],
+		"fixed_env": {},
+		"usage": [
+			{
+				"url": "https://api.firecrawl.dev/v2/team/credit-usage",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"remaining": "data.remainingCredits",
+				"used": null,
+				"limit": "data.planCredits",
+				"reset": "data.billingPeriodEnd",
+				"source": "https://docs.firecrawl.dev/api-reference/endpoint/credit-usage"
+			}
+		],
+		"spent_below": 0
+	},
+	"tavily": {
+		"env": "TAVILY_API_KEY",
+		"command": ["bun", "x", "tavily-mcp@0.2.22"],
+		"fixed_env": {},
+		"usage": [
+			{
+				"url": "https://api.tavily.com/usage",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"remaining": null,
+				"used": "account.plan_usage",
+				"limit": "account.plan_limit",
+				"reset": null,
+				"source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage"
+			}
+		],
+		"spent_below": 0
+	},
+	"zenrows": {
+		"env": "ZENROWS_API_KEY",
+		"command": ["bun", "x", "@zenrows/mcp@2.20.0"],
+		"fixed_env": { "ZENROWS_AUTO_SIGNUP": "false" },
+		"usage": [
+			{
+				"url": "https://api.zenrows.com/v1/subscriptions/self/details",
+				"header": "X-API-Key",
+				"prefix": "",
+				"remaining": null,
+				"used": "usage_credits",
+				"limit": "credit_limit",
+				"reset": "period_ends_at",
+				"source": "zenrows-cli cli/src/core/usage.ts:31-66@5b4d8df"
+			}
+		],
+		"spent_below": 0
+	}
+}
