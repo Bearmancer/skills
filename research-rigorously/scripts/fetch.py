@@ -466,7 +466,7 @@ class LadderFetcher:
             if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
                 problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
                 break
-            res = self._try(sid, surf, url, ctx)
+            res = self._try(sid, surf, url, ctx, allow_mcp=allow_mcp)
             tried.append(sid)
             if res.ok:
                 res.tried = tried
@@ -486,12 +486,12 @@ class LadderFetcher:
             failures += res.failures or [{"tool": f"{sid}:{next(iter(surf.routes), '')}", "status": "error", "code": (res.error or "failed")[:160]}]
         return FetchResult(False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried, failures=failures)
 
-    def _try(self, sid, surf, url, ctx, retried=False):
+    def _try(self, sid, surf, url, ctx, retried=False, allow_mcp=True):
         if sid == "direct.fetch":
             return self._direct(url, ctx)
         if sid == "wayback.fetch":
             return self._wayback(url, ctx)
-        return self._agent(sid, surf, url, ctx, retried)
+        return self._agent(sid, surf, url, ctx, retried, allow_mcp)
 
     def _vet(self, surf, url, text):
         """Why fetched text is not the page asked for, as (status, error_class, reason); None when it is usable."""
@@ -559,12 +559,12 @@ class LadderFetcher:
         self._log(ctx, "wayback.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "wayback.fetch")
 
-    def _agent(self, sid, surf, url, ctx, retried):
+    def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True):
         step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        routes = surf.routes
+        routes = {kind: names for kind, names in surf.routes.items() if allow_mcp or kind != "mcp"}
         route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
         payload = f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n{route_lines}\nsave the page text to: {dest}\n"
         if surf.server == "exa":
@@ -609,12 +609,14 @@ class LadderFetcher:
         pick = next((a for a in ats if launcher_outcome(a.get("status"), a.get("code")) or str(a.get("status")).strip() == "429"), ats[-1])
         why = "; ".join(f"{r['route']} {r['code']}" for r in rows)[:300]
         seen = ctx.step_data.setdefault("seen", set())
-        action, cls = once(ctx.ledger.dir, step, data, lambda: list(decide(surf.server, error_class=None, status=pick.get("status"), code=pick.get("code"), url=url, seen=seen)))
+        got = once(ctx.ledger.dir, step, data, lambda: list(decide(surf.server, error_class=None, status=pick.get("status"), code=pick.get("code"), url=url, seen=seen)))
+        # A `.handled` file from a run before PR3 holds one word: read it as a plain move to the next surface.
+        action, cls = got if len(got) == 2 else (NEXT_SURFACE, "unknown")
         if fresh:
             spent = launcher_outcome(pick.get("status"), pick.get("code")) == "spent"
             self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=SPENT_REASON if spent else why, routes=rows)
         if not retried and action in (RETRY, RATE_LIMITED):
             if action == RATE_LIMITED:
                 ctx.sleep(self.rate_limit_wait)
-            return self._agent(sid, surf, url, ctx, True)
+            return self._agent(sid, surf, url, ctx, True, allow_mcp)
         return FetchResult(False, error=why, failures=[{"tool": f"{sid}:{r['route']}", "status": r["status"], "code": r["code"]} for r in rows])

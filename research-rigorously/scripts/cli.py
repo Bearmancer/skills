@@ -78,7 +78,7 @@ class Services:
         self.live_fetch = live_fetch
 
 
-def real_services(main_root, reg, cfg=None):
+def real_services(main_root):
     from . import urlaudit
     from .fetch import LadderFetcher
 
@@ -225,7 +225,7 @@ def run_main(argv=None, services=real_services):
         prompt = None
 
     try:
-        ctx = build_context(main_root, args.topic, services(main_root, registry.load(), cfg), cfg)
+        ctx = build_context(main_root, args.topic, services(main_root), cfg)
     except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(f"error: {exc}")
         return 1

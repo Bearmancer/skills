@@ -64,7 +64,7 @@ A video or audio input over the long-media threshold (`scripts/media.py`) splits
 
 Page grabbing runs only as part of research; there is no fetch-only shortcut. The driver walks this inside a run (`scripts/fetch.py`); an agent doing a web call by hand follows it too.
 
-1. Pick by capability in `references/routing.md`, in the route order it gives (ADR 0035). That order is this pipeline's own and sets your hand order; what each MCP tool bills, caps and returns is in the `web-mcp-routing` skill. An MCP route is used only where your tool catalog carries that server. The one script route is Exa's (`rr exa answer|batch|agent`); run it through the launcher so it has the live key: `rotate.py run exa -- uv run <skill dir>/rr.py exa ...`, with `rotate.py` from the `mcp-key-rotation` skill.
+1. Pick by capability in `references/routing.md`, in the route order it gives (ADR 0035). That order is this pipeline's own and sets your hand order; what each MCP tool bills, caps and returns is in the `web-mcp-routing` skill. An MCP route is used only where your tool catalog carries that server. The one script route is Exa's (`rr exa answer|batch|agent`); run it through the launcher (`rotate.py` from the `mcp-key-rotation` skill) so it has the live key: `rotate.py run exa -- uv run <skill dir>/rr.py exa ...`.
 2. Bot-blocked: walk routing.md's Bot-block chain, giving every page-reading tool its turn — the registry's page-read MCP tools in ladder order, then your generic fetch tool — and stop at the first fetch that holds the content (ADR 0048). A tool reply `key rotated; retry once` (or a script exit 75): retry that call once. `all <vendor> keys spent` (or exit 69): that surface is unavailable; skip it and list it, never a stop for a page read. A plain rate limit is retried once; a block on the page itself moves on.
 3. Report every route you tried in the reply, not one route and one error; the driver logs each attempt: URL, surface, route, status. On a failed fetch report the real status and code, or `not available in session` for a tool your catalog lacks; if you saw neither, omit both.
 4. All steps and accounts exhausted: the URL is blocked. Never guess its content; flag or drop the claim it carried. A later fetch error on a source already fetched ok never downgrades it to failed: its saved text stays readable and usable.
@@ -83,7 +83,7 @@ Audit every URL emitted to the user or written to a file: citations, links, issu
 
 For the failure-class table, the drop levels and the subagent/URL stop rules, read `references/failures.md`.
 
-A run degraded by a spent or unreachable surface still ends with exit 0. Its `unavailable` list (surfaces with an unavailable attempt, and claims a fully rate-limited wave ended) is printed as an `unavailable:` line when the run ends and kept in the run record; name those surfaces in your final answer. A run started before this contract is restarted with `start --restart`, not resumed.
+A run degraded by a spent or unreachable surface still ends with exit 0. Its `unavailable` list (surfaces with an unavailable attempt, and claims a fully rate-limited wave ended) is printed as an `unavailable:` line when the run ends and kept in the run record; name those surfaces and claims in your final answer. A run started before this contract is restarted with `start --restart`, not resumed.
 
 ## Rigor home
 

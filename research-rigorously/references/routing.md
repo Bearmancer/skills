@@ -2,7 +2,7 @@
 
 Generated from `registry/registry.yaml` by `rr gen-routing`.
 
-Per surface the route order is: MCP tool the host carries, then vendor CLI, then POST script, then HTTP or a local tool. A fallback inside a server is never a new surface.
+Per surface the route order is: MCP tool the host carries, then a local CLI, then the `rr exa` script, then HTTP or a local tool. A fallback inside a server is never a new surface.
 Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the
 host configures server `x`: check your tool catalog before trying an MCP route.
 

@@ -3206,6 +3206,19 @@ def _():
         assert " · unavailable 2" in run._progress([]), run._progress([])
         clean = tmp_ledger_ctx(Path(tmp) / "clean")
         assert ship.build_record(clean, d)["unavailable"] == []
+        # The run's end prints the list as an `unavailable:` line (SKILL.md).
+        code, run_ctx = _naming_start(Path(tmp) / "cli")
+        doc = yaml.safe_load(run_ctx.layout.run_yaml.read_text(encoding="utf-8"))
+        doc["context"]["record"] = {"unavailable": [ended["id"], "tavily.extract"]}
+        run_ctx.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        publisher = cli.make_publisher
+        cli.make_publisher = lambda main_root, cfg=None: None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                cli.run_main(["resume", "--topic", "naming-t", "--state-root", str(Path(tmp) / "cli" / "state"), "--model", "m1"], services=_naming_services)
+        finally:
+            cli.make_publisher = publisher
+        assert f"unavailable: {ended['id']}, tavily.extract" in out.getvalue(), out.getvalue()
 
 
 def _wave_limited_ctx(tmp, claims=2):
@@ -4758,7 +4771,7 @@ def _():
         assert not list(Path(tmp).glob("*.tmp")), list(Path(tmp).iterdir())
 
 
-def _naming_services(root, reg, cfg):
+def _naming_services(root):
     return cli.Services(None, SimpleNamespace(read=lambda source, ctx: fetch.FetchResult(False, error="offline")), None, None)
 
 
@@ -4826,6 +4839,9 @@ def _():
         assert fetch.LadderFetcher(http_get=_blocked_http)._step_id(ctx, "exa.fetch", url) == old
         assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok
         first = len(exa_rows(ctx))
+        # A `.handled` file from before PR3 holds one word: it reads as next_surface, never an error.
+        for marker in ctx.ledger.dir.glob(f"{old}-*.handled"):
+            marker.write_text("next_surface", encoding="utf-8")
         # The next resume finds the markers written under the old names: nothing is logged or decided twice, no renamed step.
         again = resume()
         assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, again).ok

@@ -115,7 +115,7 @@ The one MCP probe kept in the repo (issue 786 closes the "keep one probe" ask). 
 """Probe: one hosted-MCP firecrawl_search with the active firecrawl key.
 
 Needs: mcp 2.3.0 (`uv pip install mcp`), the mcp-key-rotation skill, Python >=3.10.
-Usage: uv run <mcp-key-rotation dir>/rotate.py run firecrawl -- uv run fc_probe_mcp.py
+Usage (rotate.py started as the mcp-key-rotation SKILL.md command line gives): rotate.py run firecrawl -- uv run fc_probe_mcp.py
 Prints <fingerprint> GREEN|RED. Never prints a key value. Repeat per key: the live key is the first
 secrets line with no mark, so move the key to test up (`rotate.py state firecrawl` shows which is live).
 """

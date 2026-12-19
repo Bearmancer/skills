@@ -8,15 +8,16 @@ OUT = Path(registry.ROOT / "references" / "routing.md")
 COST_ORDER = {"low": 0, "med": 1, "high": 2}
 ROUTE_WORDS = {
     "mcp": "MCP tool the host carries",
-    "cli": "vendor CLI",
-    "post": "POST script",
+    "cli": "a local CLI",
+    "post": "the `rr exa` script",
     "http": "HTTP",
     "local": "a local tool",
 }
 
 
-def route_order_sentence():
-    words = [ROUTE_WORDS[k] for k in registry.ROUTE_KINDS]
+def route_order_sentence(reg):
+    used = {k for s in registry.surfaces(reg).values() for k in s.routes}
+    words = [ROUTE_WORDS[k] for k in registry.ROUTE_KINDS if k in used]
     return ", then ".join(words[:-1]) + f" or {words[-1]}"
 
 
@@ -27,7 +28,7 @@ def render(reg):
         "",
         "Generated from `registry/registry.yaml` by `rr gen-routing`.",
         "",
-        f"Per surface the route order is: {route_order_sentence()}. A fallback inside a server is never a new surface.",
+        f"Per surface the route order is: {route_order_sentence(reg)}. A fallback inside a server is never a new surface.",
         "Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the",
         "host configures server `x`: check your tool catalog before trying an MCP route.",
         "",
