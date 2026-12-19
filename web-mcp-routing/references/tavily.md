@@ -4,9 +4,7 @@ Read 2026-12-11 (5 tools); live names matched on 2026-12-12. The tool descriptio
 
 **Use for:** search with source links, text of known URLs, a URL map of a site, content crawl of a section, and a written multi-source research response.
 
-**Start with:** `search` for current facts; `extract` for known URLs; `map` before `crawl`; `research` only for a synthesized answer.
-
-**Skip when:** the page is free through `tinyfish/fetch_content`; the page carries a hard wall (advanced extraction was defeated in measured runs); you need strict per-URL results from a multi-URL extract.
+**Skip when:** the page is free through the built-in `WebFetch` or `fetch/fetch`; the page carries a hard wall (advanced extraction was defeated in measured runs); you need strict per-URL results from a multi-URL extract.
 
 ## Limits that decide
 
