@@ -1,51 +1,60 @@
-# Spec: rr Key Rotation Reaches Every Keyed MCP
+# Spec: Key Rotation Reaches Every Keyed MCP
 
-Status: accepted
+Status: proposed
 Owner: Lance
-Date: 2026-12-12
+Date: 2026-12-20
 
 ## Objective
 
-When a keyed MCP runs out of credits in Claude Code or OpenCode, the next call uses a fresh pool key after at most a reconnect. There are no hand edits and no app restart.
+When a keyed MCP server runs out of credits or its key is refused, in Claude Code or OpenCode, the next call uses the next key of that vendor with no hand edit and no app restart. The failed call answers `key rotated; retry once`, and the retry succeeds.
 
-Keyed servers: apify, brightdata, exa, firecrawl, scrapegraph, tavily, tinyfish, zenrows.
+Keyed servers: apify, brightdata, exa, firecrawl, tavily, zenrows.
 
 ## Decisions
 
-- Every keyed entry in both clients launches through `uv run C:/Users/Lance/.claude/skills/mcp-key-rotation/rotate.py --service <pool> --client claude|opencode --follow --run <program>`.
-  - The launched process reads the active key from the Windows user environment each time it starts.
-- `headersHelper`, `{env:}` and `${}` references, and literal keys are banned in every entry.
-- TinyFish, a remote server, runs through `rr_mcp_bridge.py`, a stdio-to-HTTP bridge, in both clients.
-- Keyless servers (browse, fetch, microsoft-learn) stay direct.
-- Fibery stays native OAuth.
-- Configs are edited by hand. There is no sync tool and no manifest.
-- The read-only gate `mcp_gate.py` catches drift.
-- OpenCode `scrapegraph` carries `"protocol": "legacy"`. Without it the handshake fails.
-- `~/.mcp-servers` stays a plain folder.
+- Every keyed server in both apps starts through one client entry line, identical in both apps except the vendor name. The interpreter path, the script path and the line itself have one home: `mcp-key-rotation/SKILL.md`.
+- The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. No stored pointer exists: no User variable, no env copy, no pointer file.
+- A key switches only when its vendor's usage reply decides it. A flagged error triggers one usage call on the live key, throttled to once per key per 120 s across all processes. A 401 from every usage source marks the key `bad_key` (it expires after 7 days). Every source at or below the vendor's `spent_below` marks it `credit` (it ends at the vendor's reset, else the 1st of next month UTC). No vendor error text is matched. The rules are in `mcp-key-rotation/references/rotation.md`; the vendor facts are in `mcp-key-rotation/vendors.json`.
+- `rotate.py` has exactly four commands: `run`, `next`, `state`, `selfcheck`.
+- `headersHelper`, `{env:}` and `${}` references, `env`, `environment`, `headers` and literal keys are banned in every keyed entry. `state` lists any such entry, and any entry of a removed vendor, under `unexpected`.
+- Keyless servers (browse, fetch, microsoft-learn) stay direct. Fibery stays native OAuth.
+- App configs are edited by hand, once, at the switch-over. There is no sync tool and no manifest.
+- Stdio only. No broker, bridge or hosted path. No client hook or plugin detects errors: the proxy does.
+- `research-rigorously` holds no rotation knowledge. It drives keyed vendors through MCP tools only, plus one Exa script launched by `rotate.py run exa --`.
 
 ## Commands
 
+`<py>` is `C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I` and `<rotate>` is `C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py`.
+
 ```powershell
-uv run C:/Users/Lance/.claude/skills/mcp-key-rotation/hooks/mcp_gate.py
-uv run C:/Users/Lance/.claude/skills/mcp-key-rotation/hooks/mcp_gate.py --selftest
-uv run C:/Users/Lance/.claude/skills/mcp-key-rotation/hooks/mcp_gate.py --inventory
-uv run C:/Users/Lance/.mcp-servers/rr_mcp_bridge.py --selftest
+<py> <rotate> run <vendor> --follow
+<py> <rotate> run <vendor> -- <program> [args]
+<py> <rotate> next <vendor>
+<py> <rotate> state [<vendor>]
+<py> <rotate> selfcheck [--list] [-k SUBSTR]
 ```
+
+`run --follow` is the client entry line; `run -- <program>` runs a program once with the live key; `next` marks the live key spent; `state` reads usage per key, writes and clears marks, and checks both apps' entries; `selfcheck` runs offline cases under a temp HOME.
 
 ## Success Criteria
 
-1. `mcp_gate.py` exits 0 on both live configs. `--selftest` passes, and a `headersHelper` fixture makes it fire.
-2. For each keyed server in each client, run this sequence:
-   1. Rotate the pool with `rotate.py --service <pool> --next`.
-   2. Reconnect the server.
-   3. Make one call.
-   4. Read the provider usage figures.
+The done check, per vendor per app (12 runs):
 
-   The usage figures must show that call on the new key.
+1. `state <vendor>`: note the key with `live: true` (K1). Then `next <vendor>`: `from` is K1 and `to` is not null.
+2. One real call in that app.
+3. `~/.rigor/follow.log` gains a `rotated` line naming the `to` key's label and fingerprint.
+4. `state <vendor>`: K1 is `live: true` with `changed: "cleared"`.
+
+Also:
+
+- `state` shows 12 `ok` entries and an empty `unexpected` after the switch-over.
+- `selfcheck` passes on Python 3.15 on ubuntu and windows.
+- After the 8 old User variables are deleted and both apps restarted, one real call per vendor per app succeeds.
 
 ## Out of Scope
 
-- A config writer (`mcp_sync.py`), a manifest, and any automated relaunch of the apps.
+- A config writer, a manifest, and any automated relaunch of the apps.
 - Fibery token migration.
-- Bringing keyless servers under rr.
-- Changing pools, accounts, or the rotation policy.
+- Bringing keyless servers under rotation.
+- Changing secrets files, accounts or which accounts exist.
+- Replacing the capabilities of the two servers removed from both apps.

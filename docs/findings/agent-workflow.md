@@ -8,15 +8,15 @@ Issue 422 · Specific · RCO 125 · verified 2026-12-03
 
 tag 199. Recorded: never task_status a child already reported completed.
 
-## Hosted MCP bills per bearer resolved once at app start; rotation never reaches a live process
+## Hosted MCP bills per bearer resolved once at app start; an env reference never follows a rotation
 
 Issue 449 · Shared · Skills · verified 2026-12-03
 
-Bearer from env ref (opencode.jsonc Bearer {env:FIRECRAWL_API_KEY}, .claude.json Bearer ${FIRECRAWL_API_KEY}). Long-lived app keeps pre-rotation key; relaunch under an old shell re-inherits it. Fix: restart shell, then app.
+Bearer from env ref (opencode.jsonc Bearer {env:FIRECRAWL_API_KEY}, .claude.json Bearer ${FIRECRAWL_API_KEY}). A long-lived app keeps the key it resolved at start; relaunch under an old shell re-inherits it. Rule: a keyed entry carries no env reference or bearer; it starts through `rotate.py run <vendor> --follow`, which picks the key itself. `state` lists any entry that still carries one.
 
-## keys.py stale-bearer app list is a curated tuple; unknown harness skipped
+## `state` checks a fixed list of apps; an unknown harness is skipped
 
-The code lives in `mcp-key-rotation/rotation/core.py` (ADR 0051).
+The code lives in `mcp-key-rotation/rotation/core.py`.
 
 Issue 452 · Shared · Skills · verified 2026-12-03
 
