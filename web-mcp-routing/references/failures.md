@@ -22,22 +22,22 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 
 ## Route codes
 
-| Server          | Signature                                                                        | Meaning                                                                                |
-| --------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| ZenRows         | `REQS004` on a request that forces `js_render` or `premium_proxy`                | malformed request for this plan: drop the forced setting and let automatic mode choose |
-| ZenRows         | `RESP001` (422, generic)                                                         | the request was rejected: check the parameters, then move to another route             |
-| ZenRows         | `RESP002`                                                                        | target answered 404                                                                    |
-| ZenRows         | `RESP005` (413 on a download over about 5 MB)                                    | size cap: use another source or route                                                  |
-| ZenRows         | `AUTH006` 429                                                                    | too many concurrent requests: serialize                                                |
-| ZenRows         | `AUTH012` 402 on the browser lane                                                | the plan does not include the browser lane: use `zenrows/scrape`                       |
-| ZenRows         | batch job stalled with no progress                                               | cancel the job; the platform may have no route to that page                            |
-| ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works   | service-side fault: use the other lane                                                 |
-| ZenRows browser | `ERR_CONNECTION_CLOSED`                                                          | not recovered by retrying the same route                                               |
-| Exa             | `SOURCE_NOT_AVAILABLE`                                                           | the source blocks Exa: next family                                                     |
-| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`2026/12/04`)                                                  |
-| Tavily          | "failed to fetch url"                                                            | blocked or JS-only: render route                                                       |
-| Apify           | `NOT_FOUND`, `rate-limit-exceeded`                                               | 404 target, rate                                                                       |
-| Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows           | the Actor has no route to the site: stop                                               |
+| Server          | Signature                                                                        | Meaning                                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| ZenRows         | `REQS004` (400, invalid parameters)                                              | malformed request: check URL encoding and parameter values; never send `js_render` or `premium_proxy` together with `mode=auto` |
+| ZenRows         | `RESP001` (422, could not get content)                                           | the page gave no content: let automatic mode render it, or move to another route family                                         |
+| ZenRows         | `RESP002`                                                                        | target answered 404                                                                                                             |
+| ZenRows         | `RESP005` (413 on a download over about 5 MB)                                    | size cap: use another source or route                                                                                           |
+| ZenRows         | `AUTH006` 429                                                                    | too many concurrent requests: serialize                                                                                         |
+| ZenRows         | `AUTH012` 402 on the browser lane                                                | the plan does not include the browser lane: use `zenrows/scrape`                                                                |
+| ZenRows         | batch job stalled with no progress                                               | cancel the job; the platform may have no route to that page                                                                     |
+| ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works   | service-side fault: use the other lane                                                                                          |
+| ZenRows browser | `ERR_CONNECTION_CLOSED`                                                          | not recovered by retrying the same route                                                                                        |
+| Exa             | `SOURCE_NOT_AVAILABLE`                                                           | the source blocks Exa: next family                                                                                              |
+| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`2026/12/04`)                                                                                           |
+| Tavily          | "failed to fetch url"                                                            | blocked or JS-only: render route                                                                                                |
+| Apify           | `NOT_FOUND`, `rate-limit-exceeded`                                               | 404 target, rate                                                                                                                |
+| Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows           | the Actor has no route to the site: stop                                                                                        |
 
 ## False successes
 
