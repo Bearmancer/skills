@@ -316,9 +316,9 @@ def read_source(source, data):
 
 
 def usage_read(entry, key, deadline=USAGE_DEADLINE):
-    """Read every source in file order within one total deadline, then apply the read rules (first match wins)."""
+    """Read every source in file order within one total deadline, then apply the read rules (first match wins). A source answering 402 counts as spent."""
     start = time.monotonic()
-    statuses, remaining, limits, resets, bodies, error = [], [], [], [], [], None
+    statuses, remaining, limits, resets, bodies, spent_by, error = [], [], [], [], [], [], None
     for source in entry["usage"]:
         left = deadline - (time.monotonic() - start)
         status, body = (None, b"") if left < 1 else usage_call(source, key, left)
@@ -327,6 +327,8 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
             problem = "deadline reached before the call"
         elif status is None:
             problem = "no reply"
+        elif status == 402:
+            excerpt = mask(" ".join(body.decode("utf-8", "replace").split()))[:200]
         elif not 200 <= status < 300:
             problem = "key lacks permission" if status in (401, 403) else "refused"
             excerpt = mask(" ".join(body.decode("utf-8", "replace").split()))[:200]
@@ -343,6 +345,7 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
         remaining.append(value)
         limits.append(lim)
         bodies.append(excerpt)
+        spent_by.append(True if status == 402 else None if value is None else value <= entry["spent_below"])
         if problem and error is None:
             error = f"{source_name(source)} {status}: {problem}"
     if all(status == 401 for status in statuses):
@@ -353,7 +356,7 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
     status = failed[0] if failed else statuses[0]
     if error is not None:
         return Usage(status, None, remaining, limits, reset, error, bodies)
-    spent = None if None in remaining else all(v <= entry["spent_below"] for v in remaining)  # a no-balance source leaves it unknown: never spent
+    spent = None if None in spent_by else all(spent_by)  # a no-balance 2xx source leaves it unknown: never spent
     return Usage(status, spent, remaining, limits, reset, None, bodies)
 
 

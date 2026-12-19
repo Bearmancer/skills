@@ -35,7 +35,7 @@ C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\La
 ## When a server's tools vanish, or every call says its keys are spent
 
 - tools vanished, or every call says keys spent: run `state <vendor>`. It rereads usage, clears the marks of keys that are not spent, and shows each key's label, fingerprint and mark.
-- Exa calls keep failing with a credit error: run `next exa` (Exa has no balance read).
+- Exa calls keep failing with a credit error: a spent Exa key switches when its usage check answers 402; otherwise run `next exa` (Exa has no balance read).
 
 ## Done check, per vendor per app
 

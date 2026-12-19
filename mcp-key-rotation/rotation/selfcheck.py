@@ -511,6 +511,13 @@ def _():
         for source in (0, 1):
             box.reply("brightdata", key, 401, "Invalid credentials", source=source)
         assert core.is_bad_key(read(box, "brightdata", key))
+    with Box() as box:  # a 402 answer counts as spent: the key gets a credit mark until the fallback reset
+        key, keyline = keyed(box, "tavily")
+        box.reply("tavily", key, 402, {"detail": "The API key has exceeded its spending budget"})
+        usage = read(box, "tavily", key)
+        assert usage.status == 402 and usage.spent is True and usage.error is None and core.is_spent(usage) and "spending budget" in usage.bodies[0], usage
+        assert core.check("tavily", keyline, "x") == "credit"
+        assert box.mark("tavily", keyline.fp) == {"kind": "credit", "until": core.iso(core.first_of_next_month(core.utcnow()))}
 
 
 @check("usage.remaining-at-spent-below-credit")
@@ -594,6 +601,11 @@ def _():
             box.reply("brightdata", key, 200, {"left_credits": credits}, source=1)
             assert read(box, "brightdata", key).spent is False, (balance, credits)
         assert core.check("brightdata", keyline, "x") is None and box.mark("brightdata", keyline.fp) is None
+        box.reply("brightdata", key, 402, "payment required", source=0)
+        box.reply("brightdata", key, 200, {"left_credits": 5}, source=1)
+        usage = read(box, "brightdata", key)
+        assert usage.status == 402 and usage.spent is False, "a 402 on one source with the other above spent_below is not spent"
+        assert core.check("brightdata", keyline, "y") is None and box.mark("brightdata", keyline.fp) is None
 
 
 @check("usage.brightdata-mixed-401-unknown")
