@@ -261,6 +261,7 @@ class Usage(NamedTuple):
     limit: list
     reset: datetime | None
     error: str | None
+    bodies: tuple = ()  # per source: masked first 200 characters of a non-2xx reply body, else None
 
 
 class _Refuse(urllib.request.HTTPRedirectHandler):
@@ -317,17 +318,18 @@ def read_source(source, data):
 def usage_read(entry, key, deadline=USAGE_DEADLINE):
     """Read every source in file order within one total deadline, then apply the read rules (first match wins)."""
     start = time.monotonic()
-    statuses, remaining, limits, resets, error = [], [], [], [], None
+    statuses, remaining, limits, resets, bodies, error = [], [], [], [], [], None
     for source in entry["usage"]:
         left = deadline - (time.monotonic() - start)
         status, body = (None, b"") if left < 1 else usage_call(source, key, left)
-        value = lim = problem = None
+        value = lim = problem = excerpt = None
         if left < 1:
             problem = "deadline reached before the call"
         elif status is None:
             problem = "no reply"
         elif not 200 <= status < 300:
             problem = "key lacks permission" if status in (401, 403) else "refused"
+            excerpt = mask(" ".join(body.decode("utf-8", "replace").split()))[:200]
         else:
             try:
                 data = json.loads(body.decode("utf-8", "replace"))
@@ -340,18 +342,19 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
         statuses.append(status)
         remaining.append(value)
         limits.append(lim)
+        bodies.append(excerpt)
         if problem and error is None:
             error = f"{source_name(source)} {status}: {problem}"
     if all(status == 401 for status in statuses):
-        return Usage(401, None, remaining, limits, None, None)
+        return Usage(401, None, remaining, limits, None, None, bodies)
     now = utcnow()
     reset = min((r for r in resets if r > now), default=None)
     failed = [s for s in statuses if s is None or not 200 <= s < 300]
     status = failed[0] if failed else statuses[0]
     if error is not None:
-        return Usage(status, None, remaining, limits, reset, error)
+        return Usage(status, None, remaining, limits, reset, error, bodies)
     spent = None if None in remaining else all(v <= entry["spent_below"] for v in remaining)  # a no-balance source leaves it unknown: never spent
-    return Usage(status, spent, remaining, limits, reset, None)
+    return Usage(status, spent, remaining, limits, reset, None, bodies)
 
 
 def is_bad_key(usage):
@@ -623,7 +626,7 @@ def check_apps(vendors):
 
 
 def usage_json(usage):
-    return {"status": usage.status, "spent": usage.spent, "remaining": usage.remaining, "limit": usage.limit, "reset": iso(usage.reset) if usage.reset else None, "error": usage.error}
+    return {"status": usage.status, "spent": usage.spent, "remaining": usage.remaining, "limit": usage.limit, "reset": iso(usage.reset) if usage.reset else None, "error": usage.error, "body": list(usage.bodies)}
 
 
 def state_vendor(vendor, entry):

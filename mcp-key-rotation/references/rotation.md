@@ -45,6 +45,8 @@ A source's remaining is the value at its `remaining` path, else `limit - used`. 
 
 Bright Data's second source (`/trials/free_tier`) needs the `billing.read` permission on the key. When it is missing, that source answers non-2xx: `state` shows `spent: null` and `usage.error` reading `trials/free_tier 403: key lacks permission` (any other non-2xx reads `refused`), and no mark is written.
 
+`state` also shows `usage.body`: a list aligned with the sources, each entry the first 200 characters of that source's non-2xx reply body (whitespace collapsed, keys masked), else `null`. It is diagnostic only: it never changes a mark, and it is not written to `follow.log`.
+
 ### Documentation behind each `spent_below`
 
 `spent_below` is one number per vendor in that vendor's usage unit; its value lives in `vendors.json`. This list is the evidence for the number, read 2026-12-19. Every keyed account is free tier, so no overage, per-key budget or cap exists that a usage reply could hide.

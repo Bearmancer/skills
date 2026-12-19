@@ -766,9 +766,9 @@ def _():
         assert set(tavily) == {"keys", "unreadable_lines"} and tavily["unreadable_lines"] == [2]
         first, second = tavily["keys"]
         assert set(first) == {"line", "label", "fingerprint", "live", "mark", "usage", "changed"}
-        assert set(first["usage"]) == {"status", "spent", "remaining", "limit", "reset", "error"}
+        assert set(first["usage"]) == {"status", "spent", "remaining", "limit", "reset", "error", "body"}
         assert (first["line"], first["label"], first["live"], first["changed"], first["mark"]) == (1, "A", True, None, None), first
-        assert first["usage"] == {"status": 200, "spent": False, "remaining": [990], "limit": [1000], "reset": None, "error": None}
+        assert first["usage"] == {"status": 200, "spent": False, "remaining": [990], "limit": [1000], "reset": None, "error": None, "body": [None]}
         assert (second["line"], second["live"], second["changed"], second["mark"]["kind"]) == (3, False, "marked", "credit"), second
         assert report["vendors"]["exa"] == {"keys": [], "unreadable_lines": []}
         assert set(report["apps"]) == {"claude_code", "opencode", "unexpected"}
@@ -778,9 +778,11 @@ def _():
 def _():
     with Box() as box:
         (_, ka, fa), (_, kb, fb) = pair(box, "tavily")
-        box.reply("tavily", ka, 401, {"detail": {"error": "Unauthorized"}})
+        box.reply("tavily", ka, 401, {"detail": {"error": f"INVALID_API_KEY {ka}"}})
         box.reply("tavily", kb, 200, tav(1, 1000))
         rows = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
+        excerpt = rows[fa]["usage"]["body"][0]
+        assert "INVALID_API_KEY" in excerpt and ka not in excerpt and "[masked]" in excerpt and rows[fb]["usage"]["body"] == [None], excerpt
         assert rows[fa]["changed"] == "marked" and rows[fa]["usage"]["status"] == 401 and rows[fa]["mark"]["kind"] == "bad_key" and not rows[fa]["live"]
         assert abs((core.parse_iso(rows[fa]["mark"]["until"]) - (core.utcnow() + timedelta(days=7))).total_seconds()) < 60 and rows[fb]["live"]
         again = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
