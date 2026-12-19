@@ -821,6 +821,18 @@ def _():
         rows = {r["fingerprint"]: r for r in box.state("tavily")["keys"]}
         assert rows[fa]["changed"] == "cleared" and box.mark("tavily", fa) is None
         assert rows[fb]["changed"] is None and box.mark("tavily", fb)["kind"] == "bad_key", "a 401 never clears a bad_key mark"
+    with Box() as box:  # Exa-style no-balance source: a clean 2xx proves the key good, never spent
+        (_, ka, fa), (_, kb, fb), (_, kc, fc) = pair(box, "exa", 3)
+        until = core.utcnow() + timedelta(days=3)
+        box.put_mark("exa", fa, "bad_key", until)
+        box.put_mark("exa", fb, "credit", until)
+        (core.marks_dir("exa") / fc).write_text("{", encoding="utf-8")
+        for key in (ka, kb, kc):
+            box.reply("exa", key, 200, {"object": "list", "data": []})
+        rows = {r["fingerprint"]: r for r in box.state("exa")["keys"]}
+        assert rows[fa]["changed"] == "cleared" and box.mark("exa", fa) is None
+        assert rows[fb]["changed"] is None and box.mark("exa", fb)["kind"] == "credit" and not rows[fb]["live"], "a no-balance 2xx never clears a credit mark"
+        assert rows[fc]["changed"] == "cleared" and box.mark("exa", fc) is None, "an unreadable mark is rewritten by a clean 2xx"
 
 
 @check("state.unknown-unchanged")

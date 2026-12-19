@@ -444,7 +444,7 @@ def check(vendor, keyline, text, deadline=USAGE_DEADLINE):
         write_atomic(stamp, "")
         usage = usage_read(load_vendors()[vendor], keyline.key, deadline)
         kind = apply_usage(vendor, keyline.fp, usage, utcnow())
-        log_event("checked", vendor, keyline, text, kind or ("none" if usage.spent is False else "unknown"))
+        log_event("checked", vendor, keyline, text, kind or ("none" if usage.spent is False or usage.error is None and usage.status is not None and 200 <= usage.status < 300 else "unknown"))
         return kind
 
 
@@ -639,7 +639,7 @@ def state_vendor(vendor, entry):
         mark, changed = read_mark(vendor, kl.fp, now), None
         if apply_usage(vendor, kl.fp, usage, now):
             changed = "marked"
-        elif mark is not None and (usage.spent is False or mark["kind"] == "bad_key" and usage.error is None and 200 <= usage.status < 300):
+        elif mark is not None and (usage.spent is False or mark["kind"] in ("bad_key", "unreadable") and usage.error is None and 200 <= usage.status < 300):
             clear_mark(vendor, kl.fp)
             changed = "cleared"
         rows.append({"line": kl.line, "label": kl.label, "fingerprint": kl.fp, "mark": read_mark(vendor, kl.fp), "usage": usage_json(usage), "changed": changed})
