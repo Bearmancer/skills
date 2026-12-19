@@ -2,7 +2,7 @@
 
 Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.gov.in, egazette.gov.in, the regulator) as in `case-law.md` section 2, read the section, and cite it on the same standard. Add what proves useful here.
 
-Section numbers and thresholds used by the skill. Items marked "read 2 December 2026" were read that day from the official text named (Gazette or ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act). Items marked "confirm" were not read: read the official text before they go into any letter. Never cite a section that has not been confirmed.
+Section numbers and thresholds used by the skill. Every item below was read on the date named beside it from the official text named (Gazette or ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act; India Code for the Limitation Act). Anything not listed here must be read the same way before it goes into a letter: find it as in `case-law.md` section 2, read the section, cite it with the date read. Never cite a section that has not been read.
 
 Contents: 1 Consumer Protection Act 2019, 2 Forum values and place, 3 Limitation, 4 Criminal ingredients (BNS, BNSS), 5 Electronic evidence, 6 The complainant's own risks, 7 Old to new code map, 8 Where to read the text.
 
@@ -15,7 +15,7 @@ Read 2 December 2026 at consumeraffairs.gov.in (Act PDF):
 - s.2(42) "service": includes banking, financing, insurance, transport, energy, telecom, boarding, housing, entertainment; excludes service free of charge and contracts of personal service.
 - s.2(47) "unfair trade practice": false statement of standard, quality, grade; false claim of approval or benefits; and the other listed practices.
 
-Also read in the Act text on 2 December 2026: s.2(6) complaint, s.2(9) consumer rights, s.2(10) defect, s.2(46) unfair contract, s.34 District Commission, s.35 who may file a complaint, s.37 mediation, s.69 limitation, s.89 false or misleading advertisement. Not yet read: s.38 procedure in full, s.39 relief, the product liability chapter. Rules under the Act, not in the index: the Consumer Protection (E-Commerce) Rules 2020 and the Consumer Protection (Consumer Commission Procedure) Regulations 2020.
+Also read in the Act text on 2 December 2026: s.2(6) complaint, s.2(9) consumer rights, s.2(10) defect, s.2(46) unfair contract, s.34 District Commission, s.35 who may file a complaint, s.37 mediation, s.69 limitation, s.89 false or misleading advertisement. Read only in part so far: s.38 procedure, s.39 relief and the product liability chapter; read them in full before citing them. Rules under the Act, not in the index: the Consumer Protection (E-Commerce) Rules 2020 and the Consumer Protection (Consumer Commission Procedure) Regulations 2020.
 
 ## 2. Forum values and place
 
@@ -32,7 +32,7 @@ Place, s.34(2) read 2 December 2026: the District Commission where the opposite 
 ## 3. Limitation
 
 - Consumer complaint: s.69(1), read 2 December 2026, bars admission unless filed within two years from the date the cause of action arose; s.69(2) allows a later complaint if the complainant shows sufficient cause for the delay. A continuing deficiency has a continuing cause: ask the user for the last date of the default.
-- Contract money claim in a civil court: three years (Limitation Act 1963, Schedule, confirm). Carriage by air: two years, no extension (see `escalation-maps.md` section 4).
+- Contract claim in a civil court: three years, from when the contract is broken, from the breach sued on where there are successive breaches, or from when a continuing breach ceases (Limitation Act 1963, Act 36 of 1963, Schedule, article 55, read 20 December 2026 on India Code, text as on 30 August 2026). Carriage by air: two years, no extension (see `escalation-maps.md` section 4).
 - RBI Ombudsman: file within 90 days of the entity's reply or the end of the 30-day wait (see `escalation-maps.md` section 3).
 - Compute the days left from the date of the cause of action to today and say the number to the user.
 

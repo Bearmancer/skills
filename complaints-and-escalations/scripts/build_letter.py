@@ -1,11 +1,61 @@
 """Scan a complaint letter for leftovers, then render <letter>.pdf beside it.
-Needs: uv pip install reportlab
-Usage: uv run build_letter.py <letter.md> [police]
-Exit 1 and no PDF if any check fails. Second arg `police` skips the threat check (letters to police or a Magistrate)."""
+
+Needs Python 3.15 with reportlab: py -3.15 -m pip install reportlab
+(a project that must run on Python 3.13 installs it with: uv pip install --python 3.13 reportlab)
+Usage: py -3.15 build_letter.py <letter.md> [police]
+Exit 1 and no PDF if any check fails. The second argument `police` skips the threat check,
+because a letter to the police or a Magistrate states an offence and carries no threat.
+The PDF step runs on Windows only: it loads the Nirmala fonts from the Windows fonts folder."""
 
 import re
 import sys
 from pathlib import Path
+
+if len(sys.argv) < 2:
+    sys.exit("usage: build_letter.py <letter.md> [police]")
+src = Path(sys.argv[1])
+if not src.is_file():
+    sys.exit(f"not a file: {src}")
+text = src.read_text(encoding="utf-8")
+
+# A threat is a stated intention, or a named destination, that puts the company's liberty or reputation at stake.
+# Naming the appellate authority, the regulator, an ombudsman or the Consumer Commission is a reservation, not a threat.
+THREAT = (
+    r"or else|else i will"
+    r"|\b(?:will|shall) (?:be (?:forced|constrained|left) (?:to|with no option but to) )?(?:file|lodge|register|approach|go to|visit|complain to|report|take|name|expose)\b.{0,40}?\b(?:fir|police|cyber ?crime|criminal)\b"
+    r"|\b(?:approach|complain to|report (?:this|you|the matter) to|take (?:this|the matter|it) to) (?:the )?(?:police|cyber ?crime cell)"
+    r"|criminal (?:case|action|proceedings?|complaint|defamation) (?:against|will|is)"
+    r"|\bjail\b|\barrest|put you (?:in|behind)|ruin|expose you|go public|name and shame|social media"
+    r"|\b(?:to|in) (?:the )?(?:media|press)\b"
+)
+MOBILE = r"(?<!\d)(\+91[ -]?)?[6-9]\d{9}(?!\d)"
+checks = {
+    "bracket or brace field": r"\[[^\]]*\]|\{[^}]*\}|<[^>]+>",
+    "blank line or fill-in": r"_{3,}|\.{3,}|\bXX+\b|\bTBD\b|\bTODO\b|lorem ipsum|\bN/A\b|\band so on\b",
+    "AI notice": r"as an ai\b|language model|\b(?:generated|written|drafted) (?:by|with|using)\b|\bai[- ]generated\b|\bclaude\b|\bchatgpt\b|\bopenai\b|not legal advice|\bdisclaimer\b",
+    "table or link": r"\||\]\(|https?://\S+\)\]",
+}
+if "police" not in sys.argv[2:]:
+    checks["threat wording"] = THREAT
+problems = [f"{label}: {m.group(0)!r} at line {text[: m.start()].count(chr(10)) + 1}" for label, pat in checks.items() for m in re.finditer(pat, text, re.I)]
+for pat, msg in (
+    (r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d\b", "no full date like 2 December 2026"),
+    (r"[\w.+-]+@[\w-]+\.[\w.]+", "no email address"),
+):
+    if not re.search(pat, text):
+        problems.append(msg)
+# A mobile sits on the same line as an email address (the sender block and the sign-off both do this).
+# A ten-digit account, customer or reference number does not count, whichever line it is on.
+LABELLED = r"(?:account|a/c|number|no\.?|reference|ref\.?|id|customer)\s*[:#]?\s*$"
+if not any(not re.search(LABELLED, line[max(0, m.start() - 25) : m.start()], re.I) for line in text.splitlines() if "@" in line for m in re.finditer(MOBILE, line)):
+    problems.append("no 10-digit mobile number on the same line as the email address")
+if problems:
+    print("\n".join(problems))
+    sys.exit(1)
+
+fonts = Path("C:/Windows/Fonts")
+if not all((fonts / name).is_file() for name in ("Nirmala.ttf", "NirmalaB.ttf")):
+    sys.exit("Nirmala fonts not found in C:/Windows/Fonts; the PDF step runs on Windows with the Nirmala fonts installed")
 
 from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.pagesizes import A4
@@ -15,29 +65,6 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-src = Path(sys.argv[1])
-text = src.read_text(encoding="utf-8")
-checks = {
-    "bracket or brace field": r"\[[^\]]*\]|\{[^}]*\}|<[^>]+>",
-    "blank line or fill-in": r"_{3,}|\.{4,}|\bXX+\b|\bTBD\b|\bTODO\b|lorem ipsum|\bN/A\b",
-    "AI notice": r"as an ai\b|language model|\bgenerated (by|with)\b|\bclaude\b|\bchatgpt\b|\bopenai\b|not legal advice|\bdisclaimer\b|\bAI\b",
-    "table or link": r"\||\]\(|https?://\S+\)\]",
-}
-if "police" not in sys.argv[2:]:
-    checks["threat wording"] = r"or else|will (file|lodge|register) (an? )?(fir|criminal|police)|criminal (case|action|proceedings?) (against|will)|\bjail\b|\barrest|put you (in|behind)|ruin|expose you|go public"
-problems = [f"{label}: {m.group(0)!r} at line {text[: m.start()].count('\n') + 1}" for label, pat in checks.items() for m in re.finditer(pat, text, re.I)]
-for pat, msg in (
-    (r"\b\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d\b", "no full date like 2 December 2026"),
-    (r"[\w.+-]+@[\w-]+\.[\w.]+", "no email address"),
-    (r"(?<!\d)(\+91[ -]?)?[6-9]\d{9}(?!\d)", "no 10-digit mobile number"),
-):
-    if not re.search(pat, text):
-        problems.append(msg)
-if problems:
-    print("\n".join(problems))
-    sys.exit(1)
-
-fonts = Path("C:/Windows/Fonts")
 pdfmetrics.registerFont(TTFont("Body", str(fonts / "Nirmala.ttf")))
 pdfmetrics.registerFont(TTFont("BodyB", str(fonts / "NirmalaB.ttf")))
 pdfmetrics.registerFontFamily("Body", normal="Body", bold="BodyB", italic="Body", boldItalic="BodyB")
