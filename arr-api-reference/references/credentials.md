@@ -4,23 +4,21 @@ Applies to every device. Which values a device uses and whether its `.env` files
 
 ## Rule
 
-Every credential lives in `~\.secrets\<Service>.env`, one file per service, `KEY=value` lines, no quotes. Never in this repo, a ledger, a log or chat. Why: each key is accepted as the only gate on that app's API, and a key printed into a log is a key leaked.
+Every credential lives in `~\.secrets\<Service>.env`, one file per service, `KEY=value` lines, no quotes. A script reads only its own service's file. Never in this repo, a ledger, a log or chat. Why: each key is accepted as the only gate on that app's API, and a key printed into a log is a key leaked.
 
 ## Sourcing
 
-Enumerate the directory rather than naming files. Read the values into the process and never print one.
+Name the one service file you need, and open no other. Read the values into the process and never print one.
 
 ```powershell
 $secrets = @{}
-Get-ChildItem "$HOME\.secrets\*.env" | ForEach-Object {
-    Get-Content $_ | Where-Object { $_ -match '^\s*[^#=\s][^=]*=' } | ForEach-Object {
-        $k, $v = $_ -split '=', 2
-        $secrets[$k.Trim()] = $v.Trim()
-    }
+Get-Content "$HOME\.secrets\Sonarr.env" | Where-Object { $_ -match '^\s*[^#=\s][^=]*=' } | ForEach-Object {
+    $k, $v = $_ -split '=', 2
+    $secrets[$k.Trim()] = $v.Trim()
 }
 ```
 
-Python: `arr_scripts.secrets_env()`. The key getters (`get_arr_api_key`, `get_sab_api_key`, `get_bazarr_api_key`) prefer it and fall back to the app's own config file.
+Python: `arr_scripts.secrets_env("Sonarr")` reads only `Sonarr.env` (stem matched case-insensitively) and returns `{}` when it is absent. The key getters (`get_arr_api_key`, `get_sab_api_key`, `get_bazarr_api_key`) prefer it and fall back to the app's own config file.
 
 ## Files
 
