@@ -24,7 +24,7 @@
 A mark is one file, `~/.rigor/marks/<vendor>/<fingerprint>`, holding `{"kind": "credit" | "bad_key", "until": <ISO time>}`. `until` is always set.
 
 - `credit`: the key is spent. It ends at the vendor's own reset time when the usage reply carries one that is still in the future, else at 00:00 UTC on the 1st of next month. `next` writes one until the 1st of next month with no usage call.
-- `bad_key`: the vendor refused the key. It ends 7 days after it was written, so a key refused by mistake (a vendor auth blip, an Exa key that is not admin level) is tried again every week.
+- `bad_key`: the vendor refused the key. It ends 7 days after it was written, so a key refused by mistake (a vendor auth blip) is tried again every week.
 - A mark is live while its `until` is in the future. An expired mark is deleted when read.
 - `state` ends a mark earlier: a `bad_key` mark when the usage status is 2xx, a `credit` mark when the key is not spent. It also deletes marks and check stamps whose fingerprint matches no secrets line.
 - A mark file that cannot be opened or parsed counts as live (kind `unreadable`) until `state` rewrites it by the usage result. Writes go to a temp file in the same folder, then `os.replace` with up to 5 retries 50 ms apart; after the last failure the key stays live and the next gate run tries again.
@@ -41,7 +41,7 @@ No vendor error text is matched. The gate has three steps.
    - any source answers another non-2xx status, or a value does not parse: unknown, no mark (`state` shows the source and status in `usage.error`);
    - every source answers 2xx: a `credit` mark when every source's remaining is at or below the vendor's `spent_below`, else no mark.
 
-A source's remaining is the value at its `remaining` path, else `limit - used`. Nothing is summed across sources, so Bright Data's dollar balance and free-tier credit count are never mixed. A spent reply that names a future reset sets the mark's `until`. Every `checked` outcome (`bad_key`, `credit`, `none`, `unknown`) is logged once per distinct text and outcome in `~/.rigor/follow.log`.
+A source's remaining is the value at its `remaining` path, else `limit - used`. A source with `remaining`, `used` and `limit` all null is an explicit no-balance source (Exa): its 2xx is not an error and the key is never spent. Nothing is summed across sources, so Bright Data's dollar balance and free-tier credit count are never mixed. A spent reply that names a future reset sets the mark's `until`. Every `checked` outcome (`bad_key`, `credit`, `none`, `unknown`) is logged once per distinct text and outcome in `~/.rigor/follow.log`.
 
 Bright Data's second source (`/trials/free_tier`) needs the `billing.read` permission on the key. When it is missing, that source answers non-2xx: `state` shows `spent: null` and `usage.error` reading `trials/free_tier 403: key lacks permission` (any other non-2xx reads `refused`), and no mark is written.
 
@@ -51,7 +51,7 @@ Bright Data's second source (`/trials/free_tier`) needs the `billing.read` permi
 
 - apify: "once you consume all the prepaid usage, Apify services get suspended"; no per-call minimum is documented (`apify-docs`, billing and subscriptions pages).
 - brightdata: no per-request charge or minimum balance is documented; a negative balance suspends the account, and the 402 on dataset calls is a per-request shortfall, not a floor. Free accounts hold promo credit in `balance`, so both sources are compared.
-- exa: `credits_usd` at the team-management credits endpoint; "requests are refused once it reaches 0 unless overage is enabled", and overage is off on a free-tier account. Per-key budgets are addressed by a key's public id, which `rotate.py` does not hold, so they are not read. The credits endpoint needs an admin (service) key.
+- exa: no balance. The credits endpoint (`admin-api.exa.ai/team-management/credits`) needs a separate service key; the search keys in the secrets file get 401 there. The source is `GET https://api.exa.ai/websets/v0/teams/me` with the search key: a 401 marks the key `bad_key`, a 2xx proves it good and never marks it (no `remaining`, `used` or `limit`, so it is never spent). A spent Exa key is not detected: switch it by hand with `rotate.py next exa`.
 - firecrawl: at zero credits requests that consume credits return HTTP 402; the cheapest call, a one-page scrape, costs 1 credit. `data.remainingCredits` is read directly, never limit minus used (that gave a negative used value for one key).
 - tavily: the cheapest call costs 1 credit, so nothing is affordable at zero. Plan credits only (`account.plan_usage` and `account.plan_limit`); the reply carries no reset field.
 - zenrows: a standard request costs 1 credit and an exhausted allowance answers AUTH004 (402). Field names follow the ZenRows CLI client model (`usage_credits`, `credit_limit`, `period_ends_at`).

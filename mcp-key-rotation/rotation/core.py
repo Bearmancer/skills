@@ -296,6 +296,11 @@ def source_name(source):
     return urllib.parse.urlsplit(source["url"]).path.lstrip("/")
 
 
+def has_balance(source):
+    """False for an explicit "no balance" source (remaining, used and limit all null): its 2xx proves a key good, never spent."""
+    return bool(source["remaining"] or source["used"] or source["limit"])
+
+
 def read_source(source, data):
     """(remaining, limit, reset) of one 2xx reply; remaining is None when the reply does not give a number."""
     limit = dig(data, source["limit"]) if source["limit"] else None
@@ -331,7 +336,7 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
             value, lim, reset = read_source(source, data) if isinstance(data, dict) else (None, None, None)
             if reset is not None:
                 resets.append(reset)
-            problem = None if value is not None else "value does not parse"
+            problem = None if value is not None or not has_balance(source) else "value does not parse"
         statuses.append(status)
         remaining.append(value)
         limits.append(lim)
@@ -345,7 +350,8 @@ def usage_read(entry, key, deadline=USAGE_DEADLINE):
     status = failed[0] if failed else statuses[0]
     if error is not None:
         return Usage(status, None, remaining, limits, reset, error)
-    return Usage(status, all(v <= entry["spent_below"] for v in remaining), remaining, limits, reset, None)
+    spent = None if None in remaining else all(v <= entry["spent_below"] for v in remaining)  # a no-balance source leaves it unknown: never spent
+    return Usage(status, spent, remaining, limits, reset, None)
 
 
 def is_bad_key(usage):
@@ -630,7 +636,7 @@ def state_vendor(vendor, entry):
         mark, changed = read_mark(vendor, kl.fp, now), None
         if apply_usage(vendor, kl.fp, usage, now):
             changed = "marked"
-        elif usage.spent is False and mark is not None:
+        elif mark is not None and (usage.spent is False or mark["kind"] == "bad_key" and usage.error is None and 200 <= usage.status < 300):
             clear_mark(vendor, kl.fp)
             changed = "cleared"
         rows.append({"line": kl.line, "label": kl.label, "fingerprint": kl.fp, "mark": read_mark(vendor, kl.fp), "usage": usage_json(usage), "changed": changed})

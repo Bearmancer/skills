@@ -51,14 +51,14 @@
 		"fixed_env": {},
 		"usage": [
 			{
-				"url": "https://admin-api.exa.ai/team-management/credits",
+				"url": "https://api.exa.ai/websets/v0/teams/me",
 				"header": "x-api-key",
 				"prefix": "",
-				"remaining": "credits_usd",
+				"remaining": null,
 				"used": null,
 				"limit": null,
 				"reset": null,
-				"source": "https://docs.exa.ai/reference/team-management/get-team-credits"
+				"source": "https://exa.ai/docs/exa-spec.yaml (GET /v0/teams/me, server https://api.exa.ai/websets)"
 			}
 		],
 		"spent_below": 0

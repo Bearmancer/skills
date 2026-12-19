@@ -26,14 +26,14 @@ SPENT_BODY = {
     "firecrawl": fire(0),
     "zenrows": zen(5000, 5000),
     "apify": {"data": {"current": {"monthlyUsageUsd": 5.0}, "limits": {"maxMonthlyUsageUsd": 5.0}, "monthlyUsageCycle": {"endAt": "2099-01-05T00:00:00Z"}}},
-    "exa": {"credits_usd": 0},
+    "exa": {"limits": {"concurrency": 5}},  # teams/me has no balance: a spent Exa key answers like a healthy one
 }
 HEALTHY_BODY = {
     "tavily": tav(10, 1000),
     "firecrawl": fire(50),
     "zenrows": zen(100, 5000),
     "apify": {"data": {"current": {"monthlyUsageUsd": 1.0}, "limits": {"maxMonthlyUsageUsd": 5.0}, "monthlyUsageCycle": {"endAt": "2099-01-05T00:00:00Z"}}},
-    "exa": {"credits_usd": 7},
+    "exa": {"limits": {"concurrency": 5}},
 }
 BRIGHTDATA = {"spent": ({"balance": 0}, {"left_credits": 0}), "healthy": ({"balance": 3}, {"left_credits": 5})}
 # Each vendor's flagged text as its MCP server prints it (plan 1b): a bad key, then a spent account.
@@ -226,6 +226,8 @@ def setup(box, behave=None, vendor="tavily", keys=2, usage=("healthy",)):
 
 def gate_case(vendor, how):
     def case():
+        if (vendor, how) == ("exa", "credit"):  # Exa's usage source has no balance: a spent text with a 2xx teams/me reply writes no mark
+            return negative_case(vendor, FLAGGED[vendor][1])()
         with Box() as box:
             rig, ((_, ka, fa), (lb, _, fb)) = setup(box, {"*": {"text": FLAGGED[vendor][0 if how == "bad_key" else 1]}}, vendor, usage=("bad_key" if how == "bad_key" else "spent", "healthy"))
             with hosting(box, rig, vendor) as host:

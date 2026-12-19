@@ -484,7 +484,7 @@ class Proxy:
         """A flagged `tools/call` reply, held: swap when the key already moved or one usage call writes a mark; else release it unchanged."""
         ident = msg.get("id")
         live = core.resolve(self.vendor)
-        if child is self.current and live is not None and live.fp == child.fp:
+        if child is self.current and not self.moved(child, live):
             if core.check(self.vendor, child.keyline, core.flagged_text_mcp(msg)) is None:
                 if self.take(ident, child) is not None:
                     self.to_host(raw)
@@ -503,12 +503,16 @@ class Proxy:
             del self.pending[key(ident)]
             return entry
 
+    def moved(self, child, live):
+        """True when `child` is current and the live key `live` (from `core.resolve`) is not its own: the one guard of every rotation."""
+        return child is self.current and (live is None or live.fp != child.fp)
+
     def swap(self, child, text):
-        """Acts only when `child` is current and the live key differs from its own: one rotation, however many jobs it triggers."""
+        """Acts only when `moved`: one rotation, however many jobs it triggers."""
         with self.route:
             with self.lock:
                 live = core.resolve(self.vendor)
-                if child is not self.current or live is not None and live.fp == child.fp:
+                if not self.moved(child, live):
                     return
                 lost = list(self.pending.values())
                 self.pending.clear()
