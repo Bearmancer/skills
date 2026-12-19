@@ -4,7 +4,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from .. import agents, footnotes, ledger, lesson, registry, site, urlaudit, workspace
+from .. import agents, footnotes, ledger, lesson, log_attempt, registry, site, urlaudit, workspace
 from ..driver import GateFailed, NeedsAgent, PhaseResult
 from ..fetch import http_fetch
 from ..publish import HOME_INDEX, PublishError, PublishResult, _ok, rendered_files
@@ -410,7 +410,6 @@ def _stage(asks, fn, *args):
 
 
 def gates(ctx, d):
-    common.guard_pools(ctx)
     ctx.ledger.save()
     verdicts = {}
     problems = []
@@ -469,6 +468,7 @@ def build_record(ctx, d):
         "sources_read": [s["url"] for s in sources if s["status"] == "read" and s.get("kind") != "input"],
         "sources_failed": [{"url": s["url"], "reason": s.get("fail_reason")} for s in sources if s["status"] == "failed"],
         "fetch_failures": ctx.step_data.get("fetch_failures", []),
+        "unavailable": log_attempt.unavailable(ctx.ledger.attempts(), claims),
         "gates": st.get("gates", {}),
         "skipped": st.get("skipped"),
         "layouts": st.get("layouts"),

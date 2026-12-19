@@ -23,7 +23,17 @@ class AttemptError(ValueError):
 
 
 # Logged rows that are not a real try: a skipped surface costs the page nothing.
-SKIP_REASONS = ("pool exhausted, skipped",)
+SKIP_REASONS = ("surface unavailable, skipped",)
+# A fully rate-limited verify wave ends its claims with this reason (phases/verify.py).
+RATE_LIMITED_PREFIX = "rate limited across all wave retries"
+RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
+
+
+def unavailable(attempts, claims):
+    """The run's unavailable list: surfaces with an unavailable attempt row, and claims a fully rate-limited wave ended."""
+    surfaces = {a["surface"] for a in attempts if a.get("error_class") == registry.UNAVAILABLE}
+    ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}
+    return sorted(surfaces | ended)
 
 
 def url_failures(attempts, url):

@@ -2,7 +2,8 @@
 # (rr gen-routing). Surface id = <server>.<capability>.
 # Route order inside one capability: mcp, then cli, then post, then http or a local tool.
 # MCP routes belong only to surfaces an agent answers (fetch and discovery asks); Python never calls MCP.
-# Fallback inside a server is never a new surface. `auth` says how the CLI authenticates when it is not just the pool's env var. Pools, env vars, resets and error signatures live in the mcp-key-rotation skill (`rotate.py pools --json`); the `key` block here is the POST auth shape only.
+# Fallback inside a server is never a new surface. A script route (`rr exa ...`) runs as its SKILL.md says.
+
 schema: 1
 
 # Rotation paradigms for discovery rounds. Round N must use a paradigm not used in earlier rounds.
@@ -27,9 +28,7 @@ fetch_ladder:
     - tavily.extract
     - exa.fetch
     - wayback.fetch
-    - scrapegraph.scrape
     - zenrows.fetch
-    - tinyfish.fetch
     - brightdata.scrape
     - apify.rag-web-browser
     - firecrawl.fetch
@@ -53,9 +52,7 @@ tier_overrides: {}
 
 servers:
     direct:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             fetch: {
                 paradigm: crawl-map,
@@ -65,86 +62,53 @@ servers:
             }
 
     tavily:
-        pool: tavily
-        auth: "MCP tools read TAVILY_API_KEY from the host config; the tvly CLI is the fallback"
         wired: true
-        keyed: true
-        key: {
-            header: "Authorization",
-            prefix: "Bearer ",
-            base_url: "https://api.tavily.com",
-        }
         capabilities:
             search: {
                 paradigm: keyword,
                 ladder: discovery,
                 cost: low,
-                routes: { mcp: [tavily_search], cli: ["tvly search"] },
+                routes: { mcp: [tavily_search] },
             }
             extract: {
                 paradigm: crawl-map,
                 ladder: fetch,
                 cost: low,
-                routes: {
-                    mcp: [tavily_extract],
-                    cli: ["tvly extract <url...(max 20)> --json -o <file>"],
-                },
+                routes: { mcp: [tavily_extract] },
             }
             crawl: {
                 paradigm: crawl-map,
                 ladder: discovery,
                 cost: med,
-                routes: { mcp: [tavily_crawl, tavily_map], cli: ["tvly crawl", "tvly map"] },
+                routes: { mcp: [tavily_crawl, tavily_map] },
             }
             research: {
                 paradigm: answer-agent,
                 ladder: discovery,
                 cost: high,
-                routes: { mcp: [tavily_research], cli: ["tvly research run"] },
+                routes: { mcp: [tavily_research] },
             }
 
     exa:
-        pool: exa
-        auth: "MCP tools read EXA_API_KEY from the host config; the POST scripts are the fallback"
         wired: true
-        keyed: true
-        key: {
-            header: "x-api-key",
-            prefix: "",
-            base_url: "https://api.exa.ai",
-        }
         capabilities:
             search: {
                 paradigm: semantic,
                 ladder: discovery,
                 cost: low,
-                routes: {
-                    mcp: [web_search_exa],
-                    post: [
-                        "uv run <skill dir>/rr.py vendor exa POST /search --body <json|@file>",
-                    ],
-                },
+                routes: { mcp: [web_search_exa] },
             }
             fetch: {
                 paradigm: crawl-map,
                 ladder: fetch,
                 cost: low,
-                routes: {
-                    mcp: [web_fetch_exa],
-                    post: [
-                        "uv run <skill dir>/rr.py vendor exa POST /contents --body <json|@file>",
-                    ],
-                },
+                routes: { mcp: [web_fetch_exa] },
             }
             answer: {
                 paradigm: answer-agent,
                 ladder: discovery,
                 cost: med,
-                routes: {
-                    post: [
-                        "uv run <skill dir>/rr.py vendor exa POST /answer --body <json|@file>",
-                    ],
-                },
+                routes: { post: ["uv run <skill dir>/rr.py exa answer <query>"] },
             }
             agent: {
                 paradigm: answer-agent,
@@ -153,86 +117,36 @@ servers:
                 routes: {
                     mcp: [agent_run],
                     post: [
-                        "uv run <skill dir>/rr.py vendor exa POST /agent/runs --body <json|@file>",
-                        "uv run <skill dir>/rr.py vendor exa GET /agent/runs/<run_id>",
-                        "uv run <skill dir>/rr.py vendor exa-agent-run stop|cancel <run_id>",
-                        "uv run <skill dir>/rr.py vendor exa-batches start|status|cancel",
+                        "uv run <skill dir>/rr.py exa agent stop|cancel <run_id>",
+                        "uv run <skill dir>/rr.py exa batch start|status|cancel",
                     ],
                 },
             }
 
-    scrapegraph:
-        pool: scrapegraph
-        auth: "MCP launched through mcp-key-rotation rotate.py --run reads SGAI_API_KEY at each start"
-        wired: true
-        keyed: true
-        key: {
-            header: "SGAI-APIKEY",
-            prefix: "",
-            base_url: "https://v2-api.scrapegraphai.com/api",
-        }
-        capabilities:
-            search: {
-                paradigm: keyword,
-                ladder: discovery,
-                cost: med,
-                routes: { mcp: [search] },
-            }
-            scrape: {
-                paradigm: structured-extraction,
-                ladder: fetch,
-                cost: med,
-                routes: { mcp: [extract, scrape] },
-            }
-            crawl: {
-                paradigm: crawl-map,
-                ladder: discovery,
-                cost: high,
-                routes: {
-                    mcp: [crawl_start, crawl_get, crawl_pages],
-                },
-            }
-
     firecrawl:
-        pool: firecrawl
-        auth: "MCP tools read FIRECRAWL_API_KEY from the host config; the firecrawl CLI is the fallback (`firecrawl --status` reports auth and credits)"
         wired: true
-        keyed: true
-        key: {
-            header: "Authorization",
-            prefix: "Bearer ",
-            base_url: "https://api.firecrawl.dev",
-        }
         capabilities:
             search: {
                 paradigm: keyword,
                 ladder: discovery,
                 cost: low,
-                routes: { mcp: [firecrawl_search], cli: ["firecrawl search"] },
+                routes: { mcp: [firecrawl_search] },
             } # 2 credits / 10 results
             fetch: {
                 paradigm: browser-unlocker,
                 ladder: fetch,
                 cost: med,
-                routes: { mcp: [firecrawl_scrape], cli: ["firecrawl scrape <url>"] },
+                routes: { mcp: [firecrawl_scrape] },
             } # 1 credit / page
             map: {
                 paradigm: crawl-map,
                 ladder: discovery,
                 cost: low,
-                routes: { mcp: [firecrawl_map], cli: ["firecrawl map"] },
+                routes: { mcp: [firecrawl_map] },
             } # 1 credit / call
 
     apify:
-        pool: apify
-        auth: "APIFY_TOKEN (`apify info` reports token source env; no ~/.apify/auth.json: never run `apify login`)"
         wired: true
-        keyed: true
-        key: {
-            header: "Authorization",
-            prefix: "Bearer ",
-            base_url: "https://api.apify.com/v2",
-        }
         capabilities:
             rag-web-browser: {
                 paradigm: browser-unlocker,
@@ -240,7 +154,6 @@ servers:
                 cost: med,
                 routes: {
                     mcp: [apify--rag-web-browser],
-                    cli: ["apify actors call apify/rag-web-browser"],
                 },
             }
             actor: {
@@ -249,71 +162,27 @@ servers:
                 cost: high,
                 routes: {
                     mcp: [search-actors, fetch-actor-details, call-actor, get-dataset-items],
-                    cli: ["apify actors search", "apify actors call"],
                 },
             }
 
     zenrows:
-        pool: zenrows
         wired: true
-        keyed: true
-        auth: "MCP tools read ZENROWS_API_KEY from the host config; the zenrows CLI is the fallback (no ~/.zenrows/secrets.json: a stored key would win; never run `zenrows login`)"
-        key: {
-            header: null,
-            prefix: "",
-            base_url: null,
-        }
         capabilities:
             fetch: {
                 paradigm: browser-unlocker,
                 ladder: fetch,
                 cost: med,
-                routes: { mcp: [scrape], cli: ["zenrows fetch <url>"] },
+                routes: { mcp: [scrape] },
             } # HTML; credits per request: 1 standard, 5 JS render, 10 premium proxy, 25 protected (ZenRows fetch pricing); $0.001 per credit (vendor plan unit_cost); run artifacts in ~/.zenrows/runs/<run-id>
 
-    tinyfish:
-        pool: tinyfish
-        wired: true
-        keyed: true
-        auth: "TINYFISH_API_KEY (overrides a key saved with `tinyfish auth set`); check `tinyfish auth status`"
-        key: {
-            header: null,
-            prefix: "",
-            base_url: null,
-        }
-        capabilities:
-            search: {
-                paradigm: keyword,
-                ladder: discovery,
-                cost: med,
-                routes: { mcp: [search], cli: ["tinyfish search query <q>"] },
-            }
-            fetch: {
-                paradigm: browser-unlocker,
-                ladder: fetch,
-                cost: med,
-                routes: {
-                    mcp: [fetch_content],
-                    cli: ["tinyfish fetch content get <url>"],
-                },
-            } # JSON: title, author, text (markdown)
-
     brightdata:
-        pool: brightdata
         wired: true
-        keyed: true
-        auth: "BRIGHTDATA_API_KEY plus a Web Unlocker zone: pass --zone or `brightdata config set default_zone_unlocker cli_unlocker`"
-        key: {
-            header: null,
-            prefix: "",
-            base_url: null,
-        }
         capabilities:
             search: {
                 paradigm: keyword,
                 ladder: discovery,
                 cost: med,
-                routes: { mcp: [search_engine], cli: ["brightdata search <q> --zone cli_unlocker --json"] },
+                routes: { mcp: [search_engine] },
             }
             scrape: {
                 paradigm: browser-unlocker,
@@ -321,16 +190,11 @@ servers:
                 cost: high,
                 routes: {
                     mcp: [web_fetch],
-                    cli: ["brightdata scrape <url> --zone cli_unlocker"],
                 },
             } # -f markdown|html|screenshot|json, --country, --mobile, --async, -o
 
-    # Browserbase removed: no MCP equivalent; its pool and POST script are gone.
-
     microsoft-learn:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             docs: {
                 paradigm: keyword,
@@ -345,9 +209,7 @@ servers:
     # Free lawful surfaces (no key).
 
     openalex:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             search: {
                 paradigm: scholarly-archive,
@@ -357,9 +219,7 @@ servers:
             }
 
     crossref:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             search: {
                 paradigm: scholarly-archive,
@@ -369,9 +229,7 @@ servers:
             }
 
     semantic-scholar:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             search: {
                 paradigm: scholarly-archive,
@@ -381,9 +239,7 @@ servers:
             }
 
     arxiv:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             search: {
                 paradigm: scholarly-archive,
@@ -391,16 +247,12 @@ servers:
                 cost: low,
                 include_domains: [arxiv.org],
                 routes: {
-                    mcp: ["tinyfish.search"],
-                    cli: ["tinyfish search query <q> --include-domains arxiv.org"],
                     http: ["GET export.arxiv.org/api/query"],
                 },
             }
 
     unpaywall:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             lookup: {
                 paradigm: scholarly-archive,
@@ -410,9 +262,7 @@ servers:
             }
 
     wayback:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             fetch: {
                 paradigm: scholarly-archive,
@@ -427,9 +277,7 @@ servers:
             }
 
     internet-archive:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             fulltext: {
                 paradigm: scholarly-archive,
@@ -439,9 +287,7 @@ servers:
             }
 
     wikisource:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             search: {
                 paradigm: scholarly-archive,
@@ -449,16 +295,12 @@ servers:
                 cost: low,
                 include_domains: [wikisource.org],
                 routes: {
-                    mcp: ["tinyfish.search"],
-                    cli: ["tinyfish search query <q> --include-domains wikisource.org"],
                     http: ["GET wikisource.org/w/api.php"],
                 },
             }
 
     wikidata:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             query: {
                 paradigm: semantic,
@@ -466,16 +308,12 @@ servers:
                 cost: low,
                 include_domains: [wikidata.org],
                 routes: {
-                    mcp: ["tinyfish.search"],
-                    cli: ["tinyfish search query <q> --include-domains wikidata.org"],
                     http: ["GET wikidata.org/w/api.php"],
                 },
             }
 
     bgg:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             xmlapi: {
                 paradigm: scholarly-archive,
@@ -488,9 +326,7 @@ servers:
     # yt-dlp is installed as a uv tool (`uv tool install yt-dlp`), so its exe is on PATH.
 
     ytdlp:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             transcript: {
                 paradigm: structured-extraction,
@@ -500,9 +336,7 @@ servers:
             }
 
     ocr:
-        pool: null
         wired: true
-        keyed: false
         capabilities:
             read: {
                 paradigm: structured-extraction,

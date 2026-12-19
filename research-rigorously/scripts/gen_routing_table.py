@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 from . import registry
-from .rotation_client import SKILL
 
 OUT = Path(registry.ROOT / "references" / "routing.md")
 COST_ORDER = {"low": 0, "med": 1, "high": 2}
@@ -28,10 +27,9 @@ def render(reg):
         "",
         "Generated from `registry/registry.yaml` by `rr gen-routing`.",
         "",
-        f"Per surface the route order is: {route_order_sentence()}. A server's key pool rotates",
-        'inside the server (SKILL.md, "Key rotation: single home"); a fallback inside a server is never a new surface.',
+        f"Per surface the route order is: {route_order_sentence()}. A fallback inside a server is never a new surface.",
         "Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the",
-        "host configures server `x`; `Wired` below means enabled in the registry, not host-reachable — check your tool catalog before trying an MCP route.",
+        "host configures server `x`: check your tool catalog before trying an MCP route.",
         "",
         "## Rounds",
         "",
@@ -69,7 +67,7 @@ def render(reg):
         "## Bot-block chain",
         "",
         "Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a",
-        "challenge page or an empty body. A credit or auth failure rotates that server's key first, then the walk moves on.",
+        "challenge page or an empty body.",
         "Every step exhausted: the URL is blocked; never guess its content.",
         "Never script login POSTs to sites that count failed logins; a captcha is an owner step.",
         "",
@@ -79,30 +77,6 @@ def render(reg):
         route = "; ".join(f"{kind}: " + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names) for kind, names in s.routes.items())
         lines.append(f"{i}. `{sid}` - {route}")
 
-    lines += [
-        "",
-        "## Key policy",
-        "",
-        f"Keys, pool state, env vars, resets and vendor error signatures belong to the {SKILL} skill",
-        f"(`uv run <{SKILL} dir>/rotate.py ...`, its `references/rotation.md`). Run every keyed CLI route through",
-        f"its key loader: `uv run <{SKILL} dir>/rotate.py --service <pool> --client cli --run <cli ...>`, which starts the CLI",
-        "with the active key, never printing it. `<pool>` is the Pool column below. A pool marked `(mcp, cli)` is spent by those",
-        "routes only: that server's HTTP route uses no key.",
-        "POST scripts read the active key themselves and send it only in the vendor auth header.",
-        "Zenrows caps concurrent requests: serialize its calls. Parallel calls answer `AUTH006` 429 `Too many concurrent requests`, a cap, not a key fault, so no rotation.",
-        "",
-        "| Server | Pool | POST auth header | CLI auth | Wired |",
-        "|---|---|---|---|---|",
-    ]
-    for name, srv in reg["servers"].items():
-        if not srv.get("keyed"):
-            lent = sorted({registry.lender(reg, s) for s in surfs.values() if s.server == name} - {None})
-            pool = ", ".join(f"`{reg['servers'][n]['pool']}` (mcp, cli)" for n in lent) or "`-`"
-            lines.append(f"| {name} | {pool} | - | {srv.get('auth') or '-'} | {'yes' if srv.get('wired') else 'no'} |")
-            continue
-        k = srv.get("key") or {}
-        header = f"`{k['header']}: {k['prefix']}<key>`" if k.get("header") else "-"
-        lines.append(f"| {name} | `{srv.get('pool') or '-'}` | {header} | {srv.get('auth') or '-'} | {'yes' if srv.get('wired') else 'no'} |")
     return "\n".join(lines) + "\n"
 
 

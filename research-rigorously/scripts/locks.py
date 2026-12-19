@@ -1,4 +1,4 @@
-"""A cross-process file lock for `publish.lock`. A 35-line copy of the rotation skill's lock (ADR 0051): skills do not import each other."""
+"""A cross-process file lock for `publish.lock`."""
 
 import contextlib
 import sys
