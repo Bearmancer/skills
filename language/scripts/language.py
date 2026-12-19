@@ -1,38 +1,17 @@
-"""Fetches synonym candidates, etymology entries and attestation passages; the agent judges.
+"""Fetches synonym candidates, Wiktionary etymology entries and attestation passages; the agent judges.
 
-SKILL.md quotes the output markers verbatim (READ FAILED (<tag>), DATAMUSE FAILED, no Etymonline entry,
-the WIKTIONARY: line prefix, Source: Wiktionary, No qualifying passage): change script and skill together,
-or failure handling breaks. Keep READ FAILED rows out of the cache file so the next run retries them.
-The CACHE path must match the one in SKILL.md.
+Every source is keyless. SKILL.md quotes the output markers verbatim (READ FAILED (<tag>), DATAMUSE FAILED,
+Source: Wiktionary, No qualifying passage): change script and skill together, or failure handling breaks.
 """
 
 import asyncio
-import contextlib
-import json
-import os
 import re
 import sys
 from html import unescape
-from pathlib import Path
 
 import httpx
 
-DATE = r"(late Old English|Old English)|(?:(early|mid-|late) ?)?\b(\d{1,2})c\.|\b(1\d{3}|20\d\d)s?\b"
-EXA = "https://api.exa.ai/contents"
 AGENT = {"User-Agent": "language-skill/1.0"}
-CACHE = Path.home() / ".cache" / "language-etym.json"
-NOENTRY = ("CONTENT_NOT_CACHED", "CRAWL_EMPTY_CONTENT", "CRAWL_UNKNOWN_ERROR", "no result")
-
-
-def age(text):
-    if not (m := re.search(DATE, text)):
-        return 9999
-    old, part, century, year = m.groups()
-    if old:
-        return 1050 if old.startswith("late") else 900
-    if century:
-        return (int(century) - 1) * 100 + {"early": 10, "late": 90}.get(part, 50)
-    return int(year)
 
 
 def why(e):
@@ -83,8 +62,8 @@ async def etym_all(c, words):
 async def wiktionary(c, tags, failed):
     words = list(tags)
     text = await etym_all(c, words)
-    print("Source: Wiktionary (EXA_API_KEY not set)")
-    for word in sorted(words, key=lambda w: age(text[w])):
+    print("Source: Wiktionary")
+    for word in words:
         print(f"{word} {tags[word]} | {text[word]}")
     if failed or any(note.startswith("READ FAILED") for note in text.values()):
         sys.exit(1)
@@ -113,26 +92,6 @@ async def attest(c, word):
     print("\n\n".join(found[:5]) or f"No qualifying passage in the first {len(hits)} of {total} hits")
 
 
-def load_cache():
-    with contextlib.suppress(OSError, ValueError):
-        return json.loads(CACHE.read_text(encoding="utf-8"))
-    return {}
-
-
-async def exa_chunk(c, chunk):
-    for _ in range(2):
-        try:
-            r = await c.post(EXA, headers={"x-api-key": os.environ["EXA_API_KEY"]}, json={"urls": list(chunk), "text": {"maxCharacters": 700}, "maxAgeHours": -1})
-            r.raise_for_status()
-            body = r.json()
-            text = {x["id"]: " ".join(x.get("text", "").split("## ", 1)[-1].split()) for x in body["results"] if x["id"] in chunk and (x.get("text") or "").strip()}
-            errors = {s["id"]: (s.get("error") or {}).get("tag", "read error") for s in body.get("statuses", []) if s.get("status") == "error" and s.get("id") in chunk}
-            return {chunk[u]: ("text", text[u]) if u in text else ("tag", errors.get(u, "no result")) for u in chunk}
-        except (httpx.HTTPError, KeyError, ValueError) as e:
-            reason = why(e)
-    return dict.fromkeys(chunk.values(), ("note", f"READ FAILED ({reason})"))
-
-
 async def main():
     terms = [t.strip() for t in " ".join(sys.argv[1:]).split(",") if t.strip()]
     failed = False
@@ -148,33 +107,7 @@ async def main():
             except (httpx.HTTPError, ValueError) as e:
                 failed = True
                 print(f"DATAMUSE FAILED: {why(e)}. Typed word only.")
-        if not os.environ.get("EXA_API_KEY"):
-            return await wiktionary(c, tags, failed)
-        cache = load_cache()
-        text = {w: cache[w] for w in tags if w in cache}
-        items = [(f"https://www.etymonline.com/word/{w.lower().replace(' ', '%20')}", w) for w in tags if w not in text]
-        raw = {w: v for chunk in await asyncio.gather(*(exa_chunk(c, dict(items[i : i + 10])) for i in range(0, len(items), 10))) for w, v in chunk.items()}
-        fb = [w for w, (kind, v) in raw.items() if kind == "tag" and v in NOENTRY]
-        for w, (kind, v) in raw.items():
-            if kind != "tag":
-                text[w] = v
-                failed |= kind == "note"
-            elif v == "CRAWL_NOT_FOUND":
-                text[w] = "no Etymonline entry"
-            elif v not in NOENTRY:
-                text[w] = f"READ FAILED ({v})"
-                failed = True
-        for w, note in (await etym_all(c, fb)).items():
-            text[w] = f"WIKTIONARY: {note}"
-            failed |= "READ FAILED" in note
-        cache |= {w: n for w, n in text.items() if "READ FAILED" not in n}
-        with contextlib.suppress(OSError):
-            CACHE.parent.mkdir(parents=True, exist_ok=True)
-            CACHE.write_text(json.dumps(cache), encoding="utf-8")
-    for word in sorted(tags, key=lambda w: age(text.get(w, ""))):
-        print(f"{word} {tags[word]} | {text.get(word, 'READ FAILED (no result)')}")
-    if failed:
-        sys.exit(1)
+        return await wiktionary(c, tags, failed)
 
 
 sys.stdout.reconfigure(encoding="utf-8")
