@@ -4,8 +4,6 @@ Read 2026-12-11 (15 tools); this host's live list on 2026-12-12 has no `report-p
 
 **Two modes.** The web pair (`apify--web-search`, `apify--web-fetch`) needs no Actor and starts no run in your account: use it for a quick search or one page. Find and run an Actor (`search-actors`, `fetch-actor-details`, `call-actor`) when the job names a platform, needs a dataset, or is a long crawl.
 
-**Start with:** the web pair for quick reads; `search-actors` for a named platform or data type; `fetch-actor-details` for the exact input schema before any run.
-
 **Skip when:** you already have the URL (search returns no page body); a Server Actor's single-result endpoint would answer (`send-server-actor-request` returns it, no dataset).
 
 ## Limits that decide

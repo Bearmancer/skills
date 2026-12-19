@@ -1,6 +1,8 @@
-# Failure triage and error signatures
+# Route failures: triage and signatures
 
 Lessons measured in `research-rigorously` runs and archived findings (2026-12-02 to 2026-12-12), stripped of site names. Read it when a route fails, returns something thin, or you are about to call a page unreachable.
+
+This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 
 ## Triage order
 
@@ -11,37 +13,31 @@ Lessons measured in `research-rigorously` runs and archived findings (2026-12-02
 
 ## Classes and actions
 
-| Class           | Signs                                                                                                    | Action                                                                                                                                           |
-| --------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `blocked`       | 403 or 503 from the page, a challenge page, an empty body, "failed to fetch url", `SOURCE_NOT_AVAILABLE` | Next route family, no retry. A 403 from a plain client is a transport block, not proof the URL is invalid or dead: use a reader or render route. |
-| `rate_limit`    | 429, "rate limited", `AUTH006` (ZenRows concurrency)                                                     | Wait and retry once; serialize calls on ZenRows.                                                                                                 |
-| `out_of_credit` | 402, "insufficient credits", `AUTH012` on a plan feature, "monthly usage limit too low"                  | The account or plan, not the page. Check the usage tool, then switch account or route. Do not conclude the site is dead.                         |
-| `bad_key`       | 401 on a keyed API, "api key required", "invalid token", "no API key found", missing-key errors          | Fix the key or account.                                                                                                                          |
-| `empty`         | answered with no readable text, a stub                                                                   | Next route family.                                                                                                                               |
-| `unknown`       | no status, no code, a vendor-failure page                                                                | Next route; do not rotate keys on it.                                                                                                            |
+| Class        | Signs                                                                                                    | Action                                                                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `blocked`    | 403 or 503 from the page, a challenge page, an empty body, "failed to fetch url", `SOURCE_NOT_AVAILABLE` | Next route family, no retry. A 403 from a plain client is a transport block, not proof the URL is invalid or dead: use a reader or render route. |
+| `rate_limit` | 429, "rate limited", `AUTH006` (ZenRows concurrency)                                                     | Wait and retry once; serialize calls on ZenRows.                                                                                                 |
+| `empty`      | answered with no readable text, a stub                                                                   | Next route family.                                                                                                                               |
+| `unknown`    | no status, no code, a vendor-failure page                                                                | Next route.                                                                                                                                      |
 
-Rotate or switch an account only on explicit auth or quota evidence. A run once marked all nine keys of a pool exhausted from unknown fetch errors while usage showed credit left.
+## Route codes
 
-## Vendor signatures
-
-| Server          | Signature                                                                                      | Meaning                                                     |
-| --------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| ZenRows         | `REQS004` on any domain                                                                        | forced `js_render` or `premium_proxy` and the plan lacks it |
-| ZenRows         | `AUTH006` 429                                                                                  | too many concurrent requests: serialize                     |
-| ZenRows         | `AUTH012` 402 on the browser lane                                                              | plan limit                                                  |
-| ZenRows         | 413 on a download over about 5 MB                                                              | trial size cap: use another source or route                 |
-| ZenRows         | `RESP002`                                                                                      | target answered 404                                         |
-| ZenRows         | `RESP001` stuck, or batch jobs stalled with no progress                                        | cancel the job; the platform may have no route to that page |
-| ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works                 | service-side fault: use the other lane                      |
-| ZenRows browser | `ERR_CONNECTION_CLOSED`                                                                        | not recovered by retrying the same route                    |
-| Exa             | `SOURCE_NOT_AVAILABLE`                                                                         | the source blocks Exa: next family                          |
-| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date               | retry with slash dates (`2026/12/04`)                       |
-| Tavily          | "failed to fetch url"                                                                          | blocked or JS-only: render route                            |
-| Apify           | `NOT_FOUND`, `rate-limit-exceeded`, `token-not-provided`, `not-enough-usage-to-run-paid-actor` | 404 target, rate, key, plan                                 |
-| Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows                         | the Actor has no route to the site: stop                    |
-| Bright Data     | "Bright Data didn't accept the credentials"                                                    | key                                                         |
-
-`rotation/pools.json` in `mcp-key-rotation` is the one home of these signatures, and `research-rigorously` classifies through it (`rotate.py classify`): a numeric 403 is never a `bad_key` status without a recorded body shape, and a 403 from a page is a block. This table is for an agent calling a tool by hand.
+| Server          | Signature                                                                        | Meaning                                                                                                                         |
+| --------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| ZenRows         | `REQS004` (400, invalid parameters)                                              | malformed request: check URL encoding and parameter values; never send `js_render` or `premium_proxy` together with `mode=auto` |
+| ZenRows         | `RESP001` (422, could not get content)                                           | the page gave no content: let automatic mode render it, or move to another route family                                         |
+| ZenRows         | `RESP002`                                                                        | target answered 404                                                                                                             |
+| ZenRows         | `RESP005` (413 on a download over about 5 MB)                                    | size cap: use another source or route                                                                                           |
+| ZenRows         | `AUTH006` 429                                                                    | too many concurrent requests: serialize                                                                                         |
+| ZenRows         | `AUTH012` 402 on the browser lane                                                | the plan does not include the browser lane: use `zenrows/scrape`                                                                |
+| ZenRows         | batch job stalled with no progress                                               | cancel the job; the platform may have no route to that page                                                                     |
+| ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works   | service-side fault: use the other lane                                                                                          |
+| ZenRows browser | `ERR_CONNECTION_CLOSED`                                                          | not recovered by retrying the same route                                                                                        |
+| Exa             | `SOURCE_NOT_AVAILABLE`                                                           | the source blocks Exa: next family                                                                                              |
+| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`2026/12/04`)                                                                                           |
+| Tavily          | "failed to fetch url"                                                            | blocked or JS-only: render route                                                                                                |
+| Apify           | `NOT_FOUND`, `rate-limit-exceeded`                                               | 404 target, rate                                                                                                                |
+| Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows           | the Actor has no route to the site: stop                                                                                        |
 
 ## False successes
 
