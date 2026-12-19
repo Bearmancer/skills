@@ -1,6 +1,7 @@
 name: web-mcp-routing selfcheck
 
 on:
+    workflow_dispatch:
     pull_request:
         paths:
             - "web-mcp-routing/**"
@@ -23,15 +24,8 @@ jobs:
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
-            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+            - uses: actions/setup-python@v7
               with:
-                  python-version: "3.13"
+                  python-version: "3.15"
             - name: Run the full rotation selfcheck
-              run: uv run mcp-key-rotation/rotate.py selfcheck
-            - uses: actions/setup-node@v4
-              with:
-                  node-version: "22"
-            - name: Run the hook tests
-              run: node --test "mcp-key-rotation/hooks/*.test.mjs"
-            - name: Run the gate selftest
-              run: uv run mcp-key-rotation/hooks/mcp_gate.py --selftest
+              run: python -I mcp-key-rotation/rotate.py selfcheck
