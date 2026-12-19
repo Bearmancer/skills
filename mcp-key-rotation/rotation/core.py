@@ -397,6 +397,26 @@ def flagged_text_script(returncode, stderr, stdout):
     return text
 
 
+def usage_mark(usage, now):
+    """The one classification of a usage reply, shared by the gate and `state`: (kind, until) to write, or (None, None)."""
+    if is_bad_key(usage):
+        return "bad_key", now + timedelta(days=BAD_KEY_DAYS)
+    if is_spent(usage):
+        return "credit", credit_until(usage, now)
+    return None, None
+
+
+def apply_usage(vendor, fp, usage, now):
+    """Write the mark a usage reply decides, unless the key already holds one that stands (a credit mark replaces a bad_key mark). Returns the kind written or None."""
+    kind, until = usage_mark(usage, now)
+    if kind is None:
+        return None
+    mark = read_mark(vendor, fp, now)
+    if mark is not None and mark["kind"] != "unreadable" and not (kind == "credit" and mark["kind"] == "bad_key"):
+        return None
+    return kind if write_mark(vendor, fp, kind, until) else None
+
+
 def check(vendor, keyline, text, deadline=USAGE_DEADLINE):
     """One usage call for a flagged error, at most once per (vendor, fingerprint) per CHECK_INTERVAL across processes.
     Returns the mark kind written (`bad_key` or `credit`) or None."""
@@ -407,14 +427,7 @@ def check(vendor, keyline, text, deadline=USAGE_DEADLINE):
                 return None
         write_atomic(stamp, "")
         usage = usage_read(load_vendors()[vendor], keyline.key, deadline)
-        now = utcnow()
-        kind = None
-        if is_bad_key(usage):
-            kind = "bad_key"
-            write_mark(vendor, keyline.fp, kind, now + timedelta(days=BAD_KEY_DAYS))
-        elif is_spent(usage):
-            kind = "credit"
-            write_mark(vendor, keyline.fp, kind, credit_until(usage, now))
+        kind = apply_usage(vendor, keyline.fp, usage, utcnow())
         log_event("checked", vendor, keyline, text, kind or ("none" if usage.spent is False else "unknown"))
         return kind
 
@@ -463,7 +476,9 @@ def spent_exit(vendor):
 
 def cmd_run(vendor, follow, argv):
     if follow:
-        raise SystemExit("follow mode lands in commit 2b")
+        from rotation import follow as proxy
+
+        return proxy.run_follow(vendor)
     keyline = resolve(vendor)
     if keyline is None:
         return spent_exit(vendor)
@@ -599,13 +614,8 @@ def state_vendor(vendor, entry):
         usage = usage_read(entry, kl.key)
         now = utcnow()
         mark, changed = read_mark(vendor, kl.fp, now), None
-        absent = mark is None or mark["kind"] == "unreadable"
-        if is_bad_key(usage):
-            if absent:
-                changed = "marked" if write_mark(vendor, kl.fp, "bad_key", now + timedelta(days=BAD_KEY_DAYS)) else None
-        elif is_spent(usage):
-            if absent or mark["kind"] == "bad_key":
-                changed = "marked" if write_mark(vendor, kl.fp, "credit", credit_until(usage, now)) else None
+        if apply_usage(vendor, kl.fp, usage, now):
+            changed = "marked"
         elif usage.spent is False and mark is not None:
             clear_mark(vendor, kl.fp)
             changed = "cleared"
@@ -630,7 +640,7 @@ def build_parser():
     run = sub.add_parser("run", help="launch a vendor's server (--follow) or a program (-- <program> [args]) with its live key")
     run.add_argument("vendor")
     run.add_argument("--follow", action="store_true")
-    run.add_argument("program", nargs=argparse.REMAINDER)
+    run.add_argument("program", nargs="*")
     nxt = sub.add_parser("next", help="mark the live key spent until the 1st of next month")
     nxt.add_argument("vendor")
     state = sub.add_parser("state", help="one usage call per key; apply marks; check both apps")
@@ -654,7 +664,7 @@ def main(argv=None):
         return cmd_next(args.vendor)
     if args.command == "state":
         return cmd_state(args.vendor)
-    program = args.program[1:] if args.program[:1] == ["--"] else args.program
+    program = args.program
     if args.follow == bool(program):
         parser.error("give --follow or -- <program> [args], not both and not neither")
     return cmd_run(args.vendor, args.follow, program)

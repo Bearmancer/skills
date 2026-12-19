@@ -932,6 +932,9 @@ def _():
     assert f"{core.PYTHON} -I {core.SKILL_PATH} run <vendor> --follow" in text, "the client entry line"
 
 
+from rotation import selfcheck_follow  # noqa: E402, F401 - registers the gate, negative, log and follow cases before the last case
+
+
 @check("safety.no-fake-key-in-output")
 def _():
     def leaks(texts):
