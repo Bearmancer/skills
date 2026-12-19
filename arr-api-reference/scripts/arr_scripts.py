@@ -13,24 +13,27 @@ LOCALAPPDATA = Path(os.environ["LOCALAPPDATA"])
 ARR_API_VER = {"Sonarr": "v3", "Radarr": "v3", "Prowlarr": "v1"}
 
 
-def secrets_env():
-    """Merge every `*.env` file in `~/.secrets` (one file per service) into one dict.
+def secrets_env(service):
+    """`KEY=value` lines of `~/.secrets/<service>.env` as a dict; `{}` when that file is absent.
 
-    Sourcing is by enumerating the directory; file and key names per service are in
-    references/credentials.md. Nothing secret is ever stored in this repo.
+    The stem is matched case-insensitively and no other file is opened; file and key names per
+    service are in references/credentials.md. Nothing secret is ever stored in this repo.
     """
-    merged = {}
-    for f in sorted((Path.home() / ".secrets").glob("*.env")):
-        for line in f.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.split("=", 1)
-                merged[k.strip()] = v.strip()
-    return merged
+    folder = Path.home() / ".secrets"
+    wanted = f"{service}.env".lower()
+    values = {}
+    for f in folder.iterdir() if folder.is_dir() else ():
+        if f.name.lower() == wanted:
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = line.split("=", 1)
+                    values[k.strip()] = v.strip()
+    return values
 
 
 def get_arr_api_key(app):
-    """`<APP>_API_KEY` from ~/.secrets, else the app's own config.xml `ApiKey`."""
-    secret = secrets_env().get(f"{app.upper()}_API_KEY")
+    """`<APP>_API_KEY` from ~/.secrets/<App>.env, else the app's own config.xml `ApiKey`."""
+    secret = secrets_env(app).get(f"{app.upper()}_API_KEY")
     if secret:
         return secret
     api_key = _arr_root(app).find("ApiKey")
@@ -38,8 +41,8 @@ def get_arr_api_key(app):
 
 
 def get_sab_api_key():
-    """`SABNZBD_API_KEY` from ~/.secrets, else `api_key` in this machine's sabnzbd.ini."""
-    secret = secrets_env().get("SABNZBD_API_KEY")
+    """`SABNZBD_API_KEY` from ~/.secrets/SABnzbd.env, else `api_key` in this machine's sabnzbd.ini."""
+    secret = secrets_env("SABnzbd").get("SABNZBD_API_KEY")
     if secret:
         return secret
     key = _misc_value(sab_ini(), "api_key")
@@ -348,10 +351,10 @@ def add_emby_library_path(library_name, path, api_key, emby_base=None):
 
 
 def get_bazarr_api_key():
-    # `BAZARR_API_KEY` from ~/.secrets, else the top-level `auth:` block of config.yaml
+    # `BAZARR_API_KEY` from ~/.secrets/Bazarr.env, else the top-level `auth:` block of config.yaml
     # (not `general:`, as older docs said). A scoped regex avoids a pyyaml dependency;
     # ceiling: breaks if Bazarr stops writing 2-space-indented keys.
-    secret = secrets_env().get("BAZARR_API_KEY")
+    secret = secrets_env("Bazarr").get("BAZARR_API_KEY")
     if secret:
         return secret
     text = _bazarr_config().read_text()

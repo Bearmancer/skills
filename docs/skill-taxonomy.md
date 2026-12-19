@@ -34,7 +34,7 @@ All skills in this repo, grouped by what they are for. Each skill sits in exactl
 | Skill                                                  | Kind      | Covers                                                                        |
 | ------------------------------------------------------ | --------- | ----------------------------------------------------------------------------- |
 | [catalog-search](../catalog-search/SKILL.md)           | Lookup    | Finding catalog works, series, studios and performers by style, tag or roster |
-| [mcp-key-rotation](../mcp-key-rotation/SKILL.md)       | Tool      | API key pools, rotation hooks and launcher for the keyed MCP servers          |
+| [mcp-key-rotation](../mcp-key-rotation/SKILL.md)       | Tool      | API key rotation for the keyed web-data MCP servers                           |
 | [web-mcp-routing](../web-mcp-routing/SKILL.md)         | Routing   | Choosing the web-data MCP server and tool for a job                           |
 | [research-rigorously](../research-rigorously/SKILL.md) | Workflow  | Ledgered, verified research where every claim is sourced                      |
 | [language](../language/SKILL.md)                       | Reference | Synonyms, etymology, word origins and literary attestation                    |
