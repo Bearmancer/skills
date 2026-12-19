@@ -24,7 +24,7 @@ Keyed servers: apify, brightdata, exa, firecrawl, tavily, zenrows.
 
 ## Commands
 
-`<py>` is `C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I` and `<rotate>` is `C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py`.
+`<py> <rotate>` is the interpreter and script of the client entry line in `mcp-key-rotation/SKILL.md`.
 
 ```powershell
 <py> <rotate> run <vendor> --follow
