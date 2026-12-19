@@ -29,11 +29,6 @@ def _root(state_root=None):
     return Path(state_root).expanduser() if state_root else DEFAULT_STATE_ROOT
 
 
-def keystate_file(state_root=None):
-    """The one key-state file, shared by every run (ADR 0038, 0050)."""
-    return _root(state_root) / "keystate.json"
-
-
 def publish_lock_file(state_root=None):
     """The one publish lock, shared by every run (ADR 0024)."""
     return _root(state_root) / "publish.lock"
@@ -43,8 +38,8 @@ _LINK_FAILURE_LOCK = threading.Lock()
 _HOST_ROUTES_LOCK = threading.Lock()
 
 # Step names of a fresh run are readable (host and claim ids beside the hash); a run made
-# before this has no `naming` key and keeps its names, so the `.logged`, `.handled` and
-# pinned-generation markers keyed by step name never replay a rotation (ADR 0053).
+# before this has no `naming` key and keeps its names, so the `.logged` and `.handled`
+# markers keyed by step name never replay a decision (ADR 0053).
 NAMING = 2
 
 
@@ -80,7 +75,6 @@ class Layout:
         self.root = self.state_root / self.topic
         self.sources = self.root / "sources"
         self.run = self.root / "run"
-        self.keystate = keystate_file(self.state_root)
         self.publish_lock = publish_lock_file(self.state_root)
         self.link_failures = self.state_root / "link-failures.jsonl"
         self.host_routes = self.state_root / "host-routes.json"
@@ -90,7 +84,6 @@ class Layout:
         self.run_yaml = self.run / "run.yaml"
         self.asks = self.run / "ASKS.md"
         self.report = self.run / "REPORT.md"
-        self.needs_you = self.run / "NEEDS_YOU.md"
         self.claims = self.run / "claims.yaml"
         self.sources_yaml = self.run / "sources.yaml"
         self.attempts = self.run / "attempts.jsonl"
@@ -508,7 +501,7 @@ class RawStore:
 
 
 class Context:
-    def __init__(self, site_root, main_root, topic, reg, runner, fetcher, publisher, cfg=None, keys=None, audit_urls=None, live_fetch=None, clock=None, sleep=time.sleep):
+    def __init__(self, site_root, main_root, topic, reg, runner, fetcher, publisher, cfg=None, audit_urls=None, live_fetch=None, clock=None, sleep=time.sleep):
         self.site_root = site_root
         self.main_root = main_root
         self.topic = topic
@@ -517,7 +510,6 @@ class Context:
         self.fetcher = fetcher
         self.publisher = publisher
         self.cfg = cfg if cfg is not None else Config()
-        self.keys = keys
         self.audit_urls = audit_urls
         self.live_fetch = live_fetch
         self.clock = clock

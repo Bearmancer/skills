@@ -6,8 +6,8 @@ import threading
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .. import agents, domains, driver, ledger, log_attempt, pool_gate, registry, urlaudit, workspace
-from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult, page_refusal
+from .. import agents, domains, driver, ledger, log_attempt, registry, urlaudit, workspace
+from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult, decide, once, page_refusal
 from ..workspace import normalize_url, source_kinds, tier_for
 
 INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
@@ -363,63 +363,30 @@ def _attempt_key(a):
     return tuple(str(a.get(k)) for k in fields)
 
 
-def server_of(ctx, reply, err):
-    surf = registry.surfaces(ctx.reg).get(str(err.get("surface") or ""))
-    if surf is None:
-        return None
-    routes = {str(err.get("route"))}
-    if not err.get("route"):
-        tried = [a for a in reply.get("attempts") or [] if isinstance(a, dict) and a.get("surface") == surf.id and a.get("status") in ("error", "blocked")]
-        same = [a for a in tried if a.get("url") == err.get("url")]
-        routes = {str(a.get("route")) for a in same or tried}
-    keyed = routes and routes <= {"mcp", "cli"}
-    return (keyed and registry.lender(ctx.reg, surf)) or surf.server
+def _reported_class(reply, err):
+    """The error class the agent put on the attempt row for this error's surface and URL, or None."""
+    for a in reply.get("attempts") or []:
+        if isinstance(a, dict) and a.get("surface") == err.get("surface") and a.get("error_class") and (not err.get("url") or a.get("url") == err.get("url")):
+            return str(a["error_class"])
+    return None
 
 
-def handle_errors(ctx, reply, generations, step):
-    if ctx.keys is None or not reply.get("errors"):
+def handle_errors(ctx, reply, step):
+    if not reply.get("errors"):
         return []
-    ctx.keys.new_step()
-    return pool_gate.once(ctx.ledger.dir, step, reply, lambda: _decide(ctx, reply, generations))
+    return once(ctx.ledger.dir, step, reply, lambda: _decide(ctx, reply))
 
 
-def _decide(ctx, reply, generations):
+def _decide(ctx, reply):
+    seen = ctx.step_data.setdefault("seen", set())
+    surfaces = registry.surfaces(ctx.reg)
     decisions = []
     for err in reply["errors"]:
-        server = server_of(ctx, reply, err)
-        if server is None:
+        surf = surfaces.get(str(err.get("surface") or ""))
+        if surf is None:
             continue
-        srv = ctx.reg["servers"][server]
-        shown = f"{err.get('code')} {err.get('status')}".lower()
-        if any(str(p).lower() in shown for p in srv.get("empty_results", [])):
-            continue
-        pool = srv.get("pool")
-        decisions.append(ctx.keys.on_failure(server, status=err.get("status"), code=err.get("code"), url=str(err.get("url") or ""), seen_generation=generations.get(pool, 0)))
+        decisions.append(decide(surf.server, error_class=_reported_class(reply, err), status=err.get("status"), code=err.get("code"), url=str(err.get("url") or ""), seen=seen).action)
     return decisions
-
-
-def pool_generations(ctx, surfaces):
-    if ctx.keys is None:
-        return {}
-    ctx.keys.new_step()
-    lenders = (registry.lender(ctx.reg, s) for s in surfaces)
-    pools = [s.pool for s in surfaces] + [ctx.reg["servers"][n]["pool"] for n in lenders if n]
-    return {p: ctx.keys.generation(p) for p in pools if p}
-
-
-def guard_pools(ctx):
-    if ctx.keys is None:
-        return
-    ctx.keys.new_step()
-    for server, spec in ctx.reg["servers"].items():
-        if spec.get("wired") and spec.get("keyed"):
-            ctx.keys.guard(server)
-
-
-def raise_exhausted(errors):
-    for exc in errors:
-        if isinstance(exc, driver.PoolExhausted):
-            raise exc
 
 
 def state_ctx(d, key, default):

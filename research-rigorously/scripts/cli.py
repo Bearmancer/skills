@@ -7,10 +7,10 @@ Runs:
 
 Tools:
   rr urlaudit    rr asks
-  rr gen-routing     rr vendor (request|exa-agent-run|exa-batches)
+  rr gen-routing     rr exa (answer|batch|agent)
   rr selfcheck
 
-State lives under the state root (default `~/.rigor`): `keystate.json` and `publish.lock` at its top, then one
+State lives under the state root (default `~/.rigor`): `publish.lock` at its top, then one
 directory per topic holding `sources/` (one text file per source, `sN.txt`) and `run/` (run.yaml, ASKS.md, asks,
 batches, ledger, drafts, lessons, media). No path carries a run id: one run per topic, so resume needs only the
 topic, and `site_root` and `site_url` are stored in run.yaml.
@@ -28,7 +28,7 @@ when the topic's wall clock passes `--max-minutes` (default 90) or its fresh-sub
 `--max-spawns` (default 8 + 0.36 per claim of `--max-claims`, 26 at 50; two kept for the gates). Both count from the topic's first start, live in
 `<topic>/clock.json`, and survive `--restart`, which also keeps every answered reply in `<topic>/replies/`
 and replays it. `--max-url-attempts` caps the fetch tries per URL across all surfaces (default: every rung).
-Exit: 0 done, 1 failed, 2 suspended (NEEDS_YOU.md), 3 waiting on the agent (ASKS.md).
+Exit: 0 done, 1 failed, 3 waiting on the agent (ASKS.md).
 """
 
 import argparse
@@ -71,25 +71,20 @@ def _course_kinds():
 
 
 class Services:
-    def __init__(self, runner, fetcher, keys=None, audit_urls=None, live_fetch=None):
+    def __init__(self, runner, fetcher, audit_urls=None, live_fetch=None):
         self.runner = runner
         self.fetcher = fetcher
-        self.keys = keys
         self.audit_urls = audit_urls
         self.live_fetch = live_fetch
 
 
-def real_services(main_root, reg, cfg=None):
-    from . import urlaudit, workspace
+def real_services(main_root):
+    from . import urlaudit
     from .fetch import LadderFetcher
-    from .pool_gate import KeyManager
-    from .rotation_client import Client
 
-    cfg = cfg if cfg is not None else workspace.Config()
     return Services(
         runner=None,
         fetcher=LadderFetcher(),
-        keys=KeyManager(reg, Client(state_root=cfg.state_root)),
         audit_urls=lambda urls: urlaudit.audit(urls),
     )
 
@@ -105,7 +100,7 @@ def build_context(main_root, topic, services, cfg):
     from .workspace import Context, Layout
 
     layout = Layout(cfg.state_root, topic)
-    return Context(site_root=layout.site, main_root=main_root, topic=topic, publisher=make_publisher(main_root, cfg), reg=registry.load(), runner=services.runner, fetcher=services.fetcher, cfg=cfg, keys=services.keys, audit_urls=services.audit_urls, live_fetch=services.live_fetch)
+    return Context(site_root=layout.site, main_root=main_root, topic=topic, publisher=make_publisher(main_root, cfg), reg=registry.load(), runner=services.runner, fetcher=services.fetcher, cfg=cfg, audit_urls=services.audit_urls, live_fetch=services.live_fetch)
 
 
 def read_state(run_yaml):
@@ -170,7 +165,7 @@ def run_main(argv=None, services=real_services):
         s.add_argument(f"--{flag}", type=int, help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)")
     _brake_flags(s)
     s.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
-    s.add_argument("--restart", action="store_true", help="wipe an existing waiting or suspended run/ and start over")
+    s.add_argument("--restart", action="store_true", help="wipe an existing waiting run/ and start over")
     s.add_argument("prompt", nargs="?")
     s.add_argument("--prompt-file", type=Path)
     r = sub.add_parser("resume")
@@ -210,7 +205,7 @@ def run_main(argv=None, services=real_services):
             if previous.context.get("undo_problems") and not previous.context.get("reverted"):
                 print(f"error: the publish for {args.topic} is live and its undo did not finish; retry the undo with `rr.py resume --topic {args.topic}`")
                 return 1
-            if previous.status in (driver.RUNNING, driver.WAITING, driver.SUSPENDED) and not args.restart:
+            if previous.status not in (driver.DONE, driver.FAILED) and not args.restart:
                 print(f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `rr.py resume --topic {args.topic}`, or wipe it and start over with `start --restart` (the sources stay)")
                 return 1
             wipe_run(layout)
@@ -230,7 +225,7 @@ def run_main(argv=None, services=real_services):
         prompt = None
 
     try:
-        ctx = build_context(main_root, args.topic, services(main_root, registry.load(), cfg), cfg)
+        ctx = build_context(main_root, args.topic, services(main_root), cfg)
     except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
         print(f"error: {exc}")
         return 1
@@ -297,24 +292,21 @@ def run_main(argv=None, services=real_services):
     finish_run(ctx, d)
     summary = f"{d.state.run_id}: {d.state.status} (phase {d.state.phase})"
     print(summary)
+    if unavailable := (d.state.context.get("record") or {}).get("unavailable"):
+        print(f"unavailable: {', '.join(unavailable)}")
     if d.state.status == driver.WAITING:
         print(f"asks: {run_dir / 'ASKS.md'}")
     return code
 
 
-KEYS_MOVED = "rr keys moved to the mcp-key-rotation skill: uv run <mcp-key-rotation dir>/rotate.py --service <pool> [--list | --next | --set <ACCT> | --usage | --fingerprints | --run <cli ...>]\n"
 RUN_COMMANDS = ("start", "resume", "remove")
 TOOLS = {
     "urlaudit": "scripts.urlaudit",
     "asks": "scripts.asks",
     "gen-routing": "scripts.gen_routing_table",
     "selfcheck": "scripts.selfcheck",
+    "exa": "scripts.exa",
 }
-VENDOR_SCRIPTS = {
-    "exa-agent-run": "scripts.post.exa_agent_run",
-    "exa-batches": "scripts.post.exa_batches",
-}
-VENDOR_HELP = "vendor: call a vendor REST API or one of its folded POST scripts.\n\n  rr vendor <pool> <METHOD> <path> [--body JSON|@file] [--param k=v] [--header k=v]\n      generic REST call\n  rr vendor exa-agent-run stop|cancel <run_id>\n  rr vendor exa-batches start|status|cancel\n"
 
 HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <command> ...`.
 
@@ -325,21 +317,10 @@ HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <com
   rr asks            status of a run's asks: answered, pending, superseded (read-only)
   rr gen-routing     regenerate references/routing.md (--check to verify)
   rr selfcheck       run the skill's own checks (--list, -k <substr>)
-  rr vendor          call a vendor REST API or a folded POST script
+  rr exa             Exa answer, batch and agent-run calls (EXA_API_KEY)
 
 Run `rr <command> --help` for a command's arguments.
 """
-
-
-def vendor(argv):
-    if not argv or argv[0] in ("-h", "--help"):
-        print(VENDOR_HELP, end="")
-        return 0
-    if argv[0] in VENDOR_SCRIPTS:
-        module = importlib.import_module(VENDOR_SCRIPTS[argv[0]])
-        return module.main(argv[1:]) or 0
-    vendor_request = importlib.import_module("scripts.post.vendor_request")
-    return vendor_request.main(argv) or 0
 
 
 def main(argv=None):
@@ -353,11 +334,6 @@ def main(argv=None):
     command, rest = argv[0], argv[1:]
     if command in RUN_COMMANDS:
         return run_main(argv)
-    if command == "vendor":
-        return vendor(rest)
-    if command == "keys":
-        print(KEYS_MOVED, end="", file=sys.stderr)
-        return 2
     if command in TOOLS:
         return importlib.import_module(TOOLS[command]).main(rest) or 0
     print(f"rr: unknown command {command!r}\n", end="", file=sys.stderr)

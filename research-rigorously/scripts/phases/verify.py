@@ -4,7 +4,7 @@ import re
 import sys
 import threading
 
-from .. import agents, domains, driver, ledger, pool_gate, registry, workspace
+from .. import agents, domains, driver, ledger, log_attempt, registry, workspace
 from ..driver import GateFailed, PhaseResult
 from . import common, discover
 
@@ -51,12 +51,12 @@ def _steer(ctx, claim, n, found=()):
 
 
 def search_step(cid, n):
-    """A claim's round-n search ask: one name for its pinned generations, its frozen read list and the ask."""
+    """A claim's round-n search ask: one name for its frozen read list and the ask."""
     return f"verify.{cid}.r{n}.discover"
 
 
 def _payload(ctx, claim, n, paradigms, variant, surfaces):
-    lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) + registry.key_note(ctx.reg, s) for s in surfaces)
+    lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) for s in surfaces)
     kept = (claim.get("steer_publishers") or {}).get(str(n))
     have = ", ".join(_claim_publishers(ctx, claim) if kept is None else kept) or "none yet"
     return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, search_step(claim['id'], n))}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
@@ -99,8 +99,7 @@ def _evidence_jobs(ctx, rounds):
     """The evidence asks of a wave: per source and piece, one for each frozen group of claims that read the source.
 
     A source's claims are grouped the first time they are met, at most MAX_CLAIMS_PER_ASK
-    to a group, and the groups are kept in `evidence-groups.json` (as `pool_gate.pinned`
-    keeps key generations). A claim already in a group keeps it, so a resume, or a claim
+    to a group, and the groups are kept in `evidence-groups.json`. A claim already in a group keeps it, so a resume, or a claim
     that comes to the source later, never changes a pending ask or the chunks of the rest:
     the later claim forms a group of its own.
     """
@@ -443,13 +442,12 @@ def _stalled(ctx, claim, n):
 
 
 def _search_ask(ctx, claim, n, found=()):
-    """What a round-n search ask is built from: its paradigms, the key generations pinned for it, its prompt."""
+    """What a round-n search ask is built from: its paradigms and its prompt."""
     paradigms = registry.round_paradigms(ctx.reg, n)
     variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
     surfaces = registry.search_surfaces(ctx.reg, paradigms)
-    gens = pool_gate.pinned(ctx.ledger.dir, search_step(claim["id"], n), lambda: common.pool_generations(ctx, surfaces))
     _steer(ctx, claim, n, found)
-    return paradigms, gens, _payload(ctx, claim, n, paradigms, variant, surfaces)
+    return paradigms, _payload(ctx, claim, n, paradigms, variant, surfaces)
 
 
 def _prime_next(ctx, claim, n, reply):
@@ -460,14 +458,14 @@ def _prime_next(ctx, claim, n, reply):
     (that search is then unused); round 3 is asked only once round 2 left the claim
     unsettled. Only the search is early: round n+1's pages are read, and its
     round started, after round n is counted, so a claim's rounds still count one at a time.
-    The ask is the one round n+1 would raise itself (same step, same prompt, same pinned key
-    generations), so a resume finds its reply. Returns the asks still pending; a reply
+    The ask is the one round n+1 would raise itself (same step, same prompt), so a resume
+    finds its reply. Returns the asks still pending; a reply
     that is wrong, or a spent budget, is left for round n+1 to meet.
     """
     if n >= MIN_ROUNDS_TRUE:
         return []
     found = [str(src.get("publisher") or common.host_of(str(src.get("url") or ""))) for src in (reply.get("sources") or [])[: common.MAX_SOURCES_PER_ROUND] if isinstance(src, dict)]
-    _paradigms, _gens, payload = _search_ask(ctx, claim, n + 1, found)
+    _paradigms, payload = _search_ask(ctx, claim, n + 1, found)
     try:
         agents.call(ctx.runner, driver.VERIFY_DISCOVERY, "discover-round", payload, f"verify.{claim['id']}.r{n + 1}.discover", {"sources": str(ctx.drop_dir), "claim": claim["id"], "round": n + 1}, required=("sources",))
     except driver.NeedsAgent as exc:
@@ -507,14 +505,14 @@ def _collect(ctx, cid, fatal):
             # ledger: a resumed round re-adds its own evidence, and a page the claim
             # already had (from discovery or an earlier round) is never new.
             claim.setdefault("round_publishers", {}).setdefault(str(n), _claim_publishers(ctx, claim))
-        paradigms, gens, payload = _search_ask(ctx, claim, n)
+        paradigms, payload = _search_ask(ctx, claim, n)
         earlier = {a["paradigm"] for a in ctx.ledger.attempts() if a["claim"] == cid and a.get("ladder") == "discovery" and int(a["round"]) < n}
         for attempt in range(2):
             note = "" if attempt == 0 else "\n\nThe previous pass reported no valid attempt for this round or hit a key rotation" + (f" (rejected: {'; '.join(rejected)[:600]})" if rejected else "") + ". Run the round again with only this round's surfaces and report every attempt.\n"
             step = search_step(cid, n) + ("" if attempt == 0 else ".again")
             reply = agents.call(ctx.runner, driver.VERIFY_DISCOVERY, "discover-round", payload + note, step, {"sources": str(ctx.drop_dir), "claim": cid, "round": n}, required=("sources",))
             rejected += common.log_reply_attempts(ctx, reply, cid, n, allowed=set(paradigms), earlier=earlier)
-            decisions = common.handle_errors(ctx, reply, gens, step)
+            decisions = common.handle_errors(ctx, reply, step)
             for row, text in common.take_sources(ctx, reply, pending=waits):
                 rows[row["id"]] = (row, text)
             if waits and attempt == 0 and "retry" in decisions:
@@ -532,7 +530,7 @@ def _collect(ctx, cid, fatal):
         if bad:
             raise GateFailed("rotation", bad)
         return _Round(cid, n, rows, waits, reply)
-    except (driver.PoolExhausted, GateFailed) as exc:
+    except GateFailed as exc:
         fatal.append(exc)
         return None
 
@@ -616,7 +614,7 @@ def _finish(ctx, rounds):
                 _settle_round(ctx, ctx.ledger.claim(rnd.cid), rnd.n)
             except driver.NeedsAgent as exc:
                 asks += exc.asks
-            except (driver.AskBudgetExhausted, driver.PoolExhausted, GateFailed):
+            except (driver.AskBudgetExhausted, GateFailed):
                 raise
             except Exception as exc:  # noqa: BLE001 - one claim's failing round is counted, not fatal
                 errors[rnd.cid] = f"{type(exc).__name__}: {exc}"
@@ -644,7 +642,6 @@ def _guarded_round(ctx, cid, fatal):
 
 
 def verify(ctx, d):
-    common.guard_pools(ctx)
     common.bind_domain(ctx, d)
     failures = d.state.context.setdefault("round_failures", {})
     run = ctx.ledger.dir
@@ -675,7 +672,11 @@ def verify(ctx, d):
                 continue
             if res.error == "rate limited":
                 if not any(r.ok for r in results.values()):
-                    raise driver.PoolExhausted("rate_limit", f"{cid}: rate limited across all wave retries")
+                    # No round got through: the claims end here with the reason listed, not through ROUND_FAILURE_LIMIT.
+                    claim = ctx.ledger.claim(cid)
+                    with ctx.ledger.lock:
+                        claim["status"] = "unchecked"
+                        claim["unchecked_reason"] = log_attempt.RATE_LIMITED_REASON
                 continue
             failures[cid] = failures.get(cid, 0) + 1
             if failures[cid] >= ROUND_FAILURE_LIMIT:

@@ -1,5 +1,5 @@
 from .. import agents, ledger, media
-from ..driver import NeedsAgent, PhaseResult, RateLimited
+from ..driver import NeedsAgent, PhaseResult
 from ..fetch import FetchResult, is_local
 from ..workspace import normalize_url
 from . import common
@@ -54,20 +54,8 @@ def pasted_url(prompt):
     return f"text:{ledger.claim_hash(prompt)[:8]}"
 
 
-def _read(ctx, source):
-    """One input, read outside a wave: a driver rung's rate limit is waited out once, then the read fails."""
-    for attempt in (0, 1):
-        try:
-            return ctx.fetcher.read(source, ctx)
-        except RateLimited:
-            if attempt == 0:
-                ctx.sleep(ctx.fetcher.rate_limit_wait)
-    return FetchResult(False, error="rate limited")
-
-
 def ingest(ctx, d):
     _snapshot(ctx, d)
-    common.guard_pools(ctx)
     wanted = common.find_inputs(d.state.prompt)
     lines = [ln for ln in d.state.prompt.splitlines() if ln.strip()]
     pasted_list = d.state.mode == "verify" and len(lines) > 1
@@ -85,7 +73,7 @@ def ingest(ctx, d):
         row = next((s for s in ctx.ledger.sources if normalize_url(s["url"]) == key and s["status"] == "read" and ctx.raw.get(s.get("raw_path")) is not None), None)
         try:
             if row is None:
-                res = FetchResult(True, d.state.prompt, "prompt") if pasted else _read(ctx, source)
+                res = FetchResult(True, d.state.prompt, "prompt") if pasted else ctx.fetcher.read(source, ctx)
                 local = pasted or is_local(source)
                 row = common.store_source(ctx, source, res, kind=_kind(d, source), publisher="user-supplied" if local else common.host_of(source))
                 if row["status"] == "failed":
@@ -108,7 +96,6 @@ def ingest(ctx, d):
 
 
 def extract(ctx, d):
-    common.guard_pools(ctx)
     totals = {k: 0 for k in SKIP_KEYS}
     waits = []
     for sid in d.state.context.get("inputs", []):

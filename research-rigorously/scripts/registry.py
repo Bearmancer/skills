@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_PATH = ROOT / "registry" / "registry.yaml"
 ROUTE_KINDS = ("mcp", "cli", "post", "http", "local")
 LADDERS = ("discovery", "fetch")
-ERROR_CLASSES = ("bad_key", "out_of_credit", "blocked", "rate_limit")
+ERROR_CLASSES = ("blocked", "rate_limit")
 UNAVAILABLE = "unavailable"
 UNAVAILABLE_MARKERS = ("not available in session", "connection closed", "transport closed", "socket hang up", "econnreset", "econnrefused", "timed out")
 
@@ -16,7 +16,7 @@ class RegistryError(ValueError):
     pass
 
 
-Surface = namedtuple("Surface", "id server capability paradigm ladder cost routes wired pool domains")
+Surface = namedtuple("Surface", "id server capability paradigm ladder cost routes wired domains")
 
 
 def load(path=REGISTRY_PATH):
@@ -39,7 +39,6 @@ def surfaces(reg):
                 cost=cap["cost"],
                 routes=cap["routes"],
                 wired=bool(server.get("wired", False)),
-                pool=server.get("pool"),
                 domains=tuple(cap.get("include_domains", ())),
             )
     return out
@@ -73,18 +72,6 @@ def domain_note(surf):
     return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
 
 
-def lender(reg, surf):
-    if surf.pool:
-        return None
-    heads = (n.split(".", 1)[0] for n in surf.routes.get("mcp", []) if "." in n)
-    return next((h for h in heads if reg["servers"].get(h, {}).get("keyed")), None)
-
-
-def key_note(reg, surf):
-    name = lender(reg, surf)
-    return f" [mcp and cli spend the {name} key: --service {reg['servers'][name]['pool']}]" if name else ""
-
-
 def round_paradigms(reg, round_no):
     order = reg["round_order"]
     if not 1 <= round_no <= len(order):
@@ -98,7 +85,7 @@ def _tool_part(name):
 
 def mcp_tool(server, name):
     """The tool path an agent calls. A bare name belongs to `server`; a dotted
-    `server.tool` names another configured server (e.g. `tinyfish.search`)."""
+    `server.tool` names another configured server (e.g. `exa.web_search_exa`)."""
     if "." in name:
         server, name = name.split(".", 1)
     return "tools" + _tool_part(server) + _tool_part(name)
@@ -117,12 +104,6 @@ def validate(reg):
         problems.append("round_order length must equal max_rounds")
     sids = set()
     for sname, server in reg.get("servers", {}).items():
-        if server.get("keyed") and not server.get("pool"):
-            problems.append(f"{sname}: keyed server needs a pool")
-        if server.get("keyed"):
-            problems.extend(_key_problems(sname, server.get("key")))
-            if not server.get("auth"):
-                problems.append(f"{sname}: keyed server needs an auth note")
         for cname, cap in server.get("capabilities", {}).items():
             sid = f"{sname}.{cname}"
             sids.add(sid)
@@ -150,36 +131,6 @@ def validate(reg):
             problems.append(f"round {i} {rnd} has no wired discovery surface")
     if problems:
         raise RegistryError("; ".join(problems))
-
-
-KEY_FIELDS = ("header", "prefix", "base_url")
-
-
-def _key_problems(sname, key):
-    if not isinstance(key, dict):
-        return [f"{sname}: keyed server needs a key block"]
-    out = [f"{sname}: key block missing {f}" for f in KEY_FIELDS if f not in key]
-    if out:
-        return out
-    if key["base_url"] is not None and not (isinstance(key["header"], str) and key["header"]):
-        out.append(f"{sname}: key.header required when base_url is set")
-    return out
-
-
-def pools(reg):
-    return {s["pool"]: name for name, s in reg["servers"].items() if s.get("keyed")}
-
-
-def key_info(reg, pool):
-    name = pools(reg).get(pool)
-    if name is None:
-        raise RegistryError(f"unknown pool {pool}")
-    srv = reg["servers"][name]
-    return {
-        **srv["key"],
-        "server": name,
-        "wired": bool(srv.get("wired")),
-    }
 
 
 def checking_roles():

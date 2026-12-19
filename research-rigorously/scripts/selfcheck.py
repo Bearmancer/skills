@@ -11,6 +11,7 @@ import hashlib
 import atexit
 import contextlib
 import copy
+import email.message
 import io
 import json
 import os
@@ -22,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,15 +41,14 @@ from . import (
     ledger,
     locks,
     log_attempt,
-    pool_gate,
     registry,
-    rotation_client,
     remove,
     render,
     site,
     urlaudit,
     workspace,
 )
+from . import exa as exa_cli
 from . import publish as publishing
 from . import phases as phases_pkg
 from .phases import common, discover, ingest, ship, verify, write
@@ -95,7 +96,6 @@ def tmp_ledger_ctx(tmp):
         cfg=workspace.Config(state_root=tmp / "state"),
         step_data={},
         runner=ScriptedRunner(lambda *a: "verdicts: []"),
-        keys=None,
         drop_dir=tmp / "topic",
     )
 
@@ -585,7 +585,7 @@ def _():
         tmp = Path(tmp)
         ctx = SimpleNamespace(
             drop_dir=tmp / "sources",
-            keys=None,
+            step_data={},
             clock=None,
             reg=registry.load(),
             ledger=workspace.Ledger(tmp / "topic"),
@@ -614,7 +614,6 @@ def _():
         tmp = Path(tmp)
         ctx = tmp_ledger_ctx(tmp)
         claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
-        ctx.keys = None
         ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
         ctx.runner = driver.HandRunner(tmp / "agent")
         rows = [({"id": f"s{i}", "url": f"https://x.test/{i}"}, f"text {i}") for i in (1, 2)]
@@ -961,7 +960,6 @@ def _():
 
 
 def _wire_rounds(ctx, rows):
-    ctx.keys = None
     ctx.drop_dir = ctx.ledger.dir / "sources"
     ctx.drop_dir.mkdir(parents=True, exist_ok=True)
     ctx.raw = SimpleNamespace(contains=lambda text, quote: True)
@@ -1194,118 +1192,6 @@ def _():
 
 # ---------------------------------------------------------------- pool gate over a stubbed rotation client
 
-_STUB_CLASSES = {
-    "exa": {"bad_key": ("401",), "out_of_credit": ("402",), "blocked": ("source_not_available",), "rate_limit": ("429",)},
-    "scrapegraph": {"bad_key": ("401", "auth_invalid_key"), "out_of_credit": ("402", "insufficient_credits"), "rate_limit": ("429", "rate_limited")},
-    "tavily": {"blocked": ("failed to fetch url",)},
-    "apify": {"out_of_credit": ("402",)},
-}
-
-
-class StubRotation:
-    """Answers `rotate.py` argv with the JSON the real CLI prints (pools, classify, state, rotate); three fingerprints per pool."""
-
-    def __init__(self):
-        self.fps = {"fp1": {"account": "A1", "active": True}, "fp2": {"account": "A2", "active": False}, "fp3": {"account": "A3", "active": False}}
-        self.gen, self.marked, self.switches, self.calls = {}, {}, [], []
-
-    def run(self, cmd, **kwargs):
-        assert cmd[1] == "-I" and kwargs["timeout"] >= 25, (cmd, kwargs)
-        args = cmd[3:]
-        self.calls.append(args)
-        if "--text-stdin" in args:
-            # Failure text arrives on stdin, never in argv.
-            text = kwargs["input"]
-            assert text and text not in " ".join(args), args
-            return SimpleNamespace(returncode=0, stdout=json.dumps({"class": "credit" if "insufficient credits" in text.lower() else "unknown"}), stderr="")
-        out = getattr(self, "_" + args[0].replace("-", "_"))(args[1:])
-        return SimpleNamespace(returncode=0, stdout=json.dumps(out), stderr="")
-
-    def _pools(self, args):
-        return {"schema": 1, "pools": {pool: {"env": f"{pool.upper()}_API_KEY"} for pool in registry.pools(registry.load())}}
-
-    def _classify(self, args):
-        opts = dict(zip(args[::2], args[1::2], strict=False))
-        needles = {str(opts[f]).lower() for f in ("--status", "--code") if f in opts}
-        if any(m in n for m in registry.UNAVAILABLE_MARKERS for n in needles):
-            return {"class": registry.UNAVAILABLE}
-        table = _STUB_CLASSES.get(opts["--service"], {})
-        for cls in registry.ERROR_CLASSES:
-            if any(p == n or p in n for p in table.get(cls, ()) for n in needles):
-                return {"class": cls}
-        return {"class": "unknown"}
-
-    def _state(self, args):
-        pools = {}
-        for pool in registry.pools(registry.load()):
-            marked = self.marked.get(pool, set())
-            rows = [{"fp": fp, "account": row["account"], "active": row["active"], "available": fp not in marked} for fp, row in self.fps.items()]
-            pools[pool] = {"pool": pool, "fingerprints": rows, "generation": self.gen.get(pool, 0), "exhausted": bool(rows) and not any(r["available"] for r in rows)}
-        return {"pools": pools}
-
-    def _rotate(self, args):
-        opts = dict(zip(args[::2], args[1::2], strict=False))
-        pool = opts["--service"]
-        if self.gen.get(pool, 0) != int(opts["--if-generation"]):
-            return {"rotated": False, "reason": "already-rotated"}
-        order, marked = list(self.fps), self.marked.setdefault(pool, set())
-        active = next(fp for fp in order if self.fps[fp]["active"])
-        marked.add(active)
-        free = [fp for fp in order if fp not in marked]
-        if not free:
-            return {"rotated": False, "reason": "exhausted"}
-        nxt = next(order[(order.index(active) + k) % len(order)] for k in range(1, len(order) + 1) if order[(order.index(active) + k) % len(order)] in free)
-        for fp in order:
-            self.fps[fp]["active"] = fp == nxt
-        self.switches.append(("rotate", pool, opts["--reason"]))
-        self.gen[pool] = self.gen.get(pool, 0) + 1
-        return {"rotated": True, "reason": "rotated"}
-
-
-class FakeKM(pool_gate.KeyManager):
-    def __init__(self, reg, path=None):
-        self.stub = StubRotation()
-        super().__init__(reg, rotation_client.Client(run=self.stub.run, find=lambda: Path("rotate.py")), sleep=lambda _s: None)
-
-    @property
-    def switches(self):
-        return self.stub.switches
-
-    @property
-    def _fps(self):
-        return self.stub.fps
-
-    @_fps.setter
-    def _fps(self, value):
-        self.stub.fps = value
-        self.client.drop_cache()
-
-
-@check("keys.no-evidence-no-rotation", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
-        for i in range(30):
-            assert km.on_failure("tavily", status=None, code=None, url=f"https://x.test/{i}") == pool_gate.NEXT_SURFACE
-        assert km.generation("tavily") == 0 and not km.switches
-        assert not km.stub.marked.get("tavily")
-
-
-@check("keys.unavailable-route-no-key-effect", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
-        for i in range(5):
-            assert km.on_failure("exa", status=None, code="not available in session", url=f"https://x.test/{i}") == pool_gate.NEXT_SURFACE
-        assert km.generation("exa") == 0 and not km.switches
-
-
-@check("keys.signature-normalised", "new")
-def _():
-    a = pool_gate._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (exa /contents, retried)")
-    b = pool_gate._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (other prose)")
-    assert a == b == "None:504:CRAWL_LIVECRAWL_TIMEOUT", (a, b)
-
 
 # ---------------------------------------------------------------- discover (2 new)
 
@@ -1406,7 +1292,7 @@ def _():
 def _agent_ctx(tmp):
     ctx = SimpleNamespace(
         drop_dir=tmp / "sources",
-        keys=None,
+        step_data={},
         clock=None,
         reg=registry.load(),
         ledger=workspace.Ledger(tmp / "topic"),
@@ -1504,13 +1390,12 @@ def _():
 # ---------------------------------------------------------------- fetch try-all (ADR 0048)
 
 
-def _ladder_ctx(tmp, km=None):
+def _ladder_ctx(tmp):
     ctx = _agent_ctx(tmp)
     ctx.topic = "t"
     ctx.layout = workspace.Layout(tmp / "state", "t")
     ctx.stamp = lambda: "2026-12-02T00:00:00Z"
     ctx.sleep = lambda _s: None
-    ctx.keys = km
     return ctx
 
 
@@ -1518,60 +1403,7 @@ def _blocked_http(url, timeout=30.0):
     return fetch.HttpResponse(403)
 
 
-def _rung_cmd(replies):
-    """A `run_cmd` for the driver's fetch rungs; no vendor runs. `replies` maps a rung ("tvly", "post-exa", ...) to
-    (returncode, stdout, stderr) tuples handed out in order, the last one repeating; a rung with no entry is not installed."""
-    calls = []
-
-    def run(argv, **kwargs):
-        rung = argv[argv.index("--run") + 1] if "--run" in argv else "post-" + argv[argv.index("vendor") + 1] if "vendor" in argv else argv[0]
-        calls.append((rung, argv))
-        queue = replies.get(rung)
-        if queue is None:
-            raise FileNotFoundError(rung)
-        rc, out, err = queue.pop(0) if len(queue) > 1 else queue[0]
-        return SimpleNamespace(returncode=rc, stdout=out, stderr=err)
-
-    run.calls = calls
-    return run
-
-
 _PAGE = "page text long enough " * 20
-_TVLY_PAGE = json.dumps({"results": [{"url": "u", "raw_content": _PAGE}], "failed_results": []})
-_EXA_PAGE = json.dumps({"results": [{"url": "u", "text": _PAGE}]})
-
-
-@check("pool-gate.unknown-window-thread-safe", "new")
-def _():
-    # Wave tasks note unknown failures from threads: every second distinct URL cuts the
-    # window once, with no lost or doubled cut and no KeyError.
-    km = pool_gate.KeyManager(registry.load(), client=None)
-    hits, errors = [], []
-    barrier = threading.Barrier(16)
-
-    def note(i):
-        try:
-            barrier.wait()
-            hits.append(km._note_unknown("exa", "sig", f"https://x.test/{i}"))
-        except Exception as exc:  # noqa: BLE001 - the check reports any failure
-            errors.append(exc)
-
-    threads = [threading.Thread(target=note, args=(i,)) for i in range(16)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert not errors and hits.count(True) == 8, (errors, hits.count(True))
-    rows = []
-    with tempfile.TemporaryDirectory() as tmp:
-        layout = workspace.Layout(Path(tmp), "t")
-        threads = [threading.Thread(target=layout.record_link_failure, args=({"url": f"https://x.test/{i}", "pad": "y" * 4000},)) for i in range(32)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        rows = [json.loads(x) for x in layout.link_failures.read_text(encoding="utf-8").splitlines()]
-    assert len(rows) == 32, len(rows)
 
 
 @check("fetch.refusal-page-is-blocked", "new")
@@ -1608,10 +1440,10 @@ def _():
         ctx.runner = ScriptedRunner(answer)
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         res = fetcher.read_url("https://x.test/all", ctx)
-        assert not res.ok and len(res.tried) == 10, res.tried
-        assert len(prompts) == 8, len(prompts)
+        assert not res.ok and len(res.tried) == 8, res.tried
+        assert len(prompts) == 6, len(prompts)
         tools = {f["tool"].split(":")[0] for f in res.failures}
-        assert tools >= {"tavily.extract", "scrapegraph.scrape", "firecrawl.fetch"}
+        assert tools >= {"tavily.extract", "zenrows.fetch", "firecrawl.fetch"}
         assert any(f["code"] == "not available in session" for f in res.failures)
         rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
         url_rows = [r for r in rows if r["url"] == "https://x.test/all"]
@@ -1631,13 +1463,13 @@ def _():
             dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text("page text long enough " * 20, encoding="utf-8")
-            return "ok: true\nroute: cli\n"
+            return "ok: true\nroute: post\n"
 
         ctx.runner = ScriptedRunner(answer)
-        # apify.rag-web-browser keeps its CLI route in the ask (the driver runs no CLI for it): mcp then cli.
-        surf = registry.surfaces(ctx.reg)["apify.rag-web-browser"]
-        res = fetch.LadderFetcher(http_get=_blocked_http)._agent("apify.rag-web-browser", surf, url, ctx, False)
-        assert res.ok and res.surface == "apify.rag-web-browser", (res.ok, res.surface)
+        # exa.agent lists two routes in the ask (mcp, then post): the agent reports the second, so the first is unreported.
+        surf = registry.surfaces(ctx.reg)["exa.agent"]
+        res = fetch.LadderFetcher(http_get=_blocked_http)._agent("exa.agent", surf, url, ctx, False)
+        assert res.ok and res.surface == "exa.agent", (res.ok, res.surface)
         rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
         assert any(r["url"] == url and any(x["route"] == "mcp" and x["code"] == "not reported by agent" for x in r["routes"]) for r in rows), rows
 
@@ -1676,21 +1508,6 @@ def _():
         assert not res.ok and "not tried" in res.error and len(calls) == before, (res.error, len(calls) - before)
 
 
-@check("fetch.silent-route-returns-logged", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        ctx = _ladder_ctx(Path(tmp))
-        url = "https://x.test/mcp-only"
-        surf = SimpleNamespace(routes={"mcp": ["x"]}, pool=None, server="exa")
-        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-        res = fetcher._agent("exa.fetch", surf, url, ctx, False, allow_mcp=False)
-        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
-        assert not res.ok and rows and rows[-1]["status"] == "error" and "no non-MCP route" in rows[-1]["reason"], rows
-        res = fetcher._agent("exa.fetch", surf, url, ctx, True, switched=True)
-        rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
-        assert not res.ok and rows[-1]["status"] == "error" and "key switched" in rows[-1]["reason"], rows
-
-
 @check("fetch.replay-logged-once", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -1711,15 +1528,6 @@ def _():
         rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
         links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if url in x] if ctx.layout.link_failures.exists() else []
         assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
-
-
-@check("keys.transport-failure-no-rotation", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        km = FakeKM(registry.load(), Path(tmp) / "keystate.json")
-        for i in range(4):
-            assert km.on_failure("exa", status=None, code="Connection closed", url=f"https://x.test/{i}") == pool_gate.NEXT_SURFACE
-        assert km.generation("exa") == 0 and not km.switches
 
 
 def _winner_ctx(tmp, winner_text=True):
@@ -1880,76 +1688,14 @@ def _():
 @check("common.unavailable-mcp-no-key-blame", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _agent_ctx(tmp)
-        ctx.keys = km
+        ctx = _agent_ctx(Path(tmp))
         reply = {"errors": [{"surface": "exa.search", "route": "mcp", "status": None, "code": "not available in session", "url": "https://x.test/a"}]}
-        decisions = common._decide(ctx, reply, {"exa": 0})
-        assert decisions == [pool_gate.NEXT_SURFACE] and km.generation("exa") == 0 and not km.switches, (decisions, km.switches)
-
-
-@check("fetch.account-switch-retries-cli", "new")
-def _():
-    # The driver runs exa's POST rung before any ask: a 402 rotates the pool and the retry
-    # runs in this process with the new key, so no ask follows and none carries a POST route.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        prompts = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
-        run = _rung_cmd({"post-exa": [(1, "", '{"status": 402, "code": "402", "message": "insufficient credits"}'), (0, _EXA_PAGE, "")]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/sw", ctx)
-        assert res.ok and res.surface == "exa.fetch", (res.error, res.tried)
-        assert [c[0] for c in run.calls].count("post-exa") == 2, run.calls
-        assert ("rotate", "exa", "credit") in km.switches and all(s[0] == "rotate" for s in km.switches), km.switches
-        assert not any("surface: exa.fetch" in p for p in prompts)
-        assert "API_KEY" not in json.dumps([res.failures, res.error])
-
-
-@check("fetch.driver-runs-cli-rung", "new")
-def _():
-    # Tavily's CLI rung runs in this process, through rotate.py --run, before any ask: the page
-    # is read with no MCP ask, and the attempt is logged on the cli route.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        prompts = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
-        run = _rung_cmd({"tvly": [(0, _TVLY_PAGE, "TAVILY_API_KEY: set\n")]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/cli", ctx)
-        assert res.ok and res.surface == "tavily.extract" and res.text.startswith("page text"), (res.ok, res.surface, res.error)
-        assert not prompts, prompts
-        argv = run.calls[0][1]
-        assert "--service" in argv and argv[argv.index("--service") + 1] == "tavily" and argv[-4:-1] == ["tvly", "extract", "https://x.test/cli"], argv
-        row = next(a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract")
-        assert row["route"] == "cli" and row["status"] == "ok", row
-
-
-@check("fetch.driver-runs-post-rung", "new")
-def _():
-    # With Tavily's CLI missing, its MCP ask goes out; exa's POST rung then runs in this process.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        ctx = _ladder_ctx(tmp)
-        prompts = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
-        run = _rung_cmd({"post-exa": [(0, _EXA_PAGE, "")]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/post", ctx)
-        assert res.ok and res.surface == "exa.fetch", (res.ok, res.surface, res.error)
-        assert len(prompts) == 1 and "surface: tavily.extract" in prompts[0], prompts
-        argv = next(a for rung, a in run.calls if rung == "post-exa")
-        assert argv[argv.index("vendor") : argv.index("vendor") + 4] == ["vendor", "exa", "POST", "/contents"], argv
-        assert "https://x.test/post" in argv[-1], argv
-        row = next(a for a in ctx.ledger.attempts() if a["surface"] == "exa.fetch")
-        assert row["route"] == "post" and row["status"] == "ok", row
+        assert common._decide(ctx, reply) == [fetch.NEXT_SURFACE] and common._decide(ctx, reply) == [fetch.NEXT_SURFACE]
 
 
 @check("fetch.ask-lists-only-mcp-routes", "new")
 def _():
-    # What the driver ran is not asked again: a surface whose CLI or POST rung ran is asked for its MCP route only.
+    # The driver runs no vendor rung: every ladder surface is asked for its MCP route only.
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         ctx = _ladder_ctx(tmp)
@@ -1957,255 +1703,15 @@ def _():
         ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.update({re.search(r"surface: (\S+)", prompt)[1]: prompt}) or "ok: false\n")
         res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/mcp", ctx)
         assert not res.ok
-        for sid in ("tavily.extract", "exa.fetch", "zenrows.fetch", "tinyfish.fetch", "brightdata.scrape", "firecrawl.fetch"):
+        for sid in ("tavily.extract", "exa.fetch", "zenrows.fetch", "brightdata.scrape", "apify.rag-web-browser", "firecrawl.fetch"):
             assert "- mcp:" in prompts[sid] and "- cli:" not in prompts[sid] and "- post:" not in prompts[sid], (sid, prompts[sid])
-        assert "- cli:" in prompts["apify.rag-web-browser"], prompts["apify.rag-web-browser"]
-
-
-@check("fetch.driver-rungs-match-registry", "new")
-def _():
-    reg = registry.load()
-    surfaces = registry.surfaces(reg)
-    for sid, (kind, build) in fetch.LOCAL_RUNGS.items():
-        assert sid in reg["fetch_ladder"] and surfaces[sid].wired and kind in surfaces[sid].routes, sid
-        argv = build("https://x.test/a")
-        assert isinstance(argv, list) and all(isinstance(a, str) for a in argv) and "https://x.test/a" in " ".join(argv), (sid, argv)
-    # Every ladder surface with a CLI or POST route and no driver rung is named here, so a new one is a decision.
-    left = {sid for sid in reg["fetch_ladder"] if sid not in fetch.LOCAL_RUNGS and {"cli", "post"} & set(surfaces[sid].routes)}
-    assert left == {"apify.rag-web-browser"}, left
-
-
-@check("fetch.driver-rung-refusal-blocked", "new")
-def _():
-    # A challenge page on a driver rung is a block, as on every other rung (ADR 0015): never stored as the page.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        ctx = _ladder_ctx(tmp)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
-        challenge = "Just a moment... Checking your browser before accessing x.test. " * 5
-        run = _rung_cmd({"zenrows": [(0, challenge, "")]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/cf", ctx)
-        assert not res.ok, res
-        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "zenrows.fetch"]
-        assert len(rows) == 1 and rows[0]["status"] == "error", rows
-        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-        assert any(x["code"] == "robot-check page" for r in links for x in r["routes"] if x["route"] == "cli"), links
-
-
-@check("fetch.driver-rung-classifies-full-error", "new")
-def _():
-    # The class comes from the whole error text. Exa's 402 sits past character 200 of the message:
-    # a cut at 200 reads it as unknown. The pool rotates, the retry runs in process, and a key
-    # switch leaves no MCP ask for the surface (a running MCP server keeps its old key).
-    long_error = "x" * 400 + " HTTP 402 insufficient credits"
-    assert len(fetch.vendor_failure(json.dumps({"error": long_error}), "u")) == len(long_error)
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        prompts = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
-        fail = (1, "", json.dumps({"status": "-", "code": "http_error", "message": long_error}))
-        run = _rung_cmd({"post-exa": [fail, fail]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/402", ctx)
-        assert not res.ok
-        assert km.switches == [("rotate", "exa", "credit")], km.switches
-        assert [c[0] for c in run.calls].count("post-exa") == 2, run.calls
-        assert not any("surface: exa.fetch" in p for p in prompts), "a switched key must not be asked through MCP"
-        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-        assert any(x["route"] == "post" for r in links for x in r["routes"]), links
-
-
-@check("fetch.driver-rung-cli-credit-text-rotates", "new")
-def _():
-    # A CLI prints no status or code: its text is read as text, whole and on stdin. A credit phrase
-    # past any cut rotates the pool and the retry runs in process.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
-        run = _rung_cmd({"tvly": [(1, "", "TAVILY_API_KEY: set\n" + "banner " * 200 + "Error: insufficient credits"), (0, _TVLY_PAGE, "")]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/credit", ctx)
-        assert res.ok and res.surface == "tavily.extract", (res.error, res.tried)
-        assert km.switches == [("rotate", "tavily", "credit")], km.switches
-
-
-@check("fetch.driver-rung-unknown-failures-do-not-rotate", "new")
-def _():
-    # Unknown failures rotate a pool only when two URLs fail with the same vendor signature (ADR 0017).
-    # A POST script's signature is its vendor code, not the printed line; a CLI that prints only text has
-    # no signature at all. Different codes, or bare "Error:" lines, on different URLs never rotate.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
-        fail = lambda code: (1, "", json.dumps({"status": 500, "code": code, "message": f"{code}: the vendor failed"}))
-        run = _rung_cmd({"post-exa": [fail("upstream_error"), fail("upstream_error"), fail("bad_gateway"), fail("bad_gateway")], "tvly": [(1, "", "Error: boom one"), (1, "", "Error: boom two")]})
-        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
-        for n in range(2):
-            fetcher.read_url(f"https://x.test/u{n}", ctx)
-        assert not km.switches, km.switches
-        assert [c[0] for c in run.calls].count("tvly") == 2, "a CLI failure with no vendor code is not retried"
-
-
-@check("fetch.driver-rung-short-output-is-empty", "new")
-def _():
-    # Raw stdout has no agent behind it: a one-line message with exit 0 is no page and settles nothing.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        ctx = _ladder_ctx(tmp)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
-        run = _rung_cmd({"zenrows": [(0, "ok", "")]})
-        res = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run).read_url("https://x.test/short", ctx)
-        assert not res.ok and "zenrows.fetch" in res.tried
-        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-        assert any(x["route"] == "cli" and x["status"] == "empty" for r in links for x in r["routes"]), links
-
-
-@check("fetch.switched-retry-asks-cli-only", "new")
-def _():
-    # Replaces the retry-ask asserts of fetch.account-switch-retries-cli, which now covers the driver's
-    # own retry: a surface the driver runs no rung for (apify) still retries through its CLI route in the
-    # ask, after a switch, and the retry ask drops the MCP route.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        prompts = []
-
-        def answer(role, step, prompt):
-            prompts.append((step, prompt))
-            return 'ok: false\nattempts:\n  - {route: mcp, status: 402, code: "402"}\n'
-
-        ctx.runner = ScriptedRunner(answer)
-        surf = registry.surfaces(ctx.reg)["apify.rag-web-browser"]
-        res = fetch.LadderFetcher(http_get=_blocked_http)._agent("apify.rag-web-browser", surf, "https://x.test/ap", ctx, False)
-        assert not res.ok
-        assert len(prompts) == 2 and prompts[1][0].endswith(".retry"), prompts
-        assert "tools.apify" in prompts[0][1] and "tools.apify" not in prompts[1][1]
-        assert "apify actors call" in prompts[1][1]
-        assert ("rotate", "apify", "credit") in km.switches, km.switches
-
-
-@check("fetch.driver-rung-rate-limit-raises", "new")
-def _():
-    # A rate limit on a driver rung raises RateLimited, so the wave halves and runs the task again;
-    # nothing is kept, so the second run calls the rung again and reads the page.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        ctx = _ladder_ctx(tmp)
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
-        limited = (1, "", json.dumps({"status": 429, "code": "429", "message": "too many requests"}))
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx.keys = km
-        run = _rung_cmd({"post-exa": [limited, (0, _EXA_PAGE, "")]})
-        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
-        assert raises(driver.RateLimited, lambda: fetcher.read_url("https://x.test/rl", ctx))
-        results, size = driver.run_wave({"a": "https://x.test/rl"}, lambda url: fetcher.read_url(url, ctx), size=4)
-        assert results["a"].ok and results["a"].value.surface == "exa.fetch" and not km.switches, (results["a"].error, km.switches)
-
-
-@check("fetch.driver-rung-failure-kept-across-resume", "new")
-def _():
-    # A driver rung that failed is not run, counted or logged again while the MCP ask that follows it
-    # waits; the surface then has one failed attempt, with the rung's failure in its link-failure row.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        ctx = _ladder_ctx(tmp)
-        ctx.runner = driver.HandRunner(tmp / "agent")
-        run = _rung_cmd({"tvly": [(1, "", "failed to fetch url")]})
-        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
-        url = "https://x.test/keep"
-        surf = registry.surfaces(ctx.reg)["tavily.extract"]
-        ask = None
-        for _round in range(3):
-            try:
-                fetcher._try("tavily.extract", surf, url, ctx)
-            except driver.NeedsAgent as exc:
-                ask = Path(exc.asks[0])
-        assert [c[0] for c in run.calls] == ["tvly"], run.calls
-        reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
-        reply.write_text('ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
-        res = fetcher._try("tavily.extract", surf, url, ctx)
-        assert not res.ok and [c[0] for c in run.calls] == ["tvly"]
-        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
-        assert len(rows) == 1, rows
-        links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if "/keep" in x]
-        assert len(links) == 1 and [r["route"] for r in links[0]["routes"]] == ["cli", "mcp"], links
-
-
-@check("fetch.driver-rungs-threaded", "new")
-def _():
-    # Wave tasks read pages from threads: every read lands, and winners.json, the attempt log and the
-    # link-failure log stay whole.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        ctx = _ladder_ctx(tmp, FakeKM(registry.load(), tmp / "keystate.json"))
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
-        run = _rung_cmd({"tvly": [(0, _TVLY_PAGE, "")]})
-        fetcher = fetch.LadderFetcher(http_get=_blocked_http, run_cmd=run)
-        urls = [f"https://h{i % 3}.test/{i}" for i in range(24)]
-        results, _size = driver.run_wave({u: u for u in urls}, lambda url: fetcher.read_url(url, ctx), size=24)
-        assert all(r.ok and r.value.ok for r in results.values()), [r.error for r in results.values() if not r.ok]
-        assert len([a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract" and a["status"] == "ok"]) == 24
-        winners = json.loads((ctx.ledger.dir / "winners.json").read_text(encoding="utf-8"))
-        assert set(winners.values()) == {"tavily.extract"} and len(winners) == 3, winners
-
-
-@check("ingest.rate-limited-input-waits-once", "new")
-def _():
-    # An input read outside a wave waits out one driver-rung rate limit, then reads; a second one fails the read.
-    class Limited:
-        rate_limit_wait = 1.0
-
-        def __init__(self, limits):
-            self.limits = limits
-
-        def read(self, source, ctx):
-            if self.limits:
-                self.limits -= 1
-                raise driver.RateLimited()
-            return fetch.FetchResult(True, _PAGE, "stub")
-
-    slept = []
-    ctx = SimpleNamespace(sleep=slept.append)
-    ctx.fetcher = Limited(1)
-    assert ingest._read(ctx, "https://x.test/a").ok and slept == [1.0], slept
-    ctx.fetcher = Limited(2)
-    res = ingest._read(ctx, "https://x.test/a")
-    assert not res.ok and res.error == "rate limited", res.error
-
-
-@check("fetch.switched-no-cli-listed", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-        prompts = []
-
-        def answer(role, step, prompt):
-            prompts.append((step, prompt))
-            if "surface: scrapegraph.scrape" in prompt:
-                return 'ok: false\nattempts:\n  - {route: mcp, status: 402, code: "insufficient_credits"}\n'
-            return "ok: false\n"
-
-        ctx.runner = ScriptedRunner(answer)
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/nocli", ctx)
-        assert len([p for p in prompts if "surface: scrapegraph.scrape" in p[1]]) == 1
-        entry = next(f for f in res.failures if f["tool"].startswith("scrapegraph"))
-        assert "no cli or script route" in entry["code"], entry
-        assert ("rotate", "scrapegraph", "credit") in km.switches
 
 
 @check("fetch.rate-limit-retried-once", "new")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
+        ctx = _ladder_ctx(tmp)
         prompts = []
 
         def answer(role, step, prompt):
@@ -2216,7 +1722,7 @@ def _():
 
         ctx.runner = ScriptedRunner(answer)
         res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/429", ctx)
-        assert not res.ok and not km.switches, km.switches
+        assert not res.ok
         exa = [p for p in prompts if "surface: exa.fetch" in p[1]]
         assert len(exa) == 2 and exa[1][0].endswith(".retry"), exa
         assert all("tools.exa.web_fetch_exa" in p[1] for p in exa)
@@ -2227,8 +1733,7 @@ def _():
 def _():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
+        ctx = _ladder_ctx(tmp)
         prompts = []
 
         def answer(role, step, prompt):
@@ -2241,47 +1746,6 @@ def _():
         res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/block", ctx)
         assert not res.ok
         assert len([p for p in prompts if "surface: exa.fetch" in p[1]]) == 1
-        assert not km.switches, km.switches
-
-
-@check("fetch.exhausted-pool-skipped-listed", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        km.stub.marked["tavily"] = set(km.fingerprints("tavily"))
-        ctx = _ladder_ctx(tmp, km)
-        prompts = []
-        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
-        res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/exh", ctx)
-        assert not res.ok
-        assert not any("surface: tavily.extract" in p for p in prompts), prompts
-        assert any("surface: zenrows.fetch" in p for p in prompts)
-        entry = next(f for f in res.failures if f["tool"] == "tavily.extract")
-        assert entry["code"] == "pool exhausted, skipped", entry
-        rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-        assert any(r["routes"][0]["code"] == "pool exhausted, skipped" for r in rows), rows
-
-
-@check("fetch.resume-no-reswitch", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        km = FakeKM(registry.load(), tmp / "keystate.json")
-        ctx = _ladder_ctx(tmp, km)
-
-        def answer(role, step, prompt):
-            if "surface: exa.fetch" in prompt:
-                return 'ok: false\nerror: { status: 402, code: "402" }\n'
-            return "ok: false\n"
-
-        ctx.runner = ScriptedRunner(answer)
-        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-        res = fetcher.read_url("https://x.test/re", ctx)
-        # One switch: the driver ran exa's POST rung before the ask, so no retry ask follows the rotation.
-        assert not res.ok and len(km.switches) == 1, (res.error, km.switches)
-        fetcher.read_url("https://x.test/re", ctx)
-        assert len(km.switches) == 1, km.switches
 
 
 @check("fetch.try-limit-counts-last-surface", "new")
@@ -2330,7 +1794,7 @@ def _():
         rows = common.take_sources(ctx, reply)
         assert rows and rows[0][0]["kind"] == "unknown", rows[0][0]
         got = ctx.step_data["fetch_failures"][0]
-        assert got["url"] == "https://x.test/h" and len(got["routes"]) >= 10, got
+        assert got["url"] == "https://x.test/h" and len(got["routes"]) >= 8, got
         assert {r["tool"].split(":")[0] for r in got["routes"]} >= {
             "tavily.extract",
             "exa.fetch",
@@ -2805,7 +2269,7 @@ def _():
 @check("routing.mcp-first", "new")
 def _():
     reg = registry.load()
-    surf = registry.surfaces(reg)["tavily.extract"]
+    surf = registry.surfaces(reg)["exa.agent"]
     assert next(iter(surf.routes)) == "mcp"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -2816,21 +2280,21 @@ def _():
                 prompt["text"] = text
                 raise RuntimeError("stop")
 
-        ctx = SimpleNamespace(drop_dir=tmp, keys=None, runner=R())
+        ctx = SimpleNamespace(drop_dir=tmp, step_data={}, runner=R())
         try:
-            fetch.LadderFetcher()._agent("tavily.extract", surf, "https://x.test/a", ctx, False)
+            fetch.LadderFetcher()._agent("exa.agent", surf, "https://x.test/a", ctx, False)
         except RuntimeError:
             pass
         text = prompt["text"]
-        assert "mcp: tools.tavily.tavily_extract" in text
-        assert text.index("mcp:") < text.index("cli:") and "fallback" in text
+        assert "mcp: tools.exa.agent_run" in text
+        assert text.index("mcp:") < text.index("post:") and "fallback" in text
 
 
 @check("routing.mcp-order-rejected", "new")
 def _():
     bad = copy.deepcopy(registry.load())
-    routes = bad["servers"]["tavily"]["capabilities"]["extract"]["routes"]
-    bad["servers"]["tavily"]["capabilities"]["extract"]["routes"] = {"cli": routes["cli"], "mcp": routes["mcp"]}
+    routes = bad["servers"]["exa"]["capabilities"]["agent"]["routes"]
+    bad["servers"]["exa"]["capabilities"]["agent"]["routes"] = {"post": routes["post"], "mcp": routes["mcp"]}
     assert raises(registry.RegistryError, lambda: registry.validate(bad))
 
 
@@ -2839,19 +2303,6 @@ def _():
     bad = copy.deepcopy(registry.load())
     bad["last_resort_servers"] = ["firecrawl", "no-such-server"]
     assert raises(registry.RegistryError, lambda: registry.validate(bad))
-
-
-@check("driver.needs-you-lists-pending-asks", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        (tmp / "a.ask.md").write_text("x", encoding="utf-8")
-        (tmp / "b.ask.md").write_text("y", encoding="utf-8")
-        (tmp / "b.reply.md").write_text("z", encoding="utf-8")
-        d = driver.Driver(tmp, driver.RunState("r1", "t", "p"), {})
-        d._suspend("verify", driver.PoolExhausted("tavily", "x"))
-        text = (tmp / "NEEDS_YOU.md").read_text(encoding="utf-8")
-        assert "Pending asks" in text and "a.ask.md" in text and "b.ask.md" not in text
 
 
 @check("layout.dirs-created", "new")
@@ -2872,14 +2323,6 @@ def _():
 
 
 # ---------------------------------------------------------------- batch E (new)
-
-
-@check("mech.no-dead-poll", "new")
-def _():
-    from .post import common as post_common
-
-    assert not hasattr(post_common, "poll")
-    assert "def poll(" not in (SKILL / "scripts" / "post" / "common.py").read_text(encoding="utf-8")
 
 
 @check("cli.no-person-only-commands", "new")
@@ -3367,9 +2810,6 @@ def _():
     reg = registry.load()
     surfs = registry.surfaces(reg)
     expected = {
-        "scrapegraph.search": "search",
-        "scrapegraph.scrape": "extract",
-        "tinyfish.fetch": "fetch_content",
         "brightdata.scrape": "web_fetch",
         "apify.rag-web-browser": "apify--rag-web-browser",
         "microsoft-learn.docs": "microsoft_docs_search",
@@ -3378,12 +2818,8 @@ def _():
         assert tool in surfs[sid].routes.get("mcp", []), sid
         assert surfs[sid].routes.get("mcp", [])[0] == tool
     assert "mcp" not in surfs["wayback.fetch"].routes
-    assert surfs["wikisource.search"].routes["mcp"] == ["tinyfish.search"]
-    for sid in ("arxiv.search", "wikidata.query", "wikisource.search"):
-        assert surfs[sid].routes["cli"][0].startswith("tinyfish search query"), sid
-    assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
     firecrawl = reg["servers"]["firecrawl"]
-    assert firecrawl["pool"] == "firecrawl" and firecrawl["keyed"] and firecrawl["wired"]
+    assert firecrawl["wired"]
     assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
     assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
     assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
@@ -3395,7 +2831,7 @@ def _():
 def _():
     reg = registry.load()
     assert registry.mcp_tool("tavily", "tavily_extract") == "tools.tavily.tavily_extract"
-    assert registry.mcp_tool("arxiv", "tinyfish.search") == "tools.tinyfish.search"
+    assert registry.mcp_tool("arxiv", "exa.web_search_exa") == "tools.exa.web_search_exa"
     assert registry.mcp_tool("apify", "apify--rag-web-browser") == 'tools.apify["apify--rag-web-browser"]'
     assert registry.mcp_tool("microsoft-learn", "microsoft_docs_search") == 'tools["microsoft-learn"].microsoft_docs_search'
     listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
@@ -3456,24 +2892,19 @@ def _():
 @check("log.search-mcp-route", "new")
 def _():
     reg = registry.load()
-    for surface in ("arxiv.search", "wikidata.query", "wikisource.search", "tinyfish.search", "brightdata.search"):
+    for surface in ("exa.search", "firecrawl.search", "brightdata.search"):
         log_attempt.build_record(reg, claim="c", round_no=1, surface=surface, route="mcp", url="https://x.test/a", status="ok")
+    for surface in ("arxiv.search", "wikidata.query", "wikisource.search"):
+        assert raises(log_attempt.AttemptError, lambda surface=surface: log_attempt.build_record(reg, claim="c", round_no=1, surface=surface, route="mcp", url="https://x.test/a", status="ok")), surface
     listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
     assert "- arxiv.search (scholarly-archive, cost low, include_domains arxiv.org)" in listing, listing
     payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["scholarly-archive"], "supporting", [s for s in registry.search_surfaces(reg, ["scholarly-archive"]) if s.id == "arxiv.search"])
     assert "- arxiv.search (cost low, include_domains arxiv.org)" in payload, payload
 
 
-@check("routing.brightdata-search-zone", "new")
-def _():
-    cli = registry.surfaces(registry.load())["brightdata.search"].routes["cli"]
-    assert cli and all("--zone " in line for line in cli), cli
-
-
 @check("routing.no-browserbase", "new")
 def _():
     assert not (SKILL / "scripts" / "post" / "browserbase_agent_run.py").exists()
-    assert "browserbase" not in cli.VENDOR_SCRIPTS
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
     assert "browserbase" not in text.lower()
     assert "BROWSERBASE" not in text
@@ -3484,8 +2915,9 @@ def _():
     text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
     for gone in ("## Fetch ladder", "## Surfaces", "## POST scripts"):
         assert gone not in text, gone
-    for kept in ("## Rounds", "## Pick by capability", "## Bot-block chain", "## Key policy"):
+    for kept in ("## Rounds", "## Pick by capability", "## Bot-block chain"):
         assert kept in text, kept
+    assert "## Key policy" not in text
     assert "## Error classes" not in text
 
 
@@ -3501,25 +2933,6 @@ def _():
 # ---------------------------------------------------------------- resume
 
 
-def _search_run(tmp):
-    reg = registry.load()
-    ctx = workspace.Context(
-        tmp / "site",
-        tmp / "clone",
-        "t",
-        reg,
-        None,
-        None,
-        None,
-        cfg=workspace.Config(state_root=tmp / "state"),
-        keys=FakeKM(reg, tmp / "keystate.json"),
-    )
-    ctx.runner = driver.HandRunner(ctx.layout.run)
-    ctx.ledger.add_claim("The sky is blue", origin="discovered")
-    d = SimpleNamespace(state=SimpleNamespace(mode="verify", prompt="p", context={"reopened": True}), save=lambda: None)
-    return ctx, d, registry.surfaces(reg)["scrapegraph.search"]
-
-
 def _asked(fn):
     try:
         fn()
@@ -3530,93 +2943,6 @@ def _asked(fn):
 
 def _answer(ask, data):
     ask.with_name(ask.name.replace(".ask.md", ".reply.md")).write_text(yaml.safe_dump(data), encoding="utf-8")
-
-
-def _failed_search(surf, *statuses):
-    attempt = {"surface": surf.id, "route": next(iter(surf.routes)), "url": "https://q.test/1", "status": "empty"}
-    return {"sources": [], "attempts": [attempt], "errors": [{"surface": surf.id, "status": s} for s in statuses]}
-
-
-@check("resume.error-reply-rotates-once", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        ctx, d, surf = _search_run(Path(tmp))
-        _answer(_asked(lambda: verify.verify(ctx, d)), _failed_search(surf, 402))
-        again = [_asked(lambda: verify.verify(ctx, d)).name for _ in range(3)]
-        assert len(ctx.keys.switches) == 1 and ".again-" in again[-1], (ctx.keys.switches, again)
-        fetcher = fetch.LadderFetcher()
-        exa = registry.surfaces(ctx.reg)["exa.fetch"]
-
-        def read():
-            fetcher._agent("exa.fetch", exa, "https://x.test/a", ctx, False)
-
-        _answer(_asked(read), {"ok": False, "error": {"status": 402}})
-        for _ in range(3):
-            _asked(read)
-        assert len(ctx.keys.switches) == 2, ctx.keys.switches
-    with tempfile.TemporaryDirectory() as tmp:
-        ctx, d, surf = _search_run(Path(tmp))
-        ctx.keys._fps = {"fp1": {"account": "A1", "active": True}}
-        _answer(_asked(lambda: verify.verify(ctx, d)), _failed_search(surf, 402))
-        assert raises(driver.PoolExhausted, lambda: verify.verify(ctx, d))
-        ctx.keys._fps = {"fp1": {"account": "A1", "active": False}, "fp2": {"account": "A2", "active": True}}
-        assert ".again-" in _asked(lambda: verify.verify(ctx, d)).name
-        marked = ctx.keys.stub.marked[surf.pool]
-        assert marked == {"fp1"}, marked
-
-
-@check("keys.borrowed-pool-rotates", "new")
-def _():
-    reg = registry.load()
-    surfs = registry.surfaces(reg)
-    for sid in ("arxiv.search", "wikisource.search", "wikidata.query"):
-        assert registry.lender(reg, surfs[sid]) == "tinyfish", sid
-        for route, named, switched in (("cli", False, 1), ("mcp", True, 1), ("http", False, 0), ("http", True, 0)):
-            with tempfile.TemporaryDirectory() as tmp:
-                km = FakeKM(reg, Path(tmp) / "keystate.json")
-                km.stub.gen["tinyfish"] = 1
-                ctx = SimpleNamespace(reg=reg, keys=km, ledger=SimpleNamespace(dir=Path(tmp)))
-                gens = common.pool_generations(ctx, [surfs[sid]])
-                assert gens == {"tinyfish": 1}, gens
-                for n in (1, 2):
-                    url = f"https://x.test/{n}"
-                    error = {"surface": sid, "status": 402, "url": url} | ({"route": route} if named else {})
-                    attempts = [] if named else [{"surface": sid, "route": route, "url": url, "status": "error"}]
-                    common.handle_errors(ctx, {"errors": [error], "attempts": attempts}, gens, f"s{n}")
-                assert len(km.switches) == switched, (sid, route, named, km.switches)
-        assert "--service tinyfish" in registry.key_note(reg, surfs[sid]), sid
-    listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
-    payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["semantic"], "supporting", [surfs["wikidata.query"]])
-    for text in (listing, payload):
-        assert "--service tinyfish]" in text, text
-    table = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
-    assert "| arxiv | `tinyfish` (mcp, cli) |" in table
-
-
-@check("resume.wave-of-credit-errors-rotates-once", "new")
-def _():
-    # Two fetch asks raised under one key both come back out_of_credit. The generation
-    # each ask was raised under is pinned (`<step>.gen`), so replaying both rotates the
-    # pool once; read afresh, the second reply would see the new key and rotate again.
-    with tempfile.TemporaryDirectory() as tmp:
-        ctx, _d, _surf = _search_run(Path(tmp))
-        fetcher = fetch.LadderFetcher()
-        exa = registry.surfaces(ctx.reg)["exa.fetch"]
-        urls = ("https://x.test/a", "https://x.test/b")
-
-        def read(url):
-            return lambda: fetcher._agent("exa.fetch", exa, url, ctx, False)
-
-        asks = [_asked(read(u)) for u in urls]
-        assert len(list(Path(ctx.ledger.dir).glob("*.gen"))) == 2
-        for a in asks:
-            _answer(a, {"ok": False, "error": {"status": 402}})
-        for u in urls:
-            try:
-                read(u)()
-            except driver.NeedsAgent:
-                pass
-        assert len(ctx.keys.switches) == 1, ctx.keys.switches
 
 
 @check("verify.round1-support-asks-no-independence", "new")
@@ -3641,90 +2967,7 @@ def _():
         assert verify.settle(ctx, refuted["id"], 1) == "untrue" and asked, asked
 
 
-@check("resume.rate-limit-asks-again", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        ctx, d, surf = _search_run(Path(tmp))
-        ask = _asked(lambda: verify.verify(ctx, d))
-        for searches in (1, 2):
-            _answer(ask, _failed_search(surf, 429, 402))
-            assert raises(driver.PoolExhausted, lambda: verify.verify(ctx, d))
-            assert _asked(lambda: verify.verify(ctx, d)) == ask
-            assert len(ctx.keys.switches) == searches, ctx.keys.switches
-        assert ctx.ledger.claims[0]["rounds"] == 0
-
-
 # ---------------------------------------------------------------- rotation split (ADR 0051, 7 new)
-
-
-@check("rr.keys-moved-exits-2", "new")
-def _():
-    err = io.StringIO()
-    with contextlib.redirect_stderr(err):
-        code = cli.main(["keys", "--list"])
-    assert code == 2, code
-    assert "rotate.py" in err.getvalue() and "mcp-key-rotation" in err.getvalue(), err.getvalue()
-    assert "keys" not in cli.TOOLS and not (SKILL / "scripts" / "keys.py").exists()
-
-
-@check("rotation-client.locator-names-install-step", "new")
-def _():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        try:
-            rotation_client.locate(environ={}, home=tmp)
-        except rotation_client.RotationError as exc:
-            assert "bunx skills add" in str(exc) and "MCP_KEY_ROTATION_DIR" in str(exc), str(exc)
-        else:
-            raise AssertionError("expected RotationError")
-        installed = tmp / ".agents" / "skills" / "mcp-key-rotation"
-        installed.mkdir(parents=True)
-        (installed / "rotate.py").write_text("", encoding="utf-8")
-        assert rotation_client.locate(environ={}, home=tmp) == installed / "rotate.py"
-        other = tmp / "elsewhere"
-        other.mkdir()
-        (other / "rotate.py").write_text("", encoding="utf-8")
-        assert rotation_client.locate(environ={"MCP_KEY_ROTATION_DIR": str(other)}, home=tmp) == other / "rotate.py"
-        client = rotation_client.Client(find=lambda: rotation_client.locate(environ={}, home=tmp / "none"))
-        assert raises(rotation_client.RotationError, lambda: client.state("exa"))
-
-
-@check("rotation-client.json-contract", "new")
-def _():
-    stub = StubRotation()
-    client = rotation_client.Client(state_root="S", run=stub.run, find=lambda: Path("rotate.py"))
-    assert client.env_name("exa") == "EXA_API_KEY" and client.classify("exa", 402, "402") == "out_of_credit"
-    before = len(stub.calls)
-    assert client.state("exa")["generation"] == 0 and client.state("tavily")["fingerprints"][0]["fp"] == "fp1"
-    assert len(stub.calls) == before + 1 and tuple(stub.calls[-1][:4]) == ("state", "--json", "--service", "all"), stub.calls[-1]
-    assert "--state-root" in stub.calls[-1]
-    assert client.rotate("exa", 0, "credit")["rotated"] is True
-    assert client.state("exa")["generation"] == 1 and len(stub.calls) == before + 3
-    assert client.rotate("exa", 0)["reason"] == "already-rotated"
-
-    def bad(code, out):
-        return rotation_client.Client(run=lambda cmd, **kw: SimpleNamespace(returncode=code, stdout=out, stderr="boom"), find=lambda: Path("rotate.py"))
-
-    assert raises(rotation_client.RotationError, lambda: bad(1, "").pools())
-    assert raises(rotation_client.RotationError, lambda: bad(0, "not json").pools())
-
-    def hang(cmd, **kw):
-        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
-
-    assert raises(rotation_client.RotationError, lambda: rotation_client.Client(run=hang, find=lambda: Path("rotate.py")).pools())
-
-
-@check("pool-gate.guard-raises-from-state", "new")
-def _():
-    km = FakeKM(registry.load())
-    km.guard("exa")
-    km.stub.marked["exa"] = set(km.stub.fps)
-    km.new_step()
-    assert raises(driver.PoolExhausted, lambda: km.guard("exa"))
-    km.guard("tavily")
-    km.stub.marked["exa"] = {"fp1", "fp2"}
-    km.new_step()
-    common.guard_pools(SimpleNamespace(reg=km.reg, keys=km))
 
 
 @check("locks.file-lock-contention", "new")
@@ -3737,55 +2980,503 @@ def _():
             pass
 
 
-@check("post.active-key-env-and-hkcu", "new")
+# ---------------------------------------------------------------- failure decisions (fetch.decide) and the launcher outcome contract
+
+
+def _decide(server="tavily", *, error_class=None, status=None, code=None, url="https://x.test/a", seen=None):
+    return fetch.decide(server, error_class=error_class, status=status, code=code, url=url, seen=set() if seen is None else seen)
+
+
+@check("decide.no-evidence-next", "new")
 def _():
-    from .post import common as post_common
+    seen = set()
+    for i in range(30):
+        for status, code in ((None, None), ("-", ""), (None, "None")):
+            assert _decide(status=status, code=code, url=f"https://x.test/{i}", seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "unknown")
+    assert not seen, "a failure with no evidence spends no retry"
+    assert _decide(error_class="unknown") == fetch.Decision(fetch.NEXT_SURFACE, "unknown")
 
-    name = "RR_SELFCHECK_ACTIVE_KEY_0"
-    real_winreg = post_common.winreg
 
-    class Reg:
-        HKEY_CURRENT_USER = 0
+@check("decide.rate-limit-class", "new")
+def _():
+    assert _decide(error_class="rate_limit", status=500, code="x") == fetch.Decision(fetch.RATE_LIMITED, "rate_limit")
 
-        def __init__(self, value):
-            self.value = value
 
-        def OpenKey(self, *args):  # noqa: N802 - mirrors winreg
-            if self.value is None:
-                raise OSError("absent")
-            return contextlib.nullcontext(self)
+@check("decide.rate-limit-class-without-status", "new")
+def _():
+    # The class row sits above the no-evidence row: a rate limit with no status and no code still halves the wave.
+    assert _decide(error_class="rate_limit") == fetch.Decision(fetch.RATE_LIMITED, "rate_limit")
+    assert _decide(error_class="rate_limit", status="-", code="") == fetch.Decision(fetch.RATE_LIMITED, "rate_limit")
 
-        def QueryValueEx(self, key, var):  # noqa: N802 - mirrors winreg
-            return self.value, 1
 
-    os.environ[name] = "from-process"
+@check("decide.fetch-429-rate-limited", "new")
+def _():
+    # The fetch path carries no class: status 429 alone is a rate limit, as an int or as text.
+    for status in (429, "429", " 429 "):
+        assert _decide(status=status, code="too many requests") == fetch.Decision(fetch.RATE_LIMITED, "rate_limit"), status
+    assert _decide(status=429, code=None) == fetch.Decision(fetch.RATE_LIMITED, "rate_limit")
+
+
+@check("decide.unavailable-or-blocked", "new")
+def _():
+    seen = set()
+    for n in range(4):
+        url = f"https://x.test/{n}"
+        assert _decide(error_class="unavailable", status=500, code="x", url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "unavailable")
+        assert _decide(error_class="blocked", status=403, code="x", url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "blocked")
+        # With no class given, the text decides: a missing tool or a closed transport is unavailable, a 401, 403 or 503 is a block.
+        assert _decide(code="not available in session", url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "unavailable")
+        assert _decide(code="Connection closed", url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "unavailable")
+        assert _decide(status=403, code="failed to fetch url", url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "blocked")
+        assert _decide(status="503", code="x", url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "blocked")
+    assert not seen, "these never spend a retry"
+
+
+@check("decide.rotated-retries-once-then-next", "new")
+def _():
+    # The discover instruction has the agent report a launcher outcome as class `unavailable`: the launcher rows sit above the class rows.
+    seen = set()
+    for n, text in enumerate(("key rotated; retry once", '{"vendor": "exa", "outcome": "rotated", "label": "A", "fingerprint": "f"}')):
+        url = f"https://x.test/{n}"
+        assert _decide("exa", error_class="unavailable", code=text, url=url, seen=seen) == fetch.Decision(fetch.RETRY, "unavailable"), text
+        assert _decide("exa", error_class="unavailable", code=text, url=url, seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "unavailable"), text
+    # One retry per (server, url).
+    assert _decide("exa", code="key rotated; retry once", url="https://x.test/other", seen=seen).action == fetch.RETRY
+    assert _decide("tavily", code="key rotated; retry once", url="https://x.test/0", seen=seen).action == fetch.RETRY
+
+
+@check("decide.spent-unavailable", "new")
+def _():
+    for cls in ("unavailable", "unknown", None):
+        for text in ("all exa keys spent; first resets 2026-12-31T00:00:00Z", "all tavily keys spent; first resets unknown", '{"vendor": "exa", "outcome": "spent", "resets": null}'):
+            assert _decide(error_class=cls, status=None, code=text) == fetch.Decision(fetch.NEXT_SURFACE, "unavailable"), (cls, text)
+
+
+@check("decide.unknown-retry-once-then-next", "new")
+def _():
+    seen = set()
+    assert _decide(status=500, code="boom (first prose)", seen=seen) == fetch.Decision(fetch.RETRY, "unknown")
+    assert _decide(status=500, code="boom (other prose)", seen=seen) == fetch.Decision(fetch.NEXT_SURFACE, "unknown")
+    assert _decide(status=500, code="boom (first prose)", url="https://x.test/b", seen=seen).action == fetch.RETRY
+    assert _decide("exa", status=500, code="boom", seen=seen).action == fetch.RETRY
+    a = fetch._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (exa /contents, retried)")
+    b = fetch._signature(None, "504:CRAWL_LIVECRAWL_TIMEOUT (other prose)")
+    assert a == b == "None:504:CRAWL_LIVECRAWL_TIMEOUT", (a, b)
+
+
+@check("decide.retry-once-thread-safe", "new")
+def _():
+    # Wave tasks decide from threads: the one retry of a (server, signature, url) goes to exactly one of them.
+    seen, results, errors = set(), [], []
+    barrier = threading.Barrier(16)
+
+    def decide_once():
+        try:
+            barrier.wait()
+            results.append(_decide(status=500, code="boom", seen=seen).action)
+        except Exception as exc:  # noqa: BLE001 - the check reports any failure
+            errors.append(exc)
+
+    threads = [threading.Thread(target=decide_once) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors and results.count(fetch.RETRY) == 1 and results.count(fetch.NEXT_SURFACE) == 15, (errors, results)
+
+
+@check("decide.wave-rate-limit-halves", "new")
+def _():
+    # A discover or verify reply whose error is a rate limit decides `rate_limited`; the task raises RateLimited and the wave halves.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _agent_ctx(Path(tmp))
+        ctx.ledger.dir.mkdir(parents=True, exist_ok=True)
+        reply = {"errors": [{"surface": "tavily.search", "route": "mcp", "status": 429, "code": "429", "url": ""}], "attempts": []}
+        assert common._decide(ctx, reply) == [fetch.RATE_LIMITED]
+        classed = {"errors": [{"surface": "exa.search", "route": "mcp", "status": None, "code": None, "url": "https://q.test/1"}], "attempts": [{"surface": "exa.search", "url": "https://q.test/1", "error_class": "rate_limit"}]}
+        assert common._decide(ctx, classed) == [fetch.RATE_LIMITED]
+        limited = set()
+
+        def task(name):
+            if name == "a" and name not in limited:
+                limited.add(name)
+                if "rate_limited" in common.handle_errors(ctx, reply, "discover.w1.a1"):
+                    raise driver.RateLimited()
+            return name
+
+        results, size = driver.run_wave({k: k for k in "abcd"}, task, size=4)
+        assert size == 2 and all(r.ok for r in results.values()), (size, [r.error for r in results.values()])
+
+
+def _launcher_reply(code, route="mcp", status="null"):
+    return f'ok: false\nattempts:\n  - {{route: {route}, status: {status}, code: "{code}"}}\n'
+
+
+@check("launcher.rotated-retries-once", "new")
+def _():
+    # The discover path: class unavailable plus the rotated text retries once, then moves on.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _agent_ctx(Path(tmp))
+        ctx.ledger.dir.mkdir(parents=True, exist_ok=True)
+        row = {"surface": "exa.search", "route": "mcp", "status": None, "code": "key rotated; retry once", "url": "https://q.test/1"}
+        attempt = {"surface": "exa.search", "route": "mcp", "url": "https://q.test/1", "status": "error", "error_class": "unavailable"}
+        assert common.handle_errors(ctx, {"errors": [row], "attempts": [attempt]}, "discover.w1.a1") == [fetch.RETRY]
+        assert common.handle_errors(ctx, {"errors": [row], "attempts": [attempt], "again": True}, "discover.w1.a1.rotated") == [fetch.NEXT_SURFACE]
+    # The fetch path: one retry ask on the same surface, then the next surface; a replay neither logs nor decides again.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append((step, prompt))
+            return _launcher_reply("key rotated; retry once") if "surface: tavily.extract" in prompt else "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        res = fetcher.read_url("https://x.test/rot", ctx)
+        tav = [p for p in prompts if "surface: tavily.extract" in p[1]]
+        assert not res.ok and len(tav) == 2 and tav[1][0].endswith(".retry"), tav
+        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
+        assert rows and all(r["error_class"] == "unavailable" for r in rows), rows
+        fetcher.read_url("https://x.test/rot", ctx)
+        assert len([a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]) == len(rows), "a replay logs nothing"
+
+
+@check("launcher.spent-surface-unavailable-listed", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        prompts = []
+
+        def answer(role, step, prompt):
+            prompts.append(prompt)
+            return _launcher_reply("all tavily keys spent; first resets 2026-12-31T00:00:00Z") if "surface: tavily.extract" in prompt else "ok: false\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        url = "https://x.test/spent"
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
+        assert not res.ok
+        assert len([p for p in prompts if "surface: tavily.extract" in p]) == 1, "a spent surface is skipped at once, with no retry"
+        assert any("surface: exa.fetch" in p for p in prompts), "the walk goes on to the next surface"
+        row = next(a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract")
+        assert row["error_class"] == "unavailable" and row["reason"] == "surface unavailable, skipped", row
+        others = [a for a in ctx.ledger.attempts() if a["surface"] != "tavily.extract" and a["status"] != "ok"]
+        assert log_attempt.url_failures(ctx.ledger.attempts(), url) == len(others), "the skipped surface is no failed try"
+        entry = next(f for f in res.failures if f["tool"].startswith("tavily.extract"))
+        assert "keys spent" in entry["code"], entry
+        assert "tavily.extract" in log_attempt.unavailable(ctx.ledger.attempts(), [])
+
+
+@check("decide.fetch-spent-logs-unavailable", "new")
+def _():
+    # The fetch path carries no class: the attempt row takes the one `decide` returns, never `unknown`.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        surf = registry.surfaces(ctx.reg)["tavily.extract"]
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        for n, code in enumerate(('{\\"vendor\\": \\"tavily\\", \\"outcome\\": \\"spent\\", \\"resets\\": null}', "all tavily keys spent; first resets unknown")):
+            ctx.runner = ScriptedRunner(lambda role, step, prompt, code=code: _launcher_reply(code))
+            assert not fetcher._agent("tavily.extract", surf, f"https://x.test/s{n}", ctx, False).ok
+        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
+        assert [r["error_class"] for r in rows] == ["unavailable", "unavailable"], rows
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("too many requests", status="429"))
+        assert not fetcher._agent("tavily.extract", surf, "https://x.test/r", ctx, True).ok
+        assert ctx.ledger.attempts()[-1]["error_class"] == "rate_limit", ctx.ledger.attempts()[-1]
+
+
+@check("run.record-lists-unavailable", "new")
+def _():
+    # The list is built from what the fetch path logged: a spent surface is on it, a surface that failed for another reason is not.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        ended, _ = ctx.ledger.add_claim("Ended by a rate-limited wave", origin="discovered")
+        ended["status"], ended["unchecked_reason"] = "unchecked", log_attempt.RATE_LIMITED_REASON
+        other, _ = ctx.ledger.add_claim("Ended by a round that failed", origin="discovered")
+        other["status"], other["unchecked_reason"] = "unchecked", "round failed 3 times: x"
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        surfaces = registry.surfaces(ctx.reg)
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("all tavily keys spent; first resets unknown"))
+        assert not fetcher._agent("tavily.extract", surfaces["tavily.extract"], "https://x.test/a", ctx, False).ok
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 500, code: "boom"}\n')
+        assert not fetcher._agent("exa.fetch", surfaces["exa.fetch"], "https://x.test/a", ctx, True).ok
+        ctx.ledger.save()
+        d = SimpleNamespace(state=SimpleNamespace(context={}))
+        assert ship.build_record(ctx, d)["unavailable"] == [ended["id"], "tavily.extract"]
+        run = driver.Driver(ctx.ledger.dir, driver.RunState("r1", "t", "p", mode="learn"), {})
+        assert " · unavailable 2" in run._progress([]), run._progress([])
+        clean = tmp_ledger_ctx(Path(tmp) / "clean")
+        assert ship.build_record(clean, d)["unavailable"] == []
+        # The run's end prints the list as an `unavailable:` line (SKILL.md).
+        code, run_ctx = _naming_start(Path(tmp) / "cli")
+        doc = yaml.safe_load(run_ctx.layout.run_yaml.read_text(encoding="utf-8"))
+        doc["context"]["record"] = {"unavailable": [ended["id"], "tavily.extract"]}
+        run_ctx.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        publisher = cli.make_publisher
+        cli.make_publisher = lambda main_root, cfg=None: None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                cli.run_main(["resume", "--topic", "naming-t", "--state-root", str(Path(tmp) / "cli" / "state"), "--model", "m1"], services=_naming_services)
+        finally:
+            cli.make_publisher = publisher
+        assert f"unavailable: {ended['id']}, tavily.extract" in out.getvalue(), out.getvalue()
+
+
+def _wave_limited_ctx(tmp, claims=2):
+    ctx = tmp_ledger_ctx(tmp)
+    ids = [ctx.ledger.add_claim(f"Claim number {i} about water", origin="discovered")[0]["id"] for i in range(claims)]
+    d = driver.Driver(ctx.ledger.dir, driver.RunState("r1", "t", "p", mode="learn"), {})
+    return ctx, d, ids
+
+
+def _run_limited_verify(ctx, d, calls=None):
+    saved = (verify._guarded_round, common.bind_domain)
+
+    def limited(c, cid, fatal):
+        if calls is not None:
+            calls.append(cid)
+        raise driver.RateLimited()
+
+    verify._guarded_round, common.bind_domain = limited, lambda c, dd: None
     try:
-        post_common.winreg = None
-        assert post_common.active_key(name) == "from-process"
-        post_common.winreg = Reg(None)
-        assert post_common.active_key(name) == "from-process"
-        post_common.winreg = Reg("from-user-scope")
-        assert post_common.active_key(name) == "from-user-scope"
-        del os.environ[name]
-        post_common.winreg = Reg(None)
-        assert post_common.active_key(name) is None
+        return verify.verify(ctx, d)
     finally:
-        post_common.winreg = real_winreg
-        os.environ.pop(name, None)
+        verify._guarded_round, common.bind_domain = saved
 
 
-@check("registry.validates-without-key-blocks", "new")
+@check("wave.rate-limited-wave-unchecked-and-listed", "new")
 def _():
+    # No round of the wave got through a rate limit: its claims end `unchecked` with the reason, the run goes on, and the list names them.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d, ids = _wave_limited_ctx(Path(tmp))
+        result = _run_limited_verify(ctx, d)
+        assert result.data == {"unchecked": 2}, result.data
+        for claim in ctx.ledger.claims:
+            assert claim["status"] == "unchecked" and claim["unchecked_reason"] == "rate limited across all wave retries; discovery surfaces unavailable", claim
+        assert log_attempt.unavailable([], ctx.ledger.claims) == sorted(ids)
+
+
+@check("wave.rate-limited-claims-skip-round-failure-limit", "new")
+def _():
+    # The claims end at once, not after ROUND_FAILURE_LIMIT rounds: that reason would be wrong, and the wave would run again first.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx, d, _ids = _wave_limited_ctx(Path(tmp), claims=1)
+        calls = []
+        _run_limited_verify(ctx, d, calls)
+        claim = ctx.ledger.claims[0]
+        assert not claim["unchecked_reason"].startswith("round failed"), claim
+        assert d.state.context["round_failures"] == {}, d.state.context["round_failures"]
+        # One wave: the first try plus the rate-limit retries of run_wave, never three more waves.
+        assert len(calls) == 6, len(calls)
+
+
+@check("driver.old-suspended-run-resumes", "new")
+def _():
+    # A run suspended by the old driver still blocks `start` and is continued by `resume`; no suspended state is written any more.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        code, ctx = _naming_start(tmp)
+        assert code == 3, code
+        doc = yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))
+        doc["status"] = "suspended"
+        ctx.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = cli.run_main(["start", "--topic", "naming-t", "--state-root", str(tmp / "state"), "--site-root", str(tmp / "site"), "--mode", "answer", "why is the sky blue"], services=_naming_services)
+        assert code == 1 and "a suspended run" in out.getvalue() and "already in" in out.getvalue(), (code, out.getvalue())
+        assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["status"] == "suspended"
+        code, resumed = _cli_run(tmp, "resume", "--model", "m1")
+        assert code == 3, code
+        assert yaml.safe_load(resumed.layout.run_yaml.read_text(encoding="utf-8"))["status"] == "waiting"
+        assert not hasattr(driver, "SUSPENDED") and 2 not in driver.EXIT.values()
+        assert not hasattr(resumed.layout, "needs_you")
+
+
+# ---------------------------------------------------------------- exa script (rr exa)
+
+
+class _ExaResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def read(self):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _ExaOpener:
+    def __init__(self, status=200, body=b"{}"):
+        self.status, self.body, self.requests = status, body, []
+
+    def open(self, req, timeout=None):
+        self.requests.append(req)
+        if self.status >= 400:
+            raise urllib.error.HTTPError(req.full_url, self.status, "Reason Phrase", email.message.Message(), io.BytesIO(self.body))
+        return _ExaResponse(self.body)
+
+
+def _run_exa(argv, opener, key="exa-key-sentinel-0001"):
+    """`rr exa` with a fake opener and key set: (exit code, stdout, stderr); the key must be in neither."""
+    saved = (exa_cli.OPENER, os.environ.get(exa_cli.KEY_ENV))
+    exa_cli.OPENER = opener
+    if key is None:
+        os.environ.pop(exa_cli.KEY_ENV, None)
+    else:
+        os.environ[exa_cli.KEY_ENV] = key
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = exa_cli.main(argv)
+    finally:
+        exa_cli.OPENER = saved[0]
+        if saved[1] is None:
+            os.environ.pop(exa_cli.KEY_ENV, None)
+        else:
+            os.environ[exa_cli.KEY_ENV] = saved[1]
+    assert key is None or (key not in out.getvalue() and key not in err.getvalue()), "the key reached the output"
+    return code, out.getvalue(), err.getvalue()
+
+
+@check("exa.error-format", "new")
+def _():
+    body = json.dumps({"requestId": "r1", "error": "The API key has exceeded its spending budget", "tag": "X402"}).encode()
+    for argv, op in ((["answer", "why"], "answer"), (["batch", "status", "b1"], "batch status"), (["batch", "cancel", "b1"], "batch cancel"), (["agent", "stop", "r1"], "agent stop"), (["agent", "cancel", "r1"], "agent cancel"), (["batch", "start", "--requests", "[]"], "batch start")):
+        code, out, err = _run_exa(argv, _ExaOpener(402, body))
+        assert code == 1 and not out and err == f"exa {op} error (402): The API key has exceeded its spending budget\n", (op, code, out, err)
+    code, out, err = _run_exa(["answer", "q"], _ExaOpener(), key=None)
+    assert code == 1 and err == "exa answer error (-): EXA_API_KEY is unset\n", err
+    opener = _ExaOpener(200, json.dumps({"answer": "1889", "citations": []}).encode())
+    code, out, err = _run_exa(["answer", "When?"], opener)
+    assert code == 0 and not err and json.loads(out) == {"answer": "1889", "citations": []}, (code, out, err)
+    req = opener.requests[0]
+    assert req.full_url == "https://api.exa.ai/answer" and req.get_method() == "POST" and json.loads(req.data) == {"query": "When?"}
+    assert req.get_header("X-api-key") == "exa-key-sentinel-0001"
+    start = _ExaOpener(200, b'{"id": "b1"}')
+    _run_exa(["batch", "start", "--requests", '[{"customId": "a"}]'], start)
+    assert start.requests[0].full_url == "https://api.exa.ai/batches" and start.requests[0].get_header("Exa-beta") == "batches-2026-06-06"
+    agent = _ExaOpener(200, b'{"id": "r1"}')
+    _run_exa(["agent", "stop", "r 1"], agent)
+    assert agent.requests[0].full_url == "https://api.exa.ai/agent/runs/r%201/stop"
+    others = "".join(p.read_text(encoding="utf-8") for p in (SKILL / "scripts").glob("*.py") if p.name not in ("exa.py", "selfcheck.py"))
+    assert "api.exa.ai" not in others, "the Exa base URL lives only in scripts/exa.py"
+
+
+@check("exa.error-text-is-body-error-field", "new")
+def _():
+    # `<message>` is the `error` field of the body, verbatim and on one line; the HTTP reason phrase is never used.
+    for status, body, shown in (
+        (401, {"requestId": "r", "error": "Invalid API key. Provide a valid key using the x-api-key header.", "tag": "INVALID_API_KEY"}, "Invalid API key. Provide a valid key using the x-api-key header."),
+        (429, {"error": "Rate limit exceeded.\nTry again later."}, "Rate limit exceeded. Try again later."),
+        (500, {"message": "no error field"}, '{"message": "no error field"}'),
+    ):
+        code, out, err = _run_exa(["answer", "q"], _ExaOpener(status, json.dumps(body).encode()))
+        assert code == 1 and err == f"exa answer error ({status}): {shown}\n" and "Reason Phrase" not in err, (status, err)
+    code, out, err = _run_exa(["answer", "q"], _ExaOpener(502, b"<html>bad gateway</html>"))
+    assert err == "exa answer error (502): <html>bad gateway</html>\n", err
+
+
+@check("registry.no-key-fields", "new")
+def _():
+    raw = yaml.safe_load((SKILL / "registry" / "registry.yaml").read_text(encoding="utf-8"))
+    for name, srv in raw["servers"].items():
+        assert not {"pool", "auth", "key", "keyed"} & set(srv), (name, sorted(srv))
+        for cap, spec in srv["capabilities"].items():
+            routes = spec["routes"]
+            assert name == "ocr" or "cli" not in routes, f"{name}.{cap} has a CLI route"
+            for line in routes.get("post", []):
+                assert name == "exa" and line.startswith("uv run <skill dir>/rr.py exa "), f"{name}.{cap}: {line}"
     reg = registry.load()
-    for name, srv in reg["servers"].items():
-        assert not {"errors", "unverified", "reset", "mcp_key"} & set(srv), name
-        if srv.get("keyed"):
-            assert set(srv["key"]) == {"header", "prefix", "base_url"}, name
-    assert set(registry.key_info(reg, "exa")) == {"header", "prefix", "base_url", "server", "wired"}
-    assert registry.ERROR_CLASSES and registry.UNAVAILABLE == "unavailable"
-    broken = copy.deepcopy(reg)
-    del broken["servers"]["exa"]["key"]["header"]
-    assert raises(registry.RegistryError, lambda: registry.validate(broken))
+    assert registry.ERROR_CLASSES == ("blocked", "rate_limit") and registry.UNAVAILABLE == "unavailable"
+    assert not hasattr(registry, "lender") and not hasattr(registry, "key_note") and not hasattr(registry, "key_info") and "pool" not in registry.Surface._fields
+    for gone in ("tinyfish", "scrapegraph", "browserbase"):
+        assert gone not in reg["servers"] and not any(gone in sid for sid in reg["fetch_ladder"]), gone
+
+
+@check("attempts.error-class-set-matches-instruction", "new")
+def _():
+    listed = re.search(r"error_class: <([a-z_|]+),", discover.ATTEMPTS_INSTRUCTION)[1].split("|")
+    accepted = {*registry.ERROR_CLASSES, registry.UNAVAILABLE, "unknown"}
+    assert set(listed) == accepted and len(listed) == len(accepted), (listed, accepted)
+    reg = registry.load()
+    for cls in accepted:
+        log_attempt.build_record(reg, claim="c", round_no=1, surface="exa.search", route="mcp", url="https://x.test/a", status="error", error_class=cls)
+    for gone in ("bad_key", "out_of_credit"):
+        assert gone not in discover.ATTEMPTS_INSTRUCTION
+        assert raises(log_attempt.AttemptError, lambda gone=gone: log_attempt.build_record(reg, claim="c", round_no=1, surface="exa.search", route="mcp", url="https://x.test/a", status="error", error_class=gone))
+
+
+@check("cli.removed-commands-exit-2", "new")
+def _():
+    # A removed command is an unknown command: exit 2, never 0.
+    for argv in (["keys", "--list"], ["vendor", "exa", "POST", "/search"]):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            assert cli.main(argv) == 2, argv
+        assert "unknown command" in err.getvalue(), err.getvalue()
+    assert "exa" in cli.TOOLS and "vendor" not in cli.TOOLS and "keys" not in cli.TOOLS and "vendor" not in cli.HELP
+
+
+@check("fetch.agent-refusal-is-blocked", "new")
+def _():
+    # A challenge page an agent saved as the page is a block (ADR 0015): never stored as the source.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        challenge = "Just a moment... Checking your browser before accessing x.test. " * 5
+
+        def answer(role, step, prompt):
+            dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(challenge, encoding="utf-8")
+            return "ok: true\nroute: mcp\n"
+
+        ctx.runner = ScriptedRunner(answer)
+        surf = registry.surfaces(ctx.reg)["zenrows.fetch"]
+        res = fetch.LadderFetcher(http_get=_blocked_http)._agent("zenrows.fetch", surf, "https://x.test/cf", ctx, False)
+        assert not res.ok and res.error == "robot-check page", res
+        rows = [a for a in ctx.ledger.attempts() if a["surface"] == "zenrows.fetch"]
+        assert len(rows) == 1 and rows[0]["status"] == "blocked" and rows[0]["error_class"] == "blocked", rows
+
+
+@check("fetch.nonmcp-walk-skips-mcp-only-surfaces", "new")
+def _():
+    # The gate's recheck walks the surfaces that have a route other than MCP: the MCP-only ones are neither asked nor logged as failed tries.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _ladder_ctx(Path(tmp))
+        prompts = []
+        ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
+        url = "https://x.test/nonmcp"
+        res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx, allow_mcp=False)
+        assert not res.ok and res.tried == ["direct.fetch", "wayback.fetch"] and not prompts, (res.tried, prompts)
+        assert {a["surface"] for a in ctx.ledger.attempts() if a["url"] == url} == {"direct.fetch", "wayback.fetch"}
+
+
+@check("fetch.reads-threaded", "new")
+def _():
+    # Wave tasks read pages from threads: every read lands, and winners.json and the attempt log stay whole.
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = _winner_ctx(Path(tmp))
+        fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+        urls = [f"https://h{i % 3}.test/{i}" for i in range(24)]
+        results, _size = driver.run_wave({u: u for u in urls}, lambda url: fetcher.read_url(url, ctx), size=24)
+        assert all(r.ok and r.value.ok for r in results.values()), [r.error for r in results.values() if not r.ok]
+        assert len([a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract" and a["status"] == "ok"]) == 24
+        winners = json.loads((ctx.ledger.dir / "winners.json").read_text(encoding="utf-8"))
+        assert set(winners.values()) == {"tavily.extract"} and len(winners) == 3, winners
+
+
+@check("fetch.link-failures-thread-safe", "new")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        layout = workspace.Layout(Path(tmp), "t")
+        threads = [threading.Thread(target=layout.record_link_failure, args=({"url": f"https://x.test/{i}", "pad": "y" * 4000},)) for i in range(32)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        rows = [json.loads(x) for x in layout.link_failures.read_text(encoding="utf-8").splitlines()]
+        assert len(rows) == 32, len(rows)
 
 
 # ---------------------------------------------------------------- run budget (ADR 0052)
@@ -3988,16 +3679,16 @@ def _():
         ctx = tmp_ledger_ctx(Path(tmp))
         bad, _ = ctx.ledger.add_claim("Breaks every round", origin="discovered")
         d = driver.Driver(ctx.ledger.dir, driver.RunState("r1", "t", "p", mode="learn"), {})
-        saved = (verify._guarded_round, common.guard_pools, common.bind_domain)
+        saved = (verify._guarded_round, common.bind_domain)
 
         def boom(c, cid, fatal):
             raise FileNotFoundError("gone")
 
-        verify._guarded_round, common.guard_pools, common.bind_domain = boom, lambda c: None, lambda c, dd: None
+        verify._guarded_round, common.bind_domain = boom, lambda c, dd: None
         try:
             result = verify.verify(ctx, d)
         finally:
-            verify._guarded_round, common.guard_pools, common.bind_domain = saved
+            verify._guarded_round, common.bind_domain = saved
         assert bad["status"] == "unchecked" and "round failed 3 times" in bad["unchecked_reason"], bad
         assert result.data == {"unchecked": 1} and d.state.context["round_failures"] == {}
 
@@ -4025,12 +3716,12 @@ def _():
     rows = [
         {"claim": "fetch", "url": url, "surface": "direct.fetch", "status": "error", "reason": "404"},
         {"claim": "fetch", "url": url, "surface": "tavily.extract", "status": "blocked", "reason": "403"},
-        {"claim": "fetch", "url": url, "surface": "exa.fetch", "status": "error", "reason": "pool exhausted, skipped"},
+        {"claim": "fetch", "url": url, "surface": "exa.fetch", "status": "error", "reason": "surface unavailable, skipped"},
         {"claim": "fetch", "url": url, "surface": "zenrows.fetch", "status": "empty", "reason": "empty"},
     ]
     assert log_attempt.url_failures(rows, url) == 3
     assert log_attempt.url_failures([*rows, {"claim": "fetch", "url": url, "surface": "x", "status": "ok"}], url) == 0
-    ctx = SimpleNamespace(reg=registry.load(), ledger=SimpleNamespace(attempts=lambda: rows), cfg=SimpleNamespace(max_url_attempts=3), keys=None)
+    ctx = SimpleNamespace(reg=registry.load(), ledger=SimpleNamespace(attempts=lambda: rows), cfg=SimpleNamespace(max_url_attempts=3))
     res = fetch.LadderFetcher().read_url(url, ctx)
     assert not res.ok and "--max-url-attempts" in res.error, res.error
 
@@ -4235,10 +3926,10 @@ def _():
             _wave_row(ctx, url, f"page {i} text")
         ctx.fetcher = _fetch_stub()
         d = SimpleNamespace(state=SimpleNamespace(mode="learn", prompt="p", context={}), save=lambda: None)
-        first = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9, []))
+        first = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9))
         assert _wave_steps(first) == ["discover.w1.a1"], first
         _wave_answer(first[0], yaml.safe_dump({"sources": _sources_reply(*urls)["sources"], "attempts": []}))
-        got = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9, []))
+        got = _wave_asked(lambda: discover._task(ctx, d, 1, "a1", "wave", "aspect one", 9))
         names = _wave_steps(got)
         assert sum(".stub." in n for n in names) == 1, names
         assert {"discover.w1.a1.s1.k1", "discover.w1.a1.s2.k1"} <= set(names), names
@@ -4618,13 +4309,13 @@ def _():
         d = SimpleNamespace(state=SimpleNamespace(prompt="p", mode="learn"))
         # The asks the phases build carry the list, not only the helper.
         wave = discover._wave_payload(ctx, d, 1, "wave", "an aspect", "discover.w1.a1")
-        first = verify._search_ask(ctx, claim, 2)[2]
+        first = verify._search_ask(ctx, claim, 2)[1]
         for payload in (wave, first):
             assert "- https://x.test/a\n" in payload and "never fetch or save" in payload, payload
         common.take_sources(ctx, _sources_reply("https://x.test/b"))
-        assert verify._search_ask(ctx, claim, 2)[2] == first
+        assert verify._search_ask(ctx, claim, 2)[1] == first
         assert discover._wave_payload(ctx, d, 1, "wave", "an aspect", "discover.w1.a1") == wave
-        assert "- https://x.test/b\n" in verify._search_ask(ctx, claim, 3)[2]
+        assert "- https://x.test/b\n" in verify._search_ask(ctx, claim, 3)[1]
         assert "never fetched or saved again" in driver.WORKER_PROCEDURE[driver.VERIFY_DISCOVERY]
         assert "cited by its url alone" in agents.step_prompt("discover-round")
         # Past READ_LIST_MAX the rest are counted, never dropped silently.
@@ -5003,16 +4694,16 @@ def _():
         fetcher = fetch.LadderFetcher(http_get=_blocked_http)
         url = "https://m.test/a"
         fetcher._log(ctx, "tavily.extract", "mcp", url, "error", registry.UNAVAILABLE, reason="not available in session")
-        fetcher._log(ctx, "exa.fetch", "post", url, "error", "rate_limit", reason="429")
-        fetcher._log(ctx, "zenrows.fetch", "cli", url, "error", reason="pool exhausted, skipped")
+        fetcher._log(ctx, "exa.fetch", "mcp", url, "error", "rate_limit", reason="429")
+        fetcher._log(ctx, "zenrows.fetch", "mcp", url, "error", registry.UNAVAILABLE, reason="surface unavailable, skipped")
         assert ctx.layout.host_demoted(url) == []
-        fetcher._log(ctx, "tinyfish.fetch", "cli", url, "blocked", "blocked", reason="403")
-        fetcher._log(ctx, "brightdata.scrape", "cli", url, "empty", reason="no readable text")
-        fetcher._log(ctx, "firecrawl.fetch", "cli", url, "error", "unknown", reason="boom")
-        assert ctx.layout.host_demoted(url) == ["tinyfish.fetch", "brightdata.scrape", "firecrawl.fetch"]
+        fetcher._log(ctx, "apify.rag-web-browser", "mcp", url, "blocked", "blocked", reason="403")
+        fetcher._log(ctx, "brightdata.scrape", "mcp", url, "empty", reason="no readable text")
+        fetcher._log(ctx, "firecrawl.fetch", "mcp", url, "error", "unknown", reason="boom")
+        assert ctx.layout.host_demoted(url) == ["apify.rag-web-browser", "brightdata.scrape", "firecrawl.fetch"]
         # A page that reads again lifts the demotion; the others stay.
         ctx.layout.clear_host_demotion(url, "brightdata.scrape")
-        assert ctx.layout.host_demoted(url) == ["tinyfish.fetch", "firecrawl.fetch"]
+        assert ctx.layout.host_demoted(url) == ["apify.rag-web-browser", "firecrawl.fetch"]
 
 
 @check("fetch.host-routes-corrupt-file-ignored", "new")
@@ -5080,8 +4771,8 @@ def _():
         assert not list(Path(tmp).glob("*.tmp")), list(Path(tmp).iterdir())
 
 
-def _naming_services(root, reg, cfg):
-    return cli.Services(None, SimpleNamespace(read=lambda source, ctx: fetch.FetchResult(False, error="offline")), None, None, None)
+def _naming_services(root):
+    return cli.Services(None, SimpleNamespace(read=lambda source, ctx: fetch.FetchResult(False, error="offline")), None, None)
 
 
 def _cli_run(tmp, *argv):
@@ -5123,7 +4814,7 @@ def _():
 @check("naming.old-run-keeps-old-names-and-never-rereplays", "new")
 def _():
     # A run made before naming 2 has no `naming` key: resume keeps every step name, so the
-    # `.logged` and `.handled` markers written under them still match and no rotation replays.
+    # `.logged` and `.handled` markers written under them still match and no decision replays.
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         _code, fresh = _naming_start(tmp)
@@ -5132,23 +4823,29 @@ def _():
         fresh.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
         url = "https://www.talkclassical.com/threads/12/"
         old = f"fetch.exa.fetch.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
-        km = FakeKM(registry.load(), tmp / "keystate.json")
 
         def resume():
-            """A new process: a new Context from run.yaml, the key state kept, an exa fetch that answers 402."""
+            """A new process: a new Context from run.yaml and an exa fetch that answers 500."""
             _code, ctx = _cli_run(tmp, "resume", "--model", "m1")
             assert ctx.cfg.naming == 1, ctx.cfg.naming
-            ctx.topic, ctx.stamp, ctx.sleep, ctx.keys = "naming-t", lambda: "2026-12-02T00:00:00Z", lambda _s: None, km
-            ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nerror: { status: 402, code: "402" }\n' if "surface: exa.fetch" in prompt else "ok: false\n")
+            ctx.topic, ctx.stamp, ctx.sleep = "naming-t", lambda: "2026-12-02T00:00:00Z", lambda _s: None
+            ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nerror: { status: 500, code: "boom" }\n' if "surface: exa.fetch" in prompt else "ok: false\n")
             return ctx
+
+        def exa_rows(ctx):
+            return [a for a in ctx.ledger.attempts() if a["surface"] == "exa.fetch" and a["url"] == url]
 
         ctx = resume()
         assert fetch.LadderFetcher(http_get=_blocked_http)._step_id(ctx, "exa.fetch", url) == old
-        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok and len(km.switches) == 1, km.switches
-        # The next resume finds the markers written under the old names: no second rotation, no renamed step.
+        assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok
+        first = len(exa_rows(ctx))
+        # A `.handled` file from before PR3 holds one word: it reads as next_surface, never an error.
+        for marker in ctx.ledger.dir.glob(f"{old}-*.handled"):
+            marker.write_text("next_surface", encoding="utf-8")
+        # The next resume finds the markers written under the old names: nothing is logged or decided twice, no renamed step.
         again = resume()
         assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, again).ok
-        assert len(km.switches) == 1, km.switches
+        assert len(exa_rows(again)) == first >= 1, (first, len(exa_rows(again)))
         assert list(again.ledger.dir.glob(f"{old}-*.handled")) and not list(again.ledger.dir.glob("fetch.exa.fetch.www-*")), sorted(p.name for p in again.ledger.dir.glob("fetch.*"))
 
 

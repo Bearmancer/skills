@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import re
@@ -14,10 +15,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from . import agents, log_attempt, media, pool_gate, registry, workspace
+from . import agents, log_attempt, media, registry, workspace
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
 BLOCKED_STATUS = (401, 403, 429, 503)
+BLOCKED_NOT_RATE_LIMIT = tuple(str(code) for code in BLOCKED_STATUS if code != 429)
 VIDEO_HOSTS = ("youtube.com", "youtu.be", "vimeo.com")
 TEXT_SUFFIXES = (".txt", ".md", ".markdown", ".html", ".htm", ".vtt", ".srt")
 MEDIA_SUFFIXES = (".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mkv", ".ogg", ".flac")
@@ -181,56 +183,94 @@ def vendor_failure(text, url):
     return None
 
 
-# Fetch rungs the driver runs itself, before the surface's MCP ask (ADR 0035, amended).
-# The registry's route strings are the docs; these are the commands, one URL each.
-LOCAL_TIMEOUT = 180.0
-LAUNCH_LINE = re.compile(r"^[A-Z][A-Z0-9_]*: (?:set|unset)[ \t]*$", re.M)
-TEXT_KEYS = ("raw_content", "text", "content", "markdown")
-LOCAL_RUNGS = {
-    "tavily.extract": ("cli", lambda url: ["tvly", "extract", url, "--json"]),
-    "exa.fetch": ("post", lambda url: [sys.executable, str(registry.ROOT / "rr.py"), "vendor", "exa", "POST", "/contents", "--body", json.dumps({"urls": [url], "text": {"maxCharacters": 20000}, "livecrawl": "fallback"})]),
-    "zenrows.fetch": ("cli", lambda url: ["zenrows", "fetch", url, "--output", "markdown", "--no-signup"]),
-    "tinyfish.fetch": ("cli", lambda url: ["tinyfish", "fetch", "content", "get", url, "--format", "markdown"]),
-    "brightdata.scrape": ("cli", lambda url: ["brightdata", "scrape", url, "--zone", "cli_unlocker", "--format", "markdown"]),
-    "firecrawl.fetch": ("cli", lambda url: ["firecrawl", "scrape", url, "--format", "markdown"]),
-}
-# `row` is the attempt status; `status` and `code` are the vendor's own, when the rung printed them (a POST script does).
-RungFailure = namedtuple("RungFailure", "row cls full why exec status code", defaults=(None, None))
+# The launcher outcome contract: the one block of strings this module reads from the mcp-key-rotation
+# skill. Their home is its `SKILL.md` ("Launcher outcome contract"); `decide` reads nothing else of it.
+ROTATED_TEXT = "key rotated; retry once"
+ROTATED_LINE = '"outcome": "rotated"'
+SPENT_TEXT = re.compile(r"all \S+ keys spent")
+SPENT_LINE = '"outcome": "spent"'
+SPENT_REASON = "surface unavailable, skipped"
 
-
-def page_text(out):
-    """The page text in a vendor CLI's stdout: its JSON text field, or the plain markdown."""
-    try:
-        data = json.loads(out)
-    except ValueError:
-        return out
-    if not isinstance(data, (dict, list)):
-        return out
-    items = data.get("results") if isinstance(data, dict) and isinstance(data.get("results"), list) else data if isinstance(data, list) else [data]
-    for item in items:
-        for key in TEXT_KEYS if isinstance(item, dict) else ():
-            if isinstance(item.get(key), str) and item[key].strip():
-                return item[key]
-    return ""
-
+RETRY, NEXT_SURFACE, RATE_LIMITED = "retry", "next_surface", "rate_limited"
+Decision = namedtuple("Decision", "action error_class")
+_SEEN_LOCK = threading.Lock()
 
 DEFAULT_RUN = subprocess.run
 
 
-def _vendor_error(stderr):
-    """The `{"status", "code", "message"}` line a POST script prints on failure, or None."""
-    for line in reversed(stderr.splitlines()):
-        try:
-            data = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(data, dict) and data.get("code") not in (None, ""):
-            return data
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def once(run_dir, step, reply, handle):
+    """`handle()` for one reply, run once: a replay reads back what was decided."""
+    seen = run_dir / f"{step}-{digest(repr(reply))}.handled"
+    if seen.exists():
+        return seen.read_text(encoding="utf-8").split()
+    decisions = handle()
+    seen.write_text(" ".join(decisions), encoding="utf-8")
+    return decisions
+
+
+def launcher_outcome(status, code):
+    """`rotated` or `spent` when a failure's status or code text carries a launcher outcome, else None."""
+    text = " ".join(str(x) for x in (status, code) if x is not None).lower()
+    if ROTATED_TEXT in text or ROTATED_LINE in text:
+        return "rotated"
+    if SPENT_LINE in text or SPENT_TEXT.search(text):
+        return "spent"
     return None
 
 
-def _shown(text, limit=200):
-    return " ".join(text.split())[:limit]
+def derive_class(status, code):
+    """The class a failure's own status and code text give when the reply named none: `unavailable`, `blocked` or None."""
+    shown = " ".join(str(x) for x in (status, code) if x is not None).lower()
+    if any(marker in shown for marker in registry.UNAVAILABLE_MARKERS):
+        return registry.UNAVAILABLE
+    if str(status).strip() in BLOCKED_NOT_RATE_LIMIT:
+        return "blocked"
+    return None
+
+
+def _first_time(seen, key):
+    with _SEEN_LOCK:
+        if key in seen:
+            return False
+        seen.add(key)
+        return True
+
+
+def _no_evidence(status, code):
+    return all(value is None or str(value).strip() in ("", "-", "None") for value in (status, code))
+
+
+def _signature(status, code):
+    token = re.split(r"[\s(]", str(code or "").strip(), maxsplit=1)[0]
+    return f"{status}:{token}"
+
+
+def decide(server, *, error_class, status, code, url, seen):
+    """What a failed call means for the walk: a `Decision(action, error_class)`; `error_class` is the one to log.
+
+    `error_class` is the class the agent reported (discover and verify ask for one) or None (a fetch
+    reply carries only route, status and code). `seen` holds the retries already spent in this run.
+    First match wins, and the order is load-bearing: the discover instruction has the agent report a
+    launcher outcome as `unavailable`, so a class row above the launcher rows would hide them.
+    """
+    outcome = launcher_outcome(status, code)
+    if outcome == "rotated":
+        return Decision(RETRY if _first_time(seen, (server, "rotated", url)) else NEXT_SURFACE, registry.UNAVAILABLE)
+    if outcome == "spent":
+        return Decision(NEXT_SURFACE, registry.UNAVAILABLE)
+    if error_class == "rate_limit" or str(status).strip() == "429":
+        return Decision(RATE_LIMITED, "rate_limit")
+    if error_class is None:
+        error_class = derive_class(status, code)
+    if error_class in (registry.UNAVAILABLE, "blocked"):
+        return Decision(NEXT_SURFACE, error_class)
+    if _no_evidence(status, code):
+        return Decision(NEXT_SURFACE, "unknown")
+    return Decision(RETRY if _first_time(seen, (server, _signature(status, code), url)) else NEXT_SURFACE, "unknown")
 
 
 def is_video_url(url):
@@ -268,7 +308,7 @@ def _save_winners(ctx, winners):
 
 
 def _first_sight(ctx, step, answer):
-    marker = ctx.ledger.dir / f"{step}-{pool_gate.digest(repr(answer))}.logged"
+    marker = ctx.ledger.dir / f"{step}-{digest(repr(answer))}.logged"
     if marker.exists():
         return False
     marker.parent.mkdir(parents=True, exist_ok=True)
@@ -311,7 +351,7 @@ class LadderFetcher:
     def _cmd(self, args, timeout=600.0):
         return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 
-    def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None, routes=None, prior=()):
+    def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None, routes=None):
         surf = registry.surfaces(ctx.reg).get(surface)
         if surf is not None and route not in surf.routes:
             reason = f"reported route {route!r} is not a {surface} route; {reason or status}"
@@ -319,7 +359,7 @@ class LadderFetcher:
         rec = log_attempt.build_record(ctx.reg, claim="fetch", round_no=1, surface=surface, route=route, url=url, status=status, query_variant="fetch", error_class=error_class, content=content, reason=reason, now=ctx.clock() if ctx.clock else None)
         ctx.ledger.append_attempt(rec)
         if status in ("error", "blocked", "empty"):
-            _record_routes(ctx, url, [*prior, *(routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}])], surface)
+            _record_routes(ctx, url, routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}], surface)
             _demote(ctx, url, surface, status, error_class)
 
     def read(self, source, ctx):
@@ -397,8 +437,6 @@ class LadderFetcher:
             return res
 
     def read_url(self, url, ctx, allow_mcp=True):
-        from .driver import PoolExhausted
-
         reg = ctx.reg
         surfaces = registry.surfaces(reg)
         tried = []
@@ -407,13 +445,13 @@ class LadderFetcher:
         rungs = [sid for sid in reg["fetch_ladder"] if (surf := surfaces.get(sid)) and surf.wired and not surf.id.startswith(("ytdlp.", "ocr."))]
         if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
             return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
+        # The non-MCP walk (the gate's recheck) holds only the surfaces that have a route other than MCP.
+        rungs = [sid for sid in rungs if allow_mcp or set(surfaces[sid].routes) != {"mcp"}]
         # A user's "N attempts" bounds the walk across all surfaces (ADR 0048, 0052);
         # unset, every rung gets its turn.
         cap = getattr(getattr(ctx, "cfg", None), "max_url_attempts", None)
         if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
             return FetchResult(False, error=f"not tried: {cap} earlier tries failed (--max-url-attempts)")
-        if ctx.keys is not None:
-            ctx.keys.new_step()
         host = urlparse(url).netloc
         layout = getattr(ctx, "layout", None)
         # Surfaces that failed for this host in an earlier run go last: demoted, never skipped (ADR 0048).
@@ -425,15 +463,6 @@ class LadderFetcher:
             rungs = [winner] + [sid for sid in rungs if sid != winner]
         for sid in rungs:
             surf = surfaces[sid]
-            if surf.pool and ctx.keys is not None:
-                try:
-                    ctx.keys.guard(surf.server)
-                except PoolExhausted:
-                    tried.append(sid)
-                    self._log(ctx, sid, next(iter(surf.routes)), url, "error", reason="pool exhausted, skipped")
-                    problems.append(f"{sid}: pool exhausted, skipped")
-                    failures.append({"tool": sid, "status": "error", "code": "pool exhausted, skipped"})
-                    continue
             if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
                 problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
                 break
@@ -462,15 +491,7 @@ class LadderFetcher:
             return self._direct(url, ctx)
         if sid == "wayback.fetch":
             return self._wayback(url, ctx)
-        prior, skip = [], ()
-        if sid in LOCAL_RUNGS:
-            # The driver runs the CLI or POST rung; only the MCP route is left to ask (ADR 0035).
-            follows = allow_mcp and "mcp" in surf.routes
-            res, prior, halt = self._local(sid, surf, url, ctx, follows)
-            if res.ok or halt or not follows:
-                return res
-            skip = (LOCAL_RUNGS[sid][0],)
-        return self._agent(sid, surf, url, ctx, retried, allow_mcp=allow_mcp, prior=prior, skip=skip)
+        return self._agent(sid, surf, url, ctx, retried, allow_mcp)
 
     def _vet(self, surf, url, text):
         """Why fetched text is not the page asked for, as (status, error_class, reason); None when it is usable."""
@@ -481,100 +502,6 @@ class LadderFetcher:
         if refusal := page_refusal(text) if text.strip() else None:
             return "blocked", "blocked", refusal
         return None
-
-    def _rung_once(self, surf, kind, argv, url, ctx):
-        """One run of a driver rung: (page text, None), or (None, RungFailure)."""
-        if kind == "cli" and surf.pool and ctx.keys is not None:
-            argv = ctx.keys.client.launch(surf.pool, argv)
-        try:
-            proc = self._cmd(argv, timeout=LOCAL_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return None, RungFailure("error", registry.UNAVAILABLE, "", f"timed out after {LOCAL_TIMEOUT:.0f}s", False)
-        except OSError:
-            return None, RungFailure("error", registry.UNAVAILABLE, "", "not available in session", False)
-        out = proc.stdout or ""
-        if proc.returncode != 0:
-            err = LAUNCH_LINE.sub("", proc.stderr or "").strip()
-            vendor = _vendor_error(err)
-            if vendor:
-                # A POST script prints {"status", "code", "message"}: the signature stays the vendor's code.
-                full = f"{vendor['code']} {vendor.get('message') or ''}".strip()
-                return None, RungFailure("error", None, full, _shown(full), True, vendor.get("status"), str(vendor["code"]))
-            full = "\n".join(x for x in (err, out.strip()) if x)
-            return None, RungFailure("error", None, full, _shown(full) or f"exit {proc.returncode}", True)
-        if reason := vendor_failure(out, url):
-            return None, RungFailure("error", None, reason, _shown(reason), True)
-        text = page_text(out)
-        # Raw stdout has no agent's judgment behind it: a short one-liner is no page (as `_direct` reads it).
-        if len(text.strip()) < self.min_chars:
-            return None, RungFailure("empty", None, "", "no readable text", False)
-        if bad := self._vet(surf, url, text):
-            return None, RungFailure(bad[0], bad[1], bad[2], bad[2], False)
-        return text, None
-
-    def _local(self, sid, surf, url, ctx, mcp_follows):
-        """Run the surface's CLI or POST rung in this process: (result, route rows, halt).
-
-        `rows` go to the MCP ask that follows, which logs the surface's one attempt. `halt` is
-        set when a key switch or an exhausted pool leaves no MCP route worth asking. A failure
-        is kept in the run dir, so a resume that still waits on the MCP ask neither runs the
-        rung nor logs it again. A rate limit raises RateLimited: the wave halves and the task
-        runs again.
-        """
-        from .driver import PoolExhausted, RateLimited
-
-        kind, build = LOCAL_RUNGS[sid]
-        memo = ctx.ledger.dir / f"{self._step_id(ctx, sid, url)}.local{'.m' if mcp_follows else ''}.json"
-        if memo.exists():
-            try:
-                saved = json.loads(memo.read_text(encoding="utf-8"))
-                return FetchResult(False, error=saved["error"], failures=saved["failures"]), saved["rows"], saved["halt"]
-            except (OSError, ValueError, KeyError):
-                memo.unlink(missing_ok=True)
-        pool = surf.pool if ctx.keys is not None else None
-        gen = ctx.keys.generation(pool) if pool else 0
-        switched = exhausted = False
-        for attempt in (0, 1):
-            text, fail = self._rung_once(surf, kind, build(url), url, ctx)
-            if text is not None:
-                self._log(ctx, sid, kind, url, "ok", content=text.encode("utf-8"))
-                return FetchResult(True, text, sid), [], False
-            cls = fail.cls
-            if fail.exec:
-                # The whole error text decides the class, never a cut of it. A POST script's status and code
-                # are classified as they are; a CLI's text is read as text (credit phrases over all of it).
-                if ctx.keys is None:
-                    cls = pool_gate.local_class(fail.status, fail.full)
-                elif fail.code is not None:
-                    cls = ctx.keys.classify(surf.server, fail.status, fail.full)
-                else:
-                    cls = ctx.keys.classify_text(surf.server, fail.full) if fail.full else "unknown"
-            # An unknown failure with no vendor status or code is no evidence: next route, no retry, no rotation.
-            if attempt == 0 and fail.exec and ctx.keys is not None and (cls != "unknown" or fail.code is not None):
-                try:
-                    decision = ctx.keys.on_failure(surf.server, status=fail.status, code=fail.full, url=url, seen_generation=gen, cls=cls)
-                except PoolExhausted:
-                    exhausted, decision = True, pool_gate.GIVE_UP
-                if decision == pool_gate.RATE_LIMITED:
-                    self._log(ctx, sid, kind, url, "error", "rate_limit", reason=fail.why)
-                    raise RateLimited()
-                if decision == pool_gate.RETRY:
-                    switched = bool(pool) and ctx.keys.generation(pool) != gen
-                    continue
-            break
-        status = "blocked" if cls == "blocked" else fail.row
-        logged = None if status == "empty" else cls if cls in (*registry.ERROR_CLASSES, registry.UNAVAILABLE) else "unknown"
-        why = "pool exhausted, skipped" if exhausted else fail.why
-        halt = switched or exhausted
-        rows = [{"route": kind, "status": status, "code": why}]
-        if halt and mcp_follows:
-            rows.append({"route": "mcp", "status": "error", "code": "not asked: the key switched or the pool is used up, and a running MCP server keeps its old key"})
-        if halt or not mcp_follows:
-            self._log(ctx, sid, kind, url, status, logged, reason=why, routes=rows)
-        failures = [{"tool": f"{sid}:{kind}", "status": status, "code": why}]
-        memo.parent.mkdir(parents=True, exist_ok=True)
-        memo.write_text(json.dumps({"error": why, "failures": failures, "rows": rows, "halt": halt}), encoding="utf-8")
-        return FetchResult(False, error=why, failures=failures), rows, halt
 
     def _body_text(self, url, resp, ctx):
         if "pdf" in resp.content_type.lower() or url.lower().split("?")[0].endswith(".pdf"):
@@ -632,27 +559,14 @@ class LadderFetcher:
         self._log(ctx, "wayback.fetch", "http", url, "ok", content=resp.body)
         return FetchResult(True, text, "wayback.fetch")
 
-    def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True, switched=False, prior=(), skip=()):
-        routes = {kind: names for kind, names in surf.routes.items() if (allow_mcp or kind != "mcp") and kind not in skip}
-        if switched:
-            routes = {k: v for k, v in routes.items() if k in ("cli", "post")}
-            if not routes:
-                self._log(ctx, sid, next(iter(surf.routes)), url, "error", reason="key switched, no cli or script route to retry", prior=prior)
-                return FetchResult(False, error="key switched, no cli or script route to retry")
-        elif not routes:
-            self._log(ctx, sid, next(iter(surf.routes)), url, "error", reason="no non-MCP route on this surface", prior=prior)
-            return FetchResult(False, error="no non-MCP route on this surface")
+    def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True):
         step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
         # One drop file per URL, kept across a resume: the agent saves it before the run reads it.
         dest = ctx.drop_dir / f"{step}.txt"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if ctx.keys is not None:
-            ctx.keys.new_step()
-        # Pinned when the ask is first raised, so a replay never reads a pool an earlier reply rotated.
-        gen = pool_gate.pinned(ctx.ledger.dir, step, lambda: {surf.pool: ctx.keys.generation(surf.pool)})[surf.pool] if surf.pool and ctx.keys is not None else 0
+        routes = {kind: names for kind, names in surf.routes.items() if allow_mcp or kind != "mcp"}
         route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
-        head = f"url: {url}\nsurface: {sid}\nthe key switched: retry only through these routes, a running MCP server keeps the old key:\n" if switched else f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n"
-        payload = f"{head}{route_lines}\nsave the page text to: {dest}\n"
+        payload = f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n{route_lines}\nsave the page text to: {dest}\n"
         if surf.server == "exa":
             payload += "Exa /contents policy: request text with maxCharacters 20000, livecrawl fallback; a 504 is blocked, not empty.\n"
         try:
@@ -660,7 +574,7 @@ class LadderFetcher:
         except agents.Unanswerable as exc:
             dest.unlink(missing_ok=True)
             if _first_sight(ctx, step, exc.reason):
-                self._log(ctx, sid, next(iter(routes)), url, "error", "unknown", reason=f"unanswerable: {exc.reason}", prior=prior)
+                self._log(ctx, sid, next(iter(routes)), url, "error", "unknown", reason=f"unanswerable: {exc.reason}")
             return FetchResult(False, error=f"fetch ask unanswerable: {exc.reason}")
         route = data.get("route") if data.get("route") in routes else next(iter(routes))
         fresh = _first_sight(ctx, step, data)
@@ -669,17 +583,17 @@ class LadderFetcher:
             dest.unlink(missing_ok=True)
             if bad := self._vet(surf, url, text):
                 if fresh:
-                    self._log(ctx, sid, route, url, bad[0], bad[1], reason=bad[2], prior=prior)
+                    self._log(ctx, sid, route, url, bad[0], bad[1], reason=bad[2])
                 return FetchResult(False, error=bad[2])
             # A usable agent fetch settles the URL however short the text is;
             # the next surface is only tried when the ask failed (ADR 0015).
             if text.strip():
                 if fresh:
-                    _record_routes(ctx, url, [*prior, *_unreported_rows(routes, data, upto=route)], sid)
+                    _record_routes(ctx, url, _unreported_rows(routes, data, upto=route), sid)
                     self._log(ctx, sid, route, url, "ok", content=text.encode("utf-8"))
                 return FetchResult(True, text, sid)
             if fresh:
-                self._log(ctx, sid, route, url, "empty", reason="no readable text", prior=prior)
+                self._log(ctx, sid, route, url, "empty", reason="no readable text")
             return FetchResult(False, error="surface returned no readable text")
         dest.unlink(missing_ok=True)
         err = data.get("error") or {}
@@ -689,31 +603,20 @@ class LadderFetcher:
             parts = [str(x) for x in (a.get("status"), a.get("code")) if x not in (None, "", "-")]
             return " ".join(parts) or "no status from agent"
 
-        def cls_of(a):
-            return ctx.keys.classify(surf.server, a.get("status"), a.get("code")) if ctx.keys is not None else pool_gate.local_class(a.get("status"), a.get("code"))
-
-        rows = [*prior, *({"route": str(a.get("route") or route), "status": "blocked" if cls_of(a) == "blocked" else "error", "code": code_of(a)} for a in ats)]
+        rows = [{"route": str(a.get("route") or route), "status": "blocked" if derive_class(a.get("status"), a.get("code")) == "blocked" else "error", "code": code_of(a)} for a in ats]
         rows += _unreported_rows(routes, data)
-        pick = next((a for a in ats if cls_of(a) in pool_gate.ROTATE_CLASSES), None) or next((a for a in ats if cls_of(a) == "rate_limit"), None) or ats[-1]
-        status, code = pick.get("status"), pick.get("code")
-        cls = cls_of(pick)
+        # The attempt that carries a launcher outcome or a 429 decides; else the last one.
+        pick = next((a for a in ats if launcher_outcome(a.get("status"), a.get("code")) or str(a.get("status")).strip() == "429"), ats[-1])
         why = "; ".join(f"{r['route']} {r['code']}" for r in rows)[:300]
+        seen = ctx.step_data.setdefault("seen", set())
+        got = once(ctx.ledger.dir, step, data, lambda: list(decide(surf.server, error_class=None, status=pick.get("status"), code=pick.get("code"), url=url, seen=seen)))
+        # A `.handled` file from a run before PR3 holds one word: read it as a plain move to the next surface.
+        action, cls = got if len(got) == 2 else (NEXT_SURFACE, "unknown")
         if fresh:
-            self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=why, routes=rows)
-        if ctx.keys is None:
-            decision = pool_gate.NEXT_SURFACE
-        else:
-            decision = pool_gate.once(ctx.ledger.dir, step, data, lambda: [ctx.keys.on_failure(surf.server, status=status, code=code, url=url, seen_generation=gen)], exhausted=pool_gate.GIVE_UP)[0]
-        # Unpinned once the reply is handled, so a replay cannot see the switch by the generation: the mark keeps it.
-        switch_mark = ctx.ledger.dir / f"{step}.switched"
-        rotated = bool(ctx.keys is not None and surf.pool and ctx.keys.generation(surf.pool) != gen) or switch_mark.exists()
-        if rotated:
-            switch_mark.touch()
-        if not retried and decision in (pool_gate.RETRY, pool_gate.RATE_LIMITED):
-            if decision == pool_gate.RATE_LIMITED:
+            spent = launcher_outcome(pick.get("status"), pick.get("code")) == "spent"
+            self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=SPENT_REASON if spent else why, routes=rows)
+        if not retried and action in (RETRY, RATE_LIMITED):
+            if action == RATE_LIMITED:
                 ctx.sleep(self.rate_limit_wait)
-            # The driver ran this surface's CLI or POST rung before the ask: after a switch, no route is left to retry.
-            if rotated and skip:
-                return FetchResult(False, error=why, failures=[{"tool": f"{sid}:{r['route']}", "status": r["status"], "code": r["code"]} for r in rows])
-            return self._agent(sid, surf, url, ctx, True, allow_mcp=allow_mcp, switched=rotated, skip=skip)
+            return self._agent(sid, surf, url, ctx, True, allow_mcp)
         return FetchResult(False, error=why, failures=[{"tool": f"{sid}:{r['route']}", "status": r["status"], "code": r["code"]} for r in rows])

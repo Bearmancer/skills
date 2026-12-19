@@ -11,6 +11,7 @@ from pathlib import Path
 import yaml
 
 from . import asks as askstore
+from . import ledger, log_attempt
 
 _LEARN_PHASES = [
     "infer_mode",
@@ -55,15 +56,8 @@ WAVE_TIMEOUT = 1800.0
 BATCH_CONCURRENCY = 4
 BATCH_MODEL = "haiku"
 
-DONE, FAILED, SUSPENDED, RUNNING, WAITING = "done", "failed", "suspended", "running", "waiting"
-EXIT = {DONE: 0, FAILED: 1, SUSPENDED: 2, WAITING: 3}
-
-
-class PoolExhausted(Exception):
-    def __init__(self, pool, detail=""):
-        super().__init__(f"key pool {pool} exhausted")
-        self.pool = pool
-        self.detail = detail
+DONE, FAILED, RUNNING, WAITING = "done", "failed", "running", "waiting"
+EXIT = {DONE: 0, FAILED: 1, WAITING: 3}
 
 
 class GateFailed(Exception):
@@ -191,7 +185,6 @@ class Driver:
         if state.status == DONE:
             return cls(run_dir, state, handlers, clock)
         state.status, state.needs_user, state.failure = RUNNING, None, None
-        (run_dir / "NEEDS_YOU.md").unlink(missing_ok=True)
         (run_dir / "ASKS.md").unlink(missing_ok=True)
         d = cls(run_dir, state, handlers, clock)
         d.save()
@@ -226,9 +219,6 @@ class Driver:
                 result = handler(self) or PhaseResult()
             except NeedsAgent as exc:
                 self._wait(phase, exc)
-                break
-            except PoolExhausted as exc:
-                self._suspend(phase, exc)
                 break
             except GateFailed as exc:
                 self._fail(phase, f"gate {exc.gate} failed", exc.problems)
@@ -366,33 +356,16 @@ class Driver:
         clock = f" · {self.budget.line()}" if self.budget is not None else ""
         aspects = (self.state.context.get("discover") or {}).get("claims_by_aspect")
         by_aspect = f" · claims_by_aspect {dict(sorted(aspects.items()))}" if aspects else ""
-        return f"claims {self._claims_count()}/{budget.get('max_claims', 'default')}{by_aspect} · asks {steps_asked}/{budget.get('max_asks', 'default')}{clock} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{prov}"
+        unavailable = log_attempt.unavailable(ledger.load_attempts(self.run_dir / "attempts.jsonl"), self._claims())
+        listed = f" · unavailable {len(unavailable)}" if unavailable else ""
+        return f"claims {len(self._claims())}/{budget.get('max_claims', 'default')}{by_aspect} · asks {steps_asked}/{budget.get('max_asks', 'default')}{clock} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{listed}{prov}"
 
-    def _claims_count(self):
+    def _claims(self):
         path = self.run_dir / "claims.yaml"
         if not path.exists():
-            return 0
+            return []
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        return len(data.get("claims") or [])
-
-    def _pending_asks(self):
-        pending = []
-        for ask in sorted(self.run_dir.glob("*.ask.md")):
-            reply = ask.with_name(ask.name.replace(".ask.md", ".reply.md"))
-            if not reply.exists():
-                pending.append(str(ask))
-        return pending
-
-    def _suspend(self, phase, exc):
-        st = self.state
-        st.status = SUSPENDED
-        st.needs_user = f"Key pool {exc.pool} is exhausted during phase {phase}."
-        text = f"# Run {st.run_id} needs you\n\n- Topic: {st.topic}\n- Phase: {phase}\n- Reason: {st.needs_user}\n- Detail: {exc.detail or '-'}\n\nAdd keys or wait for the reset window, then resume: re-run the driver on this run directory.\nState is saved; settled claims are kept.\n"
-        # Resume deletes ASKS.md, so asks raised before the suspension are listed here.
-        pending = self._pending_asks()
-        if pending:
-            text += "\n## Pending asks\n\n" + "".join(f"{a}\n" for a in pending)
-        (self.run_dir / "NEEDS_YOU.md").write_text(text, encoding="utf-8")
+        return data.get("claims") or []
 
     def _fail(self, phase, reason, problems):
         st = self.state

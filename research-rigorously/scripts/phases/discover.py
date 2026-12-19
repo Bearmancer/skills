@@ -1,6 +1,6 @@
 import re
 
-from .. import agents, domains, driver, ledger, pool_gate, registry
+from .. import agents, domains, driver, ledger, registry
 from ..driver import PhaseResult
 from . import common
 
@@ -27,11 +27,11 @@ def discovery_surface_lines(ctx):
     rows = []
     for s in _surfaces(ctx):
         routes = "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items())
-        rows.append(f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}{registry.key_note(ctx.reg, s)}")
+        rows.append(f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}")
     return "\n".join(rows)
 
 
-ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driver logs them): {surface: <surface id>, route: <mcp|cli|post|http|local>, url: <url>, status: <ok|error|blocked|empty>, error_class: <bad_key|out_of_credit|blocked|rate_limit|unavailable|unknown, only with error or blocked; a tool missing from your catalog is reported with code `not available in session` and error_class unavailable>, query_variant: <supporting|opposing|primary|other-language>}"
+ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driver logs them): {surface: <surface id>, route: <mcp|cli|post|http|local>, url: <url>, status: <ok|error|blocked|empty>, error_class: <blocked|rate_limit|unavailable|unknown, only with error or blocked; a failed key, credit or launcher outcome (`key rotated`, `all ... keys spent`) is unavailable, and a tool missing from your catalog is reported with code `not available in session` and error_class unavailable>, query_variant: <supporting|opposing|primary|other-language>}"
 
 
 def _wave_payload(ctx, d, wave, kind, text, step):
@@ -60,42 +60,36 @@ def _credit(ctx, st, key, label, claims):
         return len(ids)
 
 
-def _task(ctx, d, wave, name, kind, text, max_new, exhausted):
+def _task(ctx, d, wave, name, kind, text, max_new):
     step = f"discover.w{wave}.{name}"
     key = "discover-wave" if kind == "wave" else "discover-misconception"
-    try:
-        surfaces = _surfaces(ctx)
-        gens = pool_gate.pinned(ctx.ledger.dir, step, lambda: common.pool_generations(ctx, surfaces))
-        reply = {}
-        rejected = []
-        for attempt in range(2):
-            reply = agents.call(ctx.runner, "discovery", key, _wave_payload(ctx, d, wave, kind, text, step), step if attempt == 0 else f"{step}.rotated", {"sources": str(ctx.drop_dir)}, required=("sources",))
-            rejected += common.log_reply_attempts(ctx, reply, f"wave{wave}", 1)
-            decisions = common.handle_errors(ctx, reply, gens, step)
-            if "rate_limited" in decisions:
-                raise driver.RateLimited()
-            if "retry" not in decisions or attempt:
-                break
-        st = common.state_ctx(d, "discover", {})
-        key = f"w{wave}.{name}"
-        label = text if kind == "wave" else None
-        credit = _crediter(ctx, st, key, label)
-        # Fetches still waiting and the extractions of the pages already read go out
-        # in one wave (whole waves, ADR 0033).
-        waits = []
-        for row, _text in common.take_sources(ctx, reply, pending=waits):
-            if credit(None) >= max_new:
-                break
-            try:
-                common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
-            except driver.NeedsAgent as exc:
-                waits += exc.asks
-        if waits:
-            raise driver.NeedsAgent(waits)
-        return {"claims": credit(None), "rejected_attempts": rejected}
-    except driver.PoolExhausted as exc:
-        exhausted.append(exc)
-        raise
+    reply = {}
+    rejected = []
+    for attempt in range(2):
+        reply = agents.call(ctx.runner, "discovery", key, _wave_payload(ctx, d, wave, kind, text, step), step if attempt == 0 else f"{step}.rotated", {"sources": str(ctx.drop_dir)}, required=("sources",))
+        rejected += common.log_reply_attempts(ctx, reply, f"wave{wave}", 1)
+        decisions = common.handle_errors(ctx, reply, step)
+        if "rate_limited" in decisions:
+            raise driver.RateLimited()
+        if "retry" not in decisions or attempt:
+            break
+    st = common.state_ctx(d, "discover", {})
+    key = f"w{wave}.{name}"
+    label = text if kind == "wave" else None
+    credit = _crediter(ctx, st, key, label)
+    # Fetches still waiting and the extractions of the pages already read go out
+    # in one wave (whole waves, ADR 0033).
+    waits = []
+    for row, _text in common.take_sources(ctx, reply, pending=waits):
+        if credit(None) >= max_new:
+            break
+        try:
+            common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
+        except driver.NeedsAgent as exc:
+            waits += exc.asks
+    if waits:
+        raise driver.NeedsAgent(waits)
+    return {"claims": credit(None), "rejected_attempts": rejected}
 
 
 def _aspects(ctx, d, wave):
@@ -114,7 +108,6 @@ def _cluster_keys(ctx):
 
 
 def discover(ctx, d):
-    common.guard_pools(ctx)
     common.bind_domain(ctx, d)
     st = common.state_ctx(d, "discover", {"pass": 0, "mis_done": [], "inputs_done": False})
     if not st["inputs_done"]:
@@ -157,13 +150,11 @@ def discover(ctx, d):
             break
         before_clusters = _cluster_keys(ctx)
         before_claims = len(ctx.ledger.claims)
-        exhausted = []
         results, _size = driver.run_wave(
             {name: name for name in tasks},
-            lambda name, w=wave, tasks=tasks, exhausted=exhausted: _task(ctx, d, w, name, *tasks[name], exhausted),
+            lambda name, w=wave, tasks=tasks: _task(ctx, d, w, name, *tasks[name]),
             timeout=driver.WAVE_TIMEOUT,
         )
-        common.raise_exhausted(exhausted)
         st["claims"] = len(ctx.ledger.claims)
         if asks := driver.waiting(results):
             ctx.ledger.save()
