@@ -4,7 +4,7 @@ Rank a title pool by editorial signals, so a roster-to-great-titles run reuses o
 
 ## Run it
 
-1. Build the pool. Take IAFD person pages of the roster's performers, keep filmography rows dated 1970-1979, and dedupe by title id. Fetch with `format:html` and `include_selectors:["table.table"]` through the TinyFish fetch; markdown output does not link rows to title ids reliably.
+1. Build the pool. Take IAFD person pages of the roster's performers, keep filmography rows dated 1970-1979, and dedupe by title id. Fetch with `format:html` and `include_selectors:["table.table"]` through a rendering fetch; markdown output does not link rows to title ids reliably.
 2. Fetch each title page `https://www.iafd.com/title.rme/id=<uuid>` with `format:html`; markdown works for one page. Skip stub pages, which have no minutes and no performers.
 3. Read the five signals below, score, then sort descending.
 4. Hold out known classics, check they retrieve unnamed, and record the date and sample in this file.

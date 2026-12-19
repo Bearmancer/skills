@@ -4,8 +4,8 @@ How this skill drives the search MCPs. Tool mechanics (what each server bills, c
 
 ## Owner order for this skill (rulings 2026-12-05)
 
-- **Known URL:** cheapest fetch first (`tinyfish` `fetch_content`, free, or a plain fetch), then Tavily extract, then ZenRows scrape. **Firecrawl scrape is the last of the automated routes**, tried only after every cheaper route has failed, each failed route appended to the ledger.
-- **Tally gate.** Before the first Firecrawl call on a site, or before a site is marked unreachable, the ledger carries a tried-and-outcome line for one representative call of each other fetch- or scrape-capable family: tinyfish (search and `fetch_content`), Exa, Tavily (search and extract), ZenRows (scrape and browser), Bright Data (`web_fetch`, `scrape_batch`, scraping browser), ScrapeGraph, Apify, plain fetch. "Unreachable" does not exist while a connected family is untried; a blocked site's row names the routes that remain.
+- **Known URL:** cheapest fetch first (a plain fetch), then Tavily extract, then ZenRows scrape. **Firecrawl scrape is the last of the automated routes**, tried only after every cheaper route has failed, each failed route appended to the ledger.
+- **Tally gate.** Before the first Firecrawl call on a site, or before a site is marked unreachable, the ledger carries a tried-and-outcome line for one representative call of each other fetch- or scrape-capable family: Exa, Tavily (search and extract), ZenRows (scrape and browser), Bright Data (`web_fetch`, `scrape_batch`, scraping browser), Apify, plain fetch. "Unreachable" does not exist while a connected family is untried; a blocked site's row names the routes that remain.
 - **The browse extension (the user's real browser) is absolute last**, only after Firecrawl, and only in a window where Firecrawl is blocked.
 - Non-web MCPs (Fibery, GitHub, gh_grep, microsoft-learn) are never route targets.
 

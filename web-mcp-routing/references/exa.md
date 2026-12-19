@@ -4,8 +4,6 @@ Read 2026-12-11 (3 tools); live names matched on 2026-12-12. Prices below came f
 
 **Use for:** semantic search where the ideal page is easier to describe than to keyword; batch fetch of known URLs as clean text; a resumable multi-step research and enrichment agent.
 
-**Start with:** `web_search_exa` to find, `web_fetch_exa` to read known URLs, `agent_run` only for research that spans many searches.
-
 **Skip when:** the job is a single lookup or known URL (no agent run); a hard wall blocks the page (fetch was defeated in measured runs); you need strict domain scoping.
 
 ## Limits that decide

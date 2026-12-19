@@ -4,9 +4,7 @@ Read 2026-12-11 (34 tools); live names matched on 2026-12-12. Credits are the un
 
 **Use for:** one-page scrape in many formats, ranked search, site map and bounded crawl, a live interact session, local document parse, a structured-JSON research agent, monitors, and separate indexes for code, US law and papers; people, company and job lookups; typed provider records (Alexandria).
 
-**Start with:** `scrape` for a known URL, `search` for no URL, `map` before `crawl`, `interact` to click or fill, `agent` for JSON across unknown sites.
-
-**Skip when:** the page is free to read with `tinyfish/fetch_content`; one fact needs only a search; a named person needs `people_company_enrich`, not search.
+**Skip when:** the page is free to read with the built-in `WebFetch` or `fetch/fetch`; one fact needs only a search; a named person needs `people_company_enrich`, not search.
 
 ## Limits that decide
 
