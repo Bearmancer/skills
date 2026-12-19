@@ -51,14 +51,14 @@
 		"fixed_env": {},
 		"usage": [
 			{
-				"url": "https://api.exa.ai/websets/v0/teams/me",
+				"url": "https://api.exa.ai/agent/runs?limit=1",
 				"header": "x-api-key",
 				"prefix": "",
 				"remaining": null,
 				"used": null,
 				"limit": null,
 				"reset": null,
-				"source": "https://exa.ai/docs/exa-spec.yaml (GET /v0/teams/me, server https://api.exa.ai/websets)"
+				"source": "https://exa.ai/docs/exa-spec.yaml (GET /agent/runs, listAgentRuns; https://exa.ai/docs/reference/agent-api/list-runs)"
 			}
 		],
 		"spent_below": 0
