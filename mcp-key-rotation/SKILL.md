@@ -1,15 +1,53 @@
 ---
 name: mcp-key-rotation
-description: "402, quota, out of credits, rotate a key, rotate.py, keyed MCP server launch: rotate the API keys of the keyed web-data MCP servers (pools, active key, hooks, install, doctor). Not for routing."
+description: "402, quota, out of credits, rotate a key, rotate.py, keyed MCP server launch: switch the API key of a keyed web-data MCP server (apify, brightdata, exa, firecrawl, tavily, zenrows). Not for routing."
 ---
 
 # mcp-key-rotation
 
-Each keyed server draws from a pool of accounts, and `rotate.py` owns the pools, the active key and the launcher: `uv run <this skill's dir>/rotate.py --service <pool> --client claude|opencode|cli --run <program> [args...]` starts a program with the active key read afresh. Rotate only on explicit credit or key evidence (402, "insufficient credits", a vendor-anchored bad-key code), never on a page's 401 or 403.
+One value, one design, one interface, one implementation, one way of driving: no variants, aliases, shims or legacy flags. Each fact has one home. No key value appears in any file, log or output, only a label and a 12-hex fingerprint.
 
-- Auto-rotation is approved: when the hook or plugin reports a rotated key, retry the call with the new key and keep working without asking the owner.
-- Out of credits: `rotate.py --service <pool> --usage` shows each key's headroom, `--next` or `--set <ACCT>` switches by hand. A server launched without `--follow` keeps the key it started with: reconnect it, or use the CLI through `--run`. A server launched with `--follow` (the proxy) respawns on the new key at the next request, so retry the call; the respawn ends that server's browser and interact sessions, so open the session again.
-- Every keyed server launches through `rotate.py`, either directly (stdio) or through the shared broker (`references/rotation.md`, Shared broker): one local `mcp-proxy` runs each server's `rotate.py --follow` launch once for all Claude windows; `hooks/mcp_gate.py` enforces it.
-- `rotate.py handle-failure` is the one place a client decides to rotate, with guards against a stale server and double rotation; the hook, plugin and gate (`hooks/`) call it.
-- `research-rigorously` calls `rotate.py` by skill name through its `rotation_client.py` (ADR 0051 in its `references/design.md`).
-- Tables, guard order, bad-key safety layers and limits: `references/rotation.md`. Check bar: `uv run <this skill's dir>/rotate.py selfcheck`.
+The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. Preferring a key means moving its line up. A key switches only when its usage reply decides it: a flagged error triggers one usage call on that key, and the reply writes a mark or nothing. No vendor error text is matched. Vendor facts (variable, server command, usage endpoints, `spent_below`) live in `vendors.json`; rules, marks and the gate in `references/rotation.md`.
+
+## Commands
+
+Interpreter and script (their one home; `selfcheck` keeps the code constants equal to these strings):
+
+```text
+C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py <command>
+```
+
+| Command                            | Does                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `run <vendor> --follow`            | MCP proxy for one keyed server; the client entry line below                                         |
+| `run <vendor> -- <program> [args]` | Run a program once with the live key; stdout belongs to the program                                 |
+| `next <vendor>`                    | Mark the live key spent until the 1st of next month; prints `from`, `to` and `resets` as JSON       |
+| `state [<vendor>]`                 | One usage call per key; writes and clears marks by the usage reply; checks both apps' entries; JSON |
+| `selfcheck [--list] [-k SUBSTR]`   | Offline cases under a temp HOME; exit 0 only when none failed                                       |
+
+## Client entry line
+
+The same argv in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name:
+
+```text
+C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py run <vendor> --follow
+```
+
+## Launcher outcome contract
+
+- Script form exits with the program's code when no key switched. After a switch it exits 75 (retry once) with the last stderr line `{"vendor": ..., "outcome": "rotated", "label": ..., "fingerprint": ...}` naming the new live key. When no key is live it exits 69 with the last stderr line `{"vendor": ..., "outcome": "spent", "resets": "<ISO>"}`.
+- Follow mode answers every request pending at a switch: a `tools/call` gets an `isError` result with the text `key rotated; retry once`. When every key is spent it stays up and answers each `tools/call` with `all <vendor> keys spent; first resets <ISO>`.
+- A rotation ends that server's browser and interact sessions: open the session again.
+
+## When a server's tools vanish, or every call says its keys are spent
+
+Run `state <vendor>`. It rereads usage, clears the marks of keys that are not spent, and shows each key's label, fingerprint and mark.
+
+## Done check, per vendor per app
+
+1. `state <vendor>`: note the key with `live: true` (K1). Then `next <vendor>`: `from` is K1 and `to` is not null.
+2. One real call in that app (cheapest: `tavily` search, `exa` `web_search_exa`, `zenrows` scrape of a plain page, `brightdata` `search_engine`, `apify` `apify--web-search`, `firecrawl` scrape of a plain page).
+3. `~/.rigor/follow.log` gains a `rotated` line naming the `to` key's label and fingerprint.
+4. `state <vendor>`: K1 is `live: true` with `changed: "cleared"`.
+
+Check bar: `<interpreter> -I <skill dir>\rotate.py selfcheck`.
