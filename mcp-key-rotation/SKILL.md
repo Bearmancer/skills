@@ -9,29 +9,21 @@ One value, one design, one interface, one implementation, one way of driving: no
 
 The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. Preferring a key means moving its line up. A key switches only when its usage reply decides it: a flagged error triggers one usage call on that key, and the reply writes a mark or nothing. No vendor error text is matched. Vendor facts (variable, server command, usage endpoints, `spent_below`) live in `vendors.json`; rules, marks and the gate in `references/rotation.md`.
 
-## Commands
+## Commands and client entry line
 
-Interpreter and script (their one home; `selfcheck` keeps the code constants equal to these strings):
-
-```text
-C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py <command>
-```
-
-| Command                            | Does                                                                                                |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `run <vendor> --follow`            | MCP proxy for one keyed server; the client entry line below                                         |
-| `run <vendor> -- <program> [args]` | Run a program once with the live key; stdout belongs to the program                                 |
-| `next <vendor>`                    | Mark the live key spent until the 1st of next month; prints `from`, `to` and `resets` as JSON       |
-| `state [<vendor>]`                 | One usage call per key; writes and clears marks by the usage reply; checks both apps' entries; JSON |
-| `selfcheck [--list] [-k SUBSTR]`   | Offline cases under a temp HOME; exit 0 only when none failed                                       |
-
-## Client entry line
-
-The same argv in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name:
+Interpreter and script (their one home; `selfcheck` keeps the code constants equal to this string). Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name:
 
 ```text
 C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py run <vendor> --follow
 ```
+
+| Command                            | Does                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `run <vendor> --follow`            | MCP proxy for one keyed server; the client entry line above                                         |
+| `run <vendor> -- <program> [args]` | Run a program once with the live key; stdout belongs to the program                                 |
+| `next <vendor>`                    | Mark the live key spent until the 1st of next month; prints `from`, `to` and `resets` as JSON       |
+| `state [<vendor>]`                 | One usage call per key; writes and clears marks by the usage reply; checks both apps' entries; JSON |
+| `selfcheck [--list] [-k SUBSTR]`   | Offline cases under a temp HOME; exit 0 only when none failed                                       |
 
 ## Launcher outcome contract
 
@@ -41,7 +33,7 @@ C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\La
 
 ## When a server's tools vanish, or every call says its keys are spent
 
-Run `state <vendor>`. It rereads usage, clears the marks of keys that are not spent, and shows each key's label, fingerprint and mark.
+- tools vanished, or every call says keys spent: run `state <vendor>`. It rereads usage, clears the marks of keys that are not spent, and shows each key's label, fingerprint and mark.
 
 ## Done check, per vendor per app
 
@@ -50,4 +42,4 @@ Run `state <vendor>`. It rereads usage, clears the marks of keys that are not sp
 3. `~/.rigor/follow.log` gains a `rotated` line naming the `to` key's label and fingerprint.
 4. `state <vendor>`: K1 is `live: true` with `changed: "cleared"`.
 
-Check bar: `<interpreter> -I <skill dir>\rotate.py selfcheck`.
+Check bar: the entry line with `selfcheck` in place of `run <vendor> --follow`.

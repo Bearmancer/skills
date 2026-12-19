@@ -88,7 +88,7 @@ class Box:
         self.home.mkdir()
         self.skill.mkdir()
         shutil.copy2(core.SKILL_DIR / "rotate.py", self.skill / "rotate.py")
-        shutil.copytree(core.SKILL_DIR / "rotation", self.skill / "rotation", ignore=shutil.ignore_patterns("__pycache__", "e2e", "fixtures", "launchers"))
+        shutil.copytree(core.SKILL_DIR / "rotation", self.skill / "rotation", ignore=shutil.ignore_patterns("__pycache__"))
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads, self.server.table, self.server.hits = True, {}, []
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
