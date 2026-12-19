@@ -1,6 +1,6 @@
 # Letter spine
 
-Use this order for a complaint letter to a company or a grievance officer. Every line below is filled with real data before the file is saved. If a part does not apply, the part is cut, not left empty. The script `scripts/build_letter.py` rejects any file that still has brackets, underscores, or placeholder wording, and any file without a full date, an email address and a ten-digit mobile number. Change the script, this template and `tests/run_tests.py` together: the scan rejects `|`, `{..}`, `<..>` and links (`build_letter.py`, the `checks` table), so a template line that uses one fails every letter.
+Use this order for a complaint letter to a company or a grievance officer. Every line below is filled with real data before the file is saved. If a part does not apply, the part is cut, not left empty. The script `scripts/build_letter.py` rejects any file that still has brackets, braces, three dots, "and so on", or placeholder wording, and any file without a full date, an email address and a ten-digit mobile number that sits on the same line as an email address (the sender block and the sign-off both do this, and an account or reference number on that line is not taken for the mobile). Change the script, this template and `tests/run_tests.py` together: the scan rejects `|`, `{..}`, `<..>` and links (`build_letter.py`, the `checks` table), so a template line that uses one fails every letter.
 
 Contents: 1 Layout, 2 A filled example, 3 Writing rules, 4 Variants, 5 Sending and proof.
 
@@ -42,14 +42,13 @@ I have had no working connection for 11 of the last 30 days. I ask for a rebate 
 1. On 3 November 2026 the connection failed. I reported it on the same day by the customer care number and received docket 55012873 (exhibit 1).
 2. The fault was not repaired by 6 November 2026, the third working day (exhibit 2, the engineer's visit message of 5 November).
 3. On 9 November 2026 I wrote to the complaint centre again (exhibit 3).
-   (and so on, each fact dated and with its exhibit)
+
+The chronology continues with one dated fact a line, each ending with its exhibit number.
 
 Grounds
 
 1. Clause 4.2 of the Customer Agreement, accepted by me on 12 August 2026, promises repair within 72 hours (exhibit 8).
 2. Clause 7.1.2 of the Standards of Quality of Service of Access and Broadband Service Regulations 2024 requires repair of a fault within 3 working days.
-
-(and so on)
 
 Yours faithfully,
 Meera Iyer
@@ -57,7 +56,9 @@ Meera Iyer
 
 Enclosures
 
-1. Docket message of 3 November 2026 ...
+1. Docket message of 3 November 2026.
+
+The enclosure list continues with one paper a line, numbered as the exhibits are.
 
 ## 3. Writing rules
 
