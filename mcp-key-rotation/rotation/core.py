@@ -1,7 +1,7 @@
 """Key rotation core: secrets reader, marks, usage-decided gate, spawn, and the four commands.
 
 The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark.
-A key switches only when its usage reply decides it (`check`). Vendor facts live in `vendors.json`, never here.
+A key switches only when its usage reply decides it (`check`), or, in follow mode, when a reply matches the vendor's `spent_reply` (`mark_spent_reply`). Vendor facts live in `vendors.json`, never here.
 No function prints or stores a key value: output carries labels and 12-hex fingerprints only.
 """
 
@@ -11,6 +11,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from typing import NamedTuple
 PYTHON = r"C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe"
 SKILL_PATH = r"C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py"
 SKILL_DIR = Path(__file__).resolve().parent.parent
-BAD_KEY_DAYS = 7
+MARK_DAYS = 7
 CHECK_INTERVAL = 120
 USAGE_DEADLINE = 10
 KEPT_BYTES = 256 * 1024
@@ -53,10 +54,6 @@ def parse_iso(value):
     except ValueError:
         return None
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
-
-
-def first_of_next_month(now):
-    return (now.replace(day=1, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=32)).replace(day=1)
 
 
 # ---------------------------------------------------------------- paths
@@ -105,7 +102,7 @@ def lint_vendors(vendors):
     if sorted(vendors) != ["apify", "brightdata", "exa", "firecrawl", "tavily", "zenrows"]:
         problems.append(f"vendors are {sorted(vendors)}, want the six kept vendors")
     for name, entry in vendors.items():
-        if set(entry) != FIELDS:
+        if not FIELDS <= set(entry) <= FIELDS | {"spent_reply"}:
             problems.append(f"{name}: fields are {sorted(entry)}, want {sorted(FIELDS)}")
             continue
         if not is_number(entry["spent_below"]) or entry["spent_below"] < 0:
@@ -233,8 +230,9 @@ def orphan_marks(vendor, fps):
 
 
 def credit_until(usage, now):
-    """Reset chain: the usage reply's first future reset, else the 1st of next month 00:00 UTC."""
-    return usage.reset if usage.reset is not None and usage.reset > now else first_of_next_month(now)
+    """MARK_DAYS from now, or the usage reply's first future reset when that is sooner."""
+    cap = now + timedelta(days=MARK_DAYS)
+    return min(usage.reset, cap) if usage.reset is not None and usage.reset > now else cap
 
 
 def resolve(vendor, now=None):
@@ -403,6 +401,24 @@ def flagged_text_mcp(reply):
     return None
 
 
+def mark_spent_reply(vendor, keyline, reply):
+    """A vendor with no balance to read names `spent_reply`: a match in the first text block of an `isError` result writes a
+    credit mark with no usage call. True when the mark was written."""
+    pattern = load_vendors()[vendor].get("spent_reply")
+    result = reply.get("result")
+    if not pattern or not isinstance(result, dict) or result.get("isError") is not True:
+        return False
+    content = result.get("content")
+    block = content[0] if isinstance(content, list) and content else None
+    text = block.get("text") if isinstance(block, dict) and block.get("type") == "text" else None
+    if not isinstance(text, str) or not re.match(pattern, text):
+        return False
+    if not write_mark(vendor, keyline.fp, "credit", utcnow() + timedelta(days=MARK_DAYS)):
+        return False
+    log_event("checked", vendor, keyline, text, "credit")
+    return True
+
+
 def flagged_text_script(returncode, stderr, stdout):
     """None when the script succeeded; else its stderr, plus stdout when the whole stdout is a JSON object with an `error` key."""
     if returncode == 0:
@@ -418,7 +434,7 @@ def flagged_text_script(returncode, stderr, stdout):
 def usage_mark(usage, now):
     """The one classification of a usage reply, shared by the gate and `state`: (kind, until) to write, or (None, None)."""
     if is_bad_key(usage):
-        return "bad_key", now + timedelta(days=BAD_KEY_DAYS)
+        return "bad_key", now + timedelta(days=MARK_DAYS)
     if is_spent(usage):
         return "credit", credit_until(usage, now)
     return None, None
@@ -541,7 +557,7 @@ def cmd_next(vendor):
     live = resolve(vendor)
     until = None
     if live is not None:
-        until = first_of_next_month(utcnow())
+        until = utcnow() + timedelta(days=MARK_DAYS)
         write_mark(vendor, live.fp, "credit", until)
     print(json.dumps({"vendor": vendor, "from": key_json(live), "to": key_json(resolve(vendor)), "resets": iso(until) if until else None}, indent=2))
     return 0
@@ -666,7 +682,7 @@ def build_parser():
     run.add_argument("vendor")
     run.add_argument("--follow", action="store_true")
     run.add_argument("program", nargs="*")
-    nxt = sub.add_parser("next", help="mark the live key spent until the 1st of next month")
+    nxt = sub.add_parser("next", help="mark the live key spent for 7 days")
     nxt.add_argument("vendor")
     state = sub.add_parser("state", help="one usage call per key; apply marks; check both apps")
     state.add_argument("vendor", nargs="?")

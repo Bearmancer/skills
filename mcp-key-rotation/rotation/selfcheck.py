@@ -196,7 +196,7 @@ def _():
         out = json.loads(first.out)
         assert first.code == 0 and out["vendor"] == "tavily"
         assert out["from"] == {"label": la, "fingerprint": fa} and out["to"] == {"label": lb, "fingerprint": fb}, out
-        assert out["resets"] in {core.iso(core.first_of_next_month(core.utcnow() + d)) for d in (timedelta(0), timedelta(seconds=-5))}
+        assert week_out(out["resets"]), out
         assert box.mark("tavily", fa) == {"kind": "credit", "until": out["resets"]}
         second = json.loads(box.run("next", "tavily").out)
         assert second["from"] == {"label": lb, "fingerprint": fb} and second["to"] is None
@@ -466,23 +466,20 @@ def _():
         box.reply("firecrawl", ka, 200, fire(0, end="2099-01-05T00:00:00Z"))
         box.reply("firecrawl", kb, 200, fire(0, end="2000-01-05T00:00:00Z"))
         rows = {r["fingerprint"]: r for r in box.state("firecrawl")["keys"]}
-        assert box.mark("firecrawl", fa) == {"kind": "credit", "until": "2099-01-05T00:00:00Z"}
+        assert box.mark("firecrawl", fa)["kind"] == "credit" and week_out(box.mark("firecrawl", fa)["until"]), "a later reset is capped at 7 days"
         assert rows[fa]["usage"]["reset"] == "2099-01-05T00:00:00Z"
-        assert box.mark("firecrawl", fb)["until"] == core.iso(core.first_of_next_month(core.utcnow())), "a past reset falls through to the 1st of next month"
+        assert week_out(box.mark("firecrawl", fb)["until"]), "a past reset falls through to 7 days"
 
 
-@check("reset.first-of-next-month")
+@check("reset.seven-day-cap")
 def _():
     def at(*ymdhms):
         return datetime(*ymdhms, tzinfo=UTC)
 
-    cases = [(at(2026, 12, 19, 10, 0, 0), at(2027, 1, 1)), (at(2026, 1, 31, 23, 59, 59), at(2026, 2, 1)), (at(2026, 12, 31, 23, 59, 59), at(2027, 1, 1)), (at(2027, 2, 28, 0, 0, 1), at(2027, 3, 1))]
-    for now, want in cases:
-        assert core.first_of_next_month(now) == want, now
-        assert core.credit_until(core.Usage(200, True, [0], [None], None, None), now) == want
     now = at(2026, 12, 19)
+    assert core.credit_until(core.Usage(200, True, [0], [None], None, None), now) == at(2026, 12, 26)
     assert core.credit_until(core.Usage(200, True, [0], [None], at(2026, 12, 25), None), now) == at(2026, 12, 25)
-    assert core.credit_until(core.Usage(200, True, [0], [None], at(2026, 12, 1), None), now) == at(2027, 1, 1)
+    assert core.credit_until(core.Usage(200, True, [0], [None], at(2026, 12, 1), None), now) == at(2026, 12, 26)
 
 
 # ---------------------------------------------------------------- usage
@@ -490,6 +487,10 @@ def _():
 
 def read(box, vendor, key, entry=None, deadline=10):
     return core.usage_read(entry or box.vendors[vendor], key, deadline)
+
+
+def week_out(until):
+    return abs((core.parse_iso(until) - (core.utcnow() + timedelta(days=7))).total_seconds()) < 60
 
 
 def keyed(box, vendor, tag="u"):
@@ -517,7 +518,7 @@ def _():
         usage = read(box, "tavily", key)
         assert usage.status == 402 and usage.spent is True and usage.error is None and core.is_spent(usage) and "spending budget" in usage.bodies[0], usage
         assert core.check("tavily", keyline, "x") == "credit"
-        assert box.mark("tavily", keyline.fp) == {"kind": "credit", "until": core.iso(core.first_of_next_month(core.utcnow()))}
+        assert box.mark("tavily", keyline.fp)["kind"] == "credit" and week_out(box.mark("tavily", keyline.fp)["until"])
 
 
 @check("usage.remaining-at-spent-below-credit")
@@ -528,7 +529,7 @@ def _():
         usage = read(box, "firecrawl", key)
         assert usage.spent is True and core.is_spent(usage) and usage.remaining == [0] and usage.limit == [1000]
         assert core.check("firecrawl", keyline, "Tool failed") == "credit"
-        assert box.mark("firecrawl", keyline.fp) == {"kind": "credit", "until": "2099-01-05T00:00:00Z"}
+        assert box.mark("firecrawl", keyline.fp)["kind"] == "credit" and week_out(box.mark("firecrawl", keyline.fp)["until"])
 
 
 @check("usage.remaining-positive-no-mark")
@@ -650,7 +651,7 @@ def _():
         usage = read(box, "tavily", key)
         assert usage.spent is True and usage.remaining == [-1] and usage.limit == [1000] and usage.reset is None
         now = core.utcnow()
-        assert core.credit_until(usage, now) == core.first_of_next_month(now)
+        assert core.credit_until(usage, now) == now + timedelta(days=7)
         box.reply("tavily", key, 200, tav(10, 1000))
         assert read(box, "tavily", key).spent is False
         box.reply("tavily", key, 200, tav(10, None))
@@ -714,8 +715,8 @@ def _():
         marker = box.home / "ran"
         code = f"import sys, pathlib; pathlib.Path(r'{marker}').write_text('x'); sys.stderr.write('Payment required'); sys.exit(1)"
         failed = run_script(box, "tavily", code)
-        want = {"vendor": "tavily", "outcome": "spent", "resets": core.iso(core.first_of_next_month(core.utcnow()))}
-        assert failed.code == 69 and last_line(failed.err) == want, failed
+        want = {"vendor": "tavily", "outcome": "spent", "resets": box.mark("tavily", fa)["until"]}
+        assert failed.code == 69 and last_line(failed.err) == want and week_out(want["resets"]), failed
         marker.unlink()
         again = run_script(box, "tavily", code)
         assert again.code == 69 and last_line(again.err) == want and not marker.exists(), "no key is live: nothing is started"
@@ -808,7 +809,7 @@ def _():
         box.reply("firecrawl", ka, 200, fire(0, end="2099-03-01T00:00:00Z"))
         box.reply("firecrawl", kb, 200, fire(40))
         rows = {r["fingerprint"]: r for r in box.state("firecrawl")["keys"]}
-        assert rows[fa]["changed"] == "marked" and rows[fa]["mark"] == {"kind": "credit", "until": "2099-03-01T00:00:00Z"} and rows[fa]["usage"]["spent"] is True
+        assert rows[fa]["changed"] == "marked" and rows[fa]["mark"]["kind"] == "credit" and week_out(rows[fa]["mark"]["until"]) and rows[fa]["usage"]["spent"] is True
         assert rows[fb]["changed"] is None and rows[fb]["live"]
 
 

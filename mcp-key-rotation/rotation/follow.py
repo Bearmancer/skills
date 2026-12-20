@@ -304,7 +304,7 @@ class Proxy:
                 child.drain.join(timeout=1.0)
 
     def tick_loop(self):
-        """Spent mode: re-read the marks when the earliest one ends (a credit mark at the reset, a bad_key mark after 7 days) or after TICK."""
+        """Spent mode: re-read the marks when the earliest one ends (after 7 days, or at a sooner vendor reset) or after TICK."""
         while not self.done.is_set():
             wait = TICK
             if self.current is None:
@@ -481,11 +481,11 @@ class Proxy:
                 self.to_host(json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}).encode("utf-8"))
 
     def job_reply(self, child, msg, raw):
-        """A flagged `tools/call` reply, held: swap when the key already moved or one usage call writes a mark; else release it unchanged."""
+        """A flagged `tools/call` reply, held: swap when the key already moved, or the reply or one usage call writes a mark; else release it unchanged."""
         ident = msg.get("id")
         live = core.resolve(self.vendor)
         if child is self.current and not self.moved(child, live):
-            if core.check(self.vendor, child.keyline, core.flagged_text_mcp(msg)) is None:
+            if not core.mark_spent_reply(self.vendor, child.keyline, msg) and core.check(self.vendor, child.keyline, core.flagged_text_mcp(msg)) is None:
                 if self.take(ident, child) is not None:
                     self.to_host(raw)
                 return

@@ -2,7 +2,7 @@
 
     run <vendor> --follow           MCP proxy for one keyed server (the client entry line)
     run <vendor> -- <program> ...   run a program once with the live key; exit 75 rotated, 69 all spent
-    next <vendor>                   mark the live key spent until the 1st of next month
+    next <vendor>                   mark the live key spent for 7 days
     state [<vendor>]                one usage call per key, marks and clears, checks both apps
     selfcheck [--list] [-k SUBSTR]  offline cases under a temp HOME
 
