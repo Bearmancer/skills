@@ -242,11 +242,6 @@ def gate_case(vendor, how):
     return case
 
 
-for _vendor in sorted(FLAGGED):
-    for _how in ("bad_key", "credit"):
-        check(f"gate.{_vendor}.{_how}")(gate_case(_vendor, _how))
-
-
 @check("gate.throttle-one-call-per-fingerprint")
 def _():
     with Box() as box:
@@ -331,10 +326,15 @@ def negative_case(vendor, text, query="flag"):
                 assert bool(reply["result"].get("isError")) is (query == "flag") and (text_of(reply) == text or query == "page"), reply
                 host.call(11)
                 assert text_of(host.response(11)) == f"ok fp={fa}", "the key did not switch"
-            assert len(box.hits(vendor)) == (1 if query == "flag" else 0), box.hits(vendor)
+            assert len(box.hits(vendor)) == (1 if query == "flag" and core.rotates(vendor) else 0), box.hits(vendor)
             assert box.mark(vendor, fa) is None and events(box, "rotated") == []
 
     return case
+
+
+for _vendor in sorted(FLAGGED):
+    for _how, _text in zip(("bad_key", "credit"), FLAGGED[_vendor], strict=True):
+        check(f"gate.{_vendor}.{_how}")(gate_case(_vendor, _how) if core.rotates(_vendor) else negative_case(_vendor, _text))
 
 
 check("negative.unflagged-page-text")(negative_case("tavily", "x", "page"))

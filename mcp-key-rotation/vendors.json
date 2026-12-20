@@ -104,6 +104,7 @@
 		"env": "ZENROWS_API_KEY",
 		"command": ["bun", "x", "@zenrows/mcp@2.20.0"],
 		"fixed_env": { "ZENROWS_AUTO_SIGNUP": "false" },
+		"rotate": false,
 		"usage": [
 			{
 				"url": "https://api.zenrows.com/v1/subscriptions/self/details",

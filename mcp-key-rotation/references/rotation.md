@@ -1,15 +1,15 @@
 # Key rotation
 
-`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only; no key value appears in any file, log or output, only a label and a 12-hex fingerprint.
+`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. A vendor with `rotate: false` never switches (see "Vendors that do not rotate"). The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only; no key value appears in any file, log or output, only a label and a 12-hex fingerprint.
 
 ## Where each fact lives
 
-| Fact                                                                                          | Home                                                           |
-| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Per vendor: variable, server command, usage endpoints and paths, `spent_below`, `spent_reply` | `vendors.json` (checked by the `lint.` cases of the selfcheck) |
-| Interpreter path, script path, commands, outcome contract, done check                         | `SKILL.md`                                                     |
-| Secrets rule, marks, gate, launcher                                                           | this file                                                      |
-| Which web tool to call for a job                                                              | `web-mcp-routing`                                              |
+| Fact                                                                                                    | Home                                                           |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Per vendor: variable, server command, usage endpoints and paths, `spent_below`, `spent_reply`, `rotate` | `vendors.json` (checked by the `lint.` cases of the selfcheck) |
+| Interpreter path, script path, commands, outcome contract, done check                                   | `SKILL.md`                                                     |
+| Secrets rule, marks, gate, launcher                                                                     | this file                                                      |
+| Which web tool to call for a job                                                                        | `web-mcp-routing`                                              |
 
 ## Secrets rule
 
@@ -18,6 +18,10 @@
 - A line with no `=` or an empty key is unreadable. `state` lists its line number and nothing else.
 - The live key is the first readable line whose fingerprint has no live mark. Preferring a key means moving its line up in the file.
 - Nothing prints a key. The fingerprint is the first 12 hex characters of the key's SHA-256. Every log line masks every key value from every secrets file.
+
+## Vendors that do not rotate
+
+`rotate: false` in `vendors.json` (ZenRows only) turns rotation off; the client entry line stays the same. The server child gets the first readable key of the secrets file. No error triggers a usage call, writes a mark or produces a `spent` reply: flagged replies and script-mode failures reach the caller unchanged, and marks already on disk are ignored. `next` refuses with one line on stderr, exit 1, and writes nothing. `state` still reads the balance and checks both apps' entries but writes no mark. The marks and gate rules below apply to the other vendors.
 
 ## Marks
 

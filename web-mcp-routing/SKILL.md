@@ -70,7 +70,7 @@ This table is the one routing table. Rungs 0 to 5 are the default ladder. Rows m
 | Side | Credits, wallet or usage                                                                         | `firecrawl/credit_usage` and `zenrows/account_usage` (free). Each product has its own unit. Check before a large job.                                                                                                                                                                                                                                                                                                              |
 | Side | Platform docs or a fault report (Apify)                                                          | `apify/search-apify-docs`, then `fetch-apify-docs`; `brightdata/ask_brightdata_assistant` as the other route. A report confirms submission, not a fix                                                                                                                                                                                                                                                                              |
 
-A key rotation ends that server's browser and interact sessions (`zenrows` `browser_*`, `brightdata` `scraping_browser_*`, `firecrawl` `interact`). Reopen the session.
+A key rotation ends that server's browser and interact sessions (`brightdata` `scraping_browser_*`, `firecrawl` `interact`). Reopen the session.
 
 ## Worked chains
 

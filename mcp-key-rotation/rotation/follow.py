@@ -410,7 +410,7 @@ class Proxy:
                 entry = self.pending.get(key(ident))
             if entry is None or entry[3] is not child:
                 return  # answered already by a swap, or from a child that is gone
-            if entry[1] == "tools/call" and core.flagged_text_mcp(msg) is not None:
+            if entry[1] == "tools/call" and core.flagged_text_mcp(msg) is not None and core.rotates(self.vendor):
                 self.jobs.put(("reply", child, msg, raw))
                 return
             if entry[1] == "initialize" and "error" in msg and self.in_window(child):
