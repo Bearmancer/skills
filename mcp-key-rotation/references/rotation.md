@@ -1,15 +1,15 @@
 # Key rotation
 
-`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused. The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only; no key value appears in any file, log or output, only a label and a 12-hex fingerprint.
+`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only; no key value appears in any file, log or output, only a label and a 12-hex fingerprint.
 
 ## Where each fact lives
 
-| Fact                                                                           | Home                                                           |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| Per vendor: variable, server command, usage endpoints and paths, `spent_below` | `vendors.json` (checked by the `lint.` cases of the selfcheck) |
-| Interpreter path, script path, commands, outcome contract, done check          | `SKILL.md`                                                     |
-| Secrets rule, marks, gate, launcher                                            | this file                                                      |
-| Which web tool to call for a job                                               | `web-mcp-routing`                                              |
+| Fact                                                                                          | Home                                                           |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Per vendor: variable, server command, usage endpoints and paths, `spent_below`, `spent_reply` | `vendors.json` (checked by the `lint.` cases of the selfcheck) |
+| Interpreter path, script path, commands, outcome contract, done check                         | `SKILL.md`                                                     |
+| Secrets rule, marks, gate, launcher                                                           | this file                                                      |
+| Which web tool to call for a job                                                              | `web-mcp-routing`                                              |
 
 ## Secrets rule
 
@@ -81,6 +81,6 @@ Script mode (`run <vendor> -- <program>`) starts the program once with the live 
 
 ## Maintenance
 
-- Change a vendor's endpoint, field path, pinned server version or `spent_below` in `vendors.json` only. `command` pins an exact version (`@<version>`, never `latest`); every usage source carries its `source` (a docs URL or `repo path:line@SHA`).
+- Change a vendor's endpoint, field path, pinned server version, `spent_below` or `spent_reply` in `vendors.json` only. A change to the `exa-mcp-server` pin means re-checking `spent_reply` against the new version's error format. `command` pins an exact version (`@<version>`, never `latest`); every usage source carries its `source` (a docs URL or `repo path:line@SHA`).
 - A new rule gets a case in `rotation/selfcheck.py` or `rotation/selfcheck_follow.py`. Run the whole `selfcheck`, never a subset, before a change is called done; its cases run under a temp HOME and never touch `~/.secrets` or `~/.rigor`.
 - `state` and the real vendors are never run from a selfcheck.

@@ -102,9 +102,14 @@ def lint_vendors(vendors):
     if sorted(vendors) != ["apify", "brightdata", "exa", "firecrawl", "tavily", "zenrows"]:
         problems.append(f"vendors are {sorted(vendors)}, want the six kept vendors")
     for name, entry in vendors.items():
-        if not FIELDS <= set(entry) <= FIELDS | {"spent_reply"}:
+        if not FIELDS <= set(entry) <= FIELDS | ({"spent_reply"} if name == "exa" else set()):
             problems.append(f"{name}: fields are {sorted(entry)}, want {sorted(FIELDS)}")
             continue
+        if "spent_reply" in entry:
+            try:
+                re.compile(entry["spent_reply"])
+            except (TypeError, re.PatternError):
+                problems.append(f"{name}: spent_reply must be a string that compiles")
         if not is_number(entry["spent_below"]) or entry["spent_below"] < 0:
             problems.append(f"{name}: spent_below must be a number of at least 0")
         command = entry["command"]

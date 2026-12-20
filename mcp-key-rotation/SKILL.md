@@ -7,7 +7,7 @@ description: "402, quota, out of credits, rotate a key, rotate.py, keyed MCP ser
 
 One value, one design, one interface, one implementation, one way of driving: no variants, aliases, shims or legacy flags. Each fact has one home. No key value appears in any file, log or output, only a label and a 12-hex fingerprint.
 
-The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. Preferring a key means moving its line up. A key switches only when its usage reply decides it: a flagged error triggers one usage call on that key, and the reply writes a mark or nothing. No vendor error text is matched, except Exa's 402 tool reply in follow mode (`spent_reply`). Vendor facts (variable, server command, usage endpoints, `spent_below`, `spent_reply`) live in `vendors.json`; rules, marks and the gate in `references/rotation.md`.
+The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. Preferring a key means moving its line up. A key switches only when its usage reply decides it, or, for Exa in follow mode, when a reply matches `spent_reply`. A flagged error triggers one usage call on that key, and the reply writes a mark or nothing. No other vendor error text is matched. Vendor facts (variable, server command, usage endpoints, `spent_below`, `spent_reply`) live in `vendors.json`; rules, marks and the gate in `references/rotation.md`.
 
 ## Commands and client entry line
 
@@ -36,6 +36,7 @@ C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\La
 
 - tools vanished, or every call says keys spent: run `state <vendor>`. It rereads usage, clears the marks of keys that are not spent, and shows each key's label, fingerprint and mark.
 - Exa calls keep failing with a credit error: a spent Exa key switches on its 402 tool reply (follow mode) or when its usage check answers 402; otherwise run `next exa` (Exa has no balance read).
+- An Exa key is marked spent wrongly: `state` does not clear an Exa `credit` mark, so delete `~/.rigor/marks/exa/<fingerprint>` (`state exa` shows the fingerprint).
 
 ## Done check, per vendor per app
 
