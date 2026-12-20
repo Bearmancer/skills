@@ -230,12 +230,6 @@ Issue 578 · Shared · OpenCode · verified 2026-12-03
 
 strip script split on newlines, rejoined, appended one more newline. Rule: strip must preserve exact trailing bytes; run ruff --preview before push. open.
 
-## pre-commit selfcheck in a linked worktree: git checkout -b main fails, 95/100, repo left with core.bare=true
-
-Issue 581 · Shared · OpenCode · verified 2026-12-03
-
-branch predated hook fix 8c92353; relative core.hooksPath ran its old hook, which inherited GIT_DIR, so selfcheck's git init <clone> reinitialised the real repo. Rule: merge main into a branch before committing in its worktree; recover with git config core.bare false. fixed.
-
 ## Could not find oldString in concerts_plan.py. It must match exactly, including whitespace and indentation.
 
 Issue 593 · Shared · OpenCode · verified 2026-12-03

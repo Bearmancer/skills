@@ -38,15 +38,13 @@ Other folders:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `spec/`              | The `research-rigorously` link-failures spec and the `mcp-key-rotation` spec: one client entry line per keyed server in both apps                                   |
 | `docs/findings/`     | Lessons archived from the Fibery tracker, one file per topic: shell and guards, agent workflow, research and fetch, arr and media, audio and video, pages and forms |
-| `.githooks/`         | `pre-commit` hook (see Conventions)                                                                                                                                 |
 | `.github/workflows/` | `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` CI                                                                                          |
 
 ## Conventions
 
 - `dprint.json` sets the formatter for JSON, Markdown, YAML, TOML, Python, PowerShell and other text files. It excludes `research-rigorously/references/routing.md`.
-- `.githooks/pre-commit` runs `dprint fmt` on the whole repo, then re-stages the files the commit staged. It runs only when a clone sets `core.hooksPath` to `.githooks`.
 - `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` each run their full selfcheck on pull requests and on pushes to `master`; each file holds its own path filter and steps. Neither skill reads the other's files. Run each full suite, not a subset.
-- A hook or test that runs nested `git` commands unsets the inherited `GIT_*` variables. After any failed hook, check `core.bare` on the real repo. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
+- A test or script that runs nested `git` commands unsets the inherited `GIT_*` variables. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
 - The tracker is Fibery, not GitHub Issues: `Dev/Issue` rows under the `Skills` project (`https://lord-lance.fibery.io/Dev/Project/84`). Write triage and harbor records in an issue's `Dev/Comments` field. Never rewrite `Dev/Description`. Why: GitHub issues were migrated and closed on 2026-12-04, and the owner added `Dev/Comments` for records on 2026-12-13.
 - A commit or PR trailer names the model that the session's attribution reminder gives. Why: owner ruling 2026-12-13 (Fibery #675), replacing the conflicting Sonnet and Haiku notes.
 - `.gitignore` excludes run state and caches: `.omc/`, `.claude/`, `.rigor/`, `.codegraph/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`.
@@ -54,7 +52,6 @@ Other folders:
 ## For AI Agents
 
 - Open a skill's `SKILL.md` before its folder's other files. Folders carry no nested `CLAUDE.md`: a rule lives in the `SKILL.md`, reference or script header an agent reads when it needs it. Why: nested files were never loaded, so rules kept there went unread.
-- The pre-commit hook (`.githooks/`) formats and re-stages the whole repository: run `dprint check` first, inspect the index before committing, and fix a failure instead of passing `--no-verify`.
 - A selfcheck workflow triggers only on its path filter: keep each filter in step with the folder names it watches, and run each selfcheck in full, never a subset.
 - A spec in `spec/` whose status line reads `proposed` describes a contract not yet implemented. Rewrite a changed decision in place; append no amendment below it.
 - Do not hand-edit generated files. `research-rigorously/references/routing.md` is written by `rr.py gen-routing` from the registry.
