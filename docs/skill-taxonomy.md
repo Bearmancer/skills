@@ -51,13 +51,12 @@ All skills in this repo, grouped by what they are for. Each skill sits in exactl
 
 ## Agent workflow and process
 
-| Skill                                                      | Kind    | Covers                                                                                    |
-| ---------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------- |
-| [ledger](../ledger/SKILL.md)                               | Process | Recording non-trivial work in LEDGER.md so it survives compaction                         |
-| [re-anchor](../re-anchor/SKILL.md)                         | Process | Consolidating handoffs, pruning branches and worktrees, reconciling trackers across repos |
-| [omc-map](../omc-map/SKILL.md)                             | Routing | Choosing and chaining oh-my-claudecode skills                                             |
-| [personal-mode-profile](../personal-mode-profile/SKILL.md) | Process | The owner's standing work profile: one topic per chat                                     |
-| [decision-form](../decision-form/SKILL.md)                 | Tool    | Clickable tick-box decision pages saved as a secret gist                                  |
+| Skill                                      | Kind    | Covers                                                                                    |
+| ------------------------------------------ | ------- | ----------------------------------------------------------------------------------------- |
+| [ledger](../ledger/SKILL.md)               | Process | Recording non-trivial work in LEDGER.md so it survives compaction                         |
+| [re-anchor](../re-anchor/SKILL.md)         | Process | Consolidating handoffs, pruning branches and worktrees, reconciling trackers across repos |
+| [omc-map](../omc-map/SKILL.md)             | Routing | Choosing and chaining oh-my-claudecode skills                                             |
+| [decision-form](../decision-form/SKILL.md) | Tool    | Clickable tick-box decision pages saved as a secret gist                                  |
 
 ## Legal
 
