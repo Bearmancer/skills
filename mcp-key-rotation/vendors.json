@@ -49,6 +49,7 @@
 		"env": "EXA_API_KEY",
 		"command": ["bun", "x", "exa-mcp-server@3.7.0"],
 		"fixed_env": {},
+		"spent_reply": "^(?![\\s\\S]*X402_PAYMENT_REQUIRED)[\\w-]+ error \\(402\\):",
 		"usage": [
 			{
 				"url": "https://api.exa.ai/agent/runs?limit=1",

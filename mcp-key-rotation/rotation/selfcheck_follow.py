@@ -226,13 +226,8 @@ def setup(box, behave=None, vendor="tavily", keys=2, usage=("healthy",)):
 
 def gate_case(vendor, how):
     def case():
-        exa = (vendor, how) == ("exa", "credit")
-        if exa:  # Exa's usage source has no balance: a spent text with a 2xx agent runs reply writes no mark
-            negative_case(vendor, FLAGGED[vendor][1])()
         with Box() as box:
-            rig, ((_, ka, fa), (lb, _, fb)) = setup(box, {"*": {"text": FLAGGED[vendor][0 if how == "bad_key" else 1]}}, vendor, usage=("bad_key" if how == "bad_key" else "spent", "healthy"))
-            if exa:  # its only spent signal: the agent runs list answers 402 after a flagged reply
-                box.reply(vendor, ka, 402, {"error": "The API key has exceeded its spending budget"})
+            rig, ((_, _, fa), (lb, _, fb)) = setup(box, {"*": {"text": FLAGGED[vendor][0 if how == "bad_key" else 1]}}, vendor, usage=("bad_key" if how == "bad_key" else "spent", "healthy"))
             with hosting(box, rig, vendor) as host:
                 host.handshake()
                 host.call(10, "flag")
@@ -876,7 +871,7 @@ def _():
 def _():
     with Box() as box:
         rig, ((_, _, fa),) = setup(box, {"*": {"text": "Tavily API error: bad"}}, keys=1, usage=("bad_key",))
-        patch(box, "core", "BAD_KEY_DAYS", "0.00005")
+        patch(box, "core", "MARK_DAYS", "0.00005")
         with hosting(box, rig, "tavily") as host:
             host.handshake()
             host.call(10, "flag")
