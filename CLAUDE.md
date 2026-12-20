@@ -23,7 +23,6 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 | `lyric-romanizer/`            | Romanizing and translating non-English lyrics                                                                                                                                                                        |
 | `mcp-key-rotation/`           | API key rotation for the keyed web-data MCP servers: `rotate.py` and `vendors.json`, one client entry line in both apps; ZenRows runs on a single key                                                                |
 | `music-lookup-artists/`       | Music metadata lookup                                                                                                                                                                                                |
-| `omc-map/`                    | Routing a task to oh-my-claudecode skills                                                                                                                                                                            |
 | `ps-wizard/`                  | Windows PowerShell setup wizards                                                                                                                                                                                     |
 | `re-anchor/`                  | Cross-repo cleanup: one handoff per repo, Fibery and doc drift, drydock migration, branch pruning, re-plan                                                                                                           |
 | `research-rigorously/`        | Ledgered, verified research; its Fibery issues live in their own project                                                                                                                                             |
@@ -33,11 +32,10 @@ Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its 
 
 Other folders:
 
-| Path                 | Contents                                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `spec/`              | The `research-rigorously` link-failures spec and the `mcp-key-rotation` spec: one client entry line per keyed server in both apps                                   |
-| `docs/findings/`     | Lessons archived from the Fibery tracker, one file per topic: shell and guards, agent workflow, research and fetch, arr and media, audio and video, pages and forms |
-| `.github/workflows/` | `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` CI                                                                                          |
+| Path                 | Contents                                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `spec/`              | The `research-rigorously` link-failures spec and the `mcp-key-rotation` spec: one client entry line per keyed server in both apps |
+| `.github/workflows/` | `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` CI                                                        |
 
 ## Conventions
 
