@@ -1,6 +1,6 @@
 # Spec: Key Rotation Reaches Every Keyed MCP
 
-Status: proposed
+Status: accepted
 Owner: Lance
 Date: 2026-12-20
 
