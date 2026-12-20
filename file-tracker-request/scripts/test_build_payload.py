@@ -11,24 +11,24 @@ sys.path.insert(0, str(Path(__file__).parent))
 from build_payload import bounty_bytes, check, norm_tag, payload, tag_string  # noqa: E402
 
 GOOD = {
-    "title": "Mahler: Symphony No. 6 in A minor 'Tragic'",
-    "label": "Exton",
-    "catno": "OVCL-00854",
-    "year": 2024,
-    "discs": 2,
-    "image": "https://files.catbox.moe/x.jpg",
-    "artists": [{"name": "Jonathan Nott", "role": "conductor"}, {"name": "Tokyo Symphony Orchestra", "role": "main"}, {"name": "Gustav Mahler", "role": "composer"}],
-    "tags": ["Jonathan Nott", "exton", "Tokyo Symphony Orchestra", "hybrid-sacd", "austro-german romantic"],
-    "contents": "Contents:\n2-disc set\nGustav Mahler — Symphony No. 6",
-    "sources": ["https://tokyosymphony.jp/news/52092/"],
-    "bounty_mb": 200,
+	"title": "Mahler: Symphony No. 6 in A minor 'Tragic'",
+	"label": "Exton",
+	"catno": "OVCL-00854",
+	"year": 2024,
+	"discs": 2,
+	"image": "https://files.catbox.moe/x.jpg",
+	"artists": [{"name": "Jonathan Nott", "role": "conductor"}, {"name": "Tokyo Symphony Orchestra", "role": "main"}, {"name": "Gustav Mahler", "role": "composer"}],
+	"tags": ["Jonathan Nott", "exton", "Tokyo Symphony Orchestra", "hybrid-sacd", "austro-german romantic"],
+	"contents": "Contents:\n2-disc set\nGustav Mahler — Symphony No. 6",
+	"sources": ["https://tokyosymphony.jp/news/52092/"],
+	"bounty_mb": 200,
 }
 fails = []
 
 
 def expect(name, cond):
-    if not cond:
-        fails.append(name)
+	if not cond:
+		fails.append(name)
 
 
 expect("good spec is clean", check(GOOD) == [])
@@ -71,10 +71,10 @@ expect("tier 25 discs = 10 GB", bounty_bytes({"discs": 25})[0] == 10 * 1024**3)
 disc = copy.deepcopy(GOOD)
 disc["image"] = "https://i.discogs.com/a.jpg"
 try:
-    payload(disc, "ops")
-    fails.append("OPS Discogs image refused")
+	payload(disc, "ops")
+	fails.append("OPS Discogs image refused")
 except SystemExit:
-    pass
+	pass
 
 print("FAIL: " + ", ".join(fails) if fails else "all checks pass")
 sys.exit(1 if fails else 0)

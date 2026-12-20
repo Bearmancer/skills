@@ -15,16 +15,16 @@ PAYLOAD = payload_path.read_bytes()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Content-Length", str(len(PAYLOAD)))
-        self.end_headers()
-        self.wfile.write(PAYLOAD)
+	def do_GET(self):
+		self.send_response(200)
+		self.send_header("Content-Type", "application/json; charset=utf-8")
+		self.send_header("Access-Control-Allow-Origin", "*")
+		self.send_header("Content-Length", str(len(PAYLOAD)))
+		self.end_headers()
+		self.wfile.write(PAYLOAD)
 
-    def log_message(self, *args):
-        pass
+	def log_message(self, *args):
+		pass
 
 
 http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()

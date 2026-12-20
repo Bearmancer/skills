@@ -19,7 +19,7 @@ MAX_FAILED_TRIES = 3
 
 
 class AttemptError(ValueError):
-    pass
+	pass
 
 
 # Logged rows that are not a real try: a skipped surface costs the page nothing.
@@ -30,122 +30,122 @@ RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
 
 
 def unavailable(attempts, claims):
-    """The run's unavailable list: surfaces with an unavailable attempt row, and claims a fully rate-limited wave ended."""
-    surfaces = {a["surface"] for a in attempts if a.get("error_class") == registry.UNAVAILABLE}
-    ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}
-    return sorted(surfaces | ended)
+	"""The run's unavailable list: surfaces with an unavailable attempt row, and claims a fully rate-limited wave ended."""
+	surfaces = {a["surface"] for a in attempts if a.get("error_class") == registry.UNAVAILABLE}
+	ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}
+	return sorted(surfaces | ended)
 
 
 def url_failures(attempts, url):
-    """Failed fetch tries for `url` on any surface since its last success (ADR 0052)."""
-    n = 0
-    for a in attempts:
-        if a.get("claim") != "fetch" or a.get("url") != url:
-            continue
-        if a["status"] == "ok":
-            n = 0
-        elif a.get("reason") not in SKIP_REASONS and a.get("error_class") != "unavailable":
-            n += 1
-    return n
+	"""Failed fetch tries for `url` on any surface since its last success (ADR 0052)."""
+	n = 0
+	for a in attempts:
+		if a.get("claim") != "fetch" or a.get("url") != url:
+			continue
+		if a["status"] == "ok":
+			n = 0
+		elif a.get("reason") not in SKIP_REASONS and a.get("error_class") != "unavailable":
+			n += 1
+	return n
 
 
 def failed_tries(attempts, url, last_surface):
-    n = 0
-    for a in attempts:
-        if a.get("claim") != "fetch" or a.get("url") != url:
-            continue
-        if a["status"] == "ok":
-            n = 0
-        elif a["surface"] == last_surface:
-            n += 1
-    return n
+	n = 0
+	for a in attempts:
+		if a.get("claim") != "fetch" or a.get("url") != url:
+			continue
+		if a["status"] == "ok":
+			n = 0
+		elif a["surface"] == last_surface:
+			n += 1
+	return n
 
 
 def build_record(
-    reg,
-    *,
-    claim,
-    round_no,
-    surface,
-    route,
-    url,
-    status,
-    query_variant="supporting",
-    error_class=None,
-    content=None,
-    reason=None,
-    now=None,
+	reg,
+	*,
+	claim,
+	round_no,
+	surface,
+	route,
+	url,
+	status,
+	query_variant="supporting",
+	error_class=None,
+	content=None,
+	reason=None,
+	now=None,
 ):
-    surf = registry.surfaces(reg).get(surface)
-    if surf is None:
-        raise AttemptError(f"unknown surface {surface}")
-    if not surf.wired:
-        raise AttemptError(f"surface {surface} is not wired")
-    if route not in surf.routes:
-        raise AttemptError(f"{surface} has no {route} route (has {sorted(surf.routes)})")
-    if status not in ATTEMPT_STATUSES:
-        raise AttemptError(f"status must be one of {ATTEMPT_STATUSES}")
-    if query_variant not in QUERY_VARIANTS:
-        raise AttemptError(f"query_variant must be one of {QUERY_VARIANTS}")
-    if not 1 <= round_no <= reg["max_rounds"]:
-        raise AttemptError(f"round must be 1..{reg['max_rounds']}")
-    if error_class is not None and error_class not in (
-        *registry.ERROR_CLASSES,
-        registry.UNAVAILABLE,
-        "unknown",
-    ):
-        raise AttemptError(f"unknown error_class {error_class}")
-    if status == "ok" and error_class:
-        raise AttemptError("ok attempt cannot carry an error_class")
-    stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {
-        "claim": claim,
-        "round": round_no,
-        "query_variant": query_variant,
-        "url": url,
-        "surface": surface,
-        "paradigm": surf.paradigm,
-        "ladder": surf.ladder,
-        "route": route,
-        "status": status,
-        "error_class": error_class,
-        "reason": None if status == "ok" else reason or error_class or status,
-        "content_hash": hashlib.sha256(content).hexdigest()[:16] if content is not None else None,
-        "at": stamp,
-    }
+	surf = registry.surfaces(reg).get(surface)
+	if surf is None:
+		raise AttemptError(f"unknown surface {surface}")
+	if not surf.wired:
+		raise AttemptError(f"surface {surface} is not wired")
+	if route not in surf.routes:
+		raise AttemptError(f"{surface} has no {route} route (has {sorted(surf.routes)})")
+	if status not in ATTEMPT_STATUSES:
+		raise AttemptError(f"status must be one of {ATTEMPT_STATUSES}")
+	if query_variant not in QUERY_VARIANTS:
+		raise AttemptError(f"query_variant must be one of {QUERY_VARIANTS}")
+	if not 1 <= round_no <= reg["max_rounds"]:
+		raise AttemptError(f"round must be 1..{reg['max_rounds']}")
+	if error_class is not None and error_class not in (
+		*registry.ERROR_CLASSES,
+		registry.UNAVAILABLE,
+		"unknown",
+	):
+		raise AttemptError(f"unknown error_class {error_class}")
+	if status == "ok" and error_class:
+		raise AttemptError("ok attempt cannot carry an error_class")
+	stamp = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
+	return {
+		"claim": claim,
+		"round": round_no,
+		"query_variant": query_variant,
+		"url": url,
+		"surface": surface,
+		"paradigm": surf.paradigm,
+		"ladder": surf.ladder,
+		"route": route,
+		"status": status,
+		"error_class": error_class,
+		"reason": None if status == "ok" else reason or error_class or status,
+		"content_hash": hashlib.sha256(content).hexdigest()[:16] if content is not None else None,
+		"at": stamp,
+	}
 
 
 def append(path, record):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record, ensure_ascii=True, sort_keys=True) + "\n")
+	path.parent.mkdir(parents=True, exist_ok=True)
+	with path.open("a", encoding="utf-8") as fh:
+		fh.write(json.dumps(record, ensure_ascii=True, sort_keys=True) + "\n")
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--file", type=Path, required=True, help="attempts.jsonl")
-    ap.add_argument("--claim", required=True)
-    ap.add_argument("--round", type=int, required=True, dest="round_no", metavar="ROUND")
-    ap.add_argument("--surface", required=True, help="<server>.<capability>")
-    ap.add_argument("--route", required=True, choices=registry.ROUTE_KINDS)
-    ap.add_argument("--url", default="")
-    ap.add_argument("--status", required=True, choices=ATTEMPT_STATUSES)
-    ap.add_argument("--query-variant", default="supporting", choices=QUERY_VARIANTS)
-    ap.add_argument("--error-class", default=None)
-    ap.add_argument("--reason", default=None, help="HTTP status or reason for a failed attempt")
-    ap.add_argument("--content-file", type=Path, default=None, dest="content", metavar="CONTENT_FILE")
-    args = vars(ap.parse_args(argv))
-    file, content = args.pop("file"), args.pop("content")
-    args["content"] = content.read_bytes() if content else None
-    try:
-        rec = build_record(registry.load(), **args)
-    except AttemptError as err:
-        print(json.dumps({"error": str(err)}), file=sys.stderr)
-        return 1
-    append(file, rec)
-    print(json.dumps(rec, sort_keys=True))
-    return 0
+	ap = argparse.ArgumentParser(description=__doc__)
+	ap.add_argument("--file", type=Path, required=True, help="attempts.jsonl")
+	ap.add_argument("--claim", required=True)
+	ap.add_argument("--round", type=int, required=True, dest="round_no", metavar="ROUND")
+	ap.add_argument("--surface", required=True, help="<server>.<capability>")
+	ap.add_argument("--route", required=True, choices=registry.ROUTE_KINDS)
+	ap.add_argument("--url", default="")
+	ap.add_argument("--status", required=True, choices=ATTEMPT_STATUSES)
+	ap.add_argument("--query-variant", default="supporting", choices=QUERY_VARIANTS)
+	ap.add_argument("--error-class", default=None)
+	ap.add_argument("--reason", default=None, help="HTTP status or reason for a failed attempt")
+	ap.add_argument("--content-file", type=Path, default=None, dest="content", metavar="CONTENT_FILE")
+	args = vars(ap.parse_args(argv))
+	file, content = args.pop("file"), args.pop("content")
+	args["content"] = content.read_bytes() if content else None
+	try:
+		rec = build_record(registry.load(), **args)
+	except AttemptError as err:
+		print(json.dumps({"error": str(err)}), file=sys.stderr)
+		return 1
+	append(file, rec)
+	print(json.dumps(rec, sort_keys=True))
+	return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+	raise SystemExit(main())

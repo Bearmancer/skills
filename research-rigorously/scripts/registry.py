@@ -13,128 +13,128 @@ UNAVAILABLE_MARKERS = ("not available in session", "connection closed", "transpo
 
 
 class RegistryError(ValueError):
-    pass
+	pass
 
 
 Surface = namedtuple("Surface", "id server capability paradigm ladder cost routes wired domains")
 
 
 def load(path=REGISTRY_PATH):
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    validate(data)
-    return data
+	data = yaml.safe_load(path.read_text(encoding="utf-8"))
+	validate(data)
+	return data
 
 
 def surfaces(reg):
-    out = {}
-    for sname, server in reg["servers"].items():
-        for cname, cap in server["capabilities"].items():
-            sid = f"{sname}.{cname}"
-            out[sid] = Surface(
-                id=sid,
-                server=sname,
-                capability=cname,
-                paradigm=cap["paradigm"],
-                ladder=cap["ladder"],
-                cost=cap["cost"],
-                routes=cap["routes"],
-                wired=bool(server.get("wired", False)),
-                domains=tuple(cap.get("include_domains", ())),
-            )
-    return out
+	out = {}
+	for sname, server in reg["servers"].items():
+		for cname, cap in server["capabilities"].items():
+			sid = f"{sname}.{cname}"
+			out[sid] = Surface(
+				id=sid,
+				server=sname,
+				capability=cname,
+				paradigm=cap["paradigm"],
+				ladder=cap["ladder"],
+				cost=cap["cost"],
+				routes=cap["routes"],
+				wired=bool(server.get("wired", False)),
+				domains=tuple(cap.get("include_domains", ())),
+			)
+	return out
 
 
 def discovery_surfaces(reg, paradigm, wired_only=True):
-    return [s for s in surfaces(reg).values() if s.ladder == "discovery" and s.paradigm == paradigm and (s.wired or not wired_only)]
+	return [s for s in surfaces(reg).values() if s.ladder == "discovery" and s.paradigm == paradigm and (s.wired or not wired_only)]
 
 
 def last_resort(reg, surf):
-    return surf.server in reg.get("last_resort_servers", [])
+	return surf.server in reg.get("last_resort_servers", [])
 
 
 def search_surfaces(reg, paradigms):
-    found = [s for p in paradigms for s in discovery_surfaces(reg, p)]
-    return sorted(found, key=lambda s: last_resort(reg, s))
+	found = [s for p in paradigms for s in discovery_surfaces(reg, p)]
+	return sorted(found, key=lambda s: last_resort(reg, s))
 
 
 def provider_match(surf, providers):
-    if not providers:
-        return True
-    wanted = {str(p).strip().lower() for p in providers if str(p).strip()}
-    return surf.server.lower() in wanted or surf.id.lower() in wanted or surf.id.split(".", 1)[0].lower() in wanted
+	if not providers:
+		return True
+	wanted = {str(p).strip().lower() for p in providers if str(p).strip()}
+	return surf.server.lower() in wanted or surf.id.lower() in wanted or surf.id.split(".", 1)[0].lower() in wanted
 
 
 def filtered_search_surfaces(reg, paradigms, providers=None):
-    return [s for s in search_surfaces(reg, paradigms) if provider_match(s, providers)]
+	return [s for s in search_surfaces(reg, paradigms) if provider_match(s, providers)]
 
 
 def domain_note(surf):
-    return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
+	return f", include_domains {','.join(surf.domains)}" if surf.domains else ""
 
 
 def round_paradigms(reg, round_no):
-    order = reg["round_order"]
-    if not 1 <= round_no <= len(order):
-        raise RegistryError(f"round {round_no} outside 1..{len(order)}")
-    return list(order[round_no - 1])
+	order = reg["round_order"]
+	if not 1 <= round_no <= len(order):
+		raise RegistryError(f"round {round_no} outside 1..{len(order)}")
+	return list(order[round_no - 1])
 
 
 def _tool_part(name):
-    return f'["{name}"]' if "-" in name else f".{name}"
+	return f'["{name}"]' if "-" in name else f".{name}"
 
 
 def mcp_tool(server, name):
-    """The tool path an agent calls. A bare name belongs to `server`; a dotted
-    `server.tool` names another configured server (e.g. `exa.web_search_exa`)."""
-    if "." in name:
-        server, name = name.split(".", 1)
-    return "tools" + _tool_part(server) + _tool_part(name)
+	"""The tool path an agent calls. A bare name belongs to `server`; a dotted
+	`server.tool` names another configured server (e.g. `exa.web_search_exa`)."""
+	if "." in name:
+		server, name = name.split(".", 1)
+	return "tools" + _tool_part(server) + _tool_part(name)
 
 
 def validate(reg):
-    problems = []
-    paradigms = set(reg.get("paradigms", []))
-    if reg.get("schema") != 1:
-        problems.append("schema must be 1")
-    for i, group in enumerate(reg.get("round_order", []), 1):
-        for p in group:
-            if p not in paradigms:
-                problems.append(f"round_order[{i}] unknown paradigm {p}")
-    if len(reg.get("round_order", [])) != reg.get("max_rounds"):
-        problems.append("round_order length must equal max_rounds")
-    sids = set()
-    for sname, server in reg.get("servers", {}).items():
-        for cname, cap in server.get("capabilities", {}).items():
-            sid = f"{sname}.{cname}"
-            sids.add(sid)
-            if cap.get("paradigm") not in paradigms:
-                problems.append(f"{sid}: unknown paradigm {cap.get('paradigm')}")
-            if cap.get("ladder") not in LADDERS:
-                problems.append(f"{sid}: ladder must be one of {LADDERS}")
-            routes = cap.get("routes") or {}
-            if not routes:
-                problems.append(f"{sid}: no routes")
-            for kind in routes:
-                if kind not in ROUTE_KINDS:
-                    problems.append(f"{sid}: unknown route kind {kind}")
-            ordered = [k for k in routes if k in ROUTE_KINDS]
-            if ordered != sorted(ordered, key=ROUTE_KINDS.index):
-                problems.append(f"{sid}: route order must be {' then '.join(ROUTE_KINDS)}, got {ordered}")
-    for sid in reg.get("fetch_ladder", []):
-        if sid not in sids:
-            problems.append(f"fetch_ladder: unknown surface {sid}")
-    for name in reg.get("last_resort_servers", []):
-        if name not in reg.get("servers", {}):
-            problems.append(f"last_resort_servers: unknown server {name}")
-    for i, rnd in enumerate(reg.get("round_order", []), 1):
-        if not any(cap["paradigm"] in rnd and cap["ladder"] == "discovery" and server.get("wired") for server in reg["servers"].values() for cap in server["capabilities"].values()):
-            problems.append(f"round {i} {rnd} has no wired discovery surface")
-    if problems:
-        raise RegistryError("; ".join(problems))
+	problems = []
+	paradigms = set(reg.get("paradigms", []))
+	if reg.get("schema") != 1:
+		problems.append("schema must be 1")
+	for i, group in enumerate(reg.get("round_order", []), 1):
+		for p in group:
+			if p not in paradigms:
+				problems.append(f"round_order[{i}] unknown paradigm {p}")
+	if len(reg.get("round_order", [])) != reg.get("max_rounds"):
+		problems.append("round_order length must equal max_rounds")
+	sids = set()
+	for sname, server in reg.get("servers", {}).items():
+		for cname, cap in server.get("capabilities", {}).items():
+			sid = f"{sname}.{cname}"
+			sids.add(sid)
+			if cap.get("paradigm") not in paradigms:
+				problems.append(f"{sid}: unknown paradigm {cap.get('paradigm')}")
+			if cap.get("ladder") not in LADDERS:
+				problems.append(f"{sid}: ladder must be one of {LADDERS}")
+			routes = cap.get("routes") or {}
+			if not routes:
+				problems.append(f"{sid}: no routes")
+			for kind in routes:
+				if kind not in ROUTE_KINDS:
+					problems.append(f"{sid}: unknown route kind {kind}")
+			ordered = [k for k in routes if k in ROUTE_KINDS]
+			if ordered != sorted(ordered, key=ROUTE_KINDS.index):
+				problems.append(f"{sid}: route order must be {' then '.join(ROUTE_KINDS)}, got {ordered}")
+	for sid in reg.get("fetch_ladder", []):
+		if sid not in sids:
+			problems.append(f"fetch_ladder: unknown surface {sid}")
+	for name in reg.get("last_resort_servers", []):
+		if name not in reg.get("servers", {}):
+			problems.append(f"last_resort_servers: unknown server {name}")
+	for i, rnd in enumerate(reg.get("round_order", []), 1):
+		if not any(cap["paradigm"] in rnd and cap["ladder"] == "discovery" and server.get("wired") for server in reg["servers"].values() for cap in server["capabilities"].values()):
+			problems.append(f"round {i} {rnd} has no wired discovery surface")
+	if problems:
+		raise RegistryError("; ".join(problems))
 
 
 def checking_roles():
-    """Checking role names, read from the `Checking roles:` line in roles.md."""
-    from . import agents
+	"""Checking role names, read from the `Checking roles:` line in roles.md."""
+	from . import agents
 
-    return agents.checking_roles()
+	return agents.checking_roles()

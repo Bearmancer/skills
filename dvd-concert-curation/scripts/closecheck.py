@@ -11,9 +11,9 @@ from pathlib import Path
 
 bad = 0
 for arg in sys.argv[1:]:
-    path, _, size = arg.rpartition("=") if arg.rpartition("=")[2].isdigit() else (arg, "", "")
-    p = Path(path)
-    state = "MISSING" if not p.exists() else "SIZE" if size and p.stat().st_size != int(size) else "ok"
-    bad += state != "ok"
-    print(f"{state}\t{p}")
+	path, _, size = arg.rpartition("=") if arg.rpartition("=")[2].isdigit() else (arg, "", "")
+	p = Path(path)
+	state = "MISSING" if not p.exists() else "SIZE" if size and p.stat().st_size != int(size) else "ok"
+	bad += state != "ok"
+	print(f"{state}\t{p}")
 sys.exit(bad > 0)

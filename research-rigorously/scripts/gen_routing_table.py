@@ -7,96 +7,96 @@ from . import registry
 OUT = Path(registry.ROOT / "references" / "routing.md")
 COST_ORDER = {"low": 0, "med": 1, "high": 2}
 ROUTE_WORDS = {
-    "mcp": "MCP tool the host carries",
-    "cli": "a local CLI",
-    "post": "the `rr exa` script",
-    "http": "HTTP",
-    "local": "a local tool",
+	"mcp": "MCP tool the host carries",
+	"cli": "a local CLI",
+	"post": "the `rr exa` script",
+	"http": "HTTP",
+	"local": "a local tool",
 }
 
 
 def route_order_sentence(reg):
-    used = {k for s in registry.surfaces(reg).values() for k in s.routes}
-    words = [ROUTE_WORDS[k] for k in registry.ROUTE_KINDS if k in used]
-    return ", then ".join(words[:-1]) + f" or {words[-1]}"
+	used = {k for s in registry.surfaces(reg).values() for k in s.routes}
+	words = [ROUTE_WORDS[k] for k in registry.ROUTE_KINDS if k in used]
+	return ", then ".join(words[:-1]) + f" or {words[-1]}"
 
 
 def render(reg):
-    surfs = registry.surfaces(reg)
-    lines = [
-        "# Routing table (generated)",
-        "",
-        "Generated from `registry/registry.yaml` by `rr gen-routing`.",
-        "",
-        f"Per surface the route order is: {route_order_sentence(reg)}. A fallback inside a server is never a new surface.",
-        "Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the",
-        "host configures server `x`: check your tool catalog before trying an MCP route.",
-        "",
-        "## Rounds",
-        "",
-        "| Round | Paradigms |",
-        "|---|---|",
-    ]
-    for i, group in enumerate(reg["round_order"], 1):
-        parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (fetch ladder only)" for p in group]
-        lines.append(f"| R{i} | {', '.join(parts)} |")
+	surfs = registry.surfaces(reg)
+	lines = [
+		"# Routing table (generated)",
+		"",
+		"Generated from `registry/registry.yaml` by `rr gen-routing`.",
+		"",
+		f"Per surface the route order is: {route_order_sentence(reg)}. A fallback inside a server is never a new surface.",
+		"Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the",
+		"host configures server `x`: check your tool catalog before trying an MCP route.",
+		"",
+		"## Rounds",
+		"",
+		"| Round | Paradigms |",
+		"|---|---|",
+	]
+	for i, group in enumerate(reg["round_order"], 1):
+		parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (fetch ladder only)" for p in group]
+		lines.append(f"| R{i} | {', '.join(parts)} |")
 
-    lines += [
-        "",
-        "## Pick by capability",
-        "",
-        "| Capability | Surfaces, cheapest first, last-resort servers last |",
-        "|---|---|",
-    ]
-    by_cap = {}
-    for s in surfs.values():
-        if s.cost not in COST_ORDER:
-            raise ValueError(f"{s.id}: unknown cost {s.cost!r}")
-        for name in s.routes.get("mcp", []):
-            if "." in name and name.split(".", 1)[0] not in reg["servers"]:
-                raise ValueError(f"{s.id}: mcp route {name!r} names unknown server")
-        by_cap.setdefault(s.capability, []).append(s)
-    for cap in sorted(by_cap):
-        ordered = sorted(
-            by_cap[cap],
-            key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
-        )
-        lines.append(f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |")
+	lines += [
+		"",
+		"## Pick by capability",
+		"",
+		"| Capability | Surfaces, cheapest first, last-resort servers last |",
+		"|---|---|",
+	]
+	by_cap = {}
+	for s in surfs.values():
+		if s.cost not in COST_ORDER:
+			raise ValueError(f"{s.id}: unknown cost {s.cost!r}")
+		for name in s.routes.get("mcp", []):
+			if "." in name and name.split(".", 1)[0] not in reg["servers"]:
+				raise ValueError(f"{s.id}: mcp route {name!r} names unknown server")
+		by_cap.setdefault(s.capability, []).append(s)
+	for cap in sorted(by_cap):
+		ordered = sorted(
+			by_cap[cap],
+			key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
+		)
+		lines.append(f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |")
 
-    lines += [
-        "",
-        "## Bot-block chain",
-        "",
-        "Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a",
-        "challenge page or an empty body.",
-        "Every step exhausted: the URL is blocked; never guess its content.",
-        "Never script login POSTs to sites that count failed logins; a captcha is an owner step.",
-        "",
-    ]
-    for i, sid in enumerate(reg["fetch_ladder"], 1):
-        s = surfs[sid]
-        route = "; ".join(f"{kind}: " + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names) for kind, names in s.routes.items())
-        lines.append(f"{i}. `{sid}` - {route}")
+	lines += [
+		"",
+		"## Bot-block chain",
+		"",
+		"Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a",
+		"challenge page or an empty body.",
+		"Every step exhausted: the URL is blocked; never guess its content.",
+		"Never script login POSTs to sites that count failed logins; a captcha is an owner step.",
+		"",
+	]
+	for i, sid in enumerate(reg["fetch_ladder"], 1):
+		s = surfs[sid]
+		route = "; ".join(f"{kind}: " + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names) for kind, names in s.routes.items())
+		lines.append(f"{i}. `{sid}` - {route}")
 
-    return "\n".join(lines) + "\n"
+	return "\n".join(lines) + "\n"
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Regenerate references/routing.md from registry/registry.yaml.")
-    parser.add_argument(
-        "--check",
-        action="store_true",
-        help="exit 1 if routing.md is out of date instead of writing it",
-    )
-    args = parser.parse_args(argv)
+	parser = argparse.ArgumentParser(description="Regenerate references/routing.md from registry/registry.yaml.")
+	parser.add_argument(
+		"--check",
+		action="store_true",
+		help="exit 1 if routing.md is out of date instead of writing it",
+	)
+	args = parser.parse_args(argv)
 
-    text = render(registry.load())
-    if args.check:
-        return 0 if OUT.exists() and OUT.read_bytes() == text.encode("utf-8") else 1
-    OUT.write_text(text, encoding="utf-8", newline="\n")
-    print(f"wrote {OUT}")
-    return 0
+	text = render(registry.load())
+	if args.check:
+		return 0 if OUT.exists() and OUT.read_bytes() == text.encode("utf-8") else 1
+	OUT.write_text(text, encoding="utf-8", newline="\n")
+	print(f"wrote {OUT}")
+	return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+	sys.exit(main())
