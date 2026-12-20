@@ -3390,8 +3390,7 @@ def _():
     reg = registry.load()
     assert registry.ERROR_CLASSES == ("blocked", "rate_limit") and registry.UNAVAILABLE == "unavailable"
     assert not hasattr(registry, "lender") and not hasattr(registry, "key_note") and not hasattr(registry, "key_info") and "pool" not in registry.Surface._fields
-    for gone in ("tinyfish", "scrapegraph", "browserbase"):
-        assert gone not in reg["servers"] and not any(gone in sid for sid in reg["fetch_ladder"]), gone
+    assert "browserbase" not in reg["servers"] and not any("browserbase" in sid for sid in reg["fetch_ladder"])
 
 
 @check("attempts.error-class-set-matches-instruction", "new")

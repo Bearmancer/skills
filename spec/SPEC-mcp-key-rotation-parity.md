@@ -16,7 +16,7 @@ Keyed servers: apify, brightdata, exa, firecrawl, tavily, zenrows.
 - The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. No stored pointer exists: no User variable, no env copy, no pointer file.
 - A key switches only when its vendor's usage reply decides it. A flagged error triggers one usage call on the live key, throttled to once per key per 120 s across all processes. A 401 from every usage source marks the key `bad_key` (it expires after 7 days). Every source at or below the vendor's `spent_below` marks it `credit` (it ends at the vendor's reset, else the 1st of next month UTC). No vendor error text is matched. The rules are in `mcp-key-rotation/references/rotation.md`; the vendor facts are in `mcp-key-rotation/vendors.json`.
 - `rotate.py` has exactly four commands: `run`, `next`, `state`, `selfcheck`.
-- `headersHelper`, `{env:}` and `${}` references, `env`, `environment`, `headers` and literal keys are banned in every keyed entry. `state` lists any such entry, and any entry of a removed vendor, under `unexpected`.
+- `headersHelper`, `{env:}` and `${}` references, `env`, `environment`, `headers` and literal keys are banned in every keyed entry. `state` lists any such entry under `unexpected`.
 - Keyless servers (browse, fetch, microsoft-learn) stay direct. Fibery stays native OAuth.
 - App configs are edited by hand, once, at the switch-over. There is no sync tool and no manifest.
 - Stdio only. No broker, bridge or hosted path. No client hook or plugin detects errors: the proxy does.
