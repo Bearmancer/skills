@@ -93,6 +93,10 @@ def load_vendors():
     return json.loads((SKILL_DIR / "vendors.json").read_text(encoding="utf-8"))
 
 
+def rotates(vendor):
+    return load_vendors()[vendor].get("rotate", True)
+
+
 def is_number(value):
     return isinstance(value, int | float) and not isinstance(value, bool)
 
@@ -102,9 +106,11 @@ def lint_vendors(vendors):
     if sorted(vendors) != ["apify", "brightdata", "exa", "firecrawl", "tavily", "zenrows"]:
         problems.append(f"vendors are {sorted(vendors)}, want the six kept vendors")
     for name, entry in vendors.items():
-        if not FIELDS <= set(entry) <= FIELDS | ({"spent_reply"} if name == "exa" else set()):
+        if not FIELDS <= set(entry) <= FIELDS | {"rotate"} | ({"spent_reply"} if name == "exa" else set()):
             problems.append(f"{name}: fields are {sorted(entry)}, want {sorted(FIELDS)}")
             continue
+        if not isinstance(entry.get("rotate", True), bool):
+            problems.append(f"{name}: rotate must be true or false")
         if "spent_reply" in entry:
             try:
                 re.compile(entry["spent_reply"])
@@ -190,6 +196,8 @@ def is_live_mark(mark, now):
 
 def read_mark(vendor, fp, now=None):
     """The live mark `{"kind", "until"}` or None. An unreadable file counts as live (kind `unreadable`); an expired one is deleted."""
+    if not rotates(vendor):
+        return None
     now = now or utcnow()
     path = marks_dir(vendor) / fp
     unreadable = {"kind": "unreadable", "until": None}
@@ -448,7 +456,7 @@ def usage_mark(usage, now):
 def apply_usage(vendor, fp, usage, now):
     """Write the mark a usage reply decides, unless the key already holds one that stands (a credit mark replaces a bad_key mark). Returns the kind written or None."""
     kind, until = usage_mark(usage, now)
-    if kind is None:
+    if kind is None or not rotates(vendor):
         return None
     mark = read_mark(vendor, fp, now)
     if mark is not None and mark["kind"] != "unreadable" and not (kind == "credit" and mark["kind"] == "bad_key"):
@@ -459,6 +467,8 @@ def apply_usage(vendor, fp, usage, now):
 def check(vendor, keyline, text, deadline=USAGE_DEADLINE):
     """One usage call for a flagged error, at most once per (vendor, fingerprint) per CHECK_INTERVAL across processes.
     Returns the mark kind written (`bad_key` or `credit`) or None."""
+    if not rotates(vendor):
+        return None
     with CHECK_LOCK:
         stamp = checks_dir(vendor) / keyline.fp
         with contextlib.suppress(OSError):
@@ -559,6 +569,9 @@ def key_json(keyline):
 
 
 def cmd_next(vendor):
+    if not rotates(vendor):
+        print(f"rotate: {vendor} does not rotate keys; nothing was changed", file=sys.stderr)
+        return 1
     live = resolve(vendor)
     until = None
     if live is not None:
