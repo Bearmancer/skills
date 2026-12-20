@@ -39,7 +39,9 @@
 		"**/node_modules",
 		"**/__pycache__",
 		"**/.venv",
-		"research-rigorously/references/routing.md"
+		"research-rigorously/references/routing.md",
+		"**/evals/*/files",
+		"github-create/repos"
 	],
 	"plugins": [
 		"npm:@dprint/typescript@0.96.1",
