@@ -16,8 +16,8 @@ fails = []
 
 
 def expect(name, cond):
-    if not cond:
-        fails.append(name)
+	if not cond:
+		fails.append(name)
 
 
 expect("decoder addresses ignored", error_key("[mpeg2video @ 000001b0fada0c40] skipped MB in I-frame at 3 7") == error_key("[mpeg2video @ 0000023b92417180] skipped MB in I-frame at 12 4"))

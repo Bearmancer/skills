@@ -5,63 +5,63 @@ sys.dont_write_bytecode = True
 
 
 def get_sab_categories():
-    from arr_scripts import sab_api
+	from arr_scripts import sab_api
 
-    cats = sab_api(mode="get_config", section="categories")["config"]["categories"]
-    return {c["name"] for c in cats if c["name"] != "*"}
+	cats = sab_api(mode="get_config", section="categories")["config"]["categories"]
+	return {c["name"] for c in cats if c["name"] != "*"}
 
 
 def download_clients(app):
-    import requests
+	import requests
 
-    from arr_scripts import arr_base_and_headers
+	from arr_scripts import arr_base_and_headers
 
-    base, headers = arr_base_and_headers(app)
-    resp = requests.get(f"{base}/downloadclient", headers=headers, timeout=10)
-    resp.raise_for_status()
-    return resp.json()
+	base, headers = arr_base_and_headers(app)
+	resp = requests.get(f"{base}/downloadclient", headers=headers, timeout=10)
+	resp.raise_for_status()
+	return resp.json()
 
 
 def get_arr_download_client_categories(app, category_field):
-    return {client["name"]: field["value"] for client in download_clients(app) for field in client["fields"] if field["name"] == category_field and field.get("value")}
+	return {client["name"]: field["value"] for client in download_clients(app) for field in client["fields"] if field["name"] == category_field and field.get("value")}
 
 
 def get_prowlarr_client_categories():
-    return {client["name"]: [c["clientCategory"] for c in client.get("categories", [])] for client in download_clients("Prowlarr") if client.get("categories")}
+	return {client["name"]: [c["clientCategory"] for c in client.get("categories", [])] for client in download_clients("Prowlarr") if client.get("categories")}
 
 
 def main():
-    argparse.ArgumentParser(description="Check that every arr download-client category exists in SABnzbd and is mapped in Prowlarr. Reads the live services; takes no options.").parse_args()
-    problems = []
+	argparse.ArgumentParser(description="Check that every arr download-client category exists in SABnzbd and is mapped in Prowlarr. Reads the live services; takes no options.").parse_args()
+	problems = []
 
-    sab_cats = get_sab_categories()
-    sonarr_cats = get_arr_download_client_categories("Sonarr", "tvCategory")
-    radarr_cats = get_arr_download_client_categories("Radarr", "movieCategory")
-    prowlarr_cats = get_prowlarr_client_categories()
+	sab_cats = get_sab_categories()
+	sonarr_cats = get_arr_download_client_categories("Sonarr", "tvCategory")
+	radarr_cats = get_arr_download_client_categories("Radarr", "movieCategory")
+	prowlarr_cats = get_prowlarr_client_categories()
 
-    arr_cats = sonarr_cats | radarr_cats
+	arr_cats = sonarr_cats | radarr_cats
 
-    for client_name, category in arr_cats.items():
-        if category not in sab_cats:
-            problems.append(f"'{client_name}' download-client category '{category}' has no matching SABnzbd category (SAB has: {sorted(sab_cats)})")
+	for client_name, category in arr_cats.items():
+		if category not in sab_cats:
+			problems.append(f"'{client_name}' download-client category '{category}' has no matching SABnzbd category (SAB has: {sorted(sab_cats)})")
 
-    prowlarr_all_mapped = {c for cats in prowlarr_cats.values() for c in cats}
-    for category in arr_cats.values():
-        if category not in prowlarr_all_mapped:
-            problems.append(f"category '{category}' used by an arr download-client has no Prowlarr clientCategory mapping — matched jobs fall through to Prowlarr's default client category instead")
+	prowlarr_all_mapped = {c for cats in prowlarr_cats.values() for c in cats}
+	for category in arr_cats.values():
+		if category not in prowlarr_all_mapped:
+			problems.append(f"category '{category}' used by an arr download-client has no Prowlarr clientCategory mapping — matched jobs fall through to Prowlarr's default client category instead")
 
-    if problems:
-        print(f"Category wiring mismatch ({len(problems)}):")
-        for p in problems:
-            print(f"  - {p}")
-        return 1
+	if problems:
+		print(f"Category wiring mismatch ({len(problems)}):")
+		for p in problems:
+			print(f"  - {p}")
+		return 1
 
-    print(f"Category wiring OK. SAB categories: {sorted(sab_cats)}")
-    print(f"Sonarr: {sonarr_cats}")
-    print(f"Radarr: {radarr_cats}")
-    print(f"Prowlarr mapped: {prowlarr_cats}")
-    return 0
+	print(f"Category wiring OK. SAB categories: {sorted(sab_cats)}")
+	print(f"Sonarr: {sonarr_cats}")
+	print(f"Radarr: {radarr_cats}")
+	print(f"Prowlarr mapped: {prowlarr_cats}")
+	return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+	sys.exit(main())

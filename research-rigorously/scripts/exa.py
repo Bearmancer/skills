@@ -31,101 +31,101 @@ BATCH_BETA = {"Exa-Beta": "batches-2026-06-06"}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kw):
-        return None
+	def redirect_request(self, *args, **kw):
+		return None
 
 
 OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class ExaError(Exception):
-    def __init__(self, op, status, message):
-        super().__init__(f"exa {op} error ({status}): {message}")
+	def __init__(self, op, status, message):
+		super().__init__(f"exa {op} error ({status}): {message}")
 
 
 def _one_line(text):
-    return re.sub(r"\s*[\r\n]+\s*", " ", text).strip()
+	return re.sub(r"\s*[\r\n]+\s*", " ", text).strip()
 
 
 def _body(raw):
-    text = raw.decode("utf-8", errors="replace")
-    try:
-        return json.loads(text) if text.strip() else None
-    except ValueError:
-        return text
+	text = raw.decode("utf-8", errors="replace")
+	try:
+		return json.loads(text) if text.strip() else None
+	except ValueError:
+		return text
 
 
 def _error_message(payload):
-    if isinstance(payload, dict) and isinstance(payload.get("error"), str):
-        return _one_line(payload["error"])
-    return _one_line(payload if isinstance(payload, str) else json.dumps(payload)) if payload else ""
+	if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+		return _one_line(payload["error"])
+	return _one_line(payload if isinstance(payload, str) else json.dumps(payload)) if payload else ""
 
 
 def call(op, method, path, body=None, headers=None):
-    key = os.environ.get(KEY_ENV, "").strip()
-    if not key:
-        raise ExaError(op, "-", f"{KEY_ENV} is unset")
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    req_headers = {"User-Agent": UA, "Accept": "application/json", "x-api-key": key, **(headers or {})}
-    if data is not None:
-        req_headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(BASE + path, data=data, method=method, headers=req_headers)
-    try:
-        with OPENER.open(req, timeout=60) as resp:
-            return _body(resp.read())
-    except urllib.error.HTTPError as exc:
-        raise ExaError(op, exc.code, _error_message(_body(exc.read()))) from None
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ExaError(op, "-", _one_line(str(getattr(exc, "reason", exc)))) from None
+	key = os.environ.get(KEY_ENV, "").strip()
+	if not key:
+		raise ExaError(op, "-", f"{KEY_ENV} is unset")
+	data = json.dumps(body).encode("utf-8") if body is not None else None
+	req_headers = {"User-Agent": UA, "Accept": "application/json", "x-api-key": key, **(headers or {})}
+	if data is not None:
+		req_headers["Content-Type"] = "application/json"
+	req = urllib.request.Request(BASE + path, data=data, method=method, headers=req_headers)
+	try:
+		with OPENER.open(req, timeout=60) as resp:
+			return _body(resp.read())
+	except urllib.error.HTTPError as exc:
+		raise ExaError(op, exc.code, _error_message(_body(exc.read()))) from None
+	except (urllib.error.URLError, TimeoutError, OSError) as exc:
+		raise ExaError(op, "-", _one_line(str(getattr(exc, "reason", exc)))) from None
 
 
 def _json_arg(value):
-    text = Path(value[1:]).read_text(encoding="utf-8") if value.startswith("@") else value
-    return json.loads(text)
+	text = Path(value[1:]).read_text(encoding="utf-8") if value.startswith("@") else value
+	return json.loads(text)
 
 
 def _parser():
-    ap = argparse.ArgumentParser(prog="rr exa", description=__doc__.splitlines()[0])
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("answer").add_argument("query")
-    batch = sub.add_parser("batch")
-    ops = batch.add_subparsers(dest="op", required=True)
-    start = ops.add_parser("start")
-    start.add_argument("--requests", required=True)
-    start.add_argument("--metadata")
-    for name in ("status", "cancel"):
-        ops.add_parser(name).add_argument("id")
-    agent = sub.add_parser("agent")
-    steps = agent.add_subparsers(dest="op", required=True)
-    for name in ("stop", "cancel"):
-        steps.add_parser(name).add_argument("id")
-    return ap
+	ap = argparse.ArgumentParser(prog="rr exa", description=__doc__.splitlines()[0])
+	sub = ap.add_subparsers(dest="cmd", required=True)
+	sub.add_parser("answer").add_argument("query")
+	batch = sub.add_parser("batch")
+	ops = batch.add_subparsers(dest="op", required=True)
+	start = ops.add_parser("start")
+	start.add_argument("--requests", required=True)
+	start.add_argument("--metadata")
+	for name in ("status", "cancel"):
+		ops.add_parser(name).add_argument("id")
+	agent = sub.add_parser("agent")
+	steps = agent.add_subparsers(dest="op", required=True)
+	for name in ("stop", "cancel"):
+		steps.add_parser(name).add_argument("id")
+	return ap
 
 
 def main(argv=None):
-    args = _parser().parse_args(argv)
-    try:
-        if args.cmd == "answer":
-            reply = call("answer", "POST", "/answer", {"query": args.query})
-        elif args.cmd == "agent":
-            reply = call(f"agent {args.op}", "POST", f"/agent/runs/{urllib.parse.quote(args.id, safe='')}/{args.op}")
-        elif args.op == "start":
-            body = {"requests": _json_arg(args.requests)}
-            if args.metadata:
-                body["metadata"] = _json_arg(args.metadata)
-            reply = call("batch start", "POST", "/batches", body, BATCH_BETA)
-        else:
-            path = f"/batches/{urllib.parse.quote(args.id, safe='')}"
-            reply = call(f"batch {args.op}", "GET" if args.op == "status" else "POST", path if args.op == "status" else path + "/cancel", headers=BATCH_BETA)
-    except ExaError as exc:
-        print(exc, file=sys.stderr)
-        return 1
-    except (OSError, ValueError) as exc:
-        print(f"exa {args.cmd} error (-): bad argument: {_one_line(str(exc))}", file=sys.stderr)
-        return 1
-    print(json.dumps(reply if isinstance(reply, dict) else {"body": reply}, ensure_ascii=True))
-    return 0
+	args = _parser().parse_args(argv)
+	try:
+		if args.cmd == "answer":
+			reply = call("answer", "POST", "/answer", {"query": args.query})
+		elif args.cmd == "agent":
+			reply = call(f"agent {args.op}", "POST", f"/agent/runs/{urllib.parse.quote(args.id, safe='')}/{args.op}")
+		elif args.op == "start":
+			body = {"requests": _json_arg(args.requests)}
+			if args.metadata:
+				body["metadata"] = _json_arg(args.metadata)
+			reply = call("batch start", "POST", "/batches", body, BATCH_BETA)
+		else:
+			path = f"/batches/{urllib.parse.quote(args.id, safe='')}"
+			reply = call(f"batch {args.op}", "GET" if args.op == "status" else "POST", path if args.op == "status" else path + "/cancel", headers=BATCH_BETA)
+	except ExaError as exc:
+		print(exc, file=sys.stderr)
+		return 1
+	except (OSError, ValueError) as exc:
+		print(f"exa {args.cmd} error (-): bad argument: {_one_line(str(exc))}", file=sys.stderr)
+		return 1
+	print(json.dumps(reply if isinstance(reply, dict) else {"body": reply}, ensure_ascii=True))
+	return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+	raise SystemExit(main())

@@ -29,88 +29,88 @@ MAX_BODY = 300_000
 
 
 class Fetched(namedtuple("Fetched", "code final body error", defaults=(b"", None))):
-    pass
+	pass
 
 
 class UrlResult(namedtuple("UrlResult", "url code flag final")):
-    @property
-    def ok(self):
-        return self.flag.startswith("OK")
+	@property
+	def ok(self):
+		return self.flag.startswith("OK")
 
 
 RETRY_WAITS = (1.0, 3.0)
 
 
 def default_fetch(url, timeout=20.0, sleep=time.sleep):
-    r = http_fetch(url, {"User-Agent": UA, "Accept": "text/html,*/*"}, timeout, MAX_BODY, RETRY_WAITS, sleep)
-    return Fetched(r.status, r.final or url, r.body, r.error)
+	r = http_fetch(url, {"User-Agent": UA, "Accept": "text/html,*/*"}, timeout, MAX_BODY, RETRY_WAITS, sleep)
+	return Fetched(r.status, r.final or url, r.body, r.error)
 
 
 def visible(body):
-    return re.sub(rb"<[^>]+>", b" ", HIDDEN.sub(b" ", body))
+	return re.sub(rb"<[^>]+>", b" ", HIDDEN.sub(b" ", body))
 
 
 def robot_check(body):
-    text = visible(body)
-    return bool(ROBOT_CHECK.search(text)) and len(text.split()) < 150
+	text = visible(body)
+	return bool(ROBOT_CHECK.search(text)) and len(text.split()) < 150
 
 
 def classify(url, got):
-    if got.error:
-        return UrlResult(url, 0, f"BROKEN({got.error})", url)
-    if got.code >= 400 or got.code == 0:
-        return UrlResult(url, got.code, "BLOCKED" if got.code in BLOCKED_CODES else "BROKEN", url)
-    if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
-        return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
-    if robot_check(got.body):
-        return UrlResult(url, got.code, "BLOCKED", got.final)
-    if SOFT_404.search(visible(got.body[:20_000])):
-        return UrlResult(url, got.code, "BROKEN(soft-404)", got.final)
-    if JS_SHELL.search(got.body) and len(visible(got.body).split()) < 150:
-        return UrlResult(url, got.code, "JS?", got.final)
-    return UrlResult(url, got.code, "OK", got.final)
+	if got.error:
+		return UrlResult(url, 0, f"BROKEN({got.error})", url)
+	if got.code >= 400 or got.code == 0:
+		return UrlResult(url, got.code, "BLOCKED" if got.code in BLOCKED_CODES else "BROKEN", url)
+	if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
+		return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
+	if robot_check(got.body):
+		return UrlResult(url, got.code, "BLOCKED", got.final)
+	if SOFT_404.search(visible(got.body[:20_000])):
+		return UrlResult(url, got.code, "BROKEN(soft-404)", got.final)
+	if JS_SHELL.search(got.body) and len(visible(got.body).split()) < 150:
+		return UrlResult(url, got.code, "JS?", got.final)
+	return UrlResult(url, got.code, "OK", got.final)
 
 
 def extract_urls(text):
-    urls = list(dict.fromkeys(u.rstrip(".,;:") for u in URL_RE.findall(text)))
-    return [u for u in urls if urlparse(u).netloc and not PLACEHOLDER.search(u)]
+	urls = list(dict.fromkeys(u.rstrip(".,;:") for u in URL_RE.findall(text)))
+	return [u for u in urls if urlparse(u).netloc and not PLACEHOLDER.search(u)]
 
 
 AUDIT_WORKERS = 8
 
 
 def audit(urls, fetch=default_fetch, recheck=None):
-    """Classify every URL, fetching up to AUDIT_WORKERS at a time; results keep the input order.
+	"""Classify every URL, fetching up to AUDIT_WORKERS at a time; results keep the input order.
 
-    The fetches are independent HTTP reads; `recheck` runs afterwards, one URL at a time.
-    """
-    urls = list(dict.fromkeys(urls))
-    if not urls:
-        return []
-    with ThreadPoolExecutor(max_workers=min(AUDIT_WORKERS, len(urls))) as pool:
-        classified = list(pool.map(lambda url: classify(url, fetch(url)), urls))
-    results = []
-    for url, res in zip(urls, classified):
-        if res.flag in ("BLOCKED", "JS?") and recheck is not None and recheck(url):
-            res = UrlResult(url, res.code, "OK(recheck)", res.final)
-        results.append(res)
-    return results
+	The fetches are independent HTTP reads; `recheck` runs afterwards, one URL at a time.
+	"""
+	urls = list(dict.fromkeys(urls))
+	if not urls:
+		return []
+	with ThreadPoolExecutor(max_workers=min(AUDIT_WORKERS, len(urls))) as pool:
+		classified = list(pool.map(lambda url: classify(url, fetch(url)), urls))
+	results = []
+	for url, res in zip(urls, classified):
+		if res.flag in ("BLOCKED", "JS?") and recheck is not None and recheck(url):
+			res = UrlResult(url, res.code, "OK(recheck)", res.final)
+		results.append(res)
+	return results
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("urls", nargs="*")
-    ap.add_argument("-f", dest="file", help="extract every http(s) URL from this file")
-    args = ap.parse_args(argv)
-    urls = args.urls
-    if args.file:
-        urls = extract_urls(Path(args.file).read_text(encoding="utf-8"))
-    bad = 0
-    for res in audit(urls):
-        bad += not res.ok
-        print(f"{res.code} {res.flag} {res.final} <- {res.url}" if res.final != res.url else f"{res.code} {res.flag} {res.url}")
-    return 1 if bad else 0
+	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	ap.add_argument("urls", nargs="*")
+	ap.add_argument("-f", dest="file", help="extract every http(s) URL from this file")
+	args = ap.parse_args(argv)
+	urls = args.urls
+	if args.file:
+		urls = extract_urls(Path(args.file).read_text(encoding="utf-8"))
+	bad = 0
+	for res in audit(urls):
+		bad += not res.ok
+		print(f"{res.code} {res.flag} {res.final} <- {res.url}" if res.final != res.url else f"{res.code} {res.flag} {res.url}")
+	return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+	sys.exit(main())

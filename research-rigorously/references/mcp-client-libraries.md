@@ -26,15 +26,15 @@ URL = "https://mcp.firecrawl.dev/v2/mcp"
 
 
 async def main():
-    async with httpx2.AsyncClient(
-        headers={"Authorization": "Bearer " + os.environ["FIRECRAWL_API_KEY"]},
-        timeout=httpx2.Timeout(30.0, read=300.0),
-    ) as http:
-        async with Client(streamable_http_client(URL, http_client=http)) as client:
-            r = await client.list_tools()
-            print(len(r.tools))
-            r = await client.call_tool("firecrawl_search", {"query": "mcp client python", "limit": 1})
-            print(r.is_error, r.structured_content["data"]["web"][0]["url"])
+	async with httpx2.AsyncClient(
+		headers={"Authorization": "Bearer " + os.environ["FIRECRAWL_API_KEY"]},
+		timeout=httpx2.Timeout(30.0, read=300.0),
+	) as http:
+		async with Client(streamable_http_client(URL, http_client=http)) as client:
+			r = await client.list_tools()
+			print(len(r.tools))
+			r = await client.call_tool("firecrawl_search", {"query": "mcp client python", "limit": 1})
+			print(r.is_error, r.structured_content["data"]["web"][0]["url"])
 
 
 asyncio.run(main())
@@ -126,17 +126,17 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 async def probe(value):
-    async with httpx2.AsyncClient(headers={"Authorization": "Bearer " + value}, timeout=httpx2.Timeout(30.0, read=300.0)) as http:
-        async with Client(streamable_http_client("https://mcp.firecrawl.dev/v2/mcp", http_client=http)) as client:
-            r = await client.call_tool("firecrawl_search", {"query": "ping", "limit": 1})
-            return not r.is_error
+	async with httpx2.AsyncClient(headers={"Authorization": "Bearer " + value}, timeout=httpx2.Timeout(30.0, read=300.0)) as http:
+		async with Client(streamable_http_client("https://mcp.firecrawl.dev/v2/mcp", http_client=http)) as client:
+			r = await client.call_tool("firecrawl_search", {"query": "ping", "limit": 1})
+			return not r.is_error
 
 
 value = os.environ["FIRECRAWL_API_KEY"]
 try:
-    ok = asyncio.run(probe(value))
+	ok = asyncio.run(probe(value))
 except Exception:
-    ok = False
+	ok = False
 print(hashlib.sha256(value.encode()).hexdigest()[:12], "GREEN" if ok else "RED")
 ```
 

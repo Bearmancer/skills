@@ -13,7 +13,7 @@ from pathlib import Path
 
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 if "tag_list" not in payload:
-    sys.exit("payload was not built by build_payload.py (no tag_list) - rebuild it")
+	sys.exit("payload was not built by build_payload.py (no tag_list) - rebuild it")
 here = Path(__file__).parent
 code = (here / "fill_request.js").read_text(encoding="utf-8")
 verify = (here / "verify_request.js").read_text(encoding="utf-8")
