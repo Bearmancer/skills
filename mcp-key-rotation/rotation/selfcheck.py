@@ -232,7 +232,7 @@ def lint_with(change):
 def _():
     assert core.lint_vendors(core.load_vendors()) == []
     assert lint_with(lambda v: v.pop("exa"))
-    assert lint_with(lambda v: v.update(tinyfish=dict(v["exa"])))
+    assert lint_with(lambda v: v.update(extra=dict(v["exa"])))
 
 
 @check("lint.fields-present")
@@ -901,12 +901,12 @@ def _():
 @check("state.apps-unexpected")
 def _():
     with Box() as box:
-        servers = {"tinyfish": cc("tinyfish"), "scrapegraph": cc("scrapegraph"), "tavily": {**cc("tavily"), "env": {"TAVILY_API_KEY": "x"}}, "exa": {**cc("exa"), "headersHelper": "node h.mjs"}, "apify": {**cc("apify"), "type": "stdio", "args": ["--token", "${APIFY_TOKEN}"]}, "browse": {"type": "stdio", "command": "x", "env": {"A": "b"}}}
+        servers = {"tavily": {**cc("tavily"), "env": {"TAVILY_API_KEY": "x"}}, "exa": {**cc("exa"), "headersHelper": "node h.mjs"}, "apify": {**cc("apify"), "type": "stdio", "args": ["--token", "${APIFY_TOKEN}"]}, "browse": {"type": "stdio", "command": "x", "env": {"A": "b"}}}
         put_config(box, ".claude.json", json.dumps({"mcpServers": servers}))
         put_config(box, ".config/opencode/opencode.jsonc", json.dumps({"mcp": {"servers": {"firecrawl": {**oc("firecrawl"), "environment": {"FIRECRAWL_API_KEY": "{env:FIRECRAWL_API_KEY}"}}, "zenrows": oc("zenrows")}}}))
         unexpected = json.loads(box.run("state").out)["apps"]["unexpected"]
         text = "\n".join(unexpected)
-        for name in ("claude_code tinyfish", "claude_code scrapegraph", "claude_code tavily", "claude_code exa", "claude_code apify", "opencode firecrawl"):
+        for name in ("claude_code tavily", "claude_code exa", "claude_code apify", "opencode firecrawl"):
             assert name in text, (name, unexpected)
         assert "opencode zenrows" not in text and "browse" not in text and "headersHelper" in text and "{env:" in text and "${" in text
 

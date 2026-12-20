@@ -27,7 +27,6 @@ from typing import NamedTuple
 PYTHON = r"C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe"
 SKILL_PATH = r"C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py"
 SKILL_DIR = Path(__file__).resolve().parent.parent
-PURGED = ("scrapegraph", "tinyfish")
 BAD_KEY_DAYS = 7
 CHECK_INTERVAL = 120
 USAGE_DEADLINE = 10
@@ -611,17 +610,17 @@ def expected_entry(app, vendor):
 
 
 def check_apps(vendors):
-    """Per app and vendor `ok`, `missing` or `differs`, plus `unexpected[]`: a purged vendor, or a keyed entry that carries a key route of its own."""
+    """Per app and vendor `ok`, `missing` or `differs`, plus `unexpected[]`: a keyed entry that carries a key route of its own."""
     report, unexpected = {}, []
     for app, path in app_configs().items():
         servers = app_servers(app, path)
         report[app] = {v: "missing" if v not in servers else "ok" if servers[v] == expected_entry(app, v) else "differs" for v in vendors}
         for name, entry in servers.items():
+            if name not in load_vendors():
+                continue
             text = json.dumps(entry)
-            reasons = ["purged vendor"] if name in PURGED else []
-            if name in load_vendors() or name in PURGED:
-                reasons += [f"carries {f}" for f in ("env", "environment", "headers", "headersHelper") if isinstance(entry, dict) and f in entry]
-                reasons += [f"carries {t}" for t in ("{env:", "${") if t in text]
+            reasons = [f"carries {f}" for f in ("env", "environment", "headers", "headersHelper") if isinstance(entry, dict) and f in entry]
+            reasons += [f"carries {t}" for t in ("{env:", "${") if t in text]
             if reasons:
                 unexpected.append(f"{app} {name}: {'; '.join(dict.fromkeys(reasons))}")
     report["unexpected"] = unexpected
