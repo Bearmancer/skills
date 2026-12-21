@@ -67,7 +67,11 @@ Before declaring a leader confirmed, let the strongest remaining alternative pre
 
 ## Exit
 
-**(a) Confirmed and exclusive.** All three confirmation checks hold (`SKILL.md` step 7) and each competing row open at confirmation time, plus the strongest alternative from the rebuttal round, is `eliminated` or `non-contributing` with recorded evidence. "Non-contributing" means the alternative is real but removing it does not change the symptom; show that with a toggle, not an opinion. Two causes that both contribute are both part of the root cause: say so, and fix both or name the one left.
+**(a) Confirmed and exclusive.** All three confirmation checks hold (`SKILL.md` step 7) and each competing row open at confirmation time, plus the strongest alternative from the rebuttal round, is `eliminated` or `non-contributing` with recorded evidence.
+
+### Non-contributing
+
+"Non-contributing" means the alternative is real but removing it does not change the symptom; show that with a toggle, not an opinion. Two causes that both contribute are both part of the root cause: say so, and fix both or name the one left.
 
 **(b) Exhausted.** After at most two reframes, a round yielded no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget (12 rounds or 150 tool calls from the first round, never reset by a reframe) was hit. "New evidence" means evidence that changes some hypothesis's status; re-reading the same log is not. Stop and report:
 
@@ -77,6 +81,8 @@ Root cause: unknown. Most likely: <leading row, its evidence, its confidence> (o
 Eliminated: <hypothesis> - <the evidence>   (one line each)
 Unblocker: <the single cheapest thing that would move this: access, an artifact, a permission>
 ```
+
+### Unblocker
 
 Name one unblocker, the cheapest, not a menu. It is something you could not obtain yourself within the probe-safety rules: an account or host you cannot reach, a log or dump only the user can export, permission for a destructive or security-weakening probe, a version of the artifact you do not have. Never end an exhaustion report with a list of things to try that you could have tried.
 
