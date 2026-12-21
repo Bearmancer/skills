@@ -34,14 +34,14 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 | ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works   | service-side fault: use the other lane                                                                                          |
 | ZenRows browser | `ERR_CONNECTION_CLOSED`                                                          | not recovered by retrying the same route                                                                                        |
 | Exa             | `SOURCE_NOT_AVAILABLE`                                                           | the source blocks Exa: next family                                                                                              |
-| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`YYYY/MM/DD`)                                                                                          |
+| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`YYYY/MM/DD`)                                                                                           |
 | Tavily          | "failed to fetch url"                                                            | blocked or JS-only: render route                                                                                                |
 | Apify           | `NOT_FOUND`, `rate-limit-exceeded`                                               | 404 target, rate                                                                                                                |
 | Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows           | the Actor has no route to the site: stop                                                                                        |
 
 ## False successes
 
-- A fetch that returns about 1,000 characters is usually a stub, not the page. Treat short, boilerplate or navigation-only text as `empty`.
+- A fetch that returns about 1,000 characters is usually a stub, not the page. Treat short, boilerplate or navigation-only text, or a login redirect, as `empty`.
 - A 200 with a registrar or hosting placeholder is a parked domain.
 - Several guessed paths that return the same short soft-404 body (one case: 195 characters) mean the paths are wrong, not that the site is gone. Find the real path from the site's own links.
 - An archive or reader can return generic site text instead of the page: check the text names the target.
