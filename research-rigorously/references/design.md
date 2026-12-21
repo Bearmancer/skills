@@ -115,7 +115,7 @@ Commands and dependencies:
 - `ADR 00NN` inside this folder means this file, never `docs/adr/`.
 - Every flag or command named in [`SKILL.md`](../SKILL.md), a docstring or a hint exists in `rr <command> --help`. On a rename, search the docs and hints for the old name in the same change.
 - `rr --help` and `rr <command> --help` write nothing. Test: list the state root and the site clone before and after; expect no difference.
-- A new Python dependency goes in with `uv pip install <pkg>` and is named in the [`rr.py`](../rr.py) docstring and in [`SKILL.md` ("The command")](../SKILL.md#the-command); no PEP 723 header (ADR 0040). Keep both lists equal to the third-party imports under [`scripts/`](../scripts/). No selfcheck compares them, so compare them by hand. Modules under [`scripts/`](../scripts/) import as the `scripts` package.
+- A new Python dependency goes in with `uv pip install <pkg>` and is named in the [`rr.py`](../rr.py) docstring, which [`SKILL.md`](../SKILL.md#the-command) points to; no PEP 723 header (ADR 0040). Keep that list equal to the third-party imports under [`scripts/`](../scripts/). No selfcheck compares them, so compare them by hand. Modules under [`scripts/`](../scripts/) import as the `scripts` package.
 - The registry owns route order and surfaces only. Keys, environment variables, resets and usage reads belong to the `mcp-key-rotation` skill, and per-server limits to the `web-mcp-routing` skill; reach both by skill name, never by import or relative path (ADR 0051).
 
 State, paths and prompt files:
