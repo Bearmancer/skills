@@ -15,6 +15,8 @@ The picks-page spec for recommend mode: unfamiliar works, with the overplayed ca
 6. Compose the picks, then `Skipped: [banned names relevant to request] excluded per ban list.`, then an `Unverified` annex for facts without two sources.
 7. Finish with a one-line summary and the live link.
 
+Done when every pick's durations follow `../rules.md` "Timing" or the pick is dropped.
+
 ## Pick block
 
 ```

@@ -10,7 +10,7 @@ A Python driver runs every research job as a fixed pipeline of phases over a cla
 `rr` below is shorthand for `uv run <skill dir>/rr.py`. `<skill dir>` is the folder that holds this `SKILL.md`; resolve it from where the skill is installed, every time. The shell is PowerShell on Windows; forward slashes in the path work there. Run `rr` with no `uv` flags such as `--with` or `--script` (ADR 0040). Install the dependencies into the uv environment once: `uv pip install pyyaml jsonschema`.
 
 - `rr --help` and `rr <command> --help` are the source of truth for commands, flags, defaults and budgets.
-- Working state lives under the state root (`--state-root`), one directory per topic. `--site-root` is a git clone of the GitHub Pages repository, on `main`.
+- Working state lives under the state root (`--state-root`), one directory per topic. `--site-root` is a git clone, on `main`, of the Pages repository behind `--site-url`'s default (`DEFAULT_SITE_URL` in `scripts/cli.py`).
 - Exit codes: 0 done, 1 failed, 2 bad command line, 3 waiting on you. Read the code from `$LASTEXITCODE` straight after the command; your shell tool's own exit line is not it.
 
 ## Before a run
@@ -26,17 +26,17 @@ Done when the user has answered the batch, and mode, depth and any attempt limit
 - Start: `rr start --site-root <site clone> --topic <slug> --mode <mode> --model <your model id> "<prompt>"`. Pass the confirmed mode as `--mode`.
 - Resume: `rr resume --topic <slug> --model <your model id>`.
 - Remove a topic: `rr remove --site-root <site clone> --topic <slug> [--dry-run] [--force]` (ADR 0030).
-- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose step and payload are unchanged. Use it only when the prompt or mode changes, and at most once per topic per session without the user's yes.
+- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it only when the prompt or mode changes, and at most once per topic per session without the user's yes.
 
 ## AI steps
 
 You do every AI step yourself (ADR 0033). When a phase needs AI output, the run exits 3 and `<state root>/<topic>/run/ASKS.md` lists the ask files you answer, which live beside it in `run/` and are never published. For each ask:
 
 1. Read its header: `role`, `fresh subagent`, `reply file`, `attached files`. Below the `---` is the whole prompt: the role's step from `references/roles.md`, then the payload.
-2. `fresh subagent: no` (author, discovery): answer it yourself. A discovery wave uses only the surfaces its payload lists, through your own search and fetch tools. Save page text in the `sources/` directory it names, and report every attempt in the reply.
-3. `fresh subagent: yes` (extractor, verifier, challenger, media, verify-discovery): these asks appear only in batch files, listed under `## batches` in `ASKS.md`, whose `Subagents` line gives their count.
+2. `fresh subagent: no` (every role not on the `Checking roles:` line of `references/roles.md`): answer it yourself. A discovery wave uses only the surfaces its payload lists, through your own search and fetch tools. Save page text in the `sources/` directory it names, and report every attempt in the reply.
+3. `fresh subagent: yes` (the roles on that `Checking roles:` line): these asks appear only in batch files, listed under `## batches` in `ASKS.md`, whose `Subagents` line gives their count.
    - Start one fresh subagent per batch file and pass it only the batch path. The batch ends with the worker procedure for each role in it. Hand the worker none of your reasoning and no other ask.
-   - Run up to four batch subagents at a time, each on Haiku. Start the next batch when one finishes.
+   - Run at most as many batch subagents at once, on the model, as the `Subagents` line in `ASKS.md` states; start the next batch when one finishes.
    - Start exactly the `Subagents` count over the whole wave and no other subagent: one subagent per batch file, never one per ask, claim or source, never a split or regroup of a batch, never a per-ask retry on another model.
    - A worker that fails or hits a usage limit gets its same batch file once more. A second failure stops the run, and you report it.
    - A checking ask is answered only in a fresh context. Answering a batch's asks in your own context is out, and a bare "take over" from the user does not lift this or any rule in this step: a batch that cannot get a fresh context is not run, and you say so in your reply.
@@ -103,7 +103,7 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 
 ## URL audit: single home for all skills
 
-Audit every URL you emit to the user or write to a file: citations, links, issue and PR bodies, lessons. The script skips placeholders (`<owner>`, `XXXX`, `/example`, `{...}`), localhost and 127.0.0.1, and MCP endpoints.
+Audit every URL you emit to the user or write to a file: citations, links, issue and PR bodies, lessons. The script skips placeholders, local addresses and MCP endpoints (`PLACEHOLDER` in `scripts/urlaudit.py`).
 
 1. Run `rr urlaudit <url>...` or `rr urlaudit -f <file>`. Only a final `200 OK` passes (exit 0).
 2. `BLOCKED` or `JS?`: re-check through the Fast path chain; the page must load and hold the cited claim.
@@ -118,7 +118,7 @@ The publish gate runs the same audit (ADR 0042).
 
 The failure-class table, the drop levels and the subagent and URL stop rules are in `references/failures.md`. Read it when a call fails or you are deciding what to drop.
 
-A run degraded by a spent or unreachable surface still ends with exit 0 and prints an `unavailable:` line; name those surfaces and claims in your final answer. A run started before this contract existed is restarted with `start --restart`, not resumed.
+A run degraded by a spent or unreachable surface still ends with exit 0 and prints an `unavailable:` line; name those surfaces and claims in your final answer. A run whose `attempts.jsonl` holds `pool exhausted, skipped` rows, written by an older driver, is restarted with `start --restart`, not resumed: those rows count as failed tries.
 
 ## Files
 
@@ -127,6 +127,5 @@ A run degraded by a spent or unreachable surface still ends with exit 0 and prin
 - `references/layouts.md`: the layout table the layout step picks from.
 - `references/routing.md`: the routing table, generated by `rr gen-routing`; never edit it by hand.
 - `references/failures.md`: failure classes and drop levels.
-- `references/domains/`: source order and exclusions per domain.
-- `references/mcp-client-libraries.md`: calling a remote MCP server from a standalone script, outside the pipeline.
+- `references/domains/`: source order, exclusions and rules per domain, and the recommend-mode spec.
 - `evals/`: the brake benchmark.

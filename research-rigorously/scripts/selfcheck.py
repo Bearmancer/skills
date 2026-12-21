@@ -492,10 +492,12 @@ def _():
 
 @check("docs.failure-table-covers-classes-and-levels", "new")
 def _():
+	# Every `references/...` path SKILL.md names exists (replaces the pin on SKILL.md's failure heading).
 	text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-	head = "## Failure and drop levels: single home"
-	assert head in text, "SKILL.md has no failure and drop levels section"
-	assert "`references/failures.md`" in text.split(head, 1)[1].split("\n## ", 1)[0], "SKILL.md failure section does not point to references/failures.md"
+	named = set(re.findall(r"`(references/[^`<>*\s]+)`", text))
+	assert "references/failures.md" in named, "SKILL.md names no references/failures.md"
+	missing = sorted(p for p in named if not (SKILL / p).exists())
+	assert not missing, missing
 	section = (SKILL / "references" / "failures.md").read_text(encoding="utf-8")
 	needed = (*registry.ERROR_CLASSES, registry.UNAVAILABLE, "unknown", "empty", "unreported", "route", "surface", "URL", "source", "claim", "run")
 	missing = [word for word in needed if f"`{word}`" not in section]
@@ -3737,9 +3739,7 @@ def _():
 		assert "`summary:` key inside the YAML" in text and "start each answer with one line" not in text
 		assert "publisher not already on the claim" in text
 	roles = agents.ROLES_MD.read_text(encoding="utf-8")
-	assert "`summary:` key inside the YAML" in roles
-	skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-	assert "start each answer with one line" not in skill and "starts each answer with one line" not in skill
+	assert "`summary:` key inside the YAML" in roles and "start each answer with one line" not in roles
 
 
 # ---------------------------------------------------------------- whole waves (PR D)
@@ -4857,8 +4857,8 @@ def _():
 		assert context["concurrency"] == {"batch_subagents": 4, "model": "haiku"}, context
 		text, _batches = _wait(tmp / "w", [_ask(tmp / "w", f"c{i}.ask.md", "verifier", f"verify.c{i}.r5.gate") for i in range(3)])
 		assert "at most 4 at a time, each on Haiku" in text, text
-		skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-		assert "up to four batch subagents at a time, each on Haiku" in skill and "at most two batch subagents" not in skill
+		# The Subagents line is the policy's one home: it is built from the driver constants.
+		assert f"at most {driver.BATCH_CONCURRENCY} at a time, each on {driver.BATCH_MODEL.capitalize()}" in text, text
 
 
 # ---------------------------------------------------------------- runner

@@ -1,4 +1,4 @@
-# Brake benchmark results (2026-12-13)
+# Brake benchmark results
 
 Four runs that measured the ADR 0052 brakes, each run once (n=1): read every number as an estimate. They set the current `--max-spawns` default; see "Defaults after this benchmark".
 
@@ -42,4 +42,4 @@ How each run ended:
 
 - **`--max-spawns`:** now `workspace.spawns_for_claims(--max-claims)` = 8 + ceil(0.36 × claims), which is 26 at the default 50 claims. It was 12.
 - **Unchanged:** `--max-minutes` stays at 90, because the 30- and 45-minute clocks settled fewer claims, not more. `CLAIM_PHASE_SHARE` stays at 0.5 and `BARREN_ROUNDS` at 2: neither fired, so the runs give no evidence to move them.
-- **Still needed:** a rerun at the new defaults, after the planned wave and fetch changes, to confirm that a 50-claim run reaches round 2 inside 90 minutes.
+- **Rerun:** a rerun at these defaults, to confirm that a 50-claim run reaches round 2 inside 90 minutes, is Fibery Dev/Issue 751.

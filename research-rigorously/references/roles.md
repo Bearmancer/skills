@@ -198,7 +198,7 @@ Reply: a lesson source in YAML (`schema: 1`, `title`, `topic`, `mode`, `subject`
 
 ## step: discover-round
 
-Role verify-discovery. One round, one claim. You are given the claim, the publishers already on it, the round number, the paradigm to use, the query variant (supporting, opposing, primary, other-language) and the surfaces of that paradigm with their routes (MCP tool, then the `rr exa` script, then HTTP; run the `rr exa` script through the launcher as SKILL.md says, with `rotate.py` from the `mcp-key-rotation` skill: `rotate.py run exa -- uv run <skill dir>/rr.py exa ...`). Use only those surfaces. The round must add a source from a publisher not already on the claim: a page from a listed publisher adds nothing, so never return the claim's own pages; when no new publisher turns up, return `sources: []` with your attempts. Two rounds in a row with no new publisher end the claim as `unchecked`. Rewrite the query for the variant; other-language means search in the source language of the topic. Report every attempt, any route, in `attempts` (format in the payload); a tool missing from your catalog is reported with code `not available in session`.
+Role verify-discovery. One round, one claim. You are given the claim, the publishers already on it, the round number, the paradigm to use, the query variant (supporting, opposing, primary, other-language) and the surfaces of that paradigm with their routes (MCP tool, then the `rr exa` script, then HTTP; run the `rr exa` script through the launcher of the `mcp-key-rotation` skill: take that skill's command line ("Commands and client entry line") and replace `run <vendor> --follow` with `run exa -- uv run <skill dir>/rr.py exa ...`). Use only those surfaces. The round must add a source from a publisher not already on the claim: a page from a listed publisher adds nothing, so never return the claim's own pages; when no new publisher turns up, return `sources: []` with your attempts. Two rounds in a row with no new publisher end the claim as `unchecked`, unless its evidence meets the bar or is contested. Rewrite the query for the variant; other-language means search in the source language of the topic. Report every attempt, any route, in `attempts` (format in the payload); a tool missing from your catalog is reported with code `not available in session`.
 Return raw findings, no judgement. Save each page's text to a file under the given sources directory and return its path in `file` (or inline `text` for short pages). A page the ask lists as already read is cited by its url alone: never fetch or save it again. List sources that could not be read, with the reason. Report vendor errors you hit with status and code.
 
 ```yaml
@@ -214,11 +214,11 @@ sources:
 failed:
     - { url: "...", reason: "403" }
 errors:
-    - { surface: "tavily.search", route: cli, status: 402, code: "...", url: "..." }
+    - { surface: "tavily.search", route: mcp, status: 402, code: "...", url: "..." }
 attempts:
     - {
           surface: "tavily.search",
-          route: cli,
+          route: mcp,
           url: "...",
           status: ok,
           query_variant: supporting,
@@ -241,10 +241,9 @@ Role discovery. Read one URL with the named surface and save the page text to th
 
 ```yaml
 ok: false
-route: cli
+route: mcp
 attempts:
     - { route: mcp, status: 403, code: "failed to fetch url" }
-    - { route: cli, status: null, code: "not available in session" }
 ```
 
 ## step: media
