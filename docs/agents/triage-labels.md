@@ -1,6 +1,6 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the label strings in this repo's tracker: the `Dev/Labels` multi-select on Fibery `Dev/Issue` (see `docs/agents/issue-tracker.md`).
+The skills speak in terms of five canonical triage roles. This file maps those roles to the label strings in this repo's tracker: the `Dev/Labels` field on Fibery `Dev/Issue` (see `docs/agents/issue-tracker.md`).
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |
