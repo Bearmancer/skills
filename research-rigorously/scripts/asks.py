@@ -71,6 +71,11 @@ def read_head(path):
 	return out
 
 
+def _identity(st):
+	"""Which file a stat result belongs to: a replaced asks.jsonl forces a full reload."""
+	return (st.st_dev, st.st_ino)
+
+
 def _mtime(path):
 	try:
 		return path.stat().st_mtime
@@ -88,11 +93,11 @@ class AskStore:
 		self._last = None
 		self._n = 0
 		# Incremental reads (ADR 0037): the byte offset and line count of asks.jsonl already applied,
-		# whether memory may differ from that file prefix, and the ask files the last scan saw.
+		# the file's identity, and whether memory may differ from that file prefix.
 		self._offset = 0
 		self._lines = 0
+		self._identity = None
 		self._dirty = True
-		self._mtimes = {}
 
 	def _apply(self, row):
 		self._n += 1
@@ -102,10 +107,28 @@ class AskStore:
 		self._last, self._n, self._offset, self._lines, self._dirty = {}, 0, 0, 0, False
 		self._read_new()
 
+	def _parse(self, line, number):
+		"""One row of asks.jsonl, or None with a warning (once per row number) when it is not an ask row."""
+		try:
+			row = json.loads(line)
+			if not isinstance(row, dict) or not set(FIELDS) <= row.keys() or row["status"] not in STATUSES or not isinstance(row["seq"], int):
+				raise ValueError("not an ask row")
+		except ValueError as err:
+			if (str(self.path), number) not in _WARNED:
+				_WARNED.add((str(self.path), number))
+				print(f"warning: skipped unreadable row {number} of {self.path}: {err}", file=sys.stderr)
+			return None
+		return row
+
 	def _read_new(self):
-		"""Apply the rows appended to asks.jsonl since the last read; only whole lines are read."""
+		"""Apply the rows appended to asks.jsonl since the last read.
+
+		Whole lines move the offset. A last line with no newline is read as the old full read did, but leaves
+		the offset before it and marks memory dirty, so the next read starts from the file again.
+		"""
 		try:
 			with self.path.open("rb") as fh:
+				self._identity = _identity(os.fstat(fh.fileno()))
 				fh.seek(self._offset)
 				data = fh.read()
 		except FileNotFoundError:
@@ -113,27 +136,23 @@ class AskStore:
 		end = data.rfind(b"\n") + 1
 		for line in data[:end].decode("utf-8").splitlines():
 			self._lines += 1
-			if not line.strip():
-				continue
-			try:
-				row = json.loads(line)
-				if not isinstance(row, dict) or not set(FIELDS) <= row.keys() or row["status"] not in STATUSES or not isinstance(row["seq"], int):
-					raise ValueError("not an ask row")
-			except ValueError as err:
-				if (str(self.path), self._lines) not in _WARNED:
-					_WARNED.add((str(self.path), self._lines))
-					print(f"warning: skipped unreadable row {self._lines} of {self.path}: {err}", file=sys.stderr)
-				continue
-			self._apply(row)
+			if line.strip() and (row := self._parse(line, self._lines)) is not None:
+				self._apply(row)
 		self._offset += end
+		tail = data[end:].decode("utf-8", errors="replace")
+		if tail.strip():
+			self._dirty = True
+			if (row := self._parse(tail, self._lines + 1)) is not None:
+				self._apply(row)
 
 	def _refresh(self):
 		"""Bring memory up to the file: a full reload when memory may differ from it, else the new rows only."""
 		try:
-			size = self.path.stat().st_size
+			st = self.path.stat()
+			size, same = st.st_size, _identity(st) == self._identity
 		except FileNotFoundError:
-			size = 0
-		if self._last is None or self._dirty or size < self._offset:
+			size, same = 0, self._identity is None
+		if self._last is None or self._dirty or size < self._offset or not same:
 			self._load()
 		else:
 			self._read_new()
@@ -154,8 +173,10 @@ class AskStore:
 					torn = fh.read(1) != b"\n"
 				payload = (("\n" if torn else "") + text).encode("utf-8")
 				fh.write(payload)
+				written = _identity(os.fstat(fh.fileno()))
 			# Memory stays a prefix of the file only when nothing else appended since the last read.
-			if size == self._offset and not torn:
+			if size == self._offset and written == (self._identity or written):
+				self._identity = written
 				self._offset += len(payload)
 				self._lines += len(rows)
 			else:
@@ -223,17 +244,19 @@ class AskStore:
 		except FileNotFoundError:
 			return asks, replies
 		for entry in entries:
-			if entry.name.startswith("."):
-				continue
-			if entry.name.endswith(".ask.md"):
+			name = os.path.normcase(entry.name)
+			if name.endswith(".ask.md"):
 				try:
-					asks.append((entry.stat().st_mtime, entry.name))
+					# On Windows a DirEntry's stat is the listing's; a fresh stat matches Path.stat.
+					st = os.stat(entry.path) if os.name == "nt" else entry.stat()
 				except OSError as err:
 					print(f"warning: cannot stat {entry.path}: {err}", file=sys.stderr)
-			elif entry.name.endswith(".reply.md"):
-				replies.add(entry.name.removesuffix(".reply.md"))
+					continue
+				asks.append((st.st_mtime, entry.name))
+			elif name.endswith(".reply.md"):
+				replies.add(entry.name[: -len(".reply.md")])
 		asks.sort()
-		return [(m, ask_name(n)) for m, n in asks], replies
+		return [(m, n[: -len(".ask.md")]) for m, n in asks], replies
 
 	def sync(self):
 		with _LOCK:

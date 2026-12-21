@@ -2620,20 +2620,56 @@ def _():
 
 @check("asks.long-lived-store-matches-a-fresh-one", "new")
 def _():
-	# A store kept across a process reads only what changed; its view must equal a fresh store's.
+	# A store kept across a process reads only what changed: after its own writes, another store's appends,
+	# a garbage row and a torn tail, each sync leaves it where a fresh store would be, its next row takes
+	# the next seq, and each bad row is reported once, under its own line number.
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
-		runner = driver.HandRunner(tmp)
-		for i in range(4):
-			assert raises(driver.NeedsAgent, lambda i=i: runner.run("discovery", f"p{i}", step=f"fetch.x.{i}"))
-		other = asks.AskStore(tmp, model="m-2")
-		other.batched({next(iter(sorted(other.sync()))): "b1"})
-		first = sorted(tmp.glob("fetch.x.0-*.ask.md"))[0]
-		first.with_name(first.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
-		assert raises(driver.NeedsAgent, lambda: runner.run("discovery", "p0b", step="fetch.x.0"))
-		kept, fresh = runner.store.sync(), asks.AskStore(tmp, write=False).sync()
-		assert kept == fresh, (kept, fresh)
-		assert sorted(r["status"] for n, r in kept.items() if n.startswith("fetch.x.0-")) == ["asked", "superseded"], kept
+		log = tmp / asks.STORE
+
+		def ask(store, name):
+			(tmp / f"{name}.ask.md").write_text(f"role: discovery\nstep: {asks.step_name(name)}\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+			store.asked(name, "discovery")
+
+		def append(text):
+			with log.open("a", encoding="utf-8") as fh:
+				fh.write(text)
+
+		def same(store):
+			got = store.sync()
+			want = asks.AskStore(tmp, write=False).sync()
+			strip = lambda view: {n: {k: v for k, v in r.items() if k != "ts"} for n, r in view.items()}
+			assert strip(got) == strip(want), (got, want)
+
+		kept = asks.AskStore(tmp, model="m-1")
+		viewer = asks.AskStore(tmp, write=False)
+		err = io.StringIO()
+		with contextlib.redirect_stderr(err):
+			ask(kept, "fetch.a-0000000001")
+			ask(asks.AskStore(tmp, model="another-model"), "fetch.other-0000000002")
+			ask(kept, "fetch.c-0000000003")
+			same(kept)
+			ask(kept, "fetch.d-0000000004")
+			ask(kept, "fetch.e-0000000005")
+			append("[1]\n")
+			(tmp / "fetch.a-0000000001.reply.md").write_text("ok", encoding="utf-8")
+			same(kept)
+			same(viewer)
+			append('{"ask": "fetch.x')
+			same(kept)
+			ask(kept, "fetch.f-0000000006")
+			same(kept)
+			same(viewer)
+			ask(kept, "fetch.g-0000000007")
+			same(kept)
+			rows = sum(1 for line in log.read_text(encoding="utf-8").splitlines() if line.startswith("{") and line.endswith("}"))
+			ask(kept, "fetch.h-0000000008")
+		last = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+		assert last["ask"] == "fetch.h-0000000008" and last["seq"] == rows, (last, rows)
+		lines = log.read_text(encoding="utf-8").splitlines()
+		bad = {i for i, line in enumerate(lines, 1) if line == "[1]" or line.startswith('{"ask": "fetch.x')}
+		warned = {int(n) for n in re.findall(r"unreadable row (\d+) of", err.getvalue())}
+		assert warned == bad, (warned, bad)
 
 
 @check("asks.layout-owns-the-store-path", "new")

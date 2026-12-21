@@ -5,6 +5,7 @@ import inspect
 import os
 import re
 import sys
+import time
 import traceback
 from datetime import UTC, datetime
 from pathlib import Path
@@ -655,12 +656,12 @@ _CONTENT_HASHES = {}
 
 def _with_digest(directory, digest, suffix):
 	"""The files in `directory` named `*-<digest><suffix>`, sorted, from one listing (a glob's matches, without its cost)."""
-	tail = f"-{digest}{suffix}"
+	tail = os.path.normcase(f"-{digest}{suffix}")
 	try:
 		names = os.listdir(directory)
 	except FileNotFoundError:
 		return []
-	return sorted(directory / n for n in names if n.endswith(tail) and not n.startswith("."))
+	return sorted(directory / n for n in names if os.path.normcase(n).endswith(tail))
 
 
 class HandRunner:
@@ -713,10 +714,14 @@ class HandRunner:
 		"""An attached file's content hash, computed once per file version in this process."""
 		try:
 			st = Path(path).stat()
-			key = (str(path), st.st_mtime_ns, st.st_size)
-			if key not in _CONTENT_HASHES:
-				_CONTENT_HASHES[key] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
-			return _CONTENT_HASHES[key]
+			key = (str(path), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+			if key in _CONTENT_HASHES:
+				return _CONTENT_HASHES[key]
+			digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+			# A file changed within the clock's resolution could keep its stamps: hash it again next time.
+			if time.time_ns() - st.st_mtime_ns > 2_000_000_000:
+				_CONTENT_HASHES[key] = digest
+			return digest
 		except OSError:
 			return str(path)
 
