@@ -9,6 +9,7 @@ different. Reads only. Run before marking a ticket Done and before dispatching o
 import sys
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")
 bad = 0
 for arg in sys.argv[1:]:
 	path, _, size = arg.rpartition("=") if arg.rpartition("=")[2].isdigit() else (arg, "", "")

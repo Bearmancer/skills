@@ -52,7 +52,7 @@ Adapter quirks it already handles: debugpy needs `console: "internalConsole"` an
 | .NET                     | netcoredbg | GitHub releases                                       | stdio             |
 | Ruby                     | rdbg       | `gem install debug`                                   | stdio             |
 
-`debugpy-adapter` sits in the scripts folder of the interpreter that `uv python find` prints; give its full path when that folder is not on PATH.
+`debugpy-adapter` sits in the scripts folder of the interpreter that `uv python find --system --managed-python 3.13` prints; give its full path when that folder is not on PATH.
 
 A missing adapter is the fix to offer (installing it changes the machine, so [probe safety](../../SKILL.md#probe-safety) makes it a fix-offer option or the unblocker); a scraped REPL is no substitute.
 

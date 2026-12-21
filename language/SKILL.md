@@ -12,7 +12,7 @@ uv run "$HOME/.claude/skills/language/scripts/language.py" "<word>, <word>, ..."
 
 SKILL.md invokes the script by its installed path under `~/.claude/skills`, so moving the script breaks these commands: change the path here in the same edit.
 
-It needs `uv pip install httpx` once. Run it bare: output is capped at ~41 lines, and piping through `grep` is guard-blocked.
+Run it bare: output is capped at ~41 lines, and piping through `grep` is guard-blocked.
 
 One word prints it plus 40 Datamuse candidates (`ml`: related by meaning; tags give part of speech, `syn` and frequency). Several comma-separated words print only those. Case stays as typed ("March" is not "march"). The output starts `Source: Wiktionary`, and each line is that page's English etymology prose in script order, which seldom dates first use. `READ FAILED (<tag>)` and `DATAMUSE FAILED` are failures, not missing entries: either exits 1; report what was not read, never "no entry". Needs `httpx` (`uv pip install httpx`).
 

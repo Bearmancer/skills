@@ -31,6 +31,8 @@ The unit is a **spawn**: 0.1-0.25 s each on this Windows box (`git push` 0.25, `
 
 xdist is the first lever: `uv run pytest -q -n auto -p no:cacheprovider` took one suite from 285 s to 79 s (51-52 s after later cuts). Worker count is no lever on a 6-core/12-thread chip (12, 8, 6 workers = 72, 72, 82 s). Under load a test runs 2.5-3x slower than solo: judge a test by solo time and the suite by total work.
 
+`uv run pytest` leaves the suite folder off `sys.path`; tests that import a package beside them need `pythonpath = .` in `pytest.ini`.
+
 Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `sys.modules` and `sys.path` after any fixture suite (an inner `conftest.py` overwrote `sys.modules['conftest']` in workers and turned five tests red), and build session fixtures once per worker. A failure that appears only under load is a spawn storm: cut spawns; retries only hide it.
 
 ## Anti-patterns to flag
