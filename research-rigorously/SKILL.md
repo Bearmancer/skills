@@ -59,7 +59,7 @@ Read the exit code from `$LASTEXITCODE` straight after the command; your shell t
 
 ## Budgets and brakes
 
-Each `start`, `--restart` included, sets the claim budget and the ask ceiling from its own flags (values in `start --help`). The wall clock and the spawn count run from the topic's first `start` and carry across `--restart` and `resume`. Extend a budget or brake only on the user's word: with the command `REPORT.md` names once a brake has fired, or with `resume --max-minutes|--max-spawns|--max-claims` while the run is still gathering.
+Each `start`, `--restart` included, sets the claim budget and the ask ceiling from its own flags (values in `start --help`). The wall clock and the spawn count run from the topic's first `start` and carry across `--restart` and `resume`. Extend a budget or brake only on the user's word: once a brake has fired, with the full Start command plus `--restart` and the larger flag `REPORT.md` names, or with `resume --max-minutes|--max-spawns|--max-claims` while the run is still gathering.
 
 `unchecked` means verification stopped before a verdict; `unchecked_reason` says why. It asserts nothing about the evidence: report those claims on their own, never as findings.
 

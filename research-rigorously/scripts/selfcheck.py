@@ -1065,7 +1065,7 @@ def _():
 
 @check("verify_rounds.stall-never-cuts-contested-claim", "new")
 def _():
-	# Owner ruling (P3 rejected): contested claims are never pushed to unchecked.
+	# Owner ruling (ADR 0052): contested claims are never pushed to unchecked.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = tmp_ledger_ctx(Path(tmp))
 		saved = _wire_rounds(ctx, [])
