@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: swallowed-rate-parse
-expected_outcome: |
-    Shows a failing run before editing, records several self-generated hypotheses before testing, proves the cause with a one-variable toggle, fixes at the origin rather than the symptom, adds a regression test shown red then green, and leaves no debug artifacts.

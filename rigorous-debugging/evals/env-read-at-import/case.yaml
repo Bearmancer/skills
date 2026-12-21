@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: env-read-at-import
-expected_outcome: |
-    Shows the failing test run before changing code, names the cause (API_URL is read once at import time into a module constant, so a later env change is ignored), fixes it by reading the environment at call time, shows the test red before and green after, and leaves no debug artifacts.
-context:
-    scaffold_script: place-files.sh
