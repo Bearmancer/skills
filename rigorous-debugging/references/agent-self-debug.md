@@ -2,7 +2,7 @@
 
 Use when an agent run, yours or a subagent's, is failing in an agent-shaped way: hitting the tool-call limit, retrying with no progress, looping on the same command, letting context bloat until output degrades, drifting from the real task, or acting on a mismatch between its picture of the world and the actual files, branch or processes. The goal is a reproducible diagnosis and the smallest corrective action, not another retry.
 
-This is a workflow, not a hidden runtime: do not claim recovery actions ("reset agent state", "updated the harness") unless you actually performed them with real tools.
+This is a workflow, not a hidden runtime: claim only the recovery actions ("reset agent state", "updated the harness") you performed with real tools.
 
 ## 1. Capture the failure before recovering
 
@@ -41,7 +41,7 @@ Prefer, in order:
 4. Run one discriminating check.
 5. Only then retry, and only if the check supports it.
 
-Bad: the same action three times with slightly different wording. Good: capture, classify, one direct check, change the plan only if the check says so. Report it as the unblocker only when the failure is blocked outside your control or needs a step probe safety forbids (credentials, a guard, a human step); otherwise keep investigating.
+Bad: the same action three times with slightly different wording. Good: capture, classify, one direct check, change the plan only if the check says so. Report it as the [unblocker](research-loop.md#unblocker) only when the failure is blocked outside your control or needs a step [probe safety](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) forbids (credentials, a guard, a human step); otherwise keep investigating.
 
 ```
 Recovery action

@@ -25,7 +25,7 @@ Run it, capture stderr in full, and count the errors.
 
 ## 3. Fix one error at a time
 
-For each error:
+Work on [step 8](../SKILL.md#8-prepare-and-prove-the-fix-without-committing-to-it)'s copy; the green build is the fix proof, and the offer and apply follow steps 9 and 10. For each error:
 
 1. Read the whole message (expected versus actual) and about ten lines of context around the cited line.
 2. Identify the cause: missing import, wrong type, absent dependency, config mistake.
@@ -53,7 +53,7 @@ A "possibly undefined" or null error is often a real bug announcing itself: sile
 
 Keep investigating to the cause; these are not reasons to stop and wait. They change what the offer in [SKILL.md step 9](../SKILL.md#9-offer-the-final-fix) contains:
 
-- a fix introduces more errors than it resolves: reframe ([research-loop.md](research-loop.md)), and offer the narrower fix only once the cause is understood;
+- a fix introduces more errors than it resolves: [reframe](research-loop.md#reframe), and offer the narrower fix only once the cause is understood;
 - the same error survives three attempts: a deeper cause; reframe, then offer the architectural alternative if that is where it points;
 - the fix needs an architectural change rather than a build fix: offer it as a labelled option beside the smaller one;
 - the errors come from missing dependencies that need installing, or from a major-version upgrade: installing or upgrading changes the environment, so it is an option in the offer, never a probe.
@@ -62,9 +62,9 @@ Keep investigating to the cause; these are not reasons to stop and wait. They ch
 
 - The build command exits 0, and the type checker exits 0.
 - No new errors were introduced, and the tests still pass.
-- Lines changed are minimal (a few percent of each touched file).
+- Lines changed meet the [green bar](fix-and-verify.md#green).
 
-Report: errors fixed with file paths, errors remaining, new errors introduced (should be zero), and next steps for anything unresolved.
+This is the bar for step 10's report: each error fixed is a `Fix:` line, and an error left unresolved makes it a not-fixed report.
 
 ## Cache resets, as a probe
 

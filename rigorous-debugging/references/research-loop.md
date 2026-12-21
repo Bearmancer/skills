@@ -23,7 +23,7 @@ Reframe inside the loop when the [counters](#counters) say so. A single analysis
 
 **C. Violated invariant.** Which assumptions held as true might be false? List the five most load-bearing assumptions behind the current rows; for each, the smallest runtime query that would falsify it and the observable expected if it holds versus fails. At least one query should be decisive.
 
-Run them in parallel with one agent each where the user or project allows subagents (pin a model per worker per the user's usage rules, and tell each not to edit code or run git); otherwise run them yourself in sequence, writing each out in full before starting the next. If an `advisor` tool is available, consult it first with the log evidence in view.
+Run them in parallel with one agent each where [parallel workers](setup-and-evidence.md#parallel-investigation) are allowed; otherwise run them yourself in sequence, writing each out in full before starting the next. If an `advisor` tool is available, consult it first with the log evidence in view.
 
 **Synthesis.** Do not pick the top candidate of one framing; that throws away the point of three.
 

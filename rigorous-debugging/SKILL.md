@@ -23,7 +23,7 @@ Effort scales with the bug; the steps stay. A one-line cause visible in a pasted
 | The user asks _why_ something happened and wants an explanation, not a fix       | [trace-mode.md](references/trace-mode.md), then stop at its report           |
 | Build, compile, type or lint errors                                              | [build-errors.md](references/build-errors.md): the build command is the loop |
 | Fails sometimes, a different test each run, passes alone, CI-only                | [flaky.md](references/flaky.md) before the first round                       |
-| An agent run loops, burns tokens, drifts or keeps failing the same tool call     | [agent-self-debug.md](references/agent-self-debug.md)                        |
+| An agent run loops, burns tokens, drifts or keeps failing the same tool call     | [agent-self-debug.md](references/agent-self-debug.md), then stop at its report |
 | The real operation cannot run here (paid API, missing hardware, blocked network) | [partial-evidence.md](references/partial-evidence.md)                        |
 | A binary without trustworthy source (stripped, closed, firmware, CTF)            | [native-binary.md](references/runtimes/native-binary.md)                     |
 | Slow code, a perf regression, or a slow or flaky test suite                      | [performance.md](references/performance.md); measure first                   |
