@@ -15,8 +15,8 @@ Shared rules (no single-use helpers, wrappers, config objects, defensive checks,
 - Run: `uv run <file.py> <args>`. No flags, no `python`, `-m`, `-c`, REPL, `py`, `pip`, `pipx`.
 - Library: `uv pip install <pkg>`. Tool: `uv tool install <pkg>`, call bare. Own script never goes through `uv tool`.
 - This banned list mirrors the host guard `python-rules.js` (outside this folder; the source of which `uv tool` subcommands are allowed): a rule change here needs the guard changed too.
-- Banned: PEP 723 `# /// script`, `uv run --with|--no-project|--isolated|--script|--python|...`, `uvx`, `uv tool run`, `uv add|sync|lock|init|venv`, `pip`, `python -m venv`, `uv.lock`, `.venv`, and any `pyproject.toml` without `[tool.uv] managed = false` (with it, the file is only a dependency list for `uv pip install -r pyproject.toml`).
-- Tests: `.py` entry with `unittest.main()`; run `uv run tests/test_x.py`. A pytest suite: `uv run pytest`, its settings in `pytest.ini`.
+- Banned: PEP 723 `# /// script`, `uv run --with|--no-project|--isolated|--script|--python|...`, `uvx`, `uv tool run`, `uv add|sync|lock|init|venv`, `pip`, `python -m venv`, `uv.lock`, `.venv`, `pyproject.toml`. What a `pyproject.toml` would hold goes elsewhere: dependencies in `requirements.txt` (`uv pip install --upgrade -r requirements.txt`), ruff in `ruff.toml`, pytest in `pytest.ini`.
+- Tests: `.py` entry with `unittest.main()`; run `uv run tests/test_x.py`. A pytest suite: `uv run pytest`.
 - CI: `astral-sh/setup-uv` with `enable-cache: false`, then `uv python install 3.13`, then set `UV_PYTHON` to the full path that `uv python find --managed-python 3.13` prints and `UV_BREAK_SYSTEM_PACKAGES=true`. Why the full path: with a bare `3.13`, `uv pip install` asks for a virtual environment.
 - Environment trouble (no interpreter, `externally-managed-environment`, package will not import, big cache, wrong version, after upgrade): read `references/python/host.md`.
 - Windows `zoneinfo` needs `uv pip install tzdata`.
