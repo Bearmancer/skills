@@ -55,6 +55,20 @@ Other folders:
 - After any `bunx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `bunx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
 - Keep a skill's files inside its own folder. A skill reaches another skill by name, not by a relative path.
 
+## Agent skills
+
+### Issue tracker
+
+Issues live in Fibery as `Dev/Issue` rows under the Skills repo's topic Projects, not in GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) plus `bug` and `enhancement`, all in Fibery's `Dev/Labels`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at the repo root, ADRs in `docs/adr/`. See `docs/agents/domain.md`.
+
 ## Dependencies
 
 - `dprint`, with plugins pinned in `dprint.json`.
