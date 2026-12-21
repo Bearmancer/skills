@@ -11,11 +11,12 @@ What is still to do lives in the concern's EPIC: the ledger says how the work we
 
 ## Where it lives
 
-- **Work in a repo:** `LEDGER.md` at the repo root, committed with the work, so it travels with the code it explains.
+- **Work in a repo whose `CLAUDE.md` sends status files to an issue tracker:** record the log as comments on the issue the work belongs to.
+- **Work in any other repo:** `LEDGER.md` at the repo root, committed with the work, so it travels with the code it explains.
   - If the repo's `.gitignore` whitelists paths, add `!LEDGER.md`.
-  - Every repo keeps its ledger, public ones included: a repo that publishes its files, such as the GitHub Pages site `Dev\bearmancer.github.io`, commits `LEDGER.md` at the root like any other (owner ruling 2026-11-22).
-- **Work with no repo** (host config, cross-cutting chores): `C:\Users\Lance\.agents\ledgers\<concern>\LEDGER.md`. A concern that owns a repo keeps its log in that repo instead: Lance-Cmdlets (lance-cmdlets) at the `Documents\PowerShell\Modules` root, Toolbox (toolbox) at the Toolbox root, Skills (skills) likewise.
-- Only those two places: discovery finds them, and temp folders get purged with the evidence.
+  - Every repo keeps its ledger, public ones included: a repo that publishes its files, such as the GitHub Pages site `Dev\bearmancer.github.io`, commits `LEDGER.md` at the root like any other (owner ruling).
+- **Work with no repo** (host config, cross-cutting chores): `C:\Users\Lance\.agents\ledgers\<concern>\LEDGER.md`. A concern that owns a repo keeps its log in that repo instead: Lance-Cmdlets (lance-cmdlets) at the `Documents\PowerShell\Modules` root, Toolbox (toolbox) at the Toolbox root.
+- Only those places: discovery finds them, and temp folders get purged with the evidence.
 - One file per repo or concern, one `##` section per unit of work (layout in `references/record.md`). `Status: done` seals that section only.
 - Every dispatched helper's brief names this skill and the ledger path it writes to.
 
