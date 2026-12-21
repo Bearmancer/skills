@@ -13,8 +13,8 @@ Step 3 is the unlock: once the source is on disk, it is a normal codebase.
 
 ## 1. Identify the bundler
 
-```bash
-strings -n 12 ./target | rg -i 'bun|node_modules|webpack|esbuild|deno|pkg/lib|electron|pyinstaller|nexe|NODE_SEA_FUSE|NODE_SEA_BLOB|tauri|ESZIP_V2|denort' | head -20
+```powershell
+strings -n 12 .\target.exe | rg -i 'bun|node_modules|webpack|esbuild|deno|pkg/lib|electron|pyinstaller|nexe|NODE_SEA_FUSE|NODE_SEA_BLOB|tauri|ESZIP_V2|denort' | Select-Object -First 20
 ```
 
 | Marker                                                              | Bundler                     | Source format                                                                                 |
@@ -41,24 +41,24 @@ When several match, the outer shell (Tauri, Electron) is first and the inner JS 
 
 ## 4. Read the source
 
-```bash
-rg -n '^function |^const \w+ = (function|\(.*\) =>)' extracted-bundle.js | head
+```powershell
+rg -n '^function |^const \w+ = (function|\(.*\) =>)' extracted-bundle.js | Select-Object -First 10
 rg -n 'api_key|baseURL|model' extracted-bundle.js
-rg -aoP 'var \w+="[^"]+"' extracted-bundle.js | head -50    # resolve minified constants
+rg -aoP 'var \w+=\x22[^\x22]+\x22' extracted-bundle.js | Select-Object -First 50    # resolve minified constants
 ```
 
 Minified bundles need a parser that respects template literals (track `${...}` depth, nested backticks and quoted strings) and that tracks a function's parameter list before its body, or destructured parameters `f({a, b})` are miscounted as the body.
 
 ## 5. Verify at runtime
 
-- **Bun-compiled**: `./target --inspect` (default port 6499; open the printed URL in debug.bun.sh) or `BUN_INSPECT=localhost:9229/dbg ./target`. `BUN_CONFIG_VERBOSE_FETCH=curl ./target` prints every `fetch` and `node:http` request as a curl command with headers and body: the best Bun-specific runtime evidence.
+- **Bun-compiled**: `./target --inspect` (default port 6499; open the printed URL in debug.bun.sh) or `$env:BUN_INSPECT='localhost:9229/dbg'` before running it. `$env:BUN_CONFIG_VERBOSE_FETCH='curl'` prints every `fetch` and `node:http` request as a curl command with headers and body: the best Bun-specific runtime evidence. Record both variables and remove them at cleanup.
 - **Node SEA, pkg, nexe**: real Node, so `--inspect` usually works.
 - **Electron**: `--inspect=9229 --remote-debugging-port=9223`; the renderer appears in `chrome://inspect`.
 - No real call possible: [../partial-evidence.md](../partial-evidence.md).
 
 ## Gotchas
 
-1. `strings -n 8` drops short interpolations such as `${x}` ([why](native-binary.md#1-triage)); extract text from bytes, never from `strings` output.
+1. `strings` output loses short text ([strings -n gotcha](native-binary.md#1-triage)); extract from bytes.
 2. A cached old binary is not the latest version: installers skip downloads when a cached copy exists. Compare `--version` with the vendor's version manifest before trusting what you read.
 3. Case-insensitive filesystems (NTFS, APFS) treat `cVR.txt` and `CVR.txt` as one file; prefix or hash-suffix extracted names.
 4. Bun's runtime adds tens of megabytes of unrelated package names; filter them out when fingerprinting.

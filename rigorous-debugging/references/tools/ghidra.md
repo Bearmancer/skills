@@ -4,7 +4,7 @@ Ghidra (github.com/NationalSecurityAgency/ghidra) decompiles machine code into r
 
 ## Install
 
-Download a release and run `ghidraRun` (`ghidraRun.bat` on Windows). It needs JDK 21 or later (`java -version`).
+Download a release and run `ghidraRun` (`ghidraRun.bat` on Windows). It needs the JDK its release notes name (`java -version`). Installing it changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat).
 
 ## First-time workflow
 
@@ -32,7 +32,7 @@ On the three to five functions that matter:
 
 - **Overflow**: `memcpy`, `strcpy`, `sprintf` with non-constant sizes; size arithmetic without bounds checks; user input inside a length calculation.
 - **Missing auth check**: from the handler entry, does the code return early when a flag is unset? An absent check is the bug.
-- **Hard-coded URLs, keys, paths**: string search for `http`, [/etc/](/etc/), `bearer`, `api_key`.
+- **Hard-coded URLs, keys, paths**: string search for `http`, `/etc/`, `bearer`, `api_key`.
 - **Plugin loading**: imports `dlopen`, `dlsym`, `LoadLibrary`, `GetProcAddress`; the strings near them name the plugins.
 
 ## Headless

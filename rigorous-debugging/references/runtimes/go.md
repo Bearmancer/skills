@@ -7,8 +7,8 @@ Delve, pprof, the race detector, and goroutines doing something quiet and wrong.
 ```powershell
 go version; Get-Content go.mod -TotalCount 5
 dlv version
-rg -n '//go:build' --type go --max-count 1
-rg -n 'net/http/pprof|runtime/pprof' --type go --max-count 1
+rg -l '//go:build' --type go | Select-Object -First 10
+rg -l 'net/http/pprof|runtime/pprof' --type go | Select-Object -First 3
 ```
 
 ## Delve, not gdb
@@ -20,7 +20,7 @@ dlv debug ./cmd/server -- --port=8080      # build and run under the debugger
 dlv test ./internal/handler/               # debug a package's tests
 dlv exec ./bin/server                      # an existing binary
 dlv attach <pid>
-dlv dap --listen=127.0.0.1:2345            # DAP, for editors and tools/dap.md
+dlv dap --listen=127.0.0.1:2345            # DAP, for editors and dap.md
 dlv debug --headless --listen=127.0.0.1:2345 --api-version=2 ./cmd/server   # Delve's JSON-RPC API
 ```
 

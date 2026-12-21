@@ -1,6 +1,6 @@
 # DAP client: drive the debugger's protocol, not its text
 
-Debuggers already speak the Debug Adapter Protocol (DAP), structured JSON over stdio or TCP. Driving DAP beats screen-scraping a `gdb` or `pdb` prompt for the reason an API beats OCR: structured stops, variables and errors. When the debugger has a DAP adapter, use `scripts/dap.mjs` (no dependencies; runs under Bun or Node 24 and later) instead of parsing a REPL.
+Debuggers already speak the Debug Adapter Protocol (DAP), structured JSON over stdio or TCP. Driving DAP beats screen-scraping a `gdb` or `pdb` prompt for the reason an API beats OCR: structured stops, variables and errors. When the debugger has a DAP adapter, use [dap.mjs](../../scripts/dap.mjs) (no dependencies; runs under Bun or Node 24 and later, the floor the script needs) instead of parsing a REPL.
 
 | Situation                                                                             | Use                                                           |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -32,10 +32,10 @@ bun <skill>/scripts/dap.mjs
 
 ## Output contract
 
-- Tables are TSV with a header row, capped at 100 rows and 32 KB; overflow prints `TRUNCATED: rows dropped=N bytes dropped=M`, never a silent cut.
+- Tables are TSV with a header row and a size cap; overflow prints `TRUNCATED: rows dropped=N bytes dropped=M`, never a silent cut.
 - After each continue or step: `STOP: stopped reason=<why> threadId=<id> <frame> at <file>:<line>:<col>`; on exit, `EXIT: terminated`.
 - Errors are one classified line: `ERR: invalid-args | no-session | adapter-failed | unverified-breakpoint | timeout | terminated | adapter-error`. The token names the recovery; see the failure-signature table in [../setup-and-evidence.md](../setup-and-evidence.md).
-- Each request times out after 15 s (`DAP_TIMEOUT_MS` overrides) and the session survives the timeout.
+- Each request has a timeout (`DAP_TIMEOUT_MS` overrides it) and the session survives the timeout.
 - `DAP_DEBUG=1` logs raw protocol traffic and dropped malformed frames to stderr.
 
 Adapter quirks it already handles: debugpy needs `console: "internalConsole"` and withholds `initialized` for unknown adapter IDs, and flushes it lazily, so the client launches before awaiting it; lldb-dap reports launch `success` unreliably and `threadId: 0` on the entry stop, so the client trusts events over the response flag.
@@ -52,7 +52,7 @@ Adapter quirks it already handles: debugpy needs `console: "internalConsole"` an
 | .NET                     | netcoredbg | GitHub releases                                       | stdio                       |
 | Ruby                     | rdbg       | `gem install debug`                                   | stdio                       |
 
-If the adapter is missing, installing it is the fix; do not fall back to scraping a REPL.
+A missing adapter is the fix to offer (installing it changes the machine, so [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) makes it a fix-offer option or the unblocker); a scraped REPL is no substitute.
 
 ## Example (Python)
 
@@ -74,4 +74,4 @@ quit
 
 ## Tests
 
-`scripts/dap.test.ts` drives the client against `scripts/fixture-adapter.mjs`, a deterministic fake adapter: `bun test <skill>/scripts/dap.test.ts`.
+[dap.test.ts](../../scripts/dap.test.ts) drives the client against [fixture-adapter.mjs](../../scripts/fixture-adapter.mjs), a deterministic fake adapter: `bun test <skill>/scripts/dap.test.ts`.

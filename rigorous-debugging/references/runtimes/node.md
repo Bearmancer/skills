@@ -6,10 +6,10 @@ Launch recipes, the inspector protocol, the `node inspect` CLI, and the tsx sour
 
 ```powershell
 node --version
-rg -n '"(scripts|engines|type)"' package.json
+rg -n '\x22(scripts|engines|type)\x22' package.json
 Get-ChildItem node_modules/.bin/tsx*, node_modules/.bin/ts-node*, node_modules/.bin/vitest* -ErrorAction SilentlyContinue
-bun --version; deno --version
-rg -n '"(sourceMap|inlineSources)"' tsconfig.json
+Get-Command bun, deno -ErrorAction SilentlyContinue
+rg -n '\x22(sourceMap|inlineSources)\x22' tsconfig.json
 ```
 
 Check debug ports 9229 and 9230 are free, or deliberately attach to whoever holds them.
@@ -60,7 +60,7 @@ await client.Runtime.enable();
 await client.Debugger.pause();
 ```
 
-With Playwright already in play, `await context.newCDPSession(page)` gives the same. None of this applies to Bun's WebKit protocol. For source-level stepping through a DAP adapter (`js-debug`), see `tools/dap.md`.
+With Playwright already in play, `await context.newCDPSession(page)` gives the same. None of this applies to Bun's WebKit protocol. For source-level stepping through a DAP adapter (`js-debug`), see [dap.md](../tools/dap.md).
 
 ## `node inspect` CLI
 
