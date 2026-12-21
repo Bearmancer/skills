@@ -9,11 +9,7 @@ User clicks. Agent asks only real decisions.
 
 ## Voice
 
-Load `ultracave` skill first. Form text and chat: ultracave only.
-
-- Ultracave switches to plain prose for questions. Not here.
-- Ultracave floor stays: keep not, never, no, only, except, numbers, error strings.
-- Fragment with two readings: full sentence.
+Write form text and chat in short, plain, complete sentences. Copy numbers, error strings and limiting words (not, never, only, except) exactly.
 
 ## 1. Before asking
 
@@ -72,11 +68,11 @@ Put in durable form folder (project or EPIC folder, never temp).
 			"id": "tavily-command",
 			"group": "skills",
 			"title": "Tavily typed command",
-			"text": "Keep it?",
-			"explain": "Tavily: web search company. Skill can call it two ways: MCP (tool agent calls itself) or typed command `tvly search`. Today both listed. Example: MCP call fails, agent types `tvly search`.",
+			"text": "Should the skill keep the typed command?",
+			"explain": "Tavily is a web search company. The skill can call it in two ways: through MCP, a tool the agent calls itself, or with the typed command `tvly search`. Today the skill lists both. For example, when the MCP call fails, the agent types `tvly search`.",
 			"options": [
-				{ "label": "Keep typed command", "explain": "`tvly search` stays listed as second way.", "rec": true },
-				{ "label": "Remove typed command", "explain": "Only MCP stays. MCP fails: no Tavily search." }
+				{ "label": "Keep typed command", "explain": "`tvly search` stays listed as the second way.", "rec": true },
+				{ "label": "Remove typed command", "explain": "Only MCP stays. When MCP fails, the agent has no Tavily search." }
 			]
 		}
 	]
