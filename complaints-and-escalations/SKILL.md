@@ -70,9 +70,9 @@ Verdict: green proceed; amber proceed on the narrowed claim with a gap list; red
 
 Read `references/letter-template.md` for the fixed spine and writing rules. Write `<case folder>/letters/<nn>-<addressee>.md`, then run the script from this skill's base directory. The loader names that directory when the skill is loaded (the line "Base directory for this skill"); use it and never guess a home-directory path:
 
-`py -3.15 <base directory>/scripts/build_letter.py <letter.md>`
+`uv run <base directory>/scripts/build_letter.py <letter.md>`
 
-It needs Python 3.15 with reportlab, installed once with `py -3.15 -m pip install reportlab` (a project that must run on Python 3.13 installs it with `uv pip install --python 3.13 reportlab`).
+It needs reportlab, installed once with `uv pip install reportlab`.
 
 Fix every reported line and rerun until it prints `ok <pdf path>`. For a police or Magistrate complaint add `police` as second argument. The PDF step runs on Windows only: `build_letter.py` loads the Nirmala fonts from the Windows fonts folder. Hand over the `.md` and `.pdf`, then open the PDF once with the host's PDF reading tool and compare the sender block, the dates and the amounts with `case.md`; when the host cannot read PDFs, say so and ask the user to check those three items.
 
@@ -119,7 +119,7 @@ Result: a demand letter, or a lawyer's notice when the user still wants one afte
 
 ### `ModuleNotFoundError: No module named 'reportlab'`
 
-The library is not installed. Run `py -3.15 -m pip install reportlab`, then the script again.
+The library is not installed. Run `uv pip install reportlab`, then the script again.
 
 ### The script rejects a letter that reads fine
 

@@ -36,7 +36,7 @@ _Done when:_ the census is in hand, each repo excluded or kept by invariant 1, a
 
 ## §2 Per-repo workspace
 
-`preflight latest` (`github-create/scripts/preflight.py`) runs once per housekeeping run, before any clone: any non-zero exit ends the whole run; report each printed `STALE:` line with its `repair:` command. Per target repo needing triage or changes:
+`preflight latest` (`github-create/scripts/preflight.py`; its YAML subcommands need `uv pip install ruamel.yaml` once) runs once per housekeeping run, before any clone: any non-zero exit ends the whole run; report each printed `STALE:` line with its `repair:` command. Per target repo needing triage or changes:
 
 1. `d=$(mktemp -d -t gh-<repo-slug>-XXXXXX)`; `gh repo clone <owner>/<repo> "$d/repo" -- --filter=blob:none`; `cd "$d/repo"`.
 2. Size-gate the index: over 150000 tracked files (`git ls-files | wc -l`) → skip CodeGraph; else `CODEGRAPH_PARSE_WORKERS=2 codegraph init -y` (the 8-worker WASM pool peaks ~4.6 GB on monorepos); confirm with `codegraph status`.

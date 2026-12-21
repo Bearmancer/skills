@@ -37,6 +37,7 @@ def undo(journal):
 		print(f"restored {row['path']}")
 
 
+sys.stdout.reconfigure(encoding="utf-8")
 if len(sys.argv) != 4 or sys.argv[1] not in ("report", "apply", "undo") or not Path(sys.argv[2]).is_dir():
 	sys.exit(__doc__)
 mode, root, journal = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])

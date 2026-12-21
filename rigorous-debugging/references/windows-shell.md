@@ -22,7 +22,7 @@ Read this when a shell command fails, hangs or quotes wrong on Windows, or befor
 - **Git Bash path mangling**: slash-prefixed flags of Windows tools are rewritten as paths (`schtasks /query` becomes a bad path). Double the slash (`//query`) or set `MSYS2_ARG_CONV_EXCL='*'` for the call. A double-quoted path ending in `\` escapes its closing quote; drop the trailing slash.
 - **Git Bash inherits a different PATH order**: GNU `find` and `sort` shadow `find.exe` and `sort.exe` inside a `.bat` started from Git Bash.
 - **The shell tool's working directory may reset between calls**: use absolute paths or `git -C <dir>` instead of `cd dir && cmd`.
-- **Python on a pipe writes cp1252**: a non-ASCII character raises `UnicodeEncodeError`. Set `PYTHONUTF8=1` or run `python -X utf8`.
+- **Python on a pipe writes cp1252**: a non-ASCII character raises `UnicodeEncodeError`. Set `PYTHONUTF8=1` for the run.
 - **`Start-Process -Wait` leaves `$LASTEXITCODE` stale and has no timeout**: use `-PassThru` and read `.ExitCode`.
 - **JSON with a BOM or UTF-16** fails parsers with an unexpected character at position 0: read it with the right encoding.
 

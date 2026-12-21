@@ -51,7 +51,7 @@ Keep a running list of every source that failed this lookup, with route and reas
 - `references/mcp-playbook.md`: owner route order and tally gate, music-site notes for Exa, Tavily and Firecrawl, decision ladder, music briefing fields and worked example. Generic tool routing, ledger rules, briefing skeleton: the `web-mcp-routing` skill.
 - `references/extract.md`: tracker-extract JSON schema, artist classification, work grouping, cast-sheet rules.
 - `references/dvd-tags-json.md`: tags.json schema, join rule, research method.
-- `scripts/mb_release.py`: release-level facts for a lucene query, one CSV row per recording. It sets its own User-Agent (`music-lookup-artists`) and paces requests: keep both. Other MusicBrainz lookups go through `toolbox audio lookup`.
+- `scripts/mb_release.py`: release-level facts for a lucene query, one CSV row per recording. It needs `uv pip install musicbrainzngs` once. It sets its own User-Agent (`music-lookup-artists`) and paces requests: keep both. Other MusicBrainz lookups go through `toolbox audio lookup`.
 
 Keeping this folder single-homed:
 

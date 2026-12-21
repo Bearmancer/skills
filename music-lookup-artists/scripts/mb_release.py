@@ -4,6 +4,7 @@ import musicbrainzngs as mb
 mb.set_useragent("music-lookup-artists", "1.0")
 mb.set_rate_limit(1.0)
 
+sys.stdout.reconfigure(encoding="utf-8")
 out = csv.writer(sys.stdout, lineterminator="\n")
 out.writerow(["release", "release_date", "label_catno", "recording", "begin", "end", "place"])
 for query in sys.argv[1:]:

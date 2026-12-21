@@ -12,7 +12,8 @@ every batch returned 200. Re-adding a known hash is a silent no-op in qBittorren
 dedupe is needed here. The file list travels as positional args of the single remote
 command, so names with spaces, commas or semicolons stay intact.
 
-Run it with uv (no venvs):
+Needs: uv pip install paramiko
+Run:
     uv run scripts/qbt_remote_add.py <alias> <dir> 8080
 """
 

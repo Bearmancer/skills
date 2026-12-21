@@ -47,7 +47,7 @@ Interceptor.attach(openPtr, {
 
 Read memory with `readUtf8String()`, `readCString()`, `readByteArray(len)`. `Interceptor.replace(ptr, new NativeCallback(() => 0, "int", []))` stubs a function; it changes behaviour, so record it and why.
 
-A Python host script (`frida.attach(pid)`, `session.create_script(source)`, `script.on("message", handler)`, `script.load()`) receives `send()` messages and prints structured output; run it with `uv run --with frida`.
+A Python host script (`frida.attach(pid)`, `session.create_script(source)`, `script.on("message", handler)`, `script.load()`) receives `send()` messages and prints structured output; install the library once with `uv pip install frida`, then `uv run <host script>.py`.
 
 ## Output budget
 

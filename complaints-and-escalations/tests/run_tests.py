@@ -1,4 +1,4 @@
-"""Run: py -3.15 tests/run_tests.py   (needs: py -3.15 -m pip install reportlab). Exit 1 on any failure.
+"""Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure.
 
 Any references/*.md containing `, confirm)`, `unconfirmed`, `not read`, `unread` or the host
 indiacode.nic.in fails. Close such an item by reading the official text and citing it with the date read,
@@ -6,12 +6,14 @@ or by cutting the claim; never reword a note to hide an unread source.
 Why: unread or outdated sources must not sit in the references.
 """
 
+import os
 import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parent.parent
 fails = []
 
@@ -41,8 +43,12 @@ with tempfile.TemporaryDirectory() as d:
 	]:
 		f = Path(d) / f"{name}.md"
 		f.write_text(text, encoding="utf-8")
-		r = subprocess.run([sys.executable, str(build), str(f), *extra], capture_output=True, text=True)
+		r = subprocess.run([sys.executable, str(build), str(f), *extra], capture_output=True, text=True, encoding="utf-8")
 		check(f"build_letter {name}", (r.returncode == 0) == want_ok and (f.with_suffix(".pdf").exists() == want_ok))
+	f = Path(d) / "rupee.md"
+	f.write_text(good.replace("Rs 4,299", "[₹ amount]"), encoding="utf-8")
+	r = subprocess.run([sys.executable, str(build), str(f)], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+	check("build_letter names a rejected ₹ on a cp1252 pipe", "'[₹ amount]'" in r.stdout)
 
 refs = ROOT / "references"
 docs = {p.name: p.read_text(encoding="utf-8") for p in sorted(refs.glob("*.md"))}
@@ -56,7 +62,7 @@ example = tpl.split("## 2.")[1].split("## 3.")[0].split("\n", 1)[1]
 with tempfile.TemporaryDirectory() as d:
 	f = Path(d) / "example.md"
 	f.write_text(example, encoding="utf-8")
-	r = subprocess.run([sys.executable, str(build), str(f)], capture_output=True, text=True)
+	r = subprocess.run([sys.executable, str(build), str(f)], capture_output=True, text=True, encoding="utf-8")
 	check(f"letter example passes the scan ({r.stdout.strip() or r.stderr.strip()[-120:]})", r.returncode == 0 and f.with_suffix(".pdf").exists())
 
 print(f"\n{len(fails)} failed")

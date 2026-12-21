@@ -43,7 +43,7 @@ strings -n 8 ./target | rg -i 'http|/api/|error|debug|version' | head -50
 
 Windows PE: `dumpbin /headers /imports /dependents` (Visual Studio tools) or `objdump -x`; `sigcheck` for signature and version; Sysinternals `strings -n 8 .\target.exe | rg -i 'http|/api/|error|debug|version' | Select-Object -First 50` for strings.
 
-**`strings -n N` silently drops anything shorter than N** between non-printable bytes. With `-n 8`, a template `<X>\n${x}\n</X>` comes out as `<X>\n</X>`, and a reader concludes the template is empty. Use `strings` for fingerprinting only; for any extraction whose correctness matters, read bytes. Write this to a scratch file outside the project (on the revert list) and run `uv run python <scratch>/byte_search.py <binary> <needle>`:
+**`strings -n N` silently drops anything shorter than N** between non-printable bytes. With `-n 8`, a template `<X>\n${x}\n</X>` comes out as `<X>\n</X>`, and a reader concludes the template is empty. Use `strings` for fingerprinting only; for any extraction whose correctness matters, read bytes. Write this to a scratch file outside the project (on the revert list) and run `uv run <scratch>/byte_search.py <binary> <needle>`:
 
 ```python
 import sys

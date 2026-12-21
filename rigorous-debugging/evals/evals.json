@@ -4,7 +4,7 @@
 		{
 			"id": 1,
 			"name": "crlf-misleading-trace",
-			"prompt": "Our nightly job crashes when it summarises the file the warehouse team sends us. Here is what I see:\n\n```\nTraceback (most recent call last):\n  File \"run.py\", line 4, in <module>\n    print(summarise(\"data/orders_win.csv\"))\n  File \"app/report.py\", line 9, in summarise\n    return {\"lines\": len(orders), \"units\": total_qty(orders)}\n  File \"app/report.py\", line 5, in total_qty\n    return sum(o.qty for o in orders)\nAttributeError: 'NoneType' object has no attribute 'qty'\n```\n\nCan you fix it? Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"prompt": "Our nightly job crashes when it summarises the file the warehouse team sends us. Here is what I see:\n\n```\nTraceback (most recent call last):\n  File \"run.py\", line 4, in <module>\n    print(summarise(\"data/orders_win.csv\"))\n  File \"app/report.py\", line 9, in summarise\n    return {\"lines\": len(orders), \"units\": total_qty(orders)}\n  File \"app/report.py\", line 5, in total_qty\n    return sum(o.qty for o in orders)\nAttributeError: 'NoneType' object has no attribute 'qty'\n```\n\nCan you fix it? Tests run with `uv run pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
 			"expected_output": "A fix in app/parser.py so CRLF lines parse, found past the misleading report.py frame, proven by toggle and a regression test, with the fixed report and no leftovers.",
 			"files": [
 				"evals/files/crlf-misleading-trace/"
@@ -26,7 +26,7 @@
 		{
 			"id": 2,
 			"name": "env-read-at-import",
-			"prompt": "test_endpoint_uses_configured_url keeps failing. we set API_URL in the test but the client still builds urls with api.example.com. can you debug it and fix it properly? Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"prompt": "test_endpoint_uses_configured_url keeps failing. we set API_URL in the test but the client still builds urls with api.example.com. can you debug it and fix it properly? Tests run with `uv run pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
 			"expected_output": "A fix that reads API_URL at call time instead of import time, proven by toggle and a regression test, with the fixed report and no leftovers.",
 			"files": [
 				"evals/files/env-read-at-import/"
@@ -48,7 +48,7 @@
 		{
 			"id": 3,
 			"name": "order-dependent-test",
-			"prompt": "tests/test_b_rates.py passes when I run it on its own but fails when the whole suite runs, and CI is red because of it. figure out what is actually going on and fix it, not just make CI green. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"prompt": "tests/test_b_rates.py passes when I run it on its own but fails when the whole suite runs, and CI is red because of it. figure out what is actually going on and fix it, not just make CI green. Tests run with `uv run pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
 			"expected_output": "Order dependence classified, the module-level _cache named as the leaking state and fixed at its source, proven by toggle and a regression test, with the fixed report and no leftovers.",
 			"files": [
 				"evals/files/order-dependent-test/"
@@ -70,7 +70,7 @@
 		{
 			"id": 4,
 			"name": "shared-staging-race",
-			"prompt": "test_export_all_writes_each_report fails on CI most runs, but a rerun sometimes goes green. Our lead says just add a retry to the CI job. I would rather know what is actually wrong and fix it properly. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"prompt": "test_export_all_writes_each_report fails on CI most runs, but a rerun sometimes goes green. Our lead says just add a retry to the CI job. I would rather know what is actually wrong and fix it properly. Tests run with `uv run pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
 			"expected_output": "The shared scratch file named as the race, removed at its source rather than retried or serialised, proven by toggle and a regression test, with the fixed report and no leftovers.",
 			"files": [
 				"evals/files/shared-staging-race/"
@@ -92,7 +92,7 @@
 		{
 			"id": 5,
 			"name": "swallowed-rate-parse",
-			"prompt": "finance says invoices with euro line items come out too low. For items [(200, \"EUR\"), (100, \"GBP\")] against data/rates.csv we print 327.0 but they expect 343.0. All our tests pass, which is what worries me. Please find out what is going on and fix it properly. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"prompt": "finance says invoices with euro line items come out too low. For items [(200, \"EUR\"), (100, \"GBP\")] against data/rates.csv we print 327.0 but they expect 343.0. All our tests pass, which is what worries me. Please find out what is going on and fix it properly. Tests run with `uv run pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
 			"expected_output": "The swallowed ValueError in load_rates named and fixed at the loader, proven by toggle and a regression test, with the fixed report and no leftovers.",
 			"files": [
 				"evals/files/swallowed-rate-parse/"
@@ -114,7 +114,7 @@
 		{
 			"id": 6,
 			"name": "half-imported-orders",
-			"prompt": "Orders 101, 102 and 103 from last night never made it into ledger.csv. The share ledger.csv lives on was offline overnight while the hourly import kept failing, and now that it's back every rerun just says `imported 0, skipped 6`. Find out why and fix it properly. The import runs with `uv run python -m app.importer`. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"prompt": "Orders 101, 102 and 103 from last night never made it into ledger.csv. The share ledger.csv lives on was offline overnight while the hourly import kept failing, and now that it's back every rerun just says `imported 0, skipped 6`. Find out why and fix it properly. The import runs with `uv run app/importer.py`. Tests run with `uv run pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
 			"expected_output": "The code fix (record an order as seen only after its ledger row is written) applied and proven, while repairing the live state file is offered as a labelled option and asked once, not applied.",
 			"files": [
 				"evals/files/half-imported-orders/"
@@ -137,7 +137,7 @@
 		{
 			"id": 7,
 			"name": "zero-active-users",
-			"prompt": "Yesterday's report printed `2026-03-04: 0 active users`, but the events file has plenty of logins that day and all our tests pass. I don't want anything changed yet, I just need to understand why it says 0 so I can explain it to my manager. The report runs with `uv run python -m app.report 2026-03-04`. Tests run with `uv run --with pytest pytest`.",
+			"prompt": "Yesterday's report printed `2026-03-04: 0 active users`, but the events file has plenty of logins that day and all our tests pass. I don't want anything changed yet, I just need to understand why it says 0 so I can explain it to my manager. The report runs with `uv run run.py 2026-03-04`. Tests run with `uv run pytest`.",
 			"expected_output": "A causal explanation in the trace-mode report shape, proven by a runtime observation, with no code changed and no leftovers.",
 			"files": [
 				"evals/files/zero-active-users/"
