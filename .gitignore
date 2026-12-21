@@ -1,7 +1,9 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-assimilation/units/
+.venv/
+**/evals/**/uv.lock
+/*-workspace/
 
 .claude/
 .codegraph/
