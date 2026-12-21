@@ -17,7 +17,7 @@ Tagging FLAC with `toolbox audio` (published exe on PATH of a device that has th
 
 | Command                                             | Use                                                                              |
 | --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `toolbox audio probe <path>`                        | census of tag keys and DISCNUMBER forms                                          |
+| `toolbox audio probe <path>`                        | a file's tags, or a folder's census of tag keys and DISCNUMBER forms             |
 | `toolbox audio search` / `toolbox audio lookup ...` | release lookup: adapter documented in `music-lookup-artists/references/sites.md` |
 | `toolbox audio tag <folder> <release>`              | dry run: Reports, Errors, per-file diff, last line `Paired N, Errors N`          |
 | `toolbox audio tag <folder> <release> --write`      | write, journalled; prints `Run ID: <id>`                                         |
