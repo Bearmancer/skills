@@ -9,13 +9,13 @@ The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env`
 
 ## Commands and client entry line
 
-`<python.exe>` is the full path of a Python 3.15 interpreter and `<skill dir>` the full path of this skill's installed folder; write both out. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` checks each app's entry against the interpreter that runs `state` and the `rotate.py` it runs, so run `state` with the same line:
+`<python>` is the full path of a Python interpreter and `<rotation dir>` the full path of this skill's installed folder; write both out. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` reports an entry `ok` when it names the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, case or slash style), so run `state` with the same line:
 
 ```text
-<python.exe> -I <skill dir>/rotate.py run <vendor> --follow
+<python> -I <rotation dir>/rotate.py run <vendor> --follow
 ```
 
-The commands are in `rotate.py --help`. `next` prints `from`, `to` and `resets` as JSON; `state` prints JSON; `selfcheck` exits 0 only when no case failed.
+The commands are in `rotate.py --help`. `state` prints JSON; `selfcheck` exits 0 only when no case failed.
 
 ## Launcher outcome contract
 

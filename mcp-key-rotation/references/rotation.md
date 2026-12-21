@@ -1,6 +1,6 @@
 # Key rotation
 
-`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. A vendor with `rotate: false` never switches (see "Vendors that do not rotate"). The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only.
+`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. A vendor with `rotate: false` never switches (see "Vendors that do not rotate"). The client entry line and the launcher outcome contract are in `SKILL.md`; the commands in `rotate.py --help`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only.
 
 ## Where each fact lives
 

@@ -886,6 +886,32 @@ def oc(box, vendor):
 	return {"type": "local", "command": [sys.executable, "-I", entry_script(box), "run", vendor, "--follow"]}
 
 
+@check("state.app-entry-matches-same-file")
+def _():
+	# An entry that names the same interpreter and rotate.py by another spelling (a link, a `.` step, another slash or case on Windows) is ok.
+	def entry(python, script):
+		return {"type": "stdio", "command": python, "args": ["-I", script, "run", "tavily", "--follow"]}
+
+	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, core.SKILL_PATH))
+	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, os.path.join(os.path.dirname(core.SKILL_PATH), ".", "rotate.py")))
+	if os.name == "nt":
+		assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON.upper(), core.SKILL_PATH.replace("\\", "/")))
+	with tempfile.TemporaryDirectory() as tmp:
+		link = Path(tmp) / "rotate.py"
+		try:
+			link.symlink_to(core.SKILL_PATH)
+		except OSError:
+			link = None
+		if link is not None:
+			assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, str(link)))
+		other = Path(tmp) / "other.py"
+		other.write_text("", encoding="utf-8")
+		assert not core.entry_matches("claude_code", "tavily", entry(core.PYTHON, str(other)))
+	assert not core.entry_matches("claude_code", "tavily", {**entry(core.PYTHON, core.SKILL_PATH), "env": {}})
+	assert not core.entry_matches("claude_code", "exa", entry(core.PYTHON, core.SKILL_PATH))
+	assert core.entry_matches("opencode", "tavily", {"type": "local", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", "tavily", "--follow"]})
+
+
 @check("state.apps-ok-missing-differs")
 def _():
 	with Box() as box:
@@ -959,9 +985,8 @@ def _():
 
 @check("safety.entry-line-resolved-at-run-time")
 def _():
-	# Replaces safety.interpreter-matches-skill-md: the entry line names no machine path, and the code resolves both parts.
 	text = (core.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-	assert "<python.exe> -I <skill dir>/rotate.py run <vendor> --follow" in text, "the client entry line"
+	assert "<python> -I <rotation dir>/rotate.py run <vendor> --follow" in text, "the client entry line"
 	assert core.PYTHON == sys.executable and Path(core.SKILL_PATH) == Path(core.__file__).resolve().parent.parent / "rotate.py"
 	assert Path(core.SKILL_PATH).is_file()
 

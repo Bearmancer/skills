@@ -643,12 +643,29 @@ def expected_entry(app, vendor):
 	return {"type": "stdio", "command": PYTHON, "args": argv} if app == "claude_code" else {"type": "local", "command": [PYTHON, *argv]}
 
 
+def same_path(a, b):
+	"""Two paths name one file: symlinks, case (on Windows) and slash style aside."""
+	return isinstance(a, str) and isinstance(b, str) and os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def entry_matches(app, vendor, entry):
+	"""An app entry runs this interpreter and this rotate.py for the vendor, with nothing else in it."""
+	want = expected_entry(app, vendor)
+	if not isinstance(entry, dict) or set(entry) != set(want) or entry.get("type") != want["type"]:
+		return False
+	got_argv = [entry["command"], *entry["args"]] if app == "claude_code" and isinstance(entry.get("args"), list) else entry.get("command")
+	want_argv = [want["command"], *want["args"]] if app == "claude_code" else want["command"]
+	if not isinstance(got_argv, list) or len(got_argv) != len(want_argv):
+		return False
+	return same_path(got_argv[0], want_argv[0]) and same_path(got_argv[2], want_argv[2]) and got_argv[1:2] + got_argv[3:] == want_argv[1:2] + want_argv[3:]
+
+
 def check_apps(vendors):
 	"""Per app and vendor `ok`, `missing` or `differs`, plus `unexpected[]`: a keyed entry that carries a key route of its own."""
 	report, unexpected = {}, []
 	for app, path in app_configs().items():
 		servers = app_servers(app, path)
-		report[app] = {v: "missing" if v not in servers else "ok" if servers[v] == expected_entry(app, v) else "differs" for v in vendors}
+		report[app] = {v: "missing" if v not in servers else "ok" if entry_matches(app, v, servers[v]) else "differs" for v in vendors}
 		for name, entry in servers.items():
 			if name not in load_vendors():
 				continue
