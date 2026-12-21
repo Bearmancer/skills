@@ -1,6 +1,6 @@
 ---
 name: rigorous-debugging
-description: "Root-cause debugging for any bug: a failing or flaky test, build or type error, crash, hang, wrong or empty output, HTTP 500, regression, slow code or test suite, a Windows shell command that hangs or misquotes, a misbehaving service, a stuck agent run, or a binary without source. Also explains 'why did X happen' with a causal trace. Use when something is broken or behaves unexpectedly, when the user says debug, diagnose, fix this or why is this failing, or pastes a stack trace, even when the cause looks obvious."
+description: "Root-cause debugging for any bug: a failing or flaky test, build or type error, crash, hang, wrong or empty output, HTTP 500, regression, slow code or test suite, a Windows shell command that hangs or misquotes, a misbehaving service, a stuck agent run, or a binary without source. Also explains 'why did X happen' with a causal trace. Use when something is broken or behaves unexpectedly, when the user says debug, diagnose, fix this or why is this failing, or pastes a stack trace, even when the cause looks obvious. Not for designing error types, retry policies or error messages from scratch; a bug inside error-handling or retry code is still a bug for this skill."
 ---
 
 # Debugging

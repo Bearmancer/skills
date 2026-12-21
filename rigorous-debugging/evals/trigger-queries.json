@@ -32,7 +32,7 @@
 		"should_trigger": true
 	},
 	{
-		"query": "Please investigate the intermittent deadlock in the ingestion worker reported in incident INC-2291; the thread dump from the last occurrence is attached below.",
+		"query": "Please investigate why the retry wrapper in http/client.py retries forever on 4xx responses; it was meant to give up after three attempts.",
 		"should_trigger": true
 	},
 	{
