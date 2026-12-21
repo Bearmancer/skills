@@ -71,8 +71,15 @@ Put in durable form folder (project or EPIC folder, never temp).
 			"text": "Should the skill keep the typed command?",
 			"explain": "Tavily is a web search company. The skill can call it in two ways: through MCP, a tool the agent calls itself, or with the typed command `tvly search`. Today the skill lists both. For example, when the MCP call fails, the agent types `tvly search`.",
 			"options": [
-				{ "label": "Keep typed command", "explain": "`tvly search` stays listed as the second way.", "rec": true },
-				{ "label": "Remove typed command", "explain": "Only MCP stays. When MCP fails, the agent has no Tavily search." }
+				{
+					"label": "Keep typed command",
+					"explain": "`tvly search` stays listed as the second way.",
+					"rec": true
+				},
+				{
+					"label": "Remove typed command",
+					"explain": "Only MCP stays. When MCP fails, the agent has no Tavily search."
+				}
 			]
 		}
 	]
