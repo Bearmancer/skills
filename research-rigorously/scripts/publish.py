@@ -1,8 +1,6 @@
-import os
 import shutil
 import subprocess
 from collections import namedtuple
-from functools import lru_cache
 from pathlib import Path
 
 from . import site, workspace
@@ -26,20 +24,6 @@ def rendered_files(root):
 	return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
 
 
-@lru_cache(maxsize=1)
-def _repo_env_vars():
-	return frozenset(subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=False).stdout.split())
-
-
-def git_env():
-	"""This process's environment minus the variables `git rev-parse --local-env-vars` names, for a nested `git`.
-
-	Inherited from a hook, they point git at the calling repo instead of the one `-C` names.
-	"""
-	drop = _repo_env_vars()
-	return {k: v for k, v in os.environ.items() if k not in drop}
-
-
 def run_git(cwd, *args, check=True):
 	proc = subprocess.run(
 		["git", "-C", str(cwd), *args],
@@ -47,7 +31,6 @@ def run_git(cwd, *args, check=True):
 		text=True,
 		encoding="utf-8",
 		check=False,
-		env=git_env(),
 	)
 	if check and proc.returncode != 0:
 		raise PublishError(f"git {' '.join(args)} failed ({proc.returncode}): {(proc.stderr or proc.stdout).strip()[:300]}")
@@ -55,7 +38,7 @@ def run_git(cwd, *args, check=True):
 
 
 def _ok(cwd, *args):
-	return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False, env=git_env()).returncode == 0
+	return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False).returncode == 0
 
 
 class GitPublisher:
