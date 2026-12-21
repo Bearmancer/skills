@@ -17,31 +17,31 @@ Bound the sampling: at most 20 reruns per row above, and one fixed-size stress p
 
 ## 2. Read the signature
 
-| Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                             |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| The same test fails intermittently everywhere                     | A real race in the code under test, or an async test bug (fixed sleep, unawaited promise, polling on time) | The loop in `SKILL.md`; make it deterministic by waiting on the completion event or injecting a clock |
-| A different test each run, each passes alone, quiet machine green | Contention between concurrent runs, not the code                                                           | Step 3                                                                                                |
-| Always the same test, only in the full suite, green alone         | Order dependence: a fixture leak, unreset module state, a leaked env var, a shared singleton               | Bisect with the recorded seed; find the leaking test and fix its teardown                             |
-| Only on CI, never locally                                         | Resource ceilings (slower disk or CPU, so timeouts), different parallelism defaults, container clock       | Reproduce locally under constraint (fewer cores, low worker count); raise the signal, not the sleep   |
-| Green on a plain rerun of the same commit                         | Still a flake                                                                                              | Classify it with this table before moving on; an unclassified flake is a hidden bug report            |
+| Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| The same test fails intermittently everywhere                     | A real race in the code under test, or an async test bug (fixed sleep, unawaited promise, polling on time) | The [loop](../SKILL.md#the-loop); make it deterministic by waiting on the completion event or injecting a clock |
+| A different test each run, each passes alone, quiet machine green | Contention between concurrent runs, not the code                                                           | [Section 3](#3-concurrent-run-contention-checklist)                                                             |
+| Always the same test, only in the full suite, green alone         | Order dependence: a fixture leak, unreset module state, a leaked env var, a shared singleton               | Bisect with the recorded seed; find the leaking test and fix its teardown                                       |
+| Only on CI, never locally                                         | Resource ceilings (slower disk or CPU, so timeouts), different parallelism defaults, container clock       | Reproduce locally under constraint (fewer cores, low worker count); raise the signal, not the sleep             |
+| Green on a plain rerun of the same commit                         | Still a flake                                                                                              | Classify it with this table before moving on; an unclassified flake is a hidden bug report                      |
 
 ## 3. Concurrent-run contention checklist
 
 The common modern cause: two checkouts or worktrees of one repo, or one checkout plus a background agent, running suites at once while sharing a global mutable resource. Check each:
 
-- **Shared temp roots**: a cache or sandbox derived from a fixed path (`$TMPDIR/<project>-fixed`) instead of a per-run temp directory; the loser sees half-deleted state.
+- **Shared temp roots**: a cache or sandbox derived from a fixed path (`$env:TEMP\<project>-fixed`, `$TMPDIR/<project>-fixed`) instead of a per-run temp directory; the loser sees half-deleted state.
 - **Fixed ports**: hard-coded listen ports in test servers; the loser gets connection refused or a 404 mid-run, in whichever file happened to be running.
 - **Global env or config mutation**: tests writing dotfiles, shared config or global env another run reads.
 - **Shared containers or databases**: same container name, schema or volume.
 - **Caches and locks**: package-manager caches, lockfiles, `.git` index contention.
 
-Capture evidence while it is live: who holds the port during the failure window (`lsof -i :<port>`, or `Get-NetTCPConnection -LocalPort <port>` on Windows), a listing of the shared temp path, and the process list showing both runners.
+Capture evidence while it is live: who holds the port during the failure window (`Get-NetTCPConnection -LocalPort <port>`; `lsof -i :<port>` on Unix), a listing of the shared temp path, and the process list showing both runners.
 
 ## 4. Fix policy
 
 - **Contention**: fix the **test infrastructure**, never the single test. Namespace every suite-global resource per run: a fresh temp directory per run, port 0 or ephemeral allocation, unique container names. The bar: two checkouts running the suite at the same time must not interfere.
 - **Order dependence**: find the leaking fixture with the recorded seed, reset it at teardown, and re-run shuffled until that seed class is clean.
-- **Real race**: the loop in `SKILL.md`, with a failing-first test that forces the interleaving so it fails every pre-fix run (`fix-and-verify.md`, Red item 6). Run the race detector before attaching a debugger: `go test -race`, ThreadSanitizer for Rust and C/C++, `PYTHONASYNCIODEBUG=1` for asyncio.
+- **Real race**: the [loop](../SKILL.md#the-loop), with a failing-first test that forces the interleaving so it fails every pre-fix run ([Red, item 6](fix-and-verify.md#red)). Run the race detector before attaching a debugger: `go test -race`, ThreadSanitizer for Rust and C/C++, `PYTHONASYNCIODEBUG=1` for asyncio.
 - **Forbidden whatever the cause**: retry wrappers around the test, longer sleeps, `.retry(N)`, quarantine, skip markers, or deleting the test. Each one buries a bug report.
 
 A flake you classified but did not fix is a finding to report, not hide: record its signature, evidence and class, and name it in the final report.
@@ -74,16 +74,14 @@ Rules: poll about every 10 ms (not 1 ms, which burns CPU); always time out with 
 
 A fixed delay is correct only when the behaviour under test **is** timing (debounce, throttle, tick intervals). Then first wait for the triggering condition, base the delay on the known interval rather than a guess, and comment why: `// 200 ms = 2 ticks at 100 ms`.
 
-In one recorded case, replacing sleeps with condition waits took 15 flaky tests from a 60% to a 100% pass rate and cut run time by 40%.
-
 ## Find the test that pollutes
 
-When a file, directory or state appears during a test run and you do not know which test creates it, run the tests one at a time and stop at the first that creates it:
+When a file, directory or state appears during a test run and you do not know which test creates it, run the tests one at a time with [find-polluter.sh](../scripts/find-polluter.sh) and stop at the first that creates it (Git Bash on Windows):
 
 ```bash
-bash scripts/find-polluter.sh <path-that-appears> <search-dir> '<file-glob>' <test-command...>
+bash <skill>/scripts/find-polluter.sh <path-that-appears> <search-dir> '<file-glob>' <test-command...>
 # example
-bash scripts/find-polluter.sh .git src '*.test.ts' bun test --
+bash <skill>/scripts/find-polluter.sh .git src '*.test.ts' bun test --
 ```
 
-The script lists test files with `fd`, appends each file to the test command and runs it, and reports the first file after which the path exists (exit 1). `fd` skips git-ignored files, so tests under an ignored directory are not run. It exits 0 when every file runs clean, and 2 on bad usage or when the path already exists before a run (remove it and rerun).
+The script lists test files with `fd`, appends each file to the test command and runs it, and reports the first file after which the path exists (exit 1). `fd` skips git-ignored files, so tests under an ignored directory are not run.

@@ -4,9 +4,9 @@ cargo, tokio and panics. Most Rust sessions need no live debugger: the type syst
 
 ## Environment
 
-```bash
+```powershell
 cargo --version; rustc --version
-cat rust-toolchain.toml rust-toolchain 2>/dev/null
+Get-Content rust-toolchain.toml, rust-toolchain -ErrorAction SilentlyContinue
 rg -n '^(tokio|async-std|smol)\s*=' Cargo.toml
 rg -n '^\[profile' Cargo.toml
 ```
@@ -24,21 +24,24 @@ rg -n '^\[profile' Cargo.toml
 
 ## rust-gdb / rust-lldb
 
+Linux and macOS (the scripts are not shipped for the Windows MSVC toolchain; there, use `lldb-dap` or `codelldb` through [dap.md](../tools/dap.md)):
+
 ```bash
 cargo build
 rust-gdb --args ./target/debug/my_binary arg1      # or rust-lldb; both add Rust pretty-printers
 rust-gdb -p <pid>
 ```
 
-Symbols are mangled: break with `b my_crate::module::function`, `b src/handler.rs:42`, or find names with `info functions my_function`. Inspect with `p x`, `p *ptr`, `info locals`, `info args`, `bt 10`, `frame N`, `watch var`, `rbreak regex`. pwndbg works on top of rust-gdb (`tools/pwndbg.md`). For machine-driven sessions, `lldb-dap` or `codelldb` through `tools/dap.md`.
+Symbols are mangled: break with `b my_crate::module::function`, `b src/handler.rs:42`, or find names with `info functions my_function`. Inspect with `p x`, `p *ptr`, `info locals`, `info args`, `bt 10`, `frame N`, `watch var`, `rbreak regex`. pwndbg works on top of rust-gdb ([pwndbg.md](../tools/pwndbg.md)). For machine-driven sessions, `lldb-dap` or `codelldb` through [dap.md](../tools/dap.md).
 
 ## Sanitizers (nightly)
 
-```bash
-cargo +nightly run  -Z sanitizer=address   # out-of-bounds, use-after-free
-cargo +nightly test -Z sanitizer=thread    # data races
-cargo +nightly run  -Z sanitizer=leak      # leaks at exit
+```powershell
+$env:RUSTFLAGS = '-Zsanitizer=address'   # out-of-bounds, use-after-free; `thread` for data races, `leak` for leaks at exit
+cargo +nightly run --target <host-triple>
 ```
+
+On Windows MSVC only the address sanitizer is available.
 
 They report at the invalid operation itself, which beats reasoning backward from a timing-dependent crash.
 
@@ -48,7 +51,7 @@ On supported Linux x86-64: `rr record ./target/debug/my_binary`, then `rr replay
 
 ## tokio-console
 
-Add `console-subscriber` as a dependency and call `console_subscriber::init()` in `main`, build with `RUSTFLAGS="--cfg tokio_unstable"`, then run `tokio-console` (default port 6669). It shows live tasks, states, wake counts and poll times: the fastest answer to "why is my async thing stuck". Record the dependency and code change and revert them unless they are wanted permanently.
+Add `console-subscriber` as a dependency and call `console_subscriber::init()` in `main`, build with `$env:RUSTFLAGS = '--cfg tokio_unstable'`, then run `tokio-console` (default port 6669). It shows live tasks, states, wake counts and poll times: the fastest answer to "why is my async thing stuck". Record the dependency and code change and revert them unless they are wanted permanently.
 
 ## Release-only bugs
 
@@ -68,9 +71,9 @@ Add `debug = true` under `[profile.release]` to keep symbols with optimisations,
 
 ## Cleanup
 
-```bash
+```powershell
 git diff | rg 'dbg!\(|\[DEBUG-'      # revert every hit
-unset RUST_LOG RUST_BACKTRACE RUSTFLAGS
+Remove-Item Env:RUST_LOG, Env:RUST_BACKTRACE, Env:RUSTFLAGS -ErrorAction SilentlyContinue
 ```
 
 Stop debugger sessions you started and free tokio-console's port 6669.

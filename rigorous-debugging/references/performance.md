@@ -1,17 +1,17 @@
 # Performance and slow suites
 
-Read this when the symptom is "slow": code that got slower, a resource that grows, or a test suite whose speed is the complaint. The loop in `SKILL.md` still applies; the red-capable command is a measurement, the hypotheses are candidate bottlenecks, and the toggle proof is a measured before and after.
+Read this when the symptom is "slow": code that got slower, a resource that grows, or a test suite whose speed is the complaint. The [loop](../SKILL.md#the-loop) still applies; the red-capable command is a measurement, the hypotheses are candidate bottlenecks, and the toggle proof is a measured before and after.
 
 ## Measure before optimising
 
 1. **Name the metric and the target**: wall time of this command, peak memory, requests per second. "Faster" is not a target.
-2. **Measure the unmodified code, repeated.** Take at least five runs, discard the first (cold caches), and record the spread. A change smaller than the spread is noise. Wall time on Unix: `date +%s%N` deltas, or `hyperfine` when installed.
-3. **Find the limiter with a profiler or a bisect, not a guess**: `py-spy`, `cProfile`, `node --cpu-prof`, `pprof`, `perf`, per-test durations. Name the one place most of the time goes. Percentages from the profile, verbatim, go in the log.
+2. **Measure the unmodified code, repeated.** Take at least five runs, discard the first (cold caches), and record the spread. A change smaller than the spread is noise. Wall time: `(Measure-Command { <command> }).TotalMilliseconds`, checking `$LASTEXITCODE` after each run so a fast failure is not read as a speed-up, or `hyperfine` when installed.
+3. **Find the limiter with a profiler or a bisect, not a guess**: `py-spy`, `cProfile`, `node --cpu-prof`, `pprof`, `wpr` or PerfView on Windows, `perf` on Linux, per-test durations. Name the one place most of the time goes. Percentages from the profile, verbatim, go in the log.
 4. **Check the observer.** Profilers, debug logging and `-v` flags change timing; confirm the slowness without them.
 5. **Change one thing**, re-measure with the same method, and keep it only if the improvement exceeds the spread. Record before and after. Revert experiments that did not pay.
 6. **Never trade correctness for speed.** The behaviour tests must still pass, and a cache needs an invalidation story.
 
-A performance regression between known commits is a bisect: automate "build, measure, compare to a threshold" and hand it to `git bisect run` (`localise.md`).
+A performance regression between known commits is a bisect: automate "build, measure, compare to a threshold" and hand it to `git bisect run` ([localise.md](localise.md)).
 
 ## Slow or flaky test suites
 
@@ -26,8 +26,10 @@ Bench first; measuring beats guessing.
    - **Run scripts through the current interpreter** instead of launching a package runner per test; keep one real-launcher test per entry point.
    - **Compute once**, cache by key, and share results across checks, but keep any refresh a later check depends on.
    - **One helper, one home** in `conftest.py`; duplicated loaders and fixtures drift.
+
+   Each cut changes how a test exercises the product; list every one in the report as a method change.
 4. **Parallelise second**: `pytest-xdist` (`-n auto`) is the first lever. Worker count beyond the core count is no lever. Under load a test runs 2 to 3 times slower than solo: judge a test by its solo time and the suite by total work.
-5. **Write parallel-safe tests**: per-test temp directory, no fixed paths or ports, restore `sys.modules` and `sys.path` after any fixture that edits them, build session fixtures once per worker. A failure that appears only under load is a spawn storm or a shared resource (`flaky.md`): cut the spawns; retries only hide it.
+5. **Write parallel-safe tests**: per-test temp directory, no fixed paths or ports, restore `sys.modules` and `sys.path` after any fixture that edits them, build session fixtures once per worker. A failure that appears only under load is a spawn storm or a shared resource ([flaky.md](flaky.md)): cut the spawns; retries only hide it.
 
 Anti-patterns to flag: per-test repo or process setup instead of a template; timeout or sleep used to simulate a failure; unmocked external tools in unit tests; asserts that cannot fail (`or True`, a broad `raises(Exception)`); test counts that differ between runs.
 

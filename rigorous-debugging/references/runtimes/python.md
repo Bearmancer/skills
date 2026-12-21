@@ -4,10 +4,10 @@ CPython, pytest, asyncio, Django, FastAPI: how to attach, how to query state, th
 
 ## Environment
 
-```bash
+```powershell
 uv run python -c "import sys; print(sys.executable, sys.version)"
-ls pyproject.toml uv.lock requirements*.txt .python-version 2>/dev/null
-uv pip list 2>/dev/null | rg -i '^(ipdb|pudb|debugpy|py-spy|memray)\s'
+Get-ChildItem pyproject.toml, uv.lock, requirements*.txt, .python-version -ErrorAction SilentlyContinue
+uv pip list | rg -i '^(ipdb|pudb|debugpy|py-spy|memray)\s'
 ```
 
 Wrapper gotchas: flags before `uv run` go to uv, not Python (use `uv run -- python -X dev ...` when flags collide); `./manage.py` resolves through its shebang, so check it points at the project environment; pytest loads `conftest.py` at collection, so problems there need collection-time debugging.
@@ -23,13 +23,13 @@ Wrapper gotchas: flags before `uv run` go to uv, not Python (use `uv run -- pyth
 
 For post-mortem on an exception you catch yourself (a test harness, a worker loop), call `pdb.post_mortem(exc.__traceback__)` inside the `except` block; `python -m pdb -c continue script.py` runs a script and drops into post-mortem on any uncaught exception. Remove either before cleanup.
 
-debugpy speaks the Debug Adapter Protocol, a structured boundary an agent can drive without screen-scraping a REPL; prefer it for automation (`tools/dap.md`). `ipdb` (completion, highlighting) and `pudb` (full-screen) beat plain pdb when installed. `PYTHONBREAKPOINT=ipdb.set_trace` swaps the debugger behind `breakpoint()`; `PYTHONBREAKPOINT=0` disables every call. Record any such env var and unset it at cleanup.
+debugpy speaks the Debug Adapter Protocol, a structured boundary an agent can drive without screen-scraping a REPL; prefer it for automation ([dap.md](../tools/dap.md)). `ipdb` (completion, highlighting) and `pudb` (full-screen) beat plain pdb when installed. `PYTHONBREAKPOINT=ipdb.set_trace` swaps the debugger behind `breakpoint()`; `PYTHONBREAKPOINT=0` disables every call. Record any such env var and unset it at cleanup.
 
 At the `(Pdb)` prompt: `l`/`ll` list, `s` step in, `n` next, `r` return, `c` continue, `w` where, `u`/`d` move frames, `a` args, `p`/`pp` print, `!stmt` execute, `b file:line` breakpoint, `cl N` clear. `interact` opens a full REPL with the frame's locals, faster than twenty `p` commands.
 
 ## pytest
 
-```bash
+```powershell
 uv run pytest --pdb -x -s path/test_file.py::test_name   # debugger on first failure, output visible
 uv run pytest --trace path/test_file.py::test_name       # stop at the start of the test
 ```
@@ -47,11 +47,12 @@ pytest captures stdout and stderr by default, so a `breakpoint()` inside a test 
 
 Do not attach pdb to a hang or a perf problem; it changes timing. Sample instead:
 
-```bash
+```powershell
 py-spy dump --pid <pid>                     # every thread's stack right now: usually finds the hung call
 py-spy top --pid <pid>                      # live view
 py-spy record -o profile.svg --pid <pid>    # flame graph
-memray run script.py && memray flamegraph <output.bin>   # allocations
+memray run script.py                        # allocations (Linux and macOS only); then:
+memray flamegraph <output.bin>
 ```
 
 ## Silent failures
@@ -69,9 +70,9 @@ memray run script.py && memray flamegraph <output.bin>   # allocations
 
 ## Cleanup
 
-```bash
+```powershell
 git diff | rg 'breakpoint\(\)|import (i|pu)?pdb|set_trace|\[DEBUG-'   # revert every hit
-unset PYTHONBREAKPOINT PYTHONASYNCIODEBUG
+Remove-Item Env:PYTHONBREAKPOINT, Env:PYTHONASYNCIODEBUG -ErrorAction SilentlyContinue
 ```
 
-Stop any debugpy listener you started (find it by its port: `lsof -iTCP:5678 -sTCP:LISTEN`, or `Get-NetTCPConnection -LocalPort 5678` on Windows) and confirm the port is free.
+Stop any debugpy listener you started (find it by its port: `Get-NetTCPConnection -LocalPort 5678 -State Listen`; `lsof -iTCP:5678 -sTCP:LISTEN` on Unix) and confirm the port is free.

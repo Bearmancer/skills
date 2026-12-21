@@ -4,7 +4,7 @@ Ghidra (github.com/NationalSecurityAgency/ghidra) decompiles machine code into r
 
 ## Install
 
-Download a release and run `ghidraRun` (`ghidraRun.bat` on Windows). It needs JDK 21 or later (`java -version`).
+Download a release and run `ghidraRun` (`ghidraRun.bat` on Windows). It needs the JDK its release notes name (`java -version`). Installing it changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#probe-safety).
 
 ## First-time workflow
 
@@ -37,8 +37,8 @@ On the three to five functions that matter:
 
 ## Headless
 
-```bash
-$GHIDRA_INSTALL_DIR/support/analyzeHeadless <project-dir> <project-name> -import <binary> -postScript <script>
+```powershell
+& "$env:GHIDRA_INSTALL_DIR\support\analyzeHeadless.bat" <project-dir> <project-name> -import <binary> -postScript <script>
 ```
 
 For repeated analysis: dump function signatures, find `system()` calls with constant arguments, rename functions by their string references.

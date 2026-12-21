@@ -4,7 +4,7 @@ pwntools (docs.pwntools.com) is a Python framework for repeatable interaction wi
 
 ## Install
 
-```bash
+```powershell
 uv run --with pwntools python -c "from pwn import *; print('ok')"
 ```
 
@@ -64,7 +64,7 @@ pwntools drives the input while pwndbg watches the state: the most repeatable wa
 
 ## Gotchas
 
-- ASLR makes local runs differ; pin it for the target process only, with `setarch -R <cmd>` (or the debugger's default of disabling randomisation). Never change `/proc/sys/kernel/randomize_va_space`: it is machine-wide state, so changing it is an option in the fix offer that needs the user's yes, or the unblocker in an exhaustion report.
+- ASLR makes local runs differ; pin it for the target process only, with `setarch -R <cmd>` (or the debugger's default of disabling randomisation). `/proc/sys/kernel/randomize_va_space` is machine-wide state: [probe safety](../../SKILL.md#probe-safety) makes changing it a fix-offer option or the unblocker.
 - Cross-architecture `gdb.debug` needs `gdb-multiarch`.
 - A crashed script can leave orphan target processes; stop them at cleanup.
 

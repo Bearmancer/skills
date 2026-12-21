@@ -1,10 +1,10 @@
 # pwndbg: gdb with the useful views on
 
-pwndbg (github.com/pwndbg/pwndbg) is a gdb plugin and a strict superset of gdb: every gdb command still works. If you would reach for plain gdb on a native binary, reach for pwndbg. Linux and WSL; on macOS use lldb, on Windows WinDbg (see `../runtimes/native-binary.md`).
+pwndbg (github.com/pwndbg/pwndbg) is a gdb plugin and a strict superset of gdb: every gdb command still works. If you would reach for plain gdb on a native binary, reach for pwndbg. Linux and WSL; on macOS use lldb, on Windows WinDbg (see [../runtimes/native-binary.md](../runtimes/native-binary.md)).
 
 ## Install
 
-Use the distribution package or `git clone https://github.com/pwndbg/pwndbg && cd pwndbg && ./setup.sh`. It then loads with every `gdb`.
+Use the distribution package or the project's `setup.sh`; it then loads with every `gdb`. Installing changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#probe-safety).
 
 ## The context view
 

@@ -4,11 +4,12 @@ Launch recipes, the inspector protocol, the `node inspect` CLI, and the tsx sour
 
 ## Environment
 
-```bash
+```powershell
 node --version
-rg -n '"(scripts|engines|type)"' package.json
-ls node_modules/.bin/{tsx,ts-node,vitest} 2>/dev/null; bun --version 2>/dev/null; deno --version 2>/dev/null
-rg -n '"(sourceMap|inlineSources)"' tsconfig.json
+rg -n '\x22(scripts|engines|type)\x22' package.json
+Get-ChildItem node_modules/.bin/tsx*, node_modules/.bin/ts-node*, node_modules/.bin/vitest* -ErrorAction SilentlyContinue
+Get-Command bun, deno -ErrorAction SilentlyContinue
+rg -n '\x22(sourceMap|inlineSources)\x22' tsconfig.json
 ```
 
 Check debug ports 9229 and 9230 are free, or deliberately attach to whoever holds them.
@@ -27,7 +28,7 @@ tsx transpiles each `.ts` file on the fly with an inline source map. V8 register
 
 ## Launch
 
-```bash
+```powershell
 node --inspect-brk=9229 dist/index.js          # break on the first line
 node --inspect=9229 dist/index.js              # attach without blocking; pair with debugger;
 node --inspect-wait=9229 dist/index.js         # wait for a debugger, then run
@@ -47,8 +48,8 @@ vitest --inspect-brk --no-file-parallelism     # one worker, or breakpoints neve
 
 The inspector serves discovery endpoints: `/json` lists targets and `/json/version` gives the WebSocket debugger URL. Drive it with the Chrome DevTools Protocol instead of scraping CLI text:
 
-```bash
-curl -s http://127.0.0.1:9229/json/version
+```powershell
+Invoke-RestMethod http://127.0.0.1:9229/json/version
 ```
 
 ```js
@@ -59,7 +60,7 @@ await client.Runtime.enable();
 await client.Debugger.pause();
 ```
 
-With Playwright already in play, `await context.newCDPSession(page)` gives the same. None of this applies to Bun's WebKit protocol. For source-level stepping through a DAP adapter (`js-debug`), see `tools/dap.md`.
+With Playwright already in play, `await context.newCDPSession(page)` gives the same. None of this applies to Bun's WebKit protocol. For source-level stepping through a DAP adapter (`js-debug`), see [dap.md](../tools/dap.md).
 
 ## `node inspect` CLI
 
@@ -115,7 +116,7 @@ When CLI debugging keeps fighting source maps, many simultaneous watches or murk
 
 ## Cleanup
 
-```bash
+```powershell
 git diff | rg 'debugger;|console\.(log|error)\(.*DEBUG|\[DEBUG-'   # revert every hit
 ```
 

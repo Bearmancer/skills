@@ -1,6 +1,6 @@
 # Trace mode: explain why, without fixing
 
-Use this when the question is causal ("why did the benchmark regress 25%?", "why did this job run twice?", "given this output, what produced it?") and the user wants an explanation, not a code change. It applies to runtime bugs, performance and resource behaviour, config or orchestration behaviour, experiment results, and postmortems. Do not slide into a fix loop; if a fix is wanted afterwards, enter the loop in `SKILL.md` at step 3 with the trace as input.
+Use this when the question is causal ("why did the benchmark regress 25%?", "why did this job run twice?", "given this output, what produced it?") and the user wants an explanation, not a code change. It applies to runtime bugs, performance and resource behaviour, config or orchestration behaviour, experiment results, and postmortems. Stay in the explanation; if a fix is wanted afterwards, enter the loop at [SKILL.md step 3](../SKILL.md#3-build-a-red-capable-feedback-loop) with the trace as input.
 
 ## Contract
 
@@ -24,9 +24,9 @@ Unless the question suggests a better split, use three:
 2. **Config, environment or orchestration cause.**
 3. **Measurement, artifact or assumption mismatch**: the verification method is wrong, not the system. Examples: a query reuses one key across distinct entities, tenants or streams; a filter does not match the schema's grain; a column or catalog name assumed portable across runtimes. For a cross-entity discrepancy, audit the premise first: enumerate the entity dimensions and check whether a zero-row or mismatch result came from applying one key across many entities.
 
-Each lane gathers evidence for and against, ranks its evidence on the ladder in `setup-and-evidence.md`, names its critical unknown and its best probe, and states a confidence.
+Each lane gathers evidence for and against, ranks its evidence on the [strength ladder](setup-and-evidence.md#strength-ladder-strongest-first), names its critical unknown and its best probe, and states a confidence.
 
-Where subagents are allowed, run one tracing agent per lane in parallel (model pinned per the user's usage rules), each told to own exactly one lane, never to edit code, and to return the lane structure above. Otherwise work the lanes in sequence yourself.
+Where [parallel workers](setup-and-evidence.md#parallel-investigation) are allowed, run one tracing agent per lane, each told to own exactly one lane and to return the lane structure above. Otherwise work the lanes in sequence yourself.
 
 ## Cross-check lenses
 
@@ -38,9 +38,9 @@ After the first pass, pressure-test the leaders where it can surface something m
 
 ## Rebuttal and convergence
 
-Let the strongest non-leading explanation challenge the leader with its best evidence; the leader answers with evidence or is re-ranked. Merge explanations only when they share one causal mechanism or are backed by independent evidence streams pointing at the same cause; similar wording is not convergence. Keep apart explanations that imply different next probes.
+Run the [rebuttal](research-loop.md#rebuttal-before-closing) on the leader. Merge explanations only when they share one causal mechanism or are backed by independent evidence streams pointing at the same cause; similar wording is not convergence.
 
-Say explicitly why each explanation moved down: contradicted by stronger evidence, lacked its predicted observation, needed extra assumptions, explained fewer facts, lost the rebuttal, or merged into a stronger parent.
+Say explicitly why each explanation moved down: a [disconfirmation](setup-and-evidence.md#disconfirmation) reason, a lost rebuttal, or a merge into a stronger parent.
 
 ## Report
 
