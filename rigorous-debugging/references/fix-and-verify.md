@@ -92,7 +92,7 @@ Run the full suite for the affected package, not only the new test, and the buil
 | Native binary       | Re-run the exact crashing command and input; capture exit code, signal and any core dump; re-run the pwntools repro.                                                                                        |
 | Long-running daemon | Run fresh for as long as the bug took to appear; watch memory, handles and CPU throughout. Short QA misses leaks and accumulated state.                                                                     |
 
-"Fix verified" means the **original** failing scenario, re-run, now gives the correct output. If it cannot be re-run (the data state is gone), use the closest equivalent, record the difference, and tell the user when it is material.
+"Fix verified" means the **original** failing scenario, re-run, now gives the correct output; a green [regression run](#regression-run) is a separate gate and never stands in for it. If it cannot be re-run (the data state is gone), use the closest equivalent, record the difference, and tell the user when it is material.
 
 ## Silent-failure scan
 

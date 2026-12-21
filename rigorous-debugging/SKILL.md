@@ -145,7 +145,7 @@ Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 
 When step 9's question was skipped on prior approval, add `Chose: <option>; alternatives: <the others, one clause each>` after `Fix`.
 
-A not-fixed stop uses the same lines with `Fixed.` replaced by `Not fixed.` and `Test`, `QA` and `Diff` omitted, and names the investigation log's path so the investigation can resume:
+A not-fixed stop uses the same lines with `Fixed.` replaced by `Not fixed.` and `Test`, `QA` and `Diff` omitted, and adds `Log: <the investigation log's path>` as the last line so the investigation can resume:
 
 - **Report only** (the user picked it): `Root cause` and `Fix` describe the confirmed cause and the prepared fix.
 - **Exhaustion**: `Root cause: unknown. Most likely: <the one leading hypothesis, its evidence, its confidence>` (one hypothesis, never a list of guesses; drop `Most likely` when nothing leads), no `Fix` line, and one extra line, `Unblocker: <the single cheapest thing that would move the investigation>` ([unblocker rules](references/research-loop.md#unblocker)).
