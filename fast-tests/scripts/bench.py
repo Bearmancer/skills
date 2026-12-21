@@ -1,6 +1,6 @@
 """Benchmark a pytest suite: process costs, collection, serial/xdist walls, JUnit rankings, subprocess counts, bottlenecks.
 
-Stdlib only; pytest, pytest-xdist and extra packages are installed once with `uv pip install`.
+Needs: uv pip install pytest pytest-xdist, and whatever the suite imports.
 Maintenance: `--spy` is internal (the script re-invokes itself to count one test's subprocesses), so never document it as a user flag. The spy patches `subprocess.Popen` only (`run` sits on `Popen`; patching both double-counts) and evicts modules and `sys.path` entries the in-process pytest added, restoring replaced ones, else the target's `conftest` overwrites the script's own. Pytest runs with `-W error` and `-p no:cacheprovider`, matching SKILL.md: change both together. A failed run prints `FAILED exit <rc> (not a timing)`; a failure must never print as a timing.
 Usage: uv run scripts/bench.py [suite] [--slow N] [--workers auto] [--no-serial] [--no-xdist]
 """
@@ -20,6 +20,7 @@ BENCH = Path(__file__).resolve()
 CALL_TIMEOUT = 120
 SPY_TIMEOUT = 600
 COLLECTED_RE = re.compile(r"(\d+)\s+tests?\s+collected")
+PYTEST = ["uv", "run", "pytest", "-W", "error", "-q", "-p", "no:cacheprovider"]
 
 
 def sh(cmd, cwd=None, timeout=CALL_TIMEOUT):
@@ -28,17 +29,11 @@ def sh(cmd, cwd=None, timeout=CALL_TIMEOUT):
 	return time.perf_counter() - t, r
 
 
-def uv_base(withs):
-	# pytest-xdist is always in the env: the xdist wall run needs -n, and a
-	# missing plugin turns into pytest exit 4 (usage error) instead of a timing.
-	subprocess.run(["uv", "pip", "install", "pytest", "pytest-xdist", *withs], check=True)
-	return ["uv", "run", "python", "-W", "error", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
-
-
 def process_costs():
 	tmp = Path(tempfile.mkdtemp(prefix="bench-proc-"))
+	(tmp / "empty.py").touch()
 	probes = {
-		"uv run python -c pass": ["uv", "run", "python", "-c", "pass"],
+		"uv run <empty file>": ["uv", "run", str(tmp / "empty.py")],
 		"git --version": ["git", "--version"],
 		"git init empty repo": ["git", "init", "-q", str(tmp / "r")],
 	}
@@ -197,22 +192,21 @@ def format_run_result(label, elapsed, rc, summary_tail, err_text):
 	return True
 
 
-def full(suite, withs, slow_n, workers, want_serial, want_xdist):
-	base = uv_base(withs)
+def full(suite, slow_n, workers, want_serial, want_xdist):
 	print(f"== suite: {suite} ==")
 	print("== process costs (seconds, best of 3) ==")
 	for name, val in process_costs().items():
 		print(f"{val:7.3f}  {name}" if isinstance(val, float) else f"  {name}: {val}")
-	# Base already carries one -q: appending another would collapse the listing
+	# PYTEST already carries one -q: appending another would collapse the listing
 	# into per-file counts (-qq) with no node ids to map.
-	t, r = sh(base + ["--collect-only"], cwd=suite)
+	t, r = sh(PYTEST + ["--collect-only"], cwd=suite)
 	count, table = parse_collect_output(r.stdout)
-	print(f"\n== collection: {t:.2f}s (incl. uv env resolve), {count if count is not None else '?'} tests collected, exit {r.returncode} ==")
+	print(f"\n== collection: {t:.2f}s (incl. the uv launch), {count if count is not None else '?'} tests collected, exit {r.returncode} ==")
 	xdist = f"xdist -n {workers}"
 	xml = {"serial": Path(tempfile.mkdtemp(prefix="bench-")) / "serial.xml", xdist: Path(tempfile.mkdtemp(prefix="bench-")) / "xdist.xml"}
 	have = {}
 	for key, label, extra in ([("serial", "serial run", [])] if want_serial else []) + ([(xdist, xdist, ["-n", workers])] if want_xdist else []):
-		t, r = sh(base + extra + [f"--junitxml={xml[key]}"], cwd=suite, timeout=1800)
+		t, r = sh(PYTEST + extra + [f"--junitxml={xml[key]}"], cwd=suite, timeout=1800)
 		tail = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
 		if format_run_result(label, t, r.returncode, tail, r.stderr):
 			have[key] = (t, xml[key])
@@ -276,14 +270,13 @@ def main():
 	ap.add_argument("suite", nargs="?", default=".", help="suite directory to benchmark (default: the current directory)")
 	ap.add_argument("--slow", type=int, default=5, help="how many of the slowest tests get subprocess/git call counts (default: 5)")
 	ap.add_argument("--workers", default="auto", help="xdist worker count for the parallel wall run, e.g. 8 (default: auto)")
-	ap.add_argument("--with", dest="withs", action="append", default=[], help="extra package to install for the benchmarked env (repeatable)")
 	ap.add_argument("--no-serial", action="store_true", help="skip the serial wall run (rankings then come from the xdist run)")
 	ap.add_argument("--no-xdist", action="store_true", help="skip the xdist wall run")
 	ap.add_argument("--spy", default=None, help="INTERNAL: run one test in-process with subprocess spies; used by bench itself for the --slow counts, not for direct use")
 	a = ap.parse_args()
 	if a.spy:
 		return spy_one(a.spy)
-	return full(Path(a.suite).resolve(), a.withs, a.slow, a.workers, not a.no_serial, not a.no_xdist)
+	return full(Path(a.suite).resolve(), a.slow, a.workers, not a.no_serial, not a.no_xdist)
 
 
 if __name__ == "__main__":

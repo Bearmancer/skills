@@ -58,11 +58,18 @@ jobs:
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
-            # rr's production driver is `uv run` (research-rigorously/SKILL.md), so this job uses uv.
-            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+            - &setup-uv
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
               with:
-                  python-version: "3.15"
-                  activate-environment: true
+                  enable-cache: false
+            # A full path makes `uv pip install`, `uv run` and "$UV_PYTHON" share this interpreter, with no virtual environment.
+            - &setup-python
+              name: Use one uv-managed Python
+              shell: bash
+              run: |
+                  uv python install 3.13
+                  echo "UV_PYTHON=$(uv python find --managed-python 3.13)" >> "$GITHUB_ENV"
+                  echo "UV_BREAK_SYSTEM_PACKAGES=true" >> "$GITHUB_ENV"
             - name: Install dependencies
               run: uv pip install pyyaml jsonschema
             - name: Run the full selfcheck
@@ -79,11 +86,12 @@ jobs:
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
-            - uses: actions/setup-python@v7
-              with:
-                  python-version: "3.15"
+            - *setup-uv
+            - *setup-python
+            # Clients start this script by interpreter path (mcp-key-rotation/SKILL.md), so the check does too.
             - name: Run the full rotation selfcheck
-              run: python -I mcp-key-rotation/rotate.py selfcheck
+              shell: bash
+              run: '"$UV_PYTHON" -I mcp-key-rotation/rotate.py selfcheck'
 
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.

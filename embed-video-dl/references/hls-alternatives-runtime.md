@@ -63,7 +63,7 @@ Empirical, Chromium 159 (playwright 1.65, `pw_blob_test.py` / `pw_blob_net_test.
 
 ## 6. Empirical evidence (obtained outside this repo; cannot be reproduced here)
 
-Env: uv-managed Python 3.13; `uv pip install curl_cffi playwright cryptography`; `uv run python -m playwright install chromium` → Chrome for Testing 159.0.8154.6 (exit 0); ffmpeg (system) generated the fixtures; local server `uv run python -m http.server 8931 --bind 127.0.0.1`.
+Env: uv-managed Python 3.13; `uv pip install curl_cffi playwright cryptography`; `uv run playwright install chromium` → Chrome for Testing 159.0.8154.6 (exit 0); ffmpeg (system) generated the fixtures; local server: Python's `http.server` on `127.0.0.1:8931`.
 
 **6.1 blob/CDP** — `uv run pw_blob_test.py; echo $?` → **exit 0**; `uv run pw_blob_net_test.py` → **exit 0** (first run exit 1: relative `fetch('/site/…')` inside a blob doc threw `Failed to parse URL` — blob docs have no resolvable base path; absolute URL worked, itself a finding). Key output lines (verbatim):
 

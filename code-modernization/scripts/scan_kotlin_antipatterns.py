@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Scan Kotlin sources and build files for superseded patterns.
 
 Rules come from the Kotlin 2.3.0 - 2.5.0-Beta2 release notes, compatibility guides and

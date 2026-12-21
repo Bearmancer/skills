@@ -41,7 +41,6 @@
 		"**/*-lock.json",
 		"**/node_modules",
 		"**/__pycache__",
-		"**/.venv",
 		"research-rigorously/references/routing.md",
 		"**/evals/files",
 		"github-create/repos"

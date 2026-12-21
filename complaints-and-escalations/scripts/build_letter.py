@@ -1,8 +1,7 @@
 """Scan a complaint letter for leftovers, then render <letter>.pdf beside it.
 
-Needs Python 3.15 with reportlab: py -3.15 -m pip install reportlab
-(a project that must run on Python 3.13 installs it with: uv pip install --python 3.13 reportlab)
-Usage: py -3.15 build_letter.py <letter.md> [police]
+Needs: uv pip install reportlab
+Usage: uv run build_letter.py <letter.md> [police]
 Exit 1 and no PDF if any check fails. The second argument `police` skips the threat check,
 because a letter to the police or a Magistrate states an offence and carries no threat.
 The PDF step runs on Windows only: it loads the Nirmala fonts from the Windows fonts folder."""
@@ -11,6 +10,8 @@ import re
 import sys
 from pathlib import Path
 
+# A pipe on Windows is cp1252, which cannot print a quoted ₹ or Devanagari.
+sys.stdout.reconfigure(encoding="utf-8")
 if len(sys.argv) < 2:
 	sys.exit("usage: build_letter.py <letter.md> [police]")
 src = Path(sys.argv[1])

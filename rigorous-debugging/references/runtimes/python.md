@@ -5,23 +5,24 @@ CPython, pytest, asyncio, Django, FastAPI: how to attach, how to query state, th
 ## Environment
 
 ```powershell
-uv run python -c "import sys; print(sys.executable, sys.version)"
+uv run probe.py   # a scratch file: import sys; print(sys.executable, sys.version)
 Get-ChildItem pyproject.toml, uv.lock, requirements*.txt, .python-version -ErrorAction SilentlyContinue
-uv pip list | rg -i '^(ipdb|pudb|debugpy|py-spy|memray)\s'
+uv pip list | rg -i '^(ipdb|pudb|debugpy|memray)\s'
+uv tool list | rg -i '^py-spy\s'
 ```
 
-Wrapper gotchas: flags before `uv run` go to uv, not Python (use `uv run -- python -X dev ...` when flags collide); `./manage.py` resolves through its shebang, so check it points at the project environment; pytest loads `conftest.py` at collection, so problems there need collection-time debugging.
+Wrapper gotchas: flags between `uv run` and the script go to uv, not Python, so set interpreter options by environment (`PYTHONDEVMODE=1`, `PYTHONWARNINGS=error`); `./manage.py` resolves through its shebang, so check it points at the project environment; pytest loads `conftest.py` at collection, so problems there need collection-time debugging.
 
 ## Four ways to attach
 
 | Method                    | When                                                 | How                                                                            |
 | ------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `breakpoint()` in source  | You can edit and restart; the most reliable          | Add the line (tagged and recorded); run normally                               |
-| `python -m pdb script.py` | No source edit; stops at entry                       | `uv run python -m pdb script.py args`                                          |
+| pdb from the first line   | No source edit; stops at entry                       | `uv run dbg.py script.py args`, `dbg.py` holding `import pdb; pdb.main()`      |
 | Post-mortem               | The exception already happened                       | `import pdb; pdb.pm()` after it propagates, or `pytest --pdb`                  |
-| debugpy                   | IDE, remote host, container, or scripted DAP control | `uv run python -m debugpy --listen 127.0.0.1:5678 --wait-for-client script.py` |
+| debugpy                   | IDE, remote host, container, or scripted DAP control | `uv run debugpy --listen 127.0.0.1:5678 --wait-for-client script.py`           |
 
-For post-mortem on an exception you catch yourself (a test harness, a worker loop), call `pdb.post_mortem(exc.__traceback__)` inside the `except` block; `python -m pdb -c continue script.py` runs a script and drops into post-mortem on any uncaught exception. Remove either before cleanup.
+For post-mortem on an exception you catch yourself (a test harness, a worker loop), call `pdb.post_mortem(exc.__traceback__)` inside the `except` block; `uv run dbg.py -c continue script.py` runs a script and drops into post-mortem on any uncaught exception. Remove either before cleanup.
 
 debugpy speaks the Debug Adapter Protocol, a structured boundary an agent can drive without screen-scraping a REPL; prefer it for automation ([dap.md](../tools/dap.md)). `ipdb` (completion, highlighting) and `pudb` (full-screen) beat plain pdb when installed. `PYTHONBREAKPOINT=ipdb.set_trace` swaps the debugger behind `breakpoint()`; `PYTHONBREAKPOINT=0` disables every call. Record any such env var and unset it at cleanup.
 
@@ -39,7 +40,7 @@ pytest captures stdout and stderr by default, so a `breakpoint()` inside a test 
 ## asyncio
 
 - Put `breakpoint()` above an `await`, not inside the awaited coroutine, when possible.
-- `PYTHONASYNCIODEBUG=1` (or `python -X dev`) reports never-awaited coroutines, slow callbacks and unhandled task exceptions. Turn it on for any timing or async bug.
+- `PYTHONASYNCIODEBUG=1` (or `PYTHONDEVMODE=1`) reports never-awaited coroutines, slow callbacks and unhandled task exceptions. Turn it on for any timing or async bug.
 - `asyncio.gather(a, b)` raises the first exception and cancels the rest; `return_exceptions=True` returns all of them.
 - A task created with `asyncio.create_task` and never stored or awaited can be garbage-collected, and its exception is lost. Keep references, and set `loop.set_exception_handler(...)` to make losses loud.
 
@@ -51,8 +52,8 @@ Do not attach pdb to a hang or a perf problem; it changes timing. Sample instead
 py-spy dump --pid <pid>                     # every thread's stack right now: usually finds the hung call
 py-spy top --pid <pid>                      # live view
 py-spy record -o profile.svg --pid <pid>    # flame graph
-memray run script.py                        # allocations (Linux and macOS only); then:
-memray flamegraph <output.bin>
+uv run memray run script.py                 # allocations (Linux and macOS only); then:
+uv run memray flamegraph <output.bin>
 ```
 
 ## Silent failures

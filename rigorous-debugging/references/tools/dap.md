@@ -44,7 +44,7 @@ Adapter quirks it already handles: debugpy needs `console: "internalConsole"` an
 
 | Runtime                  | Adapter    | Install                                               | Launch                      |
 | ------------------------ | ---------- | ----------------------------------------------------- | --------------------------- |
-| Python                   | debugpy    | `uv pip install debugpy`                              | `python -m debugpy.adapter` |
+| Python                   | debugpy    | `uv pip install debugpy`                              | `debugpy-adapter`           |
 | Go                       | dlv        | `go install github.com/go-delve/delve/cmd/dlv@latest` | `dlv dap`                   |
 | C, C++, Swift, Rust, Zig | lldb-dap   | ships with LLVM and Xcode command-line tools          | `lldb-dap`                  |
 | C, C++, Rust             | codelldb   | VS Code extension binary                              | stdio                       |
@@ -52,12 +52,14 @@ Adapter quirks it already handles: debugpy needs `console: "internalConsole"` an
 | .NET                     | netcoredbg | GitHub releases                                       | stdio                       |
 | Ruby                     | rdbg       | `gem install debug`                                   | stdio                       |
 
+`debugpy-adapter` sits in the scripts folder of the interpreter that `uv python find` prints; give its full path when that folder is not on PATH.
+
 A missing adapter is the fix to offer (installing it changes the machine, so [probe safety](../../SKILL.md#probe-safety) makes it a fix-offer option or the unblocker); a scraped REPL is no substitute.
 
 ## Example (Python)
 
 ```
-launch /path/to/debugpy-adapter-wrapper myscript.py
+launch /path/to/debugpy-adapter myscript.py
 break myscript.py:12
 continue
 STOP: stopped reason=breakpoint threadId=1 compute at myscript.py:12:1
@@ -70,7 +72,7 @@ terminate
 quit
 ```
 
-`terminate` and `quit` are part of the session; record any wrapper script you created and delete it at cleanup.
+`terminate` and `quit` are part of the session.
 
 ## Tests
 

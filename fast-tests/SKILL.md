@@ -8,10 +8,9 @@ description: "Speed up slow or flaky pytest suites only (bench.py measures pytes
 Bench first; measuring beats guessing.
 
 ```
-uv run <this skill>/scripts/bench.py <suite-dir> [--with <pkg>] [--workers N] [--slow N]
+uv pip install pytest pytest-xdist   # once, with whatever the suite imports
+uv run <this skill>/scripts/bench.py <suite-dir> [--workers N] [--slow N]
 ```
-
-`github-create` imports `ruamel.yaml`: pass `--with ruamel.yaml`. A library cannot go in `uv tool install` (uv drops packages without executables).
 
 It prints process costs, collection time, serial and xdist wall time, per-file and per-test rankings, and spawn counts for the slowest tests. Cut the top cause and rebench; stop when the slowest test is under 5 s solo or the suite meets its target.
 
@@ -30,7 +29,7 @@ The unit is a **spawn**: 0.1-0.25 s each on this Windows box (`git push` 0.25, `
 
 ## Parallel
 
-xdist is the first lever: with `uv pip install pytest pytest-xdist` done once, `uv run python -m pytest -q -n auto -p no:cacheprovider` took one suite from 285 s to 79 s (51-52 s after later cuts). Worker count is no lever on a 6-core/12-thread chip (12, 8, 6 workers = 72, 72, 82 s). Under load a test runs 2.5-3x slower than solo: judge a test by solo time and the suite by total work.
+xdist is the first lever: `uv run pytest -q -n auto -p no:cacheprovider` took one suite from 285 s to 79 s (51-52 s after later cuts). Worker count is no lever on a 6-core/12-thread chip (12, 8, 6 workers = 72, 72, 82 s). Under load a test runs 2.5-3x slower than solo: judge a test by solo time and the suite by total work.
 
 Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `sys.modules` and `sys.path` after any fixture suite (an inner `conftest.py` overwrote `sys.modules['conftest']` in workers and turned five tests red), and build session fixtures once per worker. A failure that appears only under load is a spawn storm: cut spawns; retries only hide it.
 
@@ -45,4 +44,4 @@ Write xdist-safe tests: per-test `tmp_path`, no fixed paths or ports, restore `s
 
 ## Guardrails
 
-Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. Speed comes from less setup, never from deleting, skipping or weakening a test. Tests that touch the host (scheduled tasks, services, temp dirs) isolate and clean up in teardown; a leaked task or 80 temp dirs is a test bug. Run `python -W error` through `uv`.
+Every rewritten test must still fail when the product breaks: mutate the product, expect red, revert. Speed comes from less setup, never from deleting, skipping or weakening a test. Tests that touch the host (scheduled tasks, services, temp dirs) isolate and clean up in teardown; a leaked task or 80 temp dirs is a test bug. Run the suite with warnings as errors: `uv run pytest -W error`.

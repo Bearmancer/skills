@@ -4,8 +4,11 @@ pwntools (docs.pwntools.com) is a Python framework for repeatable interaction wi
 
 ## Install
 
+Installing writes user-level state, so it is an option in the fix offer under [probe safety](../../SKILL.md#probe-safety).
+
 ```powershell
-uv run --with pwntools python -c "from pwn import *; print('ok')"
+uv pip install pwntools
+uv run pwn version
 ```
 
 ## Five idioms
@@ -44,7 +47,7 @@ p.wait()
 assert p.poll() == 0, f"bug reproduced: exit {p.poll()}"
 ```
 
-Before the fix this fails (the crash); after it, it passes. Invert the assertion for a negative test. Run it with `uv run --with pwntools python repro.py`.
+Before the fix this fails (the crash); after it, it passes. Invert the assertion for a negative test. Run it with `uv run repro.py`.
 
 ## Fuzz a suspected input class
 
