@@ -7,10 +7,6 @@ description: "Build a clickable tick-box decision page saved to a secret gist wh
 
 User clicks. Agent asks only real decisions.
 
-## Voice
-
-Write form text and chat in short, plain, complete sentences. Copy numbers, error strings and limiting words (not, never, only, except) exactly.
-
 ## 1. Before asking
 
 - Facts: agent's job. Look up. Ask only what user must choose.
