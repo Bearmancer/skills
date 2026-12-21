@@ -21,6 +21,6 @@ Search about $7 per 1,000 requests (`auto`), fetch $1 per 1,000 pages. Agent fix
 - Describe the page you want in plain language, not keywords. `category:people` and `category:company` are query prefixes.
 - Domain scoping is not enforced server-side: check each hit's domain and discard banned hits unread. Use Tavily when scoping must hold.
 - Search content is cached: counts and prices in a snippet can be stale. Re-fetch the live page before quoting a number.
-- `web_fetch_exa` reads known URLs only; it cannot discover pages. Raise `maxCharacters` only when the answer is cut.
+- `web_fetch_exa` reads known URLs only; it cannot discover pages. Raise `maxCharacters` only when the answer is cut, and to 20000 with livecrawl fallback when the whole page is the job (a research source read). A 504 on that read is a wall, not an empty page.
 - `agent_run` returns a `runId`; resume with it. An interrupted call is not a cancellation: the run may still be active. `outputReady` is true only for a completed run. `previousRunId` must name a completed run.
 - Grounding is per field. Do not present a consequential structured value without its citation.
