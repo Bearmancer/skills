@@ -41,7 +41,7 @@ metadata record beside every folder.
   folder and deletes the raw in the run that proves coverage. The library root holds no
   loose works, and nothing awaiting a split files anywhere but `Raw/`. A download volume holds
   only the untouched source `VIDEO_TS`, `BDMV` or `.iso` until that run.
-- **Keep only the split outputs** (owner, 2026-12-13). Once a split proves coverage, the
+- **Keep only the split outputs.** Once a split proves coverage, the
   original disc goes too: name it as the `firstcurate.py` manifest's `discSource`; the
   passing run deletes it. Accepted shapes and runlog rows: `references/verification.md`,
   Delete-after-verify.
@@ -112,7 +112,7 @@ metadata record beside every folder.
   names. A Done ticket whose closecheck exits 1 is reopened, never trusted.
 - **One writer per folder**, held by the folder lock.
 - **Folder name is `<recording years> - <DVD title>`**: the years of recording (`1967 to 1970`, `1983-09 to 1984`), then the printed DVD title, so every disc folder sorts by when it was recorded.
-- **Flat unless several DVDs.** A single DVD's works sit directly in its folder. Only a set of several DVD images gets one subfolder per disc, and the years go on the top-level folder only (owner 2026-12-05).
+- **Flat unless several DVDs.** A single DVD's works sit directly in its folder. Only a set of several DVD images gets one subfolder per disc, and the years go on the top-level folder only.
 - **Watch every run to its end.** Starting a background or scheduled run finishes no
   step: read its final result and check the files on disk before reporting.
 - **Two classes only: music and spoken.** An intro or outro folds into its work as a
