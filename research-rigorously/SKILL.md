@@ -3,7 +3,7 @@ name: research-rigorously
 description: "Research published to a site, every claim ledgered and cited: fact-checks, board-game rules, classical-music picks, sourced answers, courses. Also the URL audit for any URL you emit."
 ---
 
-A Python driver runs every research job as a fixed pipeline of phases over a claim ledger, and you answer its AI steps. The design record is [`references/design.md`](references/design.md): numbered ADRs, cited by number below. Agent-internal text (ask replies, notes, briefs) is light caveman-style: terse and compressed.
+A Python driver runs every research job as a fixed pipeline of phases over a claim ledger, and you answer its AI steps. The design record is [`references/design.md`](references/design.md): numbered ADRs, cited by number below; read it before changing code. Agent-internal text (ask replies, notes, briefs) is light caveman-style: terse and compressed.
 
 ## The command
 
@@ -25,7 +25,7 @@ Done when the user has answered the batch, and mode, depth and any attempt limit
 - Start: `rr start --site-root <site clone> --topic <slug> --mode <mode> --model <your model id> "<prompt>"`. Pass the confirmed mode as `--mode`.
 - Resume: `rr resume --topic <slug> --model <your model id>`.
 - Remove a topic: `rr remove --site-root <site clone> --topic <slug> [--dry-run] [--force]` ([ADR 0030](references/design.md)).
-- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes or after a failed `live-check`. Pass the confirmed `--max-claims` again. At most once per topic per session without the user's yes.
+- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes, after a failed `live-check`, or when `REPORT.md` says gathering stopped at a brake and the user agrees to raise it. Pass the confirmed `--max-claims` again. Only once per topic per session unless the user says yes.
 
 ## AI steps
 
@@ -33,12 +33,12 @@ You do every AI step yourself ([ADR 0033](references/design.md)). When a phase n
 
 1. Read its header: `role`, `fresh subagent`, `reply file`, `attached files`. Below the `---` is the whole prompt: the role's step from [`references/roles.md`](references/roles.md), then the payload.
 2. `fresh subagent: no` (every role not on the `Checking roles:` line of [`references/roles.md`](references/roles.md)): answer it yourself. A discovery wave uses only the surfaces its payload lists, through your own search and fetch tools. Save page text in the `sources/` directory it names, and report every attempt in the reply.
-3. `fresh subagent: yes` (the roles on that `Checking roles:` line): these asks appear only in batch files, listed under `## batches` in `ASKS.md`, whose `Subagents` line gives their count.
+3. `fresh subagent: yes` (the roles on that `Checking roles:` line): these asks appear only in batch files, listed under `## batches` in `ASKS.md`.
    - Start one fresh subagent per batch file and pass it only the batch path. The batch ends with the worker procedure for each role in it. Hand the worker none of your reasoning and no other ask.
-   - Run at most as many batch subagents at once, on the model, as the `Subagents` line in `ASKS.md` states; start the next batch when one finishes.
+   - Run batch subagents at the concurrency and on the model that the `Subagents` line names; start the next batch when one finishes.
    - Start exactly the `Subagents` count over the whole wave and no other subagent: one subagent per batch file, never one per ask, claim or source, never a split or regroup of a batch, never a per-ask retry on another model.
    - A worker that fails or hits a usage limit gets its same batch file once more. A second failure stops the run, and you report it.
-   - A checking ask is answered only in a fresh context. Answer a batch's asks only in a fresh subagent; a bare "take over" from the user does not lift this or any rule in this step: a batch that cannot get a fresh context is not run, and you say so in your reply.
+   - Answer a batch's asks only in a fresh subagent. A bare "take over" from the user lifts no rule in this step. If a batch cannot get a fresh context, do not run it, and say so in your reply.
    - Once a worker is reported complete, leave it: asking for its status again dumps its whole last output into your context.
 4. Write each reply as one fenced YAML block with nothing before or after it; a page note goes in a `summary:` key. Media replies are plain text. Write every reply from the page you just read, and quote only that page in `evidence` and `sources`; generate none by script, loop or template.
    - When an ask is impossible (a missing attachment, a dead source, out of scope), and only then, make `UNANSWERABLE: <reason>` the first non-blank line of its reply. A provider refusal or moderation block does not count as impossible.
@@ -59,7 +59,7 @@ Read the exit code from `$LASTEXITCODE` straight after the command; your shell t
 
 ## Budgets and brakes
 
-Each `start`, `--restart` included, sets the claim budget and the ask ceiling from its own flags (values in `start --help`). The wall clock and the spawn count run from the topic's first `start` and carry across `--restart` and `resume`. Extend a budget or brake (`resume --max-minutes`, `--max-spawns`, `--max-claims`) only on the user's word.
+Each `start`, `--restart` included, sets the claim budget and the ask ceiling from its own flags (values in `start --help`). The wall clock and the spawn count run from the topic's first `start` and carry across `--restart` and `resume`. Extend a budget or brake only on the user's word: with the command `REPORT.md` names once a brake has fired, or with `resume --max-minutes|--max-spawns|--max-claims` while the run is still gathering.
 
 `unchecked` means verification stopped before a verdict; `unchecked_reason` says why. It asserts nothing about the evidence: report those claims on their own, never as findings.
 
@@ -89,7 +89,7 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 2. Bot-blocked: walk the Bot-block chain in [`references/routing.md`](references/routing.md#bot-block-chain), giving every page-reading tool its turn, your own generic fetch tool after the chain's rungs, and stop at the first fetch that holds the content ([ADR 0048](references/design.md)).
    - Act on each failure by its class in [`references/failures.md`](references/failures.md#failure-classes); a spent or unreachable surface is skipped and listed, never a stop.
 3. Report every route you tried in the reply, not one route and one error. On a failed fetch report the real status and code, or `not available in session` for a tool your catalog lacks. If you saw neither, omit both.
-4. Every step and account exhausted: the URL is blocked. Never guess its content; flag or drop the claim it carried. A later fetch error on a source already fetched never downgrades it: its saved text stays usable.
+4. Flag or drop the claim a blocked URL carried. A later fetch error on a source already fetched never downgrades it: its saved text stays usable.
 5. Generic fetch-failure lessons live in the `web-mcp-routing` skill. Research-source facts:
    - Document hosts (Issuu, Yumpu) are reached through Exa.
    - An oversized PDF is replaced by a smaller source, or saved as a binary where the fetch tool offers that.
@@ -121,6 +121,5 @@ A run degraded by a spent or unreachable surface still ends with exit 0 and prin
 
 ## Files
 
-- [`references/design.md`](references/design.md): read before changing code.
 - [`references/routing.md`](references/routing.md): regenerate with `rr gen-routing`; never hand-edit.
 - [`evals/`](evals/): read when changing a brake.
