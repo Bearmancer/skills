@@ -1,63 +1,46 @@
 # Skills
 
-Agent skills for Claude Code, one folder per skill. A skill's `SKILL.md` is its entry point (its frontmatter `name` and `description` decide when it loads). The rest of the folder holds the scripts, references and assets that skill uses. A `CLAUDE.md` in a folder describes that folder for an agent editing it.
+Agent skills, one folder per skill.
 
-## Skills
+## Docs
 
-| Folder                        | Use it for                                                                                                                                                                                                           |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `arr-api-reference/`          | Sonarr, Radarr, Prowlarr, SABnzbd, qBittorrent, Emby and Bazarr HTTP APIs and on-disk paths                                                                                                                          |
-| `audio-tagging/`              | Tagging classical FLAC and MusicBrainz release lookup                                                                                                                                                                |
-| `catalog-search/`             | Finding works in commercial catalogs by style or trope; performer filmographies, alias unions, body facts; per-source routing playbook; genre-tag intersections, performer fact cards, splits by studio, tag or year |
-| `code-modernization/`         | Kotlin code and build config; Python 3.13 code and `uv` commands; routes by language to one playbook each                                                                                                            |
-| `complaints-and-escalations/` | Complaint letters and escalation in India                                                                                                                                                                            |
-| `decision-form/`              | Clickable tick-box decision pages                                                                                                                                                                                    |
-| `rigorous-debugging/`         | Autonomous root-cause investigation of any bug, service failure, test, build, flake or crash: researches until every alternative is eliminated, then offers and applies the fix; why-traces; binaries without source |
-| `dvd-concert-curation/`       | Turning ripped classical and concert DVD folders into full works                                                                                                                                                     |
-| `embed-video-dl/`             | Downloading video from embed-based streaming sites when yt-dlp fails                                                                                                                                                 |
-| `fast-tests/`                 | Slow or flaky test suites                                                                                                                                                                                            |
-| `file-tracker-request/`       | Requests on Redacted and Orpheus                                                                                                                                                                                     |
-| `github-create/`              | Issues and PRs on third-party GitHub repositories                                                                                                                                                                    |
-| `language/`                   | Synonyms, etymology and word origins                                                                                                                                                                                 |
-| `ledger/`                     | Recording non-trivial work                                                                                                                                                                                           |
-| `lyric-romanizer/`            | Romanizing and translating non-English lyrics                                                                                                                                                                        |
-| `mcp-key-rotation/`           | API key rotation for the keyed web-data MCP servers: `rotate.py` and `vendors.json`, one client entry line in both apps; ZenRows runs on a single key                                                                |
-| `music-lookup-artists/`       | Music metadata lookup                                                                                                                                                                                                |
-| `ps-wizard/`                  | Windows PowerShell setup wizards                                                                                                                                                                                     |
-| `re-anchor/`                  | Cross-repo cleanup: one handoff per repo, Fibery and doc drift, drydock migration, branch pruning, re-plan                                                                                                           |
-| `research-rigorously/`        | Ledgered, verified research; its Fibery issues live in their own project                                                                                                                                             |
-| `shell-gotchas/`              | Shell commands that fail, hang or quote wrong on Windows                                                                                                                                                             |
-| `subtitle-triage/`            | Subtitle provenance and sync in Sonarr, Radarr and Bazarr                                                                                                                                                            |
-| `web-mcp-routing/`            | Choosing among the web-data MCP servers: tool per job, escalation ladder, route failures, anti-patterns; domain skills own site facts                                                                                |
+Every repo doc is anti-brittle: it stays true when the code, the tracker or the world moves, because it holds nothing that can go stale on its own.
 
-Other folders:
+- **Pointers, not copies.** Point to where a fact is defined or enforced; never repeat it.
+- **Brief.** Nothing a hook, workflow, test, schema, generated-file header or the folder layout already enforces or states. No counts or lists a lookup returns; name the lookup.
+- **Rewrite, never amend.** Rewrite a changed fact in place in its one home. No amendment notes, superseding bullets or history; git keeps history.
+- **No dates.** No ruling dates, read dates or other timestamps.
+- **No environment ties.** Paths are relative to the file's folder or resolved at run time; a skill keeps its files in its own folder and reaches another skill by name.
 
-| Path                 | Contents                                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `spec/`              | The `research-rigorously` link-failures spec and the `mcp-key-rotation` spec: one client entry line per keyed server in both apps |
-| `.github/workflows/` | `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` CI                                                        |
+Each doc takes a format from the Matt Pocock skill pack; a doc that fits none is deleted.
+
+| Doc                        | Format from              |
+| -------------------------- | ------------------------ |
+| `CLAUDE.md`, `AGENTS.md`   | writing-for-agents       |
+| `README.md`, docs pages    | perfect-docs             |
+| `docs/agents/*.md`         | setup-matt-pocock-skills |
+| `GLOSSARY.md`, `docs/adr/` | domain-modeling          |
+| A skill's folder           | writing-for-agents       |
+
+Plans, specs, research notes and status files live in the issue tracker that `docs/agents/issue-tracker.md` names, not the repo.
 
 ## Conventions
 
-- `dprint.json` sets the formatter for JSON, Markdown, YAML, TOML, Python, PowerShell and other text files. It excludes `research-rigorously/references/routing.md`.
-- `research-rigorously-selfcheck.yml` and `web-mcp-routing-selfcheck.yml` each run their full selfcheck on pull requests and on pushes to `master`; each file holds its own path filter and steps. Neither skill reads the other's files. Run each full suite, not a subset.
-- A test or script that runs nested `git` commands unsets the inherited `GIT_*` variables. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
-- The tracker is Fibery, not GitHub Issues: `Dev/Issue` rows under the Skills repo's topic Projects in the `Dev` space — Agent Workflow and Process, Media Libraries, Music, Research and Lookup, Software Development, Repository Maintenance, Agent Runtime And Guards, or OpenCode Memory And Process Prune. A Project is a topic inside the repo and is never named after the repo. Why: owner ruling 2026-12-21. Write triage and harbor records in an issue's `Dev/Comments` field. Never rewrite `Dev/Description`. Why: GitHub issues were migrated and closed on 2026-12-04, and the owner added `Dev/Comments` for records on 2026-12-13.
-- A commit or PR trailer names the model that the session's attribution reminder gives. Why: owner ruling 2026-12-13 (Fibery #675), replacing the conflicting Sonnet and Haiku notes.
-- `.gitignore` excludes run state and caches: `.omc/`, `.claude/`, `.rigor/`, `.codegraph/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`.
+- Run every selfcheck in full, never a subset.
+- A selfcheck workflow runs only when its `paths:` filter matches: rename a watched folder and the filter in the same change. Why: a stale filter skips the check without failing.
+- A skill's rules live in its `SKILL.md`, a reference it points to, or a script header; a skill folder holds no `CLAUDE.md`. Why: a nested `CLAUDE.md` is never loaded with the skill.
+- After any `bunx skills` operation, check that every pin in the lock file it writes resolves with `git cat-file -e`, and run long `bunx skills` jobs only when nothing will interrupt them. Why: an interrupted run writes pins from a transient clone.
 
-## For AI Agents
+## Agent skills
 
-- Open a skill's `SKILL.md` before its folder's other files. Folders carry no nested `CLAUDE.md`: a rule lives in the `SKILL.md`, reference or script header an agent reads when it needs it. Why: nested files were never loaded, so rules kept there went unread.
-- A selfcheck workflow triggers only on its path filter: keep each filter in step with the folder names it watches, and run each selfcheck in full, never a subset.
-- A spec in `spec/` whose status line reads `proposed` describes a contract not yet implemented. Rewrite a changed decision in place; append no amendment below it.
-- Do not hand-edit generated files. `research-rigorously/references/routing.md` is written by `rr.py gen-routing` from the registry.
-- After any `bunx skills` operation, check that every pin in `~/.agents/.skill-lock.json` resolves with `git cat-file -e`, and run long `bunx skills` jobs only on a quiet host. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
-- Keep a skill's files inside its own folder. A skill reaches another skill by name, not by a relative path.
+### Issue tracker
 
-## Dependencies
+Fibery `Dev/Issue` rows. See `docs/agents/issue-tracker.md`.
 
-- `dprint`, with plugins pinned in `dprint.json`.
-- `uv`, which `research-rigorously` scripts run under.
-- Python 3.15, which `mcp-key-rotation` and both selfcheck workflows run on.
-- GitHub Actions `actions/checkout`, `actions/setup-python` and `astral-sh/setup-uv` in the selfcheck workflows.
+### Triage labels
+
+Default triage label strings, in Fibery's `Dev/Labels`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context. See `docs/agents/domain.md`.
