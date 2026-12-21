@@ -6,7 +6,7 @@ Applies to any call that hands a search or fetch job to another agent or tool (a
 
 - Keep one running list for the lookup: `<site> via <tool and route>: <reason>`. Append each blocked, empty or shell result as it happens.
 - Pass the whole list with every next delegation. A tool retries a route already on it only as `failures.md` allows.
-- The same URL through a different route family is a new route and is allowed once (fetch, then render, then operate).
+- The same URL through a different route family is a new route and is allowed once (read, then render, then operate).
 - When every connected route family has a line in the ledger the answer is `<field>: not found`, with the ledger in the reply. Never guess.
 
 ## Briefing
