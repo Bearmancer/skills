@@ -643,9 +643,14 @@ def expected_entry(app, vendor):
 	return {"type": "stdio", "command": PYTHON, "args": argv} if app == "claude_code" else {"type": "local", "command": [PYTHON, *argv]}
 
 
-def same_path(a, b):
-	"""Two paths name one file: symlinks, case (on Windows) and slash style aside."""
-	return isinstance(a, str) and isinstance(b, str) and os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+def same_path(got, want):
+	"""An absolute entry path names the same file as `want`: symlinks, and case and slash style on Windows, aside."""
+	if not isinstance(got, str) or not os.path.isabs(got):
+		return False
+	try:
+		return os.path.normcase(os.path.realpath(got)) == os.path.normcase(os.path.realpath(want))
+	except (OSError, ValueError):
+		return False
 
 
 def entry_matches(app, vendor, entry):
@@ -653,7 +658,9 @@ def entry_matches(app, vendor, entry):
 	want = expected_entry(app, vendor)
 	if not isinstance(entry, dict) or set(entry) != set(want) or entry.get("type") != want["type"]:
 		return False
-	got_argv = [entry["command"], *entry["args"]] if app == "claude_code" and isinstance(entry.get("args"), list) else entry.get("command")
+	if app == "claude_code" and not (isinstance(entry.get("command"), str) and isinstance(entry.get("args"), list)):
+		return False
+	got_argv = [entry["command"], *entry["args"]] if app == "claude_code" else entry.get("command")
 	want_argv = [want["command"], *want["args"]] if app == "claude_code" else want["command"]
 	if not isinstance(got_argv, list) or len(got_argv) != len(want_argv):
 		return False

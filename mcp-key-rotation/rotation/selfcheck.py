@@ -910,6 +910,16 @@ def _():
 	assert not core.entry_matches("claude_code", "tavily", {**entry(core.PYTHON, core.SKILL_PATH), "env": {}})
 	assert not core.entry_matches("claude_code", "exa", entry(core.PYTHON, core.SKILL_PATH))
 	assert core.entry_matches("opencode", "tavily", {"type": "local", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", "tavily", "--follow"]})
+	# A relative script, an argv folded into `command`, or a path that cannot be resolved is never ok.
+	assert not core.entry_matches("claude_code", "tavily", entry(core.PYTHON, "rotate.py"))
+	assert not core.entry_matches("claude_code", "tavily", {"type": "stdio", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", "tavily", "--follow"], "args": "x"})
+	assert not core.entry_matches("claude_code", "tavily", entry(core.PYTHON, core.SKILL_PATH + "\0"))
+	with Box() as box:
+		# `state` itself uses the same-file match: a `.` step in the script path reads ok.
+		dotted = cc(box, "tavily")
+		dotted["args"][1] = os.path.join(os.path.dirname(dotted["args"][1]), ".", "rotate.py")
+		put_config(box, ".claude.json", json.dumps({"mcpServers": {"tavily": dotted}}))
+		assert json.loads(box.run("state", "tavily").out)["apps"]["claude_code"]["tavily"] == "ok"
 
 
 @check("state.apps-ok-missing-differs")
@@ -986,7 +996,7 @@ def _():
 @check("safety.entry-line-resolved-at-run-time")
 def _():
 	text = (core.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-	assert "<python> -I <rotation dir>/rotate.py run <vendor> --follow" in text, "the client entry line"
+	assert "<python> -I <key-rotation dir>/rotate.py run <vendor> --follow" in text, "the client entry line"
 	assert core.PYTHON == sys.executable and Path(core.SKILL_PATH) == Path(core.__file__).resolve().parent.parent / "rotate.py"
 	assert Path(core.SKILL_PATH).is_file()
 

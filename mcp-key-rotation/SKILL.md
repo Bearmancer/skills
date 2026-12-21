@@ -1,6 +1,6 @@
 ---
 name: mcp-key-rotation
-description: "402, quota, out of credits, rotate a key, rotate.py, keyed MCP server launch: switch the API key of a keyed web-data MCP server (apify, brightdata, exa, firecrawl, tavily), or launch zenrows on its single key. Not for routing."
+description: "out of credits (402 or quota), rotate a key, rotate.py, keyed MCP server launch: switch the API key of a keyed web-data MCP server (apify, brightdata, exa, firecrawl, tavily), or launch zenrows on its single key. Not for routing."
 ---
 
 # mcp-key-rotation
@@ -9,17 +9,17 @@ The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env`
 
 ## Commands and client entry line
 
-`<python>` is the full path of a Python interpreter and `<rotation dir>` the full path of this skill's installed folder; write both out. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` reports an entry `ok` when it names the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, case or slash style), so run `state` with the same line:
+`<python>` is the full path of a Python interpreter (3.11 or later) and `<key-rotation dir>` the full path of this skill's installed folder; write both out. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` reports an entry `ok` when it names the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, or the case or slash style on Windows), so run `state` with the same line:
 
 ```text
-<python> -I <rotation dir>/rotate.py run <vendor> --follow
+<python> -I <key-rotation dir>/rotate.py run <vendor> --follow
 ```
 
 The commands are in `rotate.py --help`. `state` prints JSON; `selfcheck` exits 0 only when no case failed.
 
 ## Launcher outcome contract
 
-- Script form exits with the program's code when no key switched. After a switch it exits 75 (retry once) with the last stderr line `{"vendor": ..., "outcome": "rotated", "label": ..., "fingerprint": ...}` naming the new live key. When no key is live it exits 69 with the last stderr line `{"vendor": ..., "outcome": "spent", "resets": "<ISO>"}`; `resets` is `null` when no reset time is known.
+- Script mode exits with the program's code when no key switched. After a switch it exits 75 (retry once) with the last stderr line `{"vendor": ..., "outcome": "rotated", "label": ..., "fingerprint": ...}` naming the new live key. When no key is live it exits 69 with the last stderr line `{"vendor": ..., "outcome": "spent", "resets": "<ISO>"}`; `resets` is `null` when no reset time is known.
 - Follow mode answers every request pending at a switch: a `tools/call` gets an `isError` result with the text `key rotated; retry once`. When every key is spent it stays up and answers each `tools/call` with `all <vendor> keys spent; first resets <ISO>`, or `first resets unknown` when no reset time is known.
 - `next <vendor>` with every key already spent prints `from`, `to` and `resets` as `null` and exits 0. For a vendor that does not rotate it prints one line on stderr, writes nothing and exits 1.
 - A rotation ends that server's browser and interact sessions: open the session again.
@@ -38,5 +38,3 @@ ZenRows: one real call in that app (a scrape of a plain page), no `next`. Every 
 2. One real call in that app (cheapest: `tavily` search, `exa` `web_search_exa`, `brightdata` `search_engine`, `apify` `apify--web-search`, `firecrawl` scrape of a plain page).
 3. `~/.rigor/follow.log` gains a `rotated` line naming the `to` key's label and fingerprint.
 4. `state <vendor>`: K1 is `live: true` with `changed: "cleared"`.
-
-Check bar: the entry line with `selfcheck` in place of `run <vendor> --follow`.
