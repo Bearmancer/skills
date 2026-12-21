@@ -30,7 +30,7 @@ def _root(state_root=None):
 
 
 def publish_lock_file(state_root=None):
-	"""The one publish lock, shared by every run (ADR 0024)."""
+	"""The one publish lock, shared by every run."""
 	return _root(state_root) / "publish.lock"
 
 
@@ -182,8 +182,8 @@ BUDGET_KEYS = ("max_claims", "max_source_chunks", "max_asks", "max_minutes", "ma
 DEFAULT_MAX_MINUTES = 90
 # The spawn cap follows the claim cap: two verification rounds cost about
 # SPAWNS_PER_CLAIM batches a claim on top of SPAWN_BASE for discovery, gates and
-# conformance (measured 2026-12-13, evals/results.md: e4 round 1 took 9 batches
-# for 50 claims, e3 about 3 a round for 6). 50 claims give 26.
+# conformance (measured in the brake benchmark, Fibery #751: e4 round 1 took
+# 9 batches for 50 claims, e3 about 3 a round for 6). 50 claims give 26.
 SPAWN_BASE = 8
 SPAWNS_PER_CLAIM = 0.36
 

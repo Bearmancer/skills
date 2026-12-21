@@ -419,7 +419,7 @@ def gates(ctx, d):
 	problems += errors
 	# The verifier batches, the challenges and the URL rechecks do not depend on one
 	# another: their asks go out in one wave, and only the rechecks of a disputed
-	# claim wait for their batch's verdict (ADR 0042, 0049).
+	# claim wait for their batch's verdict (ADR 0042).
 	asks = []
 	record = d.state.context.setdefault("gate_audit", {})
 	try:

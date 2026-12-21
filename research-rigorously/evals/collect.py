@@ -7,7 +7,7 @@ out after every `rr start` or `rr resume`:
 
 and the table is generated from the copies, never typed by hand:
 
-    uv run evals/collect.py report <dir>... --md results.md --json results.json
+    uv run evals/collect.py report <dir>... --md <table.md> --json <table.json>
 
 Each <dir> is one run (eval x configuration). Its latest snapshot gives minutes,
 spawns, claims by status and the brakes that fired; the last exit code and the

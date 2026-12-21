@@ -490,12 +490,14 @@ def _():
 	assert registry.checking_roles()
 
 
-@check("docs.failure-table-covers-classes-and-levels", "new")
+@check("docs.references-exist-and-failure-table-covers-classes-and-levels", "new")
 def _():
+	# Every `references/...` path SKILL.md names exists.
 	text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-	head = "## Failure and drop levels: single home"
-	assert head in text, "SKILL.md has no failure and drop levels section"
-	assert "`references/failures.md`" in text.split(head, 1)[1].split("\n## ", 1)[0], "SKILL.md failure section does not point to references/failures.md"
+	named = set(re.findall(r"`(references/[^`<>*\s]+)`", text))
+	assert "references/failures.md" in named, "SKILL.md names no references/failures.md"
+	missing = sorted(p for p in named if not (SKILL / p).exists())
+	assert not missing, missing
 	section = (SKILL / "references" / "failures.md").read_text(encoding="utf-8")
 	needed = (*registry.ERROR_CLASSES, registry.UNAVAILABLE, "unknown", "empty", "unreported", "route", "surface", "URL", "source", "claim", "run")
 	missing = [word for word in needed if f"`{word}`" not in section]
@@ -1063,7 +1065,7 @@ def _():
 
 @check("verify_rounds.stall-never-cuts-contested-claim", "new")
 def _():
-	# Owner ruling (#674, P3 rejected): contested claims are never pushed to unchecked.
+	# Owner ruling (ADR 0052): contested claims are never pushed to unchecked.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = tmp_ledger_ctx(Path(tmp))
 		saved = _wire_rounds(ctx, [])
@@ -1863,7 +1865,7 @@ def _():
 	round1 = registry.load()["round_order"][0][0]
 	round2 = registry.load()["round_order"][1][0]
 	# c1 meets the bar after two rounds; c3 meets it after one round only, so a brake
-	# must not settle it `true` (MIN_ROUNDS_TRUE, owner ruling Fibery #674).
+	# must not settle it `true` (MIN_ROUNDS_TRUE, owner ruling).
 	claims = [claim("c1", evidence=[ev()]), claim("c2"), claim("c3", evidence=[ev()])]
 	attempts = [
 		{"claim": "c1", "round": 1, "paradigm": round1, "ladder": "discovery"},
@@ -3290,6 +3292,90 @@ def _():
 		assert not hasattr(resumed.layout, "needs_you")
 
 
+@check("driver.report-restart-line-runs-as-printed", "new")
+def _():
+	# The `resume` and `start --restart` lines REPORT.md names name this skill's rr.py through `uv run`, parse,
+	# and resume or start the run again.
+	import shlex
+
+	def rr_argv(command):
+		parts = shlex.split(command)
+		assert parts[:2] == ["uv", "run"] and Path(parts[2]) == SKILL.resolve() / "rr.py" and Path(parts[2]).is_file(), parts[:3]
+		return parts[3:]
+
+	def run_cli(argv):
+		publisher = cli.make_publisher
+		cli.make_publisher = lambda main_root, cfg=None: None
+		try:
+			with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+				code = cli.run_main(argv, services=_naming_services)
+		except SystemExit as exc:
+			code = exc.code
+		finally:
+			cli.make_publisher = publisher
+		return code, err.getvalue()
+
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		code, ctx = _naming_start(tmp)
+		assert code == 3, code
+		d = driver.Driver.resume(ctx.layout.run, {})
+		d._fail("verify", "a claim failed", [])
+		resume = re.search(r"Fix the cause, then `([^`]+)` re-runs phase", ctx.layout.report.read_text(encoding="utf-8"))
+		assert resume, ctx.layout.report.read_text(encoding="utf-8")
+		argv = rr_argv(resume[1])
+		assert argv[:3] == ["resume", "--topic", "naming-t"] and Path(argv[argv.index("--state-root") + 1]) == (tmp / "state").resolve(), argv
+		code, err = run_cli(argv)
+		assert code == 3, (code, err)
+		# A driver opened on a relative run path still prints absolute paths.
+		with contextlib.chdir(tmp):
+			d = driver.Driver.resume(ctx.layout.run.relative_to(tmp), {})
+			d.state.context["brakes"] = ["deadline"]
+			d._fail("verify", "gathering stopped", [])
+		report = ctx.layout.report.read_text(encoding="utf-8")
+		line = re.search(r"`(uv run \S+ start [^`]+)` with a larger", report)
+		assert line, report
+		argv = rr_argv(line[1])
+		assert argv[0] == "start" and "--site-root" in argv and "--prompt-file" in argv and "--restart" in argv, argv
+		assert all(Path(argv[argv.index(flag) + 1]).is_absolute() for flag in ("--site-root", "--state-root", "--prompt-file")), argv
+		argv[argv.index("--max-minutes") + 1] = "120"
+		with contextlib.chdir(tmp):
+			d._fail("live_check", "live check failed", [])
+		assert f"start a new run with `{line[1]}`" in ctx.layout.report.read_text(encoding="utf-8")
+		code, err = run_cli(argv)
+		assert code == 3, (code, err)
+		state = yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))
+		assert state["prompt"] == "why is the sky blue", state["prompt"]
+		assert state["context"]["mode_override"] == "answer" and state["context"]["model"] == "m1"
+		assert state["context"]["budget"]["max_minutes"] == 120 and state["context"]["budget"]["max_claims"] == 50, state["context"]["budget"]
+	# A Windows path survives a POSIX parse; a comma list is quoted, or PowerShell splits it into an array.
+	assert shlex.split(driver._shell_quote("D:\\a\\rr.py")) == ["D:\\a\\rr.py"]
+	assert driver._shell_quote("exa,firecrawl") == "'exa,firecrawl'"
+
+
+@check("cli.model-refusal-leaves-run-untouched", "new")
+def _():
+	# A resume refused for its --model exits 1 before it writes run.yaml or drops ASKS.md.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		code, ctx = _naming_start(tmp)
+		assert code == 3, code
+		before = ctx.layout.run_yaml.read_text(encoding="utf-8")
+		publisher = cli.make_publisher
+		cli.make_publisher = lambda main_root, cfg=None: None
+		try:
+			with contextlib.redirect_stdout(io.StringIO()) as out:
+				code = cli.run_main(["resume", "--topic", "naming-t", "--state-root", str(tmp / "state"), "--model", "m2", "--max-claims", "200"], services=_naming_services)
+		finally:
+			cli.make_publisher = publisher
+		assert code == 1 and "differs from pinned model m1" in out.getvalue(), (code, out.getvalue())
+		assert ctx.layout.run_yaml.read_text(encoding="utf-8") == before
+		assert ctx.layout.asks.is_file(), "a refused resume dropped ASKS.md"
+		code, _ = _cli_run(tmp, "resume", "--model", "m2", "--allow-model-change")
+		assert code == 3, code
+		assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"]["answered_by"] == ["m1", "m2"]
+
+
 # ---------------------------------------------------------------- exa script (rr exa)
 
 
@@ -3737,9 +3823,7 @@ def _():
 		assert "`summary:` key inside the YAML" in text and "start each answer with one line" not in text
 		assert "publisher not already on the claim" in text
 	roles = agents.ROLES_MD.read_text(encoding="utf-8")
-	assert "`summary:` key inside the YAML" in roles
-	skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-	assert "start each answer with one line" not in skill and "starts each answer with one line" not in skill
+	assert "`summary:` key inside the YAML" in roles and "start each answer with one line" not in roles
 
 
 # ---------------------------------------------------------------- whole waves (PR D)
@@ -4296,7 +4380,7 @@ def _():
 @check("rounds.search-ask-lists-read-pages-frozen", "new")
 def _():
 	# A searcher is told which pages the run already read, so it cites them instead of
-	# fetching them again (ADR 0015, Fibery #711); the list is fixed at the first build,
+	# fetching them again (ADR 0015); the list is fixed at the first build,
 	# so the ask's hash, and the reply found for it, hold while the wave reads more pages.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _wave_ctx(Path(tmp))
@@ -4857,8 +4941,8 @@ def _():
 		assert context["concurrency"] == {"batch_subagents": 4, "model": "haiku"}, context
 		text, _batches = _wait(tmp / "w", [_ask(tmp / "w", f"c{i}.ask.md", "verifier", f"verify.c{i}.r5.gate") for i in range(3)])
 		assert "at most 4 at a time, each on Haiku" in text, text
-		skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-		assert "up to four batch subagents at a time, each on Haiku" in skill and "at most two batch subagents" not in skill
+		# The Subagents line is the policy's one home: it is built from the driver constants.
+		assert f"at most {driver.BATCH_CONCURRENCY} at a time, each on {driver.BATCH_MODEL.capitalize()}" in text, text
 
 
 # ---------------------------------------------------------------- runner

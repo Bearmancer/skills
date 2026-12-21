@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from . import asks as askstore
-from . import ledger, log_attempt
+from . import ledger, log_attempt, workspace
 
 _LEARN_PHASES = [
 	"infer_mode",
@@ -58,6 +58,32 @@ BATCH_MODEL = "haiku"
 
 DONE, FAILED, RUNNING, WAITING = "done", "failed", "running", "waiting"
 EXIT = {DONE: 0, FAILED: 1, WAITING: 3}
+# A failure report's restart line: the prompt file it names and the flag that raises each brake.
+RESTART_PROMPT = "restart-prompt.txt"
+BRAKE_FLAGS = {"asks": "--max-asks", "deadline": "--max-minutes", "spawns": "--max-spawns", "claim-share": "--max-minutes or --max-spawns"}
+
+
+def _shell_quote(value):
+	"""Quote a value for PowerShell: single quotes, an inner quote doubled.
+
+	A backslash or comma is quoted too: a POSIX parse drops a bare backslash, and PowerShell splits a bare comma into an array.
+	"""
+	text = str(value)
+	return text if re.fullmatch(r"[\w@%+=:./-]+", text) else "'" + text.replace("'", "''") + "'"
+
+
+# This skill's entry script, resolved from this file so a printed command names the installed copy.
+RR_SCRIPT = Path(__file__).resolve().parent.parent / "rr.py"
+
+
+def rr_command(*args):
+	"""An `rr` command line that runs as printed: `uv run <this rr.py> <args>`, each part quoted for PowerShell."""
+	return " ".join(["uv run", _shell_quote(RR_SCRIPT), *(str(a) for a in args)])
+
+
+def resume_command(topic, state_root):
+	"""The `resume` line for a topic, with its state root, so it runs as printed."""
+	return rr_command("resume", "--topic", topic, "--state-root", _shell_quote(Path(state_root).expanduser().resolve()))
 
 
 class GateFailed(Exception):
@@ -94,9 +120,9 @@ class AskBudgetExhausted(Exception):
 class BudgetSpent(AskBudgetExhausted):
 	"""A hard brake fired in a gathering phase: the wall clock or the spawn cap (ADR 0052).
 
-	Settled like the ask ceiling (open claims that meet the true rule stay `true`,
-	the rest become `unchecked`), but at once: asks still waiting for a reply are
-	abandoned, not waited on.
+	Settled like the ask ceiling (open claims that meet the true rule after
+	`verify.MIN_ROUNDS_TRUE` rounds stay `true`, the rest become `unchecked`), but
+	at once: asks still waiting for a reply are abandoned, not waited on.
 	"""
 
 	def __init__(self, brake, detail=""):
@@ -377,11 +403,47 @@ class Driver:
 		}
 		body = "\n".join(f"- {p}" for p in st.failure["problems"]) or "- (none recorded)"
 		brakes = st.context.get("brakes") or []
-		braked = f"Gathering stopped at a brake ({', '.join(brakes)}): resume cannot gather more. On the user's word, `rr.py start --topic {st.topic} --restart` with a larger `--max-minutes`, `--max-spawns` or `--max-asks` replays every answered ask and keeps the clock.\n" if brakes and phase not in ("live_check", "publish") else ""
+		braked = ""
+		if brakes and phase not in ("live_check", "publish"):
+			raise_flags = " or ".join(dict.fromkeys(BRAKE_FLAGS.get(b, "--max-minutes") for b in brakes))
+			braked = f"Gathering stopped at a brake ({', '.join(brakes)}): resume cannot gather more. On the user's word, run {self.restart_command()} with a larger {raise_flags}; it replays every answered ask and keeps the clock.\n"
 		(self.run_dir / "REPORT.md").write_text(
-			f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else ("The publish was reverted: start a new run (`start --restart`; answered replies are replayed).\n" if phase == "live_check" else f"Fix the cause, then `rr.py resume --topic {st.topic}` re-runs phase {phase}; the ledger and every answered ask are kept. Never edit run.yaml or the ledger by hand.\n")) + braked,
+			f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `{self.resume_command()}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else (f"The publish was reverted: start a new run with {self.restart_command()}; answered replies are replayed.\n" if phase == "live_check" else f"Fix the cause, then `{self.resume_command()}` re-runs phase {phase}; the ledger and every answered ask are kept. Never edit run.yaml or the ledger by hand.\n")) + braked,
 			encoding="utf-8",
 		)
+
+	def resume_command(self):
+		"""The `resume` line a failure report names."""
+		return resume_command(self.state.topic, self.run_dir.parent.parent)
+
+	def restart_command(self):
+		"""The `start --restart` line a failure report names, with every flag the topic's start set, so it runs as printed.
+
+		The prompt goes to `RESTART_PROMPT` beside the report; `start` reads it before the wipe.
+		"""
+		st, ctx = self.state, self.state.context
+		state_root = Path(self.run_dir.parent.parent).expanduser().resolve()
+		prompt_file = self.run_dir / RESTART_PROMPT
+		prompt_file.write_text(st.prompt or "", encoding="utf-8")
+		budget = ctx.get("budget") or {}
+		flags = [
+			("--site-root", ctx.get("site_root")),
+			("--site-url", ctx.get("site_url")),
+			("--state-root", state_root),
+			("--topic", st.topic),
+			("--mode", ctx.get("mode_override") or st.mode),
+			("--kind", ctx.get("course_kind")),
+			("--subject", ctx.get("subject")),
+			("--model", ctx.get("model")),
+			("--providers", ",".join(ctx.get("providers") or [])),
+		]
+		# An unset --max-asks follows --max-claims, so only an explicit one is carried.
+		flags += [(f"--{key.replace('_', '-')}", budget.get(key)) for key in workspace.BUDGET_KEYS if key != "max_asks" or ctx.get("max_asks_explicit")]
+		parts = [rr_command("start"), *(f"{flag} {_shell_quote(value)}" for flag, value in flags if value not in (None, ""))]
+		if ctx.get("allow_kind_downgrade"):
+			parts.append("--allow-kind-downgrade")
+		parts += ["--restart", f"--prompt-file {_shell_quote(prompt_file.expanduser().resolve())}"]
+		return "`" + " ".join(parts) + "`"
 
 	def write_record(self, status=None):
 		"""Fold the run record into run.yaml: one run-state file."""

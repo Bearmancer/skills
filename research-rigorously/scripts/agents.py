@@ -65,7 +65,7 @@ def _reader_profile():
 	return m[1].split(":", 1)[1].strip() if m else ""
 
 
-# Steps that write prose; only these get the reader profile (ADR 0014).
+# Steps that write prose; only these get the reader profile.
 AUTHOR_STEPS = frozenset({"draft", "course", "layout", "conformance"})
 
 

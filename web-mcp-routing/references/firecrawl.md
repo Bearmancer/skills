@@ -1,6 +1,6 @@
 # Firecrawl
 
-Read 2026-12-11 (34 tools); live names matched on 2026-12-12. Credits are the unit.
+Credits are the unit.
 
 **Use for:** one-page scrape in many formats, ranked search, site map and bounded crawl, a live interact session, local document parse, a structured-JSON research agent, monitors, and separate indexes for code, US law and papers; people, company and job lookups; typed provider records (Alexandria).
 
@@ -18,6 +18,8 @@ Read 2026-12-11 (34 tools); live names matched on 2026-12-12. Credits are the un
 ## Cost
 
 Scrape, search, crawl and agent return `creditsUsed`. `scrapeOptions` on a search bills every result as a scrape. People, jobs and Alexandria reads bill per provider call; `alexandria_library_search` is free. Map, interact, parse and monitors state no price: the dashboard is the authority.
+
+Hosted MCP calls draw a separate daily allowance and never move the key's team-credit counter; REST and CLI calls draw team credits. A refused 402 call is not billed.
 
 ## Gotchas
 
