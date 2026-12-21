@@ -5,9 +5,9 @@ Debuggers already speak the Debug Adapter Protocol (DAP), structured JSON over s
 | Situation                                                                             | Use                                                           |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | Source-level debugging of Python, Go, Node, C/C++/Rust with breakpoints and variables | `dap.mjs`                                                     |
-| Browser-served JavaScript or anything already in Chrome                               | scripted CDP (`../runtimes/node.md`)                          |
-| A stripped binary with no symbols                                                     | Ghidra plus Frida (`ghidra.md`, `frida.md`)                   |
-| A debugger with no DAP mode                                                           | pwndbg, under the output budget in `../setup-and-evidence.md` |
+| Browser-served JavaScript or anything already in Chrome                               | scripted CDP ([../runtimes/node.md](../runtimes/node.md))                          |
+| A stripped binary with no symbols                                                     | Ghidra plus Frida ([ghidra.md](ghidra.md), [frida.md](frida.md))                   |
+| A debugger with no DAP mode                                                           | pwndbg, under the output budget in [../setup-and-evidence.md](../setup-and-evidence.md) |
 
 ## Driving it
 
@@ -34,7 +34,7 @@ bun <skill>/scripts/dap.mjs
 
 - Tables are TSV with a header row, capped at 100 rows and 32 KB; overflow prints `TRUNCATED: rows dropped=N bytes dropped=M`, never a silent cut.
 - After each continue or step: `STOP: stopped reason=<why> threadId=<id> <frame> at <file>:<line>:<col>`; on exit, `EXIT: terminated`.
-- Errors are one classified line: `ERR: invalid-args | no-session | adapter-failed | unverified-breakpoint | timeout | terminated | adapter-error`. The token names the recovery; see the failure-signature table in `../setup-and-evidence.md`.
+- Errors are one classified line: `ERR: invalid-args | no-session | adapter-failed | unverified-breakpoint | timeout | terminated | adapter-error`. The token names the recovery; see the failure-signature table in [../setup-and-evidence.md](../setup-and-evidence.md).
 - Each request times out after 15 s (`DAP_TIMEOUT_MS` overrides) and the session survives the timeout.
 - `DAP_DEBUG=1` logs raw protocol traffic and dropped malformed frames to stderr.
 

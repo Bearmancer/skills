@@ -1,6 +1,6 @@
 # pwndbg: gdb with the useful views on
 
-pwndbg (github.com/pwndbg/pwndbg) is a gdb plugin and a strict superset of gdb: every gdb command still works. If you would reach for plain gdb on a native binary, reach for pwndbg. Linux and WSL; on macOS use lldb, on Windows WinDbg (see `../runtimes/native-binary.md`).
+pwndbg (github.com/pwndbg/pwndbg) is a gdb plugin and a strict superset of gdb: every gdb command still works. If you would reach for plain gdb on a native binary, reach for pwndbg. Linux and WSL; on macOS use lldb, on Windows WinDbg (see [../runtimes/native-binary.md](../runtimes/native-binary.md)).
 
 ## Install
 

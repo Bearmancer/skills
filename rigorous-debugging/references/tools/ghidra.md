@@ -32,13 +32,13 @@ On the three to five functions that matter:
 
 - **Overflow**: `memcpy`, `strcpy`, `sprintf` with non-constant sizes; size arithmetic without bounds checks; user input inside a length calculation.
 - **Missing auth check**: from the handler entry, does the code return early when a flag is unset? An absent check is the bug.
-- **Hard-coded URLs, keys, paths**: string search for `http`, `/etc/`, `bearer`, `api_key`.
+- **Hard-coded URLs, keys, paths**: string search for `http`, [/etc/](/etc/), `bearer`, `api_key`.
 - **Plugin loading**: imports `dlopen`, `dlsym`, `LoadLibrary`, `GetProcAddress`; the strings near them name the plugins.
 
 ## Headless
 
-```bash
-$GHIDRA_INSTALL_DIR/support/analyzeHeadless <project-dir> <project-name> -import <binary> -postScript <script>
+```powershell
+& "$env:GHIDRA_INSTALL_DIR\support\analyzeHeadless.bat" <project-dir> <project-name> -import <binary> -postScript <script>
 ```
 
 For repeated analysis: dump function signatures, find `system()` calls with constant arguments, rename functions by their string references.

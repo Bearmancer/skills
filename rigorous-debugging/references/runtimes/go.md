@@ -4,18 +4,18 @@ Delve, pprof, the race detector, and goroutines doing something quiet and wrong.
 
 ## Environment
 
-```bash
-go version; head -5 go.mod
+```powershell
+go version; Get-Content go.mod -TotalCount 5
 dlv version
-rg -n '//go:build' --type go | head
-rg -n 'net/http/pprof|runtime/pprof' --type go | head -3
+rg -n '//go:build' --type go --max-count 1
+rg -n 'net/http/pprof|runtime/pprof' --type go --max-count 1
 ```
 
 ## Delve, not gdb
 
 gdb barely understands goroutines and prints garbage for interfaces. Use `dlv`:
 
-```bash
+```powershell
 dlv debug ./cmd/server -- --port=8080      # build and run under the debugger
 dlv test ./internal/handler/               # debug a package's tests
 dlv exec ./bin/server                      # an existing binary
@@ -44,7 +44,7 @@ A `recover()` without a log swallows the panic and continues with corrupted stat
 
 ## Race detector first for anything intermittent
 
-```bash
+```powershell
 go test -race ./...
 go run -race ./cmd/server
 ```
@@ -55,7 +55,7 @@ It prints both goroutines' stacks and the conflicting read and write lines; the 
 
 With `import _ "net/http/pprof"` and a `localhost:6060` listener:
 
-```bash
+```powershell
 go tool pprof http://localhost:6060/debug/pprof/profile?seconds=30   # CPU
 go tool pprof http://localhost:6060/debug/pprof/heap
 go tool pprof http://localhost:6060/debug/pprof/goroutine
@@ -85,9 +85,9 @@ Inside: `top`, `list main.handler`, `traces`, `web`. For a leak, take two gorout
 
 ## Cleanup
 
-```bash
+```powershell
 git diff | rg 'fmt\.Print.*DEBUG|log\.Print.*DEBUG|\[DEBUG-'   # revert every hit
-unset GODEBUG
+Remove-Item Env:GODEBUG -ErrorAction SilentlyContinue
 ```
 
 Stop `dlv` sessions and any pprof listener started for this session; confirm ports 2345 and 6060 are free.

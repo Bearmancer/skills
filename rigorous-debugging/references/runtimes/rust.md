@@ -4,9 +4,9 @@ cargo, tokio and panics. Most Rust sessions need no live debugger: the type syst
 
 ## Environment
 
-```bash
+```powershell
 cargo --version; rustc --version
-cat rust-toolchain.toml rust-toolchain 2>/dev/null
+Get-Content rust-toolchain.toml, rust-toolchain -ErrorAction SilentlyContinue
 rg -n '^(tokio|async-std|smol)\s*=' Cargo.toml
 rg -n '^\[profile' Cargo.toml
 ```
@@ -24,7 +24,7 @@ rg -n '^\[profile' Cargo.toml
 
 ## rust-gdb / rust-lldb
 
-```bash
+```powershell
 cargo build
 rust-gdb --args ./target/debug/my_binary arg1      # or rust-lldb; both add Rust pretty-printers
 rust-gdb -p <pid>
@@ -34,7 +34,7 @@ Symbols are mangled: break with `b my_crate::module::function`, `b src/handler.r
 
 ## Sanitizers (nightly)
 
-```bash
+```powershell
 cargo +nightly run  -Z sanitizer=address   # out-of-bounds, use-after-free
 cargo +nightly test -Z sanitizer=thread    # data races
 cargo +nightly run  -Z sanitizer=leak      # leaks at exit
@@ -68,9 +68,9 @@ Add `debug = true` under `[profile.release]` to keep symbols with optimisations,
 
 ## Cleanup
 
-```bash
+```powershell
 git diff | rg 'dbg!\(|\[DEBUG-'      # revert every hit
-unset RUST_LOG RUST_BACKTRACE RUSTFLAGS
+Remove-Item Env:RUST_LOG, Env:RUST_BACKTRACE, Env:RUSTFLAGS -ErrorAction SilentlyContinue
 ```
 
 Stop debugger sessions you started and free tokio-console's port 6669.

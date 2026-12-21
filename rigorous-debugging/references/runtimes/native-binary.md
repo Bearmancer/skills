@@ -11,7 +11,7 @@ file ./target
 du -h ./target        # 50 MB or more for a "simple CLI": suspect a bundle
 ```
 
-Then run the bundler fingerprint in `bundled-binary.md`, section 1. Any hit: continue there. Native (ELF, Mach-O or PE, small, no hits): continue.
+Then run the bundler fingerprint in [bundled-binary.md](bundled-binary.md), section 1. Any hit: continue there. Native (ELF, Mach-O or PE, small, no hits): continue.
 
 ## The workflow
 
@@ -101,7 +101,7 @@ Lock the bug with a pwntools script that sends the trigger and asserts the fixed
 
 ## Network capture, when the bug is on the wire
 
-Run the target through mitmproxy with a per-process proxy and CA only: `HTTPS_PROXY=http://127.0.0.1:8888` plus `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS` pointing at mitmproxy's CA, set for that one process. Never change the OS proxy setting or trust a CA system-wide: that is machine-wide state, mis-routes and exposes every later connection if forgotten, and is an option in the fix offer that needs the user's yes, or the unblocker in an exhaustion report, never a probe. A target that ignores env proxies is a reason to fall back to the other evidence tiers in `../partial-evidence.md`.
+Run the target through mitmproxy with a per-process proxy and CA only, as [local interception](../partial-evidence.md#tiers-strongest-first) describes (`HTTPS_PROXY=http://127.0.0.1:8888`). A target that ignores env proxies is a reason to fall back to the other evidence tiers there.
 
 ## Silent failures
 
