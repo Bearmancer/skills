@@ -221,7 +221,7 @@ tier may run scripts and read heartbeats, never hand-drive steps or diagnose a f
    recording years) and `filings.py` (Concerts and Spoken Word); _done when_ all three exit 0
    and a recursive census (`VIDEO_TS` folders and MKVs) of every touched folder finds no file
    a verified output already covers. Any such file fails the close-out.
-   Record decisions in the owning LEDGER and report per folder. Purge the
+   Record decisions as comments on the owning tracker issue and report per folder. Purge the
    work directory only after a search shows it holds no media that exists nowhere else.
 
 ## Filing audit
