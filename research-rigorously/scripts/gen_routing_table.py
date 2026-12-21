@@ -60,7 +60,7 @@ def render(reg):
 	for i, s in enumerate(free, 1):
 		lines.append(f"{i}. `{s.id}`, run by the driver over HTTP")
 	lines.append(f"{len(free) + 1}. A page the searcher already saved, when it is no refusal page.")
-	lines.append(f"{len(free) + 2}. One ask naming " + ", ".join(f"`{s.server}`" for s in asked) + f": the agent walks the `{registry.WEB_ROUTING}` skill's \"Read known URL\" rung, then its \"Render or beat a wall\" rung, in that skill's order and under its wall rule.")
+	lines.append(f"{len(free) + 2}. One ask naming " + ", ".join(f"`{s.server}`" for s in asked) + f': the agent walks the `{registry.WEB_ROUTING}` skill\'s "Read known URL" rung, then its "Render or beat a wall" rung, in that skill\'s order and under its wall rule.')
 	return "\n".join(lines) + "\n"
 
 

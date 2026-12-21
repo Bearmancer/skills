@@ -619,14 +619,7 @@ class PageReader:
 		budget = None if cap is None or frozen.exists() else cap - spent()
 		if budget is not None and budget <= 0:
 			return FetchResult(False, error=f"stopped: {cap} tries failed (--max-url-attempts)")
-		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (
-			f"url: {url}\n"
-			f"servers: {', '.join(by_server)}\n"
-			+ (f"host memory: {memory.strip()}\n" if memory else "")
-			+ (f"attempt budget: at most {budget} more tries, retries included\n" if budget is not None else "")
-			+ (f"already tried: {why}\n" if why else "")
-			+ f"save the page text to: {dest}\n"
-		)
+		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (f"url: {url}\nservers: {', '.join(by_server)}\n" + (f"host memory: {memory.strip()}\n" if memory else "") + (f"attempt budget: at most {budget} more tries, retries included\n" if budget is not None else "") + (f"already tried: {why}\n" if why else "") + f"save the page text to: {dest}\n")
 		if not frozen.exists():
 			frozen.parent.mkdir(parents=True, exist_ok=True)
 			workspace._atomic_write(frozen, payload)
