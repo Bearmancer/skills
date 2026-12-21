@@ -26,7 +26,7 @@ Failure capture
 | `ECONNREFUSED`, timeouts                      | Service down or wrong port                  | Verify service health, URL and port                                                                             |
 | `429`, quota or credit errors                 | A retry storm or missing backoff            | Count repeated calls and their spacing; switch to another credential the user has provided rather than retrying |
 | A file missing after a write, a stale diff    | Wrong cwd, wrong branch or worktree, a race | Re-check the path, cwd, `git status` and the file on disk                                                       |
-| Tests still failing after a "fix"             | Wrong hypothesis                            | Isolate the exact failing test and re-derive the cause (`SKILL.md`, step 3)                                     |
+| Tests still failing after a "fix"             | Wrong hypothesis                            | Isolate the exact failing test and re-derive the cause ([SKILL.md step 3](../SKILL.md#3-build-a-red-capable-feedback-loop))                                     |
 | A guard denied a command                      | A policy block, not a bug                   | Read the denial; use the stated replacement; never route around it                                              |
 
 Then classify: is this a logic, state, environment or policy failure? Did the run lose the real objective and start optimising a sub-task? Is it deterministic or transient? What is the smallest reversible action that would test the diagnosis?
@@ -67,4 +67,4 @@ Agent self-debug report
 - Preventive change worth encoding (a rule, a guard, a skill edit):
 ```
 
-If code changed during recovery, finish with the verify and cleanup steps of `SKILL.md` step 10.
+If code changed during recovery, finish with the verify and cleanup steps of [SKILL.md step 10](../SKILL.md#10-execute-unattended-verify-clean-up-report).

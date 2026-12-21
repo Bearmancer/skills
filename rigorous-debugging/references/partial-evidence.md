@@ -42,11 +42,11 @@ Record in the investigation log: the exact claim, each signal with its tier and 
 
 ## Verification review for artifact tasks
 
-When the deliverable is an artifact (an extraction, an audit, reverse-engineering notes, compliance documentation), run one skeptical review right before declaring it done, and again after each significant revision, at most three or four times; if the review still returns FAIL at the cap, report PARTIAL with the remaining gaps named instead of looping further. Give the reviewer (an `advisor` tool, or a separate verifier agent where allowed) the original request verbatim, the artifact paths, every concrete claim, and where to check each. Ask it to spot-check each claim against its cited evidence, list unsupported claims, gaps and errors, and end with PASS, FAIL or PARTIAL. Fix the gaps and repeat until PASS. This is not the reframe in `research-loop.md`; see the note at the end of this file.
+When the deliverable is an artifact (an extraction, an audit, reverse-engineering notes, compliance documentation), run one skeptical review right before declaring it done, and again after each significant revision, at most three or four times; if the review still returns FAIL at the cap, report PARTIAL with the remaining gaps named instead of looping further. Give the reviewer (an `advisor` tool, or a separate verifier agent where allowed) the original request verbatim, the artifact paths, every concrete claim, and where to check each. Ask it to spot-check each claim against its cited evidence, list unsupported claims, gaps and errors, and end with PASS, FAIL or PARTIAL. Fix the gaps and repeat until PASS. This is not the reframe in [research-loop.md](research-loop.md); see the note at the end of this file.
 
 ## Review versus reframe
 
-Reframing (`research-loop.md`) is for a root-cause hunt with no new lead. When the deliverable is an artifact and you want a skeptical check before calling it done, use the single late reviewer above. A reframe run on a finished artifact returns three "what if you tried" tangents; a review run on a stuck hunt returns "the evidence is incomplete", which you already knew.
+Reframing ([research-loop.md](research-loop.md)) is for a root-cause hunt with no new lead. When the deliverable is an artifact and you want a skeptical check before calling it done, use the single late reviewer above. A reframe run on a finished artifact returns three "what if you tried" tangents; a review run on a stuck hunt returns "the evidence is incomplete", which you already knew.
 
 ## Cleanup
 

@@ -11,9 +11,9 @@ A fast lane: the build command is the feedback loop, the error list is the evide
 | `Cargo.toml`                         | `cargo build 2>&1` or `cargo check`                                                  |
 | `go.mod`                             | `go build ./...` and `go vet ./...`                                                  |
 | `pyproject.toml`                     | the project's configured type checker through `uv run` (mypy, pyright, basedpyright) |
-| `pom.xml` / `build.gradle(.kts)`     | `mvn compile` / `./gradlew compileKotlin` or `compileJava`                           |
+| `pom.xml` / `build.gradle(.kts)`     | `mvn compile` / `.\gradlew compileKotlin` or `compileJava`                           |
 
-Prefer the repository's own command (its CI config shows the real one) over a guess. Language-server diagnostics (`lsp_diagnostics_directory` where available) give the full list fastest for TypeScript.
+Prefer the repository's own command (its CI config shows the real one) over a guess. Language-server diagnostics, where the host exposes them, give the full list fastest for TypeScript.
 
 Run it, capture stderr in full, and count the errors.
 
@@ -47,13 +47,13 @@ For each error:
 | Version conflict                    | Read the manifest's constraints and the lockfile; align to the latest compatible version         |
 | Build tool misconfiguration         | Read the config file and compare with the tool's documented defaults                             |
 
-A "possibly undefined" or null error is often a real bug announcing itself: silencing it with `!` or a blanket `?.` is symptom fixing. Trace where the value comes from (see `localise.md`).
+A "possibly undefined" or null error is often a real bug announcing itself: silencing it with `!` or a blanket `?.` is symptom fixing. Trace where the value comes from (see [localise.md](localise.md)).
 
 ## 4. Put it in the fix offer when
 
-Keep investigating to the cause; these are not reasons to stop and wait. They change what the offer in `SKILL.md` step 9 contains:
+Keep investigating to the cause; these are not reasons to stop and wait. They change what the offer in [SKILL.md step 9](../SKILL.md#9-offer-the-final-fix) contains:
 
-- a fix introduces more errors than it resolves: reframe (`research-loop.md`), and offer the narrower fix only once the cause is understood;
+- a fix introduces more errors than it resolves: reframe ([research-loop.md](research-loop.md)), and offer the narrower fix only once the cause is understood;
 - the same error survives three attempts: a deeper cause; reframe, then offer the architectural alternative if that is where it points;
 - the fix needs an architectural change rather than a build fix: offer it as a labelled option beside the smaller one;
 - the errors come from missing dependencies that need installing, or from a major-version upgrade: installing or upgrading changes the environment, so it is an option in the offer, never a probe.
@@ -68,4 +68,4 @@ Report: errors fixed with file paths, errors remaining, new errors introduced (s
 
 ## Cache resets, as a probe
 
-Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then move the framework's build cache aside (`mv .next .next.bak-<hex>`; the same for `node_modules/.cache`, `target/`, `__pycache__/`), never delete it, and rebuild. If the error vanishes, the finding is "stale cache"; say which one, and remove your `.bak-<hex>` copy at cleanup. Reinstalling dependencies from the lockfile changes the environment, so it is an option in the fix offer, not a probe. Never delete a lockfile to make a build pass.
+Stale caches do cause phantom errors, but clearing them is a probe, not a fix: record it first, then move the framework's build cache aside (`Rename-Item .next .next.bak-<hex>`; the same for `node_modules/.cache`, `target/`, `__pycache__/`), never delete it, and rebuild. If the error vanishes, the finding is "stale cache"; say which one, and remove your `.bak-<hex>` copy at cleanup. Reinstalling dependencies from the lockfile changes the environment, so it is an option in the fix offer, not a probe. Never delete a lockfile to make a build pass.
