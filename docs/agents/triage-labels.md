@@ -1,6 +1,6 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker: the `Dev/Labels` multi-select on Fibery `Dev/Issue` (see `docs/agents/issue-tracker.md`). Every label below already exists there.
+The skills speak in terms of five canonical triage roles. This file maps those roles to the label strings in this repo's tracker: the `Dev/Labels` multi-select on Fibery `Dev/Issue` (see `docs/agents/issue-tracker.md`).
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |
@@ -13,5 +13,3 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 The two category roles use labels of the same name: `bug` and `enhancement`.
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
-
-Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
