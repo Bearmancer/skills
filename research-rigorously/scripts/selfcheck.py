@@ -1480,12 +1480,14 @@ def _():
 		assert fetcher.read_url("https://x.test/loud", ctx).ok
 		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
 		assert not any(rt["code"] == "not reported by agent" for r in rows if r["url"] == "https://x.test/loud" for rt in r["routes"]), rows
+
 		# The agent names only its winner, which sorts after servers it never reached: still no row.
 		def winner_only(role, step, prompt):
 			url, order, dest = _read_prompt(prompt)
 			dest.parent.mkdir(parents=True, exist_ok=True)
 			dest.write_text(_READ_PAGE, encoding="utf-8")
 			return "ok: true\nserver: zenrows\n"
+
 		ctx.runner = ScriptedRunner(winner_only)
 		assert fetcher.read_url("https://x.test/terse", ctx).ok
 		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
@@ -4198,6 +4200,8 @@ def _():
 		rows = (ctx.cfg.state_root / "link-failures.jsonl").read_text(encoding="utf-8").splitlines()
 		assert len(rows) == 4, rows
 		assert "gate_audit" not in d.state.context, "the audit record outlived the gates"
+
+
 def _writing_ctx(tmp, chapters=3):
 	"""A context with `chapters` one-claim chapters; claim c<n> is cluster <n>."""
 	ctx = _wave_ctx(tmp)

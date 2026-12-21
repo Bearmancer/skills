@@ -600,14 +600,7 @@ class PageReader:
 		# The payload is frozen at the first ask: host memory and the budget move as reads land, and a replay must
 		# find the same ask, or a resumed read would ask again for ever.
 		frozen = ctx.ledger.dir / f"{step}.payload"
-		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (
-			f"url: {url}\n"
-			f"servers: {', '.join(by_server)}\n"
-			+ (f"host memory: {memory.strip()}\n" if memory else "")
-			+ (f"attempt budget: at most {budget} tries in total\n" if budget is not None else "")
-			+ (f"already tried: {why}\n" if why else "")
-			+ f"save the page text to: {dest}\n"
-		)
+		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (f"url: {url}\nservers: {', '.join(by_server)}\n" + (f"host memory: {memory.strip()}\n" if memory else "") + (f"attempt budget: at most {budget} tries in total\n" if budget is not None else "") + (f"already tried: {why}\n" if why else "") + f"save the page text to: {dest}\n")
 		if not frozen.exists():
 			frozen.parent.mkdir(parents=True, exist_ok=True)
 			workspace._atomic_write(frozen, payload)
