@@ -1,6 +1,6 @@
 # Hypothesis sources
 
-Where hypotheses come from, by bug class. Hypotheses are generated from evidence, so each row names the evidence to read first. Collect it with read-only commands; anything that changes state follows the probe-safety rules in [SKILL.md step 6](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat). Every hit is a hypothesis to test, not a conclusion.
+Where hypotheses come from, by bug class. Hypotheses are generated from evidence, so each row names the evidence to read first. Collect it with read-only commands; anything that changes state follows [probe safety](../SKILL.md#probe-safety). Every hit is a hypothesis to test, not a conclusion.
 
 ## Always available
 

@@ -64,7 +64,7 @@ pwntools drives the input while pwndbg watches the state: the most repeatable wa
 
 ## Gotchas
 
-- ASLR makes local runs differ; pin it for the target process only, with `setarch -R <cmd>` (or the debugger's default of disabling randomisation). `/proc/sys/kernel/randomize_va_space` is machine-wide state: [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) makes changing it a fix-offer option or the unblocker.
+- ASLR makes local runs differ; pin it for the target process only, with `setarch -R <cmd>` (or the debugger's default of disabling randomisation). `/proc/sys/kernel/randomize_va_space` is machine-wide state: [probe safety](../../SKILL.md#probe-safety) makes changing it a fix-offer option or the unblocker.
 - Cross-architecture `gdb.debug` needs `gdb-multiarch`.
 - A crashed script can leave orphan target processes; stop them at cleanup.
 

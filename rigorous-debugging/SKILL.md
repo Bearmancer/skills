@@ -85,19 +85,23 @@ You generate the hypotheses. They are your working record in the investigation l
 
 1. **Generate** three to five ranked, falsifiable hypotheses from the evidence so far, spread across orthogonal axes, drawn from the sources in [hypothesis-sources.md](references/hypothesis-sources.md). Each says: if **X** is the cause, then **changing Y** makes the bug disappear. A hypothesis without a prediction is a vibe: sharpen it or drop it.
 2. **Gather** at least one source of evidence beyond reading code: logs, process or port state, file or config state, versions, a web search of the exact error text, upstream issue trackers and changelogs, a debugger or REPL value, a controlled experiment. A round that only re-reads code did not happen.
-3. **Probe** one variable at a time, choosing the probe that separates the top two hypotheses. Prefer a debugger or REPL ([dap.md](references/tools/dap.md) when it speaks DAP) over logging everything. Every probe obeys probe safety below.
+3. **Probe** one variable at a time, choosing the probe that separates the top two hypotheses. Prefer a debugger or REPL ([dap.md](references/tools/dap.md) when it speaks DAP) over logging everything. Every probe obeys [probe safety](#probe-safety).
 4. **Record** every observation **verbatim** with its source ([capture format](references/setup-and-evidence.md#capture-format)): `messages.length=0` is evidence, "messages seemed empty" is not.
 5. **Eliminate or confirm** each hypothesis the probe touches, with the evidence recorded. Newest evidence wins: drop any hypothesis the latest output contradicts, even the leader ([disconfirmation](references/setup-and-evidence.md#disconfirmation)).
 6. **Derive** new hypotheses from the new evidence: list every fact the surviving hypotheses do not explain, every surprise and every contradiction, and make each a candidate hypothesis; a negative result makes something else more likely. Return to 1.
 
 When rounds stop producing leads, [reframe](references/research-loop.md#reframe) as the [counters](references/research-loop.md#counters) direct, before concluding anything: it is a step inside the loop that feeds new hypotheses, not an escalation to the user.
 
-**Probe safety.** Allowed: read-only inspection, and reversible changes with an undo written to the log before running (env override, debugger assignment, a speculative patch on a copy or reverted afterwards, restarting a process this session started). Never: deleting data, killing or restarting a process this session did not start, weakening security or authentication settings, echoing a secret, writing machine-wide or User-level state. A probe that needs one of these is not run: it becomes an option in the fix offer or the unblocker in an exhaustion report. Toggle proofs obey the same rules. Where a reference conflicts with probe safety, probe safety wins.
+#### Probe safety
 
-**Exit.** Leave the loop only when one of these holds:
+Allowed: read-only inspection, and reversible changes with an undo written to the log before running (env override, debugger assignment, a speculative patch on a copy or reverted afterwards, restarting a process this session started). Never: deleting data, killing or restarting a process this session did not start, weakening security or authentication settings, echoing a secret, writing machine-wide or User-level state. A probe that needs one of these is not run: it becomes an option in the fix offer or the unblocker in an exhaustion report. Toggle proofs obey the same rules. Where a reference conflicts with probe safety, probe safety wins.
+
+#### Exit
+
+Leave the loop only when one of these holds:
 
 - **(a) Confirmed and exclusive.** Step 7's three checks pass **and** every competing hypothesis open at confirmation time, plus the strongest alternative from the [rebuttal](references/research-loop.md#rebuttal-before-closing), is eliminated or [non-contributing](references/research-loop.md#non-contributing), each with recorded evidence.
-- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. A round is one generate-probe-record cycle; a toggle proof or a fix proof counts as one round; the 150-tool-call cap is the hard stop either way. "New evidence" means evidence that changes some hypothesis's status. Give the not-fixed report in step 10 and stop.
+- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. A round is one generate-probe-record cycle; a toggle proof or a fix proof counts as one round; the 150-tool-call cap is the hard stop either way. Give the not-fixed report in step 10 and stop.
 
 ### 7. Confirm the root cause
 
@@ -117,7 +121,7 @@ Read [fix-and-verify.md](references/fix-and-verify.md) before writing the test. 
 
 Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). One question, two to four options: the recommended fix, marked with why in one clause, any real alternative, and report only. Each option states a short scenario and the counterfactual: what happens without it. An example: [fix-and-verify.md](references/fix-and-verify.md#offer-the-fix).
 
-- Ask once, and only after exit (a) holds.
+- Ask once, and only after exit (a) holds. One exception: when the [counters](references/research-loop.md#counters) stop fixing after three failed fixes, offer the architectural alternative with the evidence that points at the design.
 - When the request already approves a non-destructive fix in the user's own words (such as "apply your recommended fix"), skip the question, but name the chosen option and the alternatives in the report.
 - Anything destructive or security-weakening is an explicitly labelled option and runs only on its own explicit answer, even when it is the recommended one; prior approval never covers it.
 - With no question tool and no prior approval, finish the prepared fix proof, end with the single closing question, and stop.
@@ -132,9 +136,9 @@ Report in this shape, evidence included, so it can be read in 30 seconds:
 Fixed.
 Root cause: <the mechanism, one sentence>
 Fix: <file:line> - <two words>
-Test: <path::name> - red without the fix, green with it
+Test: <path::name> - red without the fix, green with it (or `none: no correct seam` and why)
 QA: <the original scenario re-run and what it now shows>
-Diff: <git diff --stat; outside git, the stat from the cleanup copy>
+Diff: <git diff --stat; outside git, the stat against the pre-edit copy>
 Eliminated: <hypothesis ruled out> - <the evidence>   (one line each)
 Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 ```

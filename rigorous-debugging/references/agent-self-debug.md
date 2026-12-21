@@ -41,7 +41,7 @@ Prefer, in order:
 4. Run one discriminating check.
 5. Only then retry, and only if the check supports it.
 
-Bad: the same action three times with slightly different wording. Good: capture, classify, one direct check, change the plan only if the check says so. Report it as the [unblocker](research-loop.md#unblocker) only when the failure is blocked outside your control or needs a step [probe safety](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) forbids (credentials, a guard, a human step); otherwise keep investigating.
+Bad: the same action three times with slightly different wording. Good: capture, classify, one direct check, change the plan only if the check says so. Report it as the [unblocker](research-loop.md#unblocker) only when the failure is blocked outside your control or needs a step [probe safety](../SKILL.md#probe-safety) forbids (credentials, a guard, a human step); otherwise keep investigating.
 
 ```
 Recovery action

@@ -4,14 +4,14 @@ Frida (frida.re) injects a JavaScript engine into a running process to intercept
 
 ## Install
 
-Installing writes user-level state, so it is an option in the fix offer under [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat).
+Installing writes user-level state, so it is an option in the fix offer under [probe safety](../../SKILL.md#probe-safety).
 
 ```powershell
 uv tool install frida-tools
 frida --version
 ```
 
-Attaching to another user's process needs elevation; SIP-protected macOS system binaries are off-limits; on Linux, attaching to a process that is not your child may be refused by `kernel.yama.ptrace_scope`. Spawn the target as a child of Frida instead of attaching. Lowering `ptrace_scope` or using root is machine-wide state: [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) makes it a fix-offer option or the unblocker.
+Attaching to another user's process needs elevation; SIP-protected macOS system binaries are off-limits; on Linux, attaching to a process that is not your child may be refused by `kernel.yama.ptrace_scope`. Spawn the target as a child of Frida instead of attaching. Lowering `ptrace_scope` or using root is machine-wide state: [probe safety](../../SKILL.md#probe-safety) makes it a fix-offer option or the unblocker.
 
 ## Find the target
 

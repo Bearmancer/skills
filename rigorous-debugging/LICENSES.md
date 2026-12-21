@@ -1,6 +1,6 @@
 # Sources and licenses
 
-This skill merges the debugging skills below. Every file here was rewritten for this skill (modified), except where a script header says it was copied.
+This skill merges the debugging skills below. Every file here was rewritten for this skill (modified), as each script header also notes.
 
 | Source                                                                                                                                                     | Upstream                                                                                    | License                                | Used for                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

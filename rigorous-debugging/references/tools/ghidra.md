@@ -4,7 +4,7 @@ Ghidra (github.com/NationalSecurityAgency/ghidra) decompiles machine code into r
 
 ## Install
 
-Download a release and run `ghidraRun` (`ghidraRun.bat` on Windows). It needs the JDK its release notes name (`java -version`). Installing it changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat).
+Download a release and run `ghidraRun` (`ghidraRun.bat` on Windows). It needs the JDK its release notes name (`java -version`). Installing it changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#probe-safety).
 
 ## First-time workflow
 

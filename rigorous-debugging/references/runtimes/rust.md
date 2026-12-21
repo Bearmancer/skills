@@ -37,9 +37,8 @@ Symbols are mangled: break with `b my_crate::module::function`, `b src/handler.r
 ## Sanitizers (nightly)
 
 ```powershell
-cargo +nightly run  -Z sanitizer=address   # out-of-bounds, use-after-free
-cargo +nightly test -Z sanitizer=thread    # data races
-cargo +nightly run  -Z sanitizer=leak      # leaks at exit
+$env:RUSTFLAGS = '-Zsanitizer=address'   # out-of-bounds, use-after-free; `thread` for data races, `leak` for leaks at exit
+cargo +nightly run --target <host-triple>
 ```
 
 On Windows MSVC only the address sanitizer is available.
@@ -52,7 +51,7 @@ On supported Linux x86-64: `rr record ./target/debug/my_binary`, then `rr replay
 
 ## tokio-console
 
-Add `console-subscriber` as a dependency and call `console_subscriber::init()` in `main`, build with `RUSTFLAGS="--cfg tokio_unstable"`, then run `tokio-console` (default port 6669). It shows live tasks, states, wake counts and poll times: the fastest answer to "why is my async thing stuck". Record the dependency and code change and revert them unless they are wanted permanently.
+Add `console-subscriber` as a dependency and call `console_subscriber::init()` in `main`, build with `$env:RUSTFLAGS = '--cfg tokio_unstable'`, then run `tokio-console` (default port 6669). It shows live tasks, states, wake counts and poll times: the fastest answer to "why is my async thing stuck". Record the dependency and code change and revert them unless they are wanted permanently.
 
 ## Release-only bugs
 

@@ -1,6 +1,6 @@
 # DAP client: drive the debugger's protocol, not its text
 
-Debuggers already speak the Debug Adapter Protocol (DAP), structured JSON over stdio or TCP. Driving DAP beats screen-scraping a `gdb` or `pdb` prompt for the reason an API beats OCR: structured stops, variables and errors. When the debugger has a DAP adapter, use [dap.mjs](../../scripts/dap.mjs) (no dependencies; runs under Bun or Node 24 and later, the floor the script needs) instead of parsing a REPL.
+Debuggers already speak the Debug Adapter Protocol (DAP), structured JSON over stdio or TCP. Driving DAP beats screen-scraping a `gdb` or `pdb` prompt for the reason an API beats OCR: structured stops, variables and errors. When the debugger has a DAP adapter, use [dap.mjs](../../scripts/dap.mjs) (no dependencies; runs under Bun, or Node 22.18 or 24.2 and later, the floor its `import.meta.main` entry check needs) instead of parsing a REPL.
 
 | Situation                                                                             | Use                                                           |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -52,7 +52,7 @@ Adapter quirks it already handles: debugpy needs `console: "internalConsole"` an
 | .NET                     | netcoredbg | GitHub releases                                       | stdio                       |
 | Ruby                     | rdbg       | `gem install debug`                                   | stdio                       |
 
-A missing adapter is the fix to offer (installing it changes the machine, so [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) makes it a fix-offer option or the unblocker); a scraped REPL is no substitute.
+A missing adapter is the fix to offer (installing it changes the machine, so [probe safety](../../SKILL.md#probe-safety) makes it a fix-offer option or the unblocker); a scraped REPL is no substitute.
 
 ## Example (Python)
 

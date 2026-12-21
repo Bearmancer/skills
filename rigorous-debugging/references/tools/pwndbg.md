@@ -4,7 +4,7 @@ pwndbg (github.com/pwndbg/pwndbg) is a gdb plugin and a strict superset of gdb: 
 
 ## Install
 
-Use the distribution package or the project's `setup.sh`; it then loads with every `gdb`. Installing changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat).
+Use the distribution package or the project's `setup.sh`; it then loads with every `gdb`. Installing changes the machine, so it is an option in the fix offer under [probe safety](../../SKILL.md#probe-safety).
 
 ## The context view
 

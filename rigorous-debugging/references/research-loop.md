@@ -31,20 +31,21 @@ Run them in parallel with one agent each where [parallel workers](setup-and-evid
 2. Disagreement: a conflict between framings is uncertainty that runtime evidence, not more reasoning, must settle; each conflict becomes a distinguishing probe.
 3. Take framing C's decisive queries verbatim into the next round.
 4. New row set of at least three, drawn from the agreements and the disagreements.
-5. Record the reframe and its number in the log, reset the failed-round counter, and return to step 1 of the round.
+5. Record the reframe and its number in the log, reset the failed-round counter, and return to step 1 of the round. An investigation gets at most two reframes ([exit (b)](../SKILL.md#exit)).
 
 ## Counters
 
-Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round, against the budget in [SKILL.md step 6](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat).
+Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round, against the budget in [SKILL.md step 6](../SKILL.md#exit). New distinguishing evidence is evidence that changes some hypothesis's status.
 
 | Situation                                                                                   | Action                                                                                       |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | One failed round, new distinguishing evidence in hand                                       | One more round with a refined set                                                            |
+| One failed round, no new distinguishing evidence                                            | Reframe now                                                                                  |
 | Two consecutive failed rounds, or variations of one hypothesis                              | Reframe now                                                                                  |
 | About two hours on the same bug, whatever the count                                         | Reframe now                                                                                  |
 | Three fixes attempted and failed, each exposing a new problem                               | Stop fixing; the pattern points at the design. Offer the architectural alternative in step 9 |
 
-Three failed fixes with each revealing new shared state, coupling or breakage elsewhere signal a wrong design, not a wrong hypothesis. Stop at the third; carry the finding into the fix offer as an option (a refactor versus continued symptom repair).
+Three failed fixes with each revealing new shared state, coupling or breakage elsewhere signal a wrong design, not a wrong hypothesis; the offer weighs a refactor against continued symptom repair.
 
 ## Rebuttal before closing
 
@@ -60,7 +61,7 @@ An alternative is non-contributing when it is real but removing it does not chan
 
 ### Unblocker
 
-Name one unblocker, the cheapest, not a menu. It is something you could not obtain yourself within probe safety: an account or host you cannot reach, a log or dump only the user can export, permission for a destructive or security-weakening probe, a version of the artifact you do not have. An exhaustion report ends on that one unblocker, never on a list of things you could have tried yourself.
+Name one unblocker, the cheapest, not a menu. It is something you could not obtain yourself within [probe safety](../SKILL.md#probe-safety): an account or host you cannot reach, a log or dump only the user can export, permission for a destructive or security-weakening probe, a version of the artifact you do not have. An exhaustion report ends on that one unblocker, never on a list of things you could have tried yourself.
 
 ## Common rationalisations
 

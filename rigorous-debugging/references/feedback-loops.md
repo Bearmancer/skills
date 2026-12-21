@@ -34,7 +34,7 @@ The goal is a **higher reproduction rate**, not a clean repro. Loop the trigger 
 
 Work through the menu above before concluding there is none, and try the reversible ways of making one: a captured artifact the system already holds (logs, a core or crash dump, a saved request, a state file), a recording proxy, temporary tagged instrumentation that you record and revert. When the real operation itself cannot run here (paid API, hardware, network isolation), [partial-evidence.md](partial-evidence.md) describes how to combine partial runtime signals into a defensible conclusion.
 
-If nothing works, that is exhaustion: give the [not-fixed report](../SKILL.md#10-execute-unattended-verify-clean-up-report) with the eliminated list and the single cheapest [unblocker](research-loop.md#unblocker), usually one of:
+If nothing works, that is exhaustion: give the [not-fixed report](../SKILL.md#10-execute-unattended-verify-clean-up-report) with each loop approach tried and why it failed as its `Eliminated:` lines, and the single cheapest [unblocker](research-loop.md#unblocker), usually one of:
 
 - access to the environment that reproduces it;
 - a redacted captured artifact: HAR file, log dump, core dump, or a screen recording with timestamps;

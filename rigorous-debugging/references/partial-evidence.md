@@ -24,7 +24,7 @@ A defensible conclusion needs **two independent signals from different tiers**, 
 | Tier 1 plus tier 3            | strong: disjoint sources                                 |
 | Tier 2 alone                  | strong for request shape only                            |
 | Tier 3 plus tier 4            | medium                                                   |
-| Tier 6 alone                  | insufficient: gather a tier 1 to 5 signal, or [exhaustion](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) |
+| Tier 6 alone                  | insufficient: gather a tier 1 to 5 signal, or [exhaustion](../SKILL.md#exit) |
 
 Record in the [investigation log](setup-and-evidence.md#investigation-log): the exact claim, each signal with its tier and source, why the signals are independent (they would diverge if the reading were wrong), and the verdict. When neither a full tier 2 capture nor two independent non-tier-6 signals exist, put this in the deliverable:
 

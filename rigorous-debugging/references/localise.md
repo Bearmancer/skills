@@ -71,11 +71,9 @@ Did the change touch code the test covers?
   yes -> is the test or the code wrong? Outdated test: update it. Bug: fix the code.
 Did the change touch unrelated code?
   yes -> a side effect: check shared state, imports, globals, fixtures.
-Was the test already intermittent?
-  yes -> flaky.md
 ```
 
-An intermittent test goes to [flaky.md](flaky.md).
+A test that was already intermittent goes to [flaky.md](flaky.md).
 
 Run it alone, then with verbose output, then serially (`--runInBand`, `-p no:xdist`, `-count=1`) to rule out pollution.
 

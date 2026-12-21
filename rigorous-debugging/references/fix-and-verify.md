@@ -19,7 +19,7 @@ If the cause truly is external (a third-party outage, a platform limit), write d
 
 ## Red
 
-1. **Owner test first.** Find the test that already owns this contract at the strongest boundary and run it on the pre-fix code. Failing for this bug: it is the red proof. Passing but on the path: extend it with the failing case (a table row, a fixture case) instead of adding a parallel test. No owner: write a new test.
+1. **Owner test first.** Find the test that already owns this contract at the strongest seam and run it on the pre-fix code. Failing for this bug: it is the red proof. Passing but on the path: extend it with the failing case (a table row, a fixture case) instead of adding a parallel test. No owner: write a new test.
 2. **Correct seam.** The test must exercise the real bug pattern as it occurs at the call site. A seam that is too shallow (one caller when the bug needs several, a unit test that cannot recreate the chain) gives false confidence. Test at the seam the call site uses. If no correct seam exists, report that as a finding: the architecture prevents locking this bug down; a seam invented through internals only makes a test pass.
 3. **Name and message.** The test name reads like a bug report (`refinement_turn_returns_empty_content_when_provider_returns_401`, not `test_bug_fix`), and its failure output alone shows what is broken.
 4. **Minimal infrastructure.** Start only what the seam needs: a unit test at the right seam beats the whole server when it captures the mechanism.
@@ -65,7 +65,7 @@ Where step 8's proof happens, so the offer is a verified result and not a propos
 
 - **Source or test change**: a scratch copy of the tree outside the project, or a throwaway branch or worktree; keep the diff.
 - **A live service's config, data or install**: a copy of the config or a throwaway instance this session started. Prove what you can read-only (the parser accepts it, the port is free, the migration dry-runs), and say which part is unproven and why.
-- **A destructive or security-weakening fix**: it stays an option under probe safety, even as a "test" on the real system; prove the non-destructive alternatives instead.
+- **A destructive or security-weakening fix**: it stays an option under [probe safety](../SKILL.md#probe-safety), even as a "test" on the real system; prove the non-destructive alternatives instead.
 
 ## Offer the fix
 
