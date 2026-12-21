@@ -1,6 +1,6 @@
 # Issue tracker: Fibery
 
-Issues and specs for this repo are `Dev/Issue` rows in the `Dev` space of the `lord-lance` Fibery workspace. Use the Fibery MCP tools. GitHub Issues are retired for this repo: never create or read issues with `gh issue`.
+Issues and specs for this repo are `Dev/Issue` rows in the `lord-lance` Fibery workspace. Use the Fibery MCP tools. GitHub Issues are retired for this repo: never create or read issues with `gh issue`.
 
 ## Where issues go
 

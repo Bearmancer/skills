@@ -19,7 +19,7 @@ Every doc here follows the `writing-for-agents` skill: one home per fact, pointe
 
 ### Issue tracker
 
-Issues live in Fibery as `Dev/Issue` rows under the Skills repo's topic Projects, not in GitHub Issues. See `docs/agents/issue-tracker.md`.
+Fibery `Dev/Issue` rows, not GitHub Issues. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
