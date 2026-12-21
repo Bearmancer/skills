@@ -14,6 +14,7 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 
 **0006 YAML ledger; one run per topic.** An unfinished run is resumed, never silently restarted; a `start` on a done or failed run wipes `run/` and keeps `sources/`, the clock and every answered reply, because a wipe that dropped paid replies left two 19-hour runs with nothing published (ADR 0052). Nothing carries a run id in a path ([`cli.py`](../scripts/cli.py)).
 
+**0007 Claims-first for learn and rules;** verify splits claims from the input afterwards.
 
 **0008 Truth bar.** `true` needs one T1 source, or two independent T1/T2 secondaries, and no credible contradiction ([`ledger.meets_bar`](../scripts/ledger.py), tiers in [`scripts/ledger.py`](../scripts/ledger.py)). Discovery ends on a pass that adds no new claim.
 
@@ -26,7 +27,6 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 **0014 Prose conforms to the ledger.** A claim in the final prose absent from the ledger fails the conformance gate, and status labels appear only in the blocks the lesson schema allows ([`write.conformance`](../scripts/phases/write.py), [`lesson.py`](../scripts/lesson.py)). Only the prose steps in [`agents.AUTHOR_STEPS`](../scripts/agents.py) get the reader profile from [`references/roles.md`](roles.md).
 
 **0015 Two ladders.** Discovery rotates paradigm, then vendor, per round per claim; the fetch ladder escalates per URL only on a failure or a refusal page ([`fetch.page_refusal`](../scripts/fetch.py)), so a challenge page is never stored as the source. A URL is read once per run: [`common.in_flight`](../scripts/phases/common.py) holds it across threads, and [`common.read_urls_line`](../scripts/phases/common.py) tells searchers which pages to cite by URL, because a searcher's own re-read still spent a search credit. A URL that failed [`MAX_FAILED_TRIES`](../scripts/log_attempt.py) times ([`log_attempt.py`](../scripts/log_attempt.py)) is not walked again.
-
 
 **0017 Retry decisions.** [`fetch.decide`](../scripts/fetch.py) is the one function that turns a failed call into an action and a class to log, so every caller retries the same way; its first-match order is load-bearing (launcher outcomes, then rate limits, then blocks and missing tools, then the rest). A decision is written once per reply ([`fetch.once`](../scripts/fetch.py)), so a replay never decides twice. A 401 counts as blocked even when it is a vendor auth fault, because a block only reorders surfaces (ADR 0048).
 
@@ -50,6 +50,7 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 
 **0028 Long media.** Only a recording over the long-media threshold ([`scripts/media.py`](../scripts/media.py)) is split: built-in chapters first, else the extractor decides. Answer pages never split.
 
+**0029 Subject order.** The home index groups courses under their subject, sorted by subject name ([`site.regenerate_index`](../scripts/site.py)).
 
 **0030 Topic removal.** `rr remove` deletes a topic's pages and state, republishes the index, live-checks the removed paths as 404s, and reverts on mismatch ([`remove.py`](../scripts/remove.py)). The removal commit is noted in `<state root>/<topic>.removing`, so a rerun after an interrupted check or undo works from that commit.
 

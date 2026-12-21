@@ -42,4 +42,4 @@ How each run ended:
 
 - **`--max-spawns`:** now [`workspace.spawns_for_claims(--max-claims)`](../scripts/workspace.py) = 8 + ceil(0.36 × claims), which is 26 at the default 50 claims. It was 12.
 - **Unchanged:** `--max-minutes` stays at 90, because the 30- and 45-minute clocks settled fewer claims, not more. [`CLAIM_PHASE_SHARE`](../scripts/workspace.py) stays at 0.5 and [`BARREN_ROUNDS`](../scripts/phases/verify.py) at 2: neither fired, so the runs give no evidence to move them.
-- **Rerun:** a rerun at these defaults, to confirm that a 50-claim run reaches round 2 inside 90 minutes, is Fibery Dev/Issue 751.
+- **Rerun:** a rerun at these defaults, to confirm that a 50-claim run reaches round 2 inside 90 minutes, is Fibery #751.

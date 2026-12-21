@@ -1,6 +1,6 @@
 # Firecrawl
 
-Read 2026-12-11 (34 tools); live names matched on 2026-12-12. Credits are the unit.
+Credits are the unit.
 
 **Use for:** one-page scrape in many formats, ranked search, site map and bounded crawl, a live interact session, local document parse, a structured-JSON research agent, monitors, and separate indexes for code, US law and papers; people, company and job lookups; typed provider records (Alexandria).
 
