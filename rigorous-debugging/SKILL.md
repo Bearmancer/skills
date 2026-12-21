@@ -1,6 +1,6 @@
 ---
 name: rigorous-debugging
-description: "Root-cause debugging for anything broken: a failing or flaky test, build or type error, crash, hang, wrong or empty output, HTTP 500, regression, slow code or test suite, a Windows shell command that hangs or misquotes, a misbehaving service, a stuck agent run, or a binary without source. Also explains 'why did X happen' with a causal trace. Use whenever something behaves unexpectedly, when the user says debug, diagnose, fix this or why is this failing, or pastes a stack trace, even when the cause looks obvious."
+description: "Root-cause debugging for any bug: a failing or flaky test, build or type error, crash, hang, wrong or empty output, HTTP 500, regression, slow code or test suite, a Windows shell command that hangs or misquotes, a misbehaving service, a stuck agent run, or a binary without source. Also explains 'why did X happen' with a causal trace. Use when something is broken or behaves unexpectedly, when the user says debug, diagnose, fix this or why is this failing, or pastes a stack trace, even when the cause looks obvious."
 ---
 
 # Debugging
@@ -26,13 +26,13 @@ Effort scales with the bug; the steps stay. A one-line cause visible in a pasted
 | An agent run loops, burns tokens, drifts or keeps failing the same tool call     | [agent-self-debug.md](references/agent-self-debug.md)                        |
 | The real operation cannot run here (paid API, missing hardware, blocked network) | [partial-evidence.md](references/partial-evidence.md)                        |
 | A binary without trustworthy source (stripped, closed, firmware, CTF)            | [native-binary.md](references/runtimes/native-binary.md)                     |
-| Slow code, a perf regression, or a slow test suite                               | [performance.md](references/performance.md); measure first                   |
+| Slow code, a perf regression, or a slow or flaky test suite                      | [performance.md](references/performance.md); measure first                   |
 | A shell command that hangs, misquotes or behaves oddly on Windows                | [windows-shell.md](references/windows-shell.md)                              |
 | A running service, web UI, daemon or tool misbehaves (HTTP 500, will not start)  | the loop below                                                               |
 | Designing error types, retries or user-facing error messages (no bug to find)    | not this skill                                                               |
 | Anything else that is broken                                                     | the loop below                                                               |
 
-Read the runtime's reference ([python](references/runtimes/python.md), [node](references/runtimes/node.md), [rust](references/runtimes/rust.md), [go](references/runtimes/go.md)) when you are about to attach a debugger or profiler, when memory grows, or when a probe's result contradicts your reading of the code. Each holds the gotchas that silently waste an hour and its runtime's silent-failure patterns.
+Read the runtime's file in [references/runtimes/](references/runtimes/) when you are about to attach a debugger or profiler, when memory grows, or when a probe's result contradicts your reading of the code. Each holds the gotchas that silently waste an hour and its runtime's silent-failure patterns.
 
 ## The loop
 
@@ -46,7 +46,7 @@ Stop feature work; errors compound. Before touching anything, capture:
 
 If the user's pasted trace differs from the tree's own trace (line numbers, frames), log the difference and rely on a probe against the real input, not the pasted text.
 
-Open the [investigation log](references/setup-and-evidence.md#investigation-log). Record, then act; read it before each round so you never repeat a logged probe.
+Open the [investigation log](references/setup-and-evidence.md#investigation-log), a file in the OS temp directory outside the repository. Record, then act; read it before each round so you never repeat a logged probe.
 
 **Redact** every secret as `<REDACTED>` before it appears in any output, log, search query or report; build loops against environment variables so credentials stay out of what you show. Test a secret's presence (`SET` or `UNSET`) or length; its value never reaches output.
 
@@ -67,7 +67,7 @@ Know what actually runs before you attach: the launcher and its wrappers, ports 
 - [ ] **fast**: seconds, not minutes;
 - [ ] **agent-runnable**: runs unattended; the human-in-the-loop script is the last resort, for a step a person must physically do.
 
-Reading errors, checking recent changes and mapping the environment may happen before this command exists. **The research loop starts only once it exists.** If no loop can be built after working through the menu, that is exhaustion: report per step 6 exit (b), never a guess from code.
+Reading errors, checking recent changes and mapping the environment may happen before this command exists. **The research loop starts only once it exists.** If no loop can be built after working through the menu, that is exhaustion: give the not-fixed report in step 10, never a guess from code.
 
 ### 4. Reproduce and minimise
 
@@ -79,7 +79,7 @@ Narrow where it fails before asking why: name the failing layer, and in a multi-
 
 ### 6. Research loop: hypothesise, probe, derive, repeat
 
-You generate the hypotheses. They are your working record in the investigation log, never a deliverable and never a question to the user. Chat output while investigating is at most a one-line status; the user hears from you at the exit.
+You generate the hypotheses. They are your working record in the investigation log. Chat output while investigating is at most a one-line status; the user hears from you at the exit.
 
 **A round** (the working-record format, the axes, the counters and the reframe: [research-loop.md](references/research-loop.md)):
 
@@ -97,7 +97,7 @@ When a round produces no new lead, [reframe](references/research-loop.md#when-a-
 **Exit.** Leave the loop only when one of these holds:
 
 - **(a) Confirmed and exclusive.** Step 7's three checks pass **and** every competing hypothesis open at confirmation time, plus the strongest alternative from the [rebuttal](references/research-loop.md#rebuttal-before-closing), is eliminated or [non-contributing](references/research-loop.md#non-contributing), each with recorded evidence.
-- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. A round is one generate-probe-record cycle; a toggle proof or a fix proof counts as one round; the 150-tool-call cap is the hard stop either way. "New evidence" means evidence that changes some hypothesis's status. Report per step 10 and stop.
+- **(b) Exhausted.** After at most two reframes, a round yields no hypothesis that is both new and falsifiable by a probe allowed under probe safety, or the hard budget is hit: 12 rounds or 150 tool calls from the first round, reframes included and never reset. A round is one generate-probe-record cycle; a toggle proof or a fix proof counts as one round; the 150-tool-call cap is the hard stop either way. "New evidence" means evidence that changes some hypothesis's status. Give the not-fixed report in step 10 and stop.
 
 ### 7. Confirm the root cause
 
@@ -105,7 +105,7 @@ Call a cause **confirmed** only when all three hold:
 
 1. the captured runtime value is exactly what the hypothesis predicted;
 2. the observation repeats on a second run;
-3. **toggle proof**: changing the suspected cause (debugger assignment, env override, a speculative one-line patch on a copy) makes the bug disappear, and reverting it brings the bug back ([examples](references/fix-and-verify.md#toggle-proof-before-any-fix)).
+3. **toggle proof**: changing the suspected cause (debugger assignment, env override, a speculative one-line patch on a copy) makes the bug disappear, and reverting it brings the bug back ([toggle examples](references/fix-and-verify.md#toggle-proof-before-any-fix)).
 
 Then write the mechanism as one causal paragraph, cause to symptom. If you cannot, you do not understand the bug well enough to fix it. "No root cause, it's environmental" is almost always an incomplete investigation; environment state is a cause like any other and is probed like one.
 
@@ -117,14 +117,14 @@ Read [fix-and-verify.md](references/fix-and-verify.md) before writing the test. 
 
 Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). Two to four options: the recommended fix, marked with why in one clause, any real alternative, and report only. Each option states a short scenario and the counterfactual: what happens without it. An example: [fix-and-verify.md](references/fix-and-verify.md#offer-the-fix).
 
-- Ask once, and only after step 7 and exit (a) hold.
+- Ask once, and only after exit (a) holds.
 - When the request already approves a non-destructive fix in the user's own words (such as "apply your recommended fix"), skip the question, but name the chosen option and the alternatives in the report.
 - Anything destructive or security-weakening is an explicitly labelled option and runs only on its own explicit answer, even when it is the recommended one; prior approval never covers it.
 - With no question tool and no prior approval, finish the prepared fix proof, end with the single closing question, and stop.
 
 ### 10. Execute unattended, verify, clean up, report
 
-After approval, run to completion without asking again: apply the chosen fix, show the test red without it and green with it, run the affected package's full suite and build, then re-run the **original** scenario the way the user runs it ([QA by product](references/fix-and-verify.md#qa-use-the-system-as-the-user-does)); if the user's entry script is not available, run its closest equivalent without creating files. List adjacent silent failures as follow-ups without fixing them ([silent-failure scan](references/fix-and-verify.md#silent-failure-scan)). Then [clean up](references/setup-and-evidence.md#cleanup) until `git status` and `git diff --stat` show only the fix, its test and deliberate hardening, `rg '\[DEBUG-'` finds nothing, and every entry on the log's revert list is reverted. The commit or PR message states the hypothesis that proved correct; ship per the repository's rules.
+After approval, run to completion without asking again: apply the chosen fix, show the test red without it and green with it, run the affected package's full suite and build, then re-run the **original** scenario the way the user runs it ([QA by product](references/fix-and-verify.md#qa-use-the-system-as-the-user-does)); if the user's entry script is not available, run its closest equivalent without creating files. List adjacent silent failures as follow-ups without fixing them ([silent-failure scan](references/fix-and-verify.md#silent-failure-scan)). Then [clean up](references/setup-and-evidence.md#cleanup) until `git status` and `git diff --stat` show only the fix, its test and deliberate hardening, `rg '\[DEBUG-'` finds nothing, every entry on the log's revert list is reverted, and the session's debug processes, ports, env overrides and scratch files are gone. The commit or PR message states the hypothesis that proved correct; ship per the repository's rules.
 
 Report in this shape, evidence included, so it can be read in 30 seconds:
 
@@ -134,15 +134,15 @@ Root cause: <the mechanism, one sentence>
 Fix: <file:line> - <two words>
 Test: <path::name> - red without the fix, green with it
 QA: <the original scenario re-run and what it now shows>
-Diff: <git diff --stat; outside git, `diff -ruN` stat against the copy taken before the first edit>
+Diff: <git diff --stat; outside git, `git diff --no-index --stat` against the copy taken before the first edit>
 Eliminated: <hypothesis ruled out> - <the evidence>   (one line each)
 Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 ```
 
-A not-fixed stop uses the same lines with `Fixed.` replaced by `Not fixed.` and `Test`, `QA` and `Diff` omitted:
+A not-fixed stop uses the same lines with `Fixed.` replaced by `Not fixed.` and `Test`, `QA` and `Diff` omitted, and names the investigation log's path so the investigation can resume:
 
 - **Report only** (the user picked it): `Root cause` and `Fix` describe the confirmed cause and the prepared fix.
-- **Exhaustion**: `Root cause: unknown. Most likely: <leading hypothesis, its evidence, its confidence>` (drop `Most likely` when nothing leads), no `Fix` line, and one extra line, `Unblocker: <the single cheapest thing that would move the investigation>` ([what counts](references/research-loop.md#unblocker)). Name the log's path so the investigation can resume.
+- **Exhaustion**: `Root cause: unknown. Most likely: <the one leading hypothesis, its evidence, its confidence>` (one hypothesis, never a list of guesses; drop `Most likely` when nothing leads), no `Fix` line, and one extra line, `Unblocker: <the single cheapest thing that would move the investigation>` ([unblocker rules](references/research-loop.md#unblocker)).
 
 ## Red flags: stop and return to the loop
 
