@@ -25,7 +25,7 @@ Done when the user has answered the batch, and mode, depth and any attempt limit
 - Start: `rr start --site-root <site clone> --topic <slug> --mode <mode> --model <your model id> "<prompt>"`. Pass the confirmed mode as `--mode`.
 - Resume: `rr resume --topic <slug> --model <your model id>`.
 - Remove a topic: `rr remove --site-root <site clone> --topic <slug> [--dry-run] [--force]` ([ADR 0030](references/design.md)).
-- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes: pass every confirmed flag again (`--mode`, `--max-claims`, any `--max-url-attempts`). After a failed `live-check` or a brake, see [When a run stops](#when-a-run-stops) and [Budgets and brakes](#budgets-and-brakes). Only once per topic per session unless the user says yes.
+- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes, passing again every flag the topic's start set and any budget raised since; the run's `run.yaml` `context` holds them. After a failed `live-check`, see [When a run stops](#when-a-run-stops); after a brake, see [Budgets and brakes](#budgets-and-brakes). Only once per topic per session unless the user says yes.
 
 ## AI steps
 
