@@ -53,7 +53,7 @@ Rules, each because the failure it prevents is common:
 
 ## Output budget
 
-Bound every inspection before running it. Set a frame count, element count or byte range (`bt 10`, `memory read 0x1000 -c 32`, `frame variable --children-count 10 user`, `head -c 4000`); ask for the value that separates hypotheses, not the whole object; page further only when the bounded result says it is needed. Treat any command whose output size you cannot predict as needing a limit. This is not etiquette: a flooded context buries the decisive observation.
+Bound every inspection before running it. Set a frame count, element count or byte range (`bt 10`, `memory read 0x1000 -c 32`, `frame variable --children-count 10 user`, `Get-Content <file> -TotalCount 50`); ask for the value that separates hypotheses, not the whole object; page further only when the bounded result says it is needed. Treat any command whose output size you cannot predict as needing a limit. This is not etiquette: a flooded context buries the decisive observation.
 
 ## Evidence
 
@@ -82,9 +82,9 @@ When a stronger tier contradicts a weaker one, down-rank or discard the weaker s
 
 ### Disconfirmation
 
-For each serious hypothesis ask: what should I see if it were true, and do I see it? What would be hard to explain if it were true? Prefer probes that separate the top two hypotheses over probes that pile up more of the same support. A hypothesis that survives only because nobody looked for evidence against it keeps low confidence.
+For each serious hypothesis ask: what should I see if it were true, and do I see it? What would be hard to explain if it were true? A hypothesis that survives only because nobody looked for evidence against it keeps low confidence.
 
-Down-rank a hypothesis, and say why, when it is contradicted by stronger evidence, lacks the observation it predicted, needs extra unverified assumptions, explains fewer facts than the leader, or makes no prediction its rivals do not.
+Down-rank a hypothesis, and say why in the log, when it is contradicted by stronger evidence, lacks the observation it predicted, needs extra unverified assumptions, explains fewer facts than the leader, or makes no prediction its rivals do not.
 
 ### State freshness
 
@@ -108,4 +108,4 @@ Proof that the diff holds only the fix: `git status` and `git diff --stat`. Outs
 
 ## Parallel investigation
 
-With three or more hypotheses and any of them taking more than about ten minutes single-threaded, investigation can fan out: one hypothesis per worker, each owning one evidence source (live runtime state; logs and timelines; reproduction minimising; cross-linking the others' findings into a causal chain). Workers report verbatim values with file:line references, never edit source and never run git; the lead keeps the log and approves every instrumentation edit. Spawn workers only where the user or project allows subagents, and pin a model per worker per the user's usage rules; otherwise investigate the hypotheses in sequence. The same structure, used for a stuck session, is the [reframe](research-loop.md#when-a-round-yields-nothing-new-reframe).
+With three or more hypotheses and any of them taking more than about ten minutes single-threaded, investigation can fan out: one hypothesis per worker, each owning one evidence source (live runtime state; logs and timelines; reproduction minimising; cross-linking the others' findings into a causal chain). Workers report verbatim values with file:line references, never edit source and never run git; the lead keeps the log and approves every instrumentation edit. Spawn workers only where the user or project allows subagents, and pin a model per worker per the user's usage rules; otherwise investigate the hypotheses in sequence. The same structure, used for a stuck session, is the [reframe](research-loop.md#reframe).

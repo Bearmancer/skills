@@ -46,7 +46,7 @@ Stop feature work; errors compound. Before touching anything, capture:
 
 If the user's pasted trace differs from the tree's own trace (line numbers, frames), log the difference and rely on a probe against the real input, not the pasted text.
 
-Open the [investigation log](references/setup-and-evidence.md#investigation-log), a file in the OS temp directory outside the repository. Record, then act; read it before each round so you never repeat a logged probe.
+Open the [investigation log](references/setup-and-evidence.md#investigation-log), a file in the OS temp directory outside the repository. Record, then act; read it before each round and reuse each recorded outcome instead of re-running its probe.
 
 **Redact** every secret as `<REDACTED>` before it appears in any output, log, search query or report; build loops against environment variables so credentials stay out of what you show. Test a secret's presence (`SET` or `UNSET`) or length; its value never reaches output.
 
@@ -84,13 +84,13 @@ You generate the hypotheses. They are your working record in the investigation l
 **A round** (the working-record format, the axes, the counters and the reframe: [research-loop.md](references/research-loop.md)):
 
 1. **Generate** three to five ranked, falsifiable hypotheses from the evidence so far, spread across orthogonal axes, drawn from the sources in [hypothesis-sources.md](references/hypothesis-sources.md). Each says: if **X** is the cause, then **changing Y** makes the bug disappear. A hypothesis without a prediction is a vibe: sharpen it or drop it.
-2. **Gather** at least one source of evidence beyond reading code: logs, process or port state, file or config state, versions, a web search of the exact error text and upstream issue trackers, a debugger or REPL value. A round that only re-reads code did not happen.
+2. **Gather** at least one source of evidence beyond reading code: logs, process or port state, file or config state, versions, a web search of the exact error text, upstream issue trackers and changelogs, a debugger or REPL value, a controlled experiment. A round that only re-reads code did not happen.
 3. **Probe** one variable at a time, choosing the probe that separates the top two hypotheses. Prefer a debugger or REPL ([dap.md](references/tools/dap.md) when it speaks DAP) over logging everything. Every probe obeys probe safety below.
 4. **Record** every observation **verbatim** with its source ([capture format](references/setup-and-evidence.md#capture-format)): `messages.length=0` is evidence, "messages seemed empty" is not.
 5. **Eliminate or confirm** each hypothesis the probe touches, with the evidence recorded. Newest evidence wins: drop any hypothesis the latest output contradicts, even the leader ([disconfirmation](references/setup-and-evidence.md#disconfirmation)).
-6. **Derive** new hypotheses from the new evidence: every surprise, contradiction and unexplained fact is a lead, and a negative result makes something else more likely. Return to 1.
+6. **Derive** new hypotheses from the new evidence: list every fact the surviving hypotheses do not explain, every surprise and every contradiction, and make each a candidate hypothesis; a negative result makes something else more likely. Return to 1.
 
-When a round produces no new lead, [reframe](references/research-loop.md#when-a-round-yields-nothing-new-reframe) before concluding anything: it is a step inside the loop that feeds new hypotheses, not an escalation to the user.
+When rounds stop producing leads, [reframe](references/research-loop.md#reframe) as the [counters](references/research-loop.md#counters) direct, before concluding anything: it is a step inside the loop that feeds new hypotheses, not an escalation to the user.
 
 **Probe safety.** Allowed: read-only inspection, and reversible changes with an undo written to the log before running (env override, debugger assignment, a speculative patch on a copy or reverted afterwards, restarting a process this session started). Never: deleting data, killing or restarting a process this session did not start, weakening security or authentication settings, echoing a secret, writing machine-wide or User-level state. A probe that needs one of these is not run: it becomes an option in the fix offer or the unblocker in an exhaustion report. Toggle proofs obey the same rules. Where a reference conflicts with probe safety, probe safety wins.
 
@@ -134,7 +134,7 @@ Root cause: <the mechanism, one sentence>
 Fix: <file:line> - <two words>
 Test: <path::name> - red without the fix, green with it
 QA: <the original scenario re-run and what it now shows>
-Diff: <git diff --stat; outside git, `git diff --no-index --stat` against the copy taken before the first edit>
+Diff: <git diff --stat; outside git, the stat from the cleanup copy>
 Eliminated: <hypothesis ruled out> - <the evidence>   (one line each)
 Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 ```

@@ -1,10 +1,10 @@
 # Research loop
 
-Depth for [SKILL.md](../SKILL.md) step 6: the working record, the reframe, the counters and the rebuttal. The round itself, the exits and the budget live in step 6.
+Depth for [SKILL.md](../SKILL.md) step 6; the round, the exits and the budget live there.
 
 ## Working record
 
-One row per hypothesis, kept in the [investigation log](setup-and-evidence.md#investigation-log). Write the rows before probing them; a list written after probing is a story about what you already saw. Three to five live rows per round, ranked:
+One row per hypothesis, kept in the [investigation log](setup-and-evidence.md#investigation-log). Write the rows before probing them; a list written after probing is a story about what you already saw. Rows are ranked:
 
 | # | Hypothesis (axis) | Prediction: changing Y makes the bug go away | Distinguishing evidence (value, file:line, log, command) | Probe and its undo | Status |
 | - | ----------------- | -------------------------------------------- | -------------------------------------------------------- | ------------------ | ------ |
@@ -13,9 +13,7 @@ Status is one of `open`, `eliminated: <evidence>`, `non-contributing: <evidence>
 
 Spread rows across axes: user-code logic, library behaviour, environment state (process, port, file, lock, permission, disk, clock), config, versions and upgrades, async and timing, shared state, an observability gap (the error is raised but swallowed), build-versus-runtime (the code you read is not the code that runs), upstream defect (a known bug in the dependency or product), and binary level. Two rows with identical distinguishing evidence are one; find a real alternative. Where each axis's hypotheses come from: [hypothesis-sources.md](hypothesis-sources.md). How to rank and down-rank rows: [disconfirmation](setup-and-evidence.md#disconfirmation).
 
-Before each probe, read the log: a probe whose outcome is already recorded is not run again, and a settled elimination is reopened only by new evidence.
-
-## When a round yields nothing new: reframe
+## Reframe
 
 Reframe inside the loop when the [counters](#counters) say so. A single analysis inherits the framing of whoever asked, blind spots included. Three deliberately orthogonal framings force the analyses apart; where they agree is the signal. Give each the bug description and **all evidence so far, verbatim, with file:line references**.
 
@@ -33,9 +31,7 @@ Run them in parallel with one agent each where the user or project allows subage
 2. Disagreement: a conflict between framings is uncertainty that runtime evidence, not more reasoning, must settle; each conflict becomes a distinguishing probe.
 3. Take framing C's decisive queries verbatim into the next round.
 4. New row set of at least three, drawn from the agreements and the disagreements.
-5. Record the reframe and its number in the log, reset the failed-round counter, and return to step 1 of the round. The budget in [SKILL.md](../SKILL.md) step 6 is never reset, and an investigation gets at most two reframes.
-
-If the second reframe still yields no hypothesis that is both new and falsifiable by an allowed probe, that is exit (b) in [SKILL.md](../SKILL.md) step 6.
+5. Record the reframe and its number in the log, reset the failed-round counter, and return to step 1 of the round.
 
 ## Counters
 
@@ -46,7 +42,6 @@ Keep a **failed-round counter** in the log: a round fails when it ends without a
 | One failed round, new distinguishing evidence in hand                                       | One more round with a refined set                                                            |
 | Two consecutive failed rounds, or variations of one hypothesis                              | Reframe now                                                                                  |
 | About two hours on the same bug, whatever the count                                         | Reframe now                                                                                  |
-| Exit (b) in [SKILL.md](../SKILL.md) step 6 holds                                                         | Exhaustion: the not-fixed report in step 10                                                  |
 | Three fixes attempted and failed, each exposing a new problem                               | Stop fixing; the pattern points at the design. Offer the architectural alternative in step 9 |
 
 Three failed fixes with each revealing new shared state, coupling or breakage elsewhere signal a wrong design, not a wrong hypothesis. Stop at the third; carry the finding into the fix offer as an option (a refactor versus continued symptom repair).
