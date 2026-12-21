@@ -12,7 +12,7 @@ The picks-page spec for recommend mode: unfamiliar works, with the overplayed ca
    3. Vocal last, choral-orchestral before solo-vocal, flagged `[slim-pickings vocal fallback]`.
 4. A banned work named as taste ("I like Rach 2") is an anchor only, never a pick. State it once: `Anchor: [work] -> deep-cut works below`.
 5. The driver drops a pick whose facts fail verification or that hits the [composer](exclusions.md#composer-ban-list) or [era ban](exclusions.md#era-bans--no-override) (`_pick_chapters` in [`scripts/phases/write.py`](../../../../scripts/phases/write.py)); when no pick survives, `REPORT.md` lists each drop.
-6. Compose the picks, then `Skipped: [banned names relevant to request] excluded per ban list.`, then an `Unverified` annex for facts without two sources.
+6. Compose the picks, then `Skipped: [banned names relevant to request] excluded per ban list.`
 7. Finish with a one-line summary and the live link.
 
 Done when every pick's durations follow [`../rules.md` "Timing"](../rules.md#timing-every-duration) or the pick is dropped.

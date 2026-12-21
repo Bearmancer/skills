@@ -2,7 +2,7 @@
 
 Every failed call gets one class, and the class alone picks the action ([ADR 0050](design.md)). The classes are `unavailable`, `blocked`, `rate_limit` and `unknown`. The agent reports the class on its attempt row; for a fetch reply that carries none, `decide` in [`scripts/fetch.py`](../scripts/fetch.py) reads it from the status and code text ([ADR 0017](design.md)). [`scripts/fetch.py`](../scripts/fetch.py) and [`scripts/log_attempt.py`](../scripts/log_attempt.py) follow these tables.
 
-This skill rotates no key. The `mcp-key-rotation` skill's launcher reports a key switch or a spent vendor with two outcome strings, defined in that skill's "Launcher outcome contract": `key rotated; retry once` and `all <vendor> keys spent`. They are decided first, before any class.
+This skill rotates no key. The `mcp-key-rotation` skill's launcher reports a key switch or a spent vendor with two outcome strings, defined in that skill's "Launcher outcome contract": `key rotated; retry once` and `all <vendor> keys spent` (the script form exits 75 and 69 under the same contract). They are decided first, before any class.
 
 ## Failure classes
 
