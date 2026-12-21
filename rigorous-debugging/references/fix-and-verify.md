@@ -81,16 +81,16 @@ Run the full suite for the affected package, not only the new test, and the buil
 
 ## QA: use the system as the user does
 
-| Product             | QA means                                                                                                                                                                                        |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI tool            | Run the real command end to end in a shell; capture exit code, stdout, stderr and side effects (files written).                                                                                 |
-| HTTP API            | Start the real server; hit the endpoint that reproduced the bug with real auth; read status, headers and body.                                                                                  |
+| Product             | QA means                                                                                                                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI tool            | Run the real command end to end in a shell; capture exit code, stdout, stderr and side effects (files written).                                                                                             |
+| HTTP API            | Start the real server; hit the endpoint that reproduced the bug with real auth; read status, headers and body.                                                                                              |
 | Web UI              | Drive a real browser through the exact flow ([browser.md](tools/browser.md)); capture snapshot, console and network. Not curl: a browser has cookies, storage, service workers, client JS and viewport CSS. |
-| Agent or LLM flow   | Re-run the prompt that failed; capture tool calls, messages and usage. Zero usage means it is still failing silently.                                                                           |
-| Background job      | Trigger through the normal entry (API call, schedule, message), tail the worker logs, check the completion state; the normal entry, not a direct call to the worker function, is the test.                                     |
-| MCP server          | Invoke the tool through a real client, not only a health probe; the handshake is sometimes where the bug lives.                                                                                 |
-| Native binary       | Re-run the exact crashing command and input; capture exit code, signal and any core dump; re-run the pwntools repro.                                                                            |
-| Long-running daemon | Run fresh for as long as the bug took to appear; watch memory, handles and CPU throughout. Short QA misses leaks and accumulated state.                                                         |
+| Agent or LLM flow   | Re-run the prompt that failed; capture tool calls, messages and usage. Zero usage means it is still failing silently.                                                                                       |
+| Background job      | Trigger through the normal entry (API call, schedule, message), tail the worker logs, check the completion state; the normal entry, not a direct call to the worker function, is the test.                  |
+| MCP server          | Invoke the tool through a real client, not only a health probe; the handshake is sometimes where the bug lives.                                                                                             |
+| Native binary       | Re-run the exact crashing command and input; capture exit code, signal and any core dump; re-run the pwntools repro.                                                                                        |
+| Long-running daemon | Run fresh for as long as the bug took to appear; watch memory, handles and CPU throughout. Short QA misses leaks and accumulated state.                                                                     |
 
 "Fix verified" means the **original** failing scenario, re-run, now gives the correct output. If it cannot be re-run (the data state is gone), use the closest equivalent, record the difference, and tell the user when it is material.
 

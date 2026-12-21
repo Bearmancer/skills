@@ -2,11 +2,11 @@
 
 Debuggers already speak the Debug Adapter Protocol (DAP), structured JSON over stdio or TCP. Driving DAP beats screen-scraping a `gdb` or `pdb` prompt for the reason an API beats OCR: structured stops, variables and errors. When the debugger has a DAP adapter, use [dap.mjs](../../scripts/dap.mjs) (no dependencies; runs under Bun, or Node 22.18 or 24.2 and later, the floor its `import.meta.main` entry check needs) instead of parsing a REPL.
 
-| Situation                                                                             | Use                                                           |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Source-level debugging of Python, Go, Node, C/C++/Rust with breakpoints and variables | `dap.mjs`                                                     |
-| Browser-served JavaScript or anything already in Chrome                               | scripted CDP ([../runtimes/node.md](../runtimes/node.md))                          |
-| A stripped binary with no symbols                                                     | Ghidra plus Frida ([ghidra.md](ghidra.md), [frida.md](frida.md))                   |
+| Situation                                                                             | Use                                                                                     |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Source-level debugging of Python, Go, Node, C/C++/Rust with breakpoints and variables | `dap.mjs`                                                                               |
+| Browser-served JavaScript or anything already in Chrome                               | scripted CDP ([../runtimes/node.md](../runtimes/node.md))                               |
+| A stripped binary with no symbols                                                     | Ghidra plus Frida ([ghidra.md](ghidra.md), [frida.md](frida.md))                        |
 | A debugger with no DAP mode                                                           | pwndbg, under the output budget in [../setup-and-evidence.md](../setup-and-evidence.md) |
 
 ## Driving it

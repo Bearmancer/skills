@@ -37,13 +37,13 @@ Run them in parallel with one agent each where [parallel workers](setup-and-evid
 
 Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round, against the budget in [SKILL.md step 6](../SKILL.md#exit). New distinguishing evidence is evidence that changes some hypothesis's status.
 
-| Situation                                                                                   | Action                                                                                       |
-| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| One failed round, new distinguishing evidence in hand                                       | One more round with a refined set                                                            |
-| One failed round, no new distinguishing evidence                                            | Reframe now                                                                                  |
-| Two consecutive failed rounds, or variations of one hypothesis                              | Reframe now                                                                                  |
-| About two hours on the same bug, whatever the count                                         | Reframe now                                                                                  |
-| Three fixes attempted and failed, each exposing a new problem                               | Stop fixing; the pattern points at the design. Offer the architectural alternative in step 9 |
+| Situation                                                      | Action                                                                                       |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| One failed round, new distinguishing evidence in hand          | One more round with a refined set                                                            |
+| One failed round, no new distinguishing evidence               | Reframe now                                                                                  |
+| Two consecutive failed rounds, or variations of one hypothesis | Reframe now                                                                                  |
+| About two hours on the same bug, whatever the count            | Reframe now                                                                                  |
+| Three fixes attempted and failed, each exposing a new problem  | Stop fixing; the pattern points at the design. Offer the architectural alternative in step 9 |
 
 Three failed fixes with each revealing new shared state, coupling or breakage elsewhere signal a wrong design, not a wrong hypothesis; the offer weighs a refactor against continued symptom repair.
 
@@ -65,13 +65,13 @@ Name one unblocker, the cheapest, not a menu. It is something you could not obta
 
 ## Common rationalisations
 
-| Excuse                                    | Reality                                                                  |
-| ----------------------------------------- | ------------------------------------------------------------------------ |
-| "It's simple, no process needed"          | Simple bugs have root causes too, and the process is fast for them.      |
-| "Emergency, no time"                      | Systematic is faster than thrashing.                                     |
-| "I'll write the test after the fix works" | A test written after may pass with the fix reverted; it locks nothing.   |
-| "The failing test is probably wrong"      | Prove it. If it is wrong, fix the test; never skip or delete it.         |
+| Excuse                                    | Reality                                                                 |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| "It's simple, no process needed"          | Simple bugs have root causes too, and the process is fast for them.     |
+| "Emergency, no time"                      | Systematic is faster than thrashing.                                    |
+| "I'll write the test after the fix works" | A test written after may pass with the fix reverted; it locks nothing.  |
+| "The failing test is probably wrong"      | Prove it. If it is wrong, fix the test; never skip or delete it.        |
 | "It's flaky, ignore it"                   | An unclassified flake is a hidden bug report; see [flaky.md](flaky.md). |
-| "Works on my machine"                     | Environments differ; that difference is the lead.                        |
-| "I see the problem"                       | Seeing the symptom is not understanding the cause.                       |
-| "I'll list the options and let them pick" | Choosing among causes is your job; only the fix is theirs to approve.    |
+| "Works on my machine"                     | Environments differ; that difference is the lead.                       |
+| "I see the problem"                       | Seeing the symptom is not understanding the cause.                      |
+| "I'll list the options and let them pick" | Choosing among causes is your job; only the fix is theirs to approve.   |

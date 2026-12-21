@@ -17,13 +17,13 @@ Bound the sampling: at most 20 reruns per row above, and one fixed-size stress p
 
 ## 2. Read the signature
 
-| Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                             |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Signature                                                         | Dominant hypothesis                                                                                        | Next move                                                                                                       |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | The same test fails intermittently everywhere                     | A real race in the code under test, or an async test bug (fixed sleep, unawaited promise, polling on time) | The [loop](../SKILL.md#the-loop); make it deterministic by waiting on the completion event or injecting a clock |
-| A different test each run, each passes alone, quiet machine green | Contention between concurrent runs, not the code                                                           | [Section 3](#3-concurrent-run-contention-checklist)                                                   |
-| Always the same test, only in the full suite, green alone         | Order dependence: a fixture leak, unreset module state, a leaked env var, a shared singleton               | Bisect with the recorded seed; find the leaking test and fix its teardown                             |
-| Only on CI, never locally                                         | Resource ceilings (slower disk or CPU, so timeouts), different parallelism defaults, container clock       | Reproduce locally under constraint (fewer cores, low worker count); raise the signal, not the sleep   |
-| Green on a plain rerun of the same commit                         | Still a flake                                                                                              | Classify it with this table before moving on; an unclassified flake is a hidden bug report            |
+| A different test each run, each passes alone, quiet machine green | Contention between concurrent runs, not the code                                                           | [Section 3](#3-concurrent-run-contention-checklist)                                                             |
+| Always the same test, only in the full suite, green alone         | Order dependence: a fixture leak, unreset module state, a leaked env var, a shared singleton               | Bisect with the recorded seed; find the leaking test and fix its teardown                                       |
+| Only on CI, never locally                                         | Resource ceilings (slower disk or CPU, so timeouts), different parallelism defaults, container clock       | Reproduce locally under constraint (fewer cores, low worker count); raise the signal, not the sleep             |
+| Green on a plain rerun of the same commit                         | Still a flake                                                                                              | Classify it with this table before moving on; an unclassified flake is a hidden bug report                      |
 
 ## 3. Concurrent-run contention checklist
 

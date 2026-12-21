@@ -18,19 +18,19 @@ Effort scales with the bug; the steps stay. A one-line cause visible in a pasted
 
 ## Route first
 
-| The situation                                                                    | Go to                                                                        |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| The user asks _why_ something happened and wants an explanation, not a fix       | [trace-mode.md](references/trace-mode.md), then stop at its report           |
-| Build, compile, type or lint errors                                              | [build-errors.md](references/build-errors.md): the build command is the loop |
-| Fails sometimes, a different test each run, passes alone, CI-only                | [flaky.md](references/flaky.md) before the first round                       |
+| The situation                                                                    | Go to                                                                          |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| The user asks _why_ something happened and wants an explanation, not a fix       | [trace-mode.md](references/trace-mode.md), then stop at its report             |
+| Build, compile, type or lint errors                                              | [build-errors.md](references/build-errors.md): the build command is the loop   |
+| Fails sometimes, a different test each run, passes alone, CI-only                | [flaky.md](references/flaky.md) before the first round                         |
 | An agent run loops, burns tokens, drifts or keeps failing the same tool call     | [agent-self-debug.md](references/agent-self-debug.md), then stop at its report |
-| The real operation cannot run here (paid API, missing hardware, blocked network) | [partial-evidence.md](references/partial-evidence.md)                        |
-| A binary without trustworthy source (stripped, closed, firmware, CTF)            | [native-binary.md](references/runtimes/native-binary.md)                     |
-| Slow code, a perf regression, or a slow or flaky test suite                      | [performance.md](references/performance.md); measure first                   |
-| A shell command that hangs, misquotes or behaves oddly on Windows                | [windows-shell.md](references/windows-shell.md)                              |
-| A running service, web UI, daemon or tool misbehaves (HTTP 500, will not start)  | the loop below                                                               |
-| Designing error types, retries or user-facing error messages (no bug to find)    | not this skill                                                               |
-| Anything else that is broken                                                     | the loop below                                                               |
+| The real operation cannot run here (paid API, missing hardware, blocked network) | [partial-evidence.md](references/partial-evidence.md)                          |
+| A binary without trustworthy source (stripped, closed, firmware, CTF)            | [native-binary.md](references/runtimes/native-binary.md)                       |
+| Slow code, a perf regression, or a slow or flaky test suite                      | [performance.md](references/performance.md); measure first                     |
+| A shell command that hangs, misquotes or behaves oddly on Windows                | [windows-shell.md](references/windows-shell.md)                                |
+| A running service, web UI, daemon or tool misbehaves (HTTP 500, will not start)  | the loop below                                                                 |
+| Designing error types, retries or user-facing error messages (no bug to find)    | not this skill                                                                 |
+| Anything else that is broken                                                     | the loop below                                                                 |
 
 Read the runtime's file in [references/runtimes/](references/runtimes/) when you are about to attach a debugger or profiler, when memory grows, or when a probe's result contradicts your reading of the code. Each holds the gotchas that silently waste an hour and its runtime's silent-failure patterns.
 

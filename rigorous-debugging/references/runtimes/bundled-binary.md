@@ -26,7 +26,7 @@ strings -n 12 .\target.exe | rg -i 'bun|node_modules|webpack|esbuild|deno|pkg/li
 | `app.asar`, `Electron`                                              | Electron                    | `app.asar` archive, usually beside the binary; plaintext JS once extracted                    |
 | `_MEIPASS`, `pyz`, `PyInstaller`                                    | PyInstaller                 | Compressed `.pyc`: `pyinstxtractor` then a decompiler                                         |
 | `nexe`, `:::nexe::`                                                 | nexe                        | Plaintext JS appended to node                                                                 |
-| `tauri::`, `wry`, `tao`                                             | Tauri                       | Two worlds: the JS front end here; the Rust core needs [native-binary.md](native-binary.md)                     |
+| `tauri::`, `wry`, `tao`                                             | Tauri                       | Two worlds: the JS front end here; the Rust core needs [native-binary.md](native-binary.md)   |
 
 When several match, the outer shell (Tauri, Electron) is first and the inner JS follows the second's format. A Node SEA fuse ending `:0` is an un-injected copy of node.
 
