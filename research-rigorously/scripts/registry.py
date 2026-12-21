@@ -61,7 +61,12 @@ def asked_read_surfaces(reg):
 
 
 def search_surfaces(reg, paradigms):
-	return [s for p in paradigms for s in discovery_surfaces(reg, p)]
+	"""Search surfaces by paradigm, each paradigm's listed by id: the order among servers is web-mcp-routing's."""
+	return [s for p in paradigms for s in sorted(discovery_surfaces(reg, p), key=lambda s: s.id)]
+
+
+# What a search ask says about order: the list is by name, and web-mcp-routing orders the servers it routes.
+ORDER_NOTE = f"listed by name; for the servers {WEB_ROUTING} routes, take the servers and each one's tool in that skill's order; a built-in web tool is no surface here"
 
 
 def provider_match(surf, providers):
@@ -85,7 +90,7 @@ def routed(reg, surf):
 
 
 def surface_line(reg, surf, paradigm=True):
-	"""One ask line for a surface: its id, paradigm and routes. The one renderer every ask and routing.md use."""
+	"""One line for a surface: its id, paradigm and routes. The one renderer of a search ask's surface lines."""
 	parts = []
 	for kind, names in surf.routes.items():
 		if kind == "mcp" and routed(reg, surf):
@@ -134,7 +139,7 @@ def validate(reg):
 			if cap.get("paradigm") not in paradigms:
 				problems.append(f"{sid}: unknown paradigm {cap.get('paradigm')}")
 			if cap.get("read") and cap.get("ladder") != "fetch":
-				problems.append(f"{sid}: a page-read surface must be on the fetch ladder")
+				problems.append(f"{sid}: a page read must be on the fetch ladder")
 			if cap.get("ladder") not in LADDERS:
 				problems.append(f"{sid}: ladder must be one of {LADDERS}")
 			routes = cap.get("routes") or {}
@@ -149,6 +154,12 @@ def validate(reg):
 	asked = [s.server for s in asked_read_surfaces(reg)] if not problems else []
 	if len(asked) != len(set(asked)):
 		problems.append(f"page reads: one fetch surface per server, got {sorted(asked)}")
+	for sname, server in reg.get("servers", {}).items():
+		for cname, cap in server.get("capabilities", {}).items():
+			kinds = set(cap.get("routes") or {})
+			# The driver reads a free route over HTTP; any other page read is the agent's, on a routed server.
+			if cap.get("read") and kinds != {"http"} and not (kinds == {"mcp"} and server.get("routing")):
+				problems.append(f"{sname}.{cname}: a page read is HTTP only, or MCP only on a server {WEB_ROUTING} routes")
 	for sname, server in reg.get("servers", {}).items():
 		routing = server.get("routing")
 		if routing not in (None, WEB_ROUTING):

@@ -38,7 +38,7 @@ def render(reg):
 		"|---|---|",
 	]
 	for i, group in enumerate(reg["round_order"], 1):
-		parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (page reads only)" for p in group]
+		parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (no search surface)" for p in group]
 		lines.append(f"| R{i} | {', '.join(parts)} |")
 	lines += ["", "## Pick by capability", "", "| Capability | Surfaces |", "|---|---|"]
 	by_cap = {}
@@ -58,9 +58,9 @@ def render(reg):
 		"",
 	]
 	for i, s in enumerate(free, 1):
-		lines.append(f"{i}. `{s.id}` - " + "; ".join(f"{kind}: " + ", ".join(f"`{x}`" for x in names) for kind, names in s.routes.items()))
+		lines.append(f"{i}. `{s.id}`, run by the driver over HTTP")
 	lines.append(f"{len(free) + 1}. A page the searcher already saved, when it is no refusal page.")
-	lines.append(f"{len(free) + 2}. One ask naming " + ", ".join(f"`{s.server}`" for s in asked) + f": the agent walks the `{registry.WEB_ROUTING}` read rungs, then its render rungs, in that skill's order and under its wall rule.")
+	lines.append(f"{len(free) + 2}. One ask naming " + ", ".join(f"`{s.server}`" for s in asked) + f": the agent walks the `{registry.WEB_ROUTING}` skill's \"Read known URL\" rung, then its \"Render or beat a wall\" rung, in that skill's order and under its wall rule.")
 	return "\n".join(lines) + "\n"
 
 

@@ -282,9 +282,9 @@ def is_local(source):
 	return not re.match(r"https?://", source) and Path(source).expanduser().exists()
 
 
-# Per-run page-read memory in the run dir: the host -> surface that last read it, and the URL -> failed reads count.
+# Per-run page-read memory in the run dir: the host -> surface that last read it, and each read's outcome.
 WINNERS = "winners.json"
-FAILED_READS = "failed-reads.json"
+READS = "reads.json"
 
 
 def _load_json(ctx, name):
@@ -346,7 +346,7 @@ class PageReader:
 		self.http_get = http_get
 		self.run_cmd = run_cmd or DEFAULT_RUN
 		self.min_chars = min_chars
-		# Wave tasks read pages from threads: winners.json and failed-reads.json change under one lock.
+		# Wave tasks read pages from threads: winners.json and reads.json change under one lock.
 		self._lock = threading.Lock()
 
 	def _step_id(self, ctx, label, url):
@@ -511,29 +511,35 @@ class PageReader:
 	def read_url(self, url, ctx, saved=None, purpose="fetch", memo=None):
 		"""The free routes, then `saved` when it is a usable page, then one ask; `purpose` names the ask's step.
 
-		`memo` is a caller's record kept across a resume: once it holds the free routes' failure, a resumed read
-		goes straight to its ask and does not walk or log them again.
+		Each read keeps its outcome so a resume or a repeat read logs nothing twice: in `memo` when the caller keeps
+		one (the gate's record), else in `reads.json` in the run dir. A failed read is final for its purpose in
+		the run, because its ask would only replay the same answer.
 		"""
-		if _load_json(ctx, FAILED_READS).get(url, 0) >= log_attempt.MAX_FAILED_TRIES:
-			return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier reads failed")
+		own = memo is None
+		rec = self._read_record(ctx, purpose, url) if own else memo
+		ok_saved = saved is not None and len(saved.strip()) >= self.min_chars and not page_refusal(saved)
+		saved_result = lambda tried=(), failures=(): FetchResult(True, saved, "agent", tried=list(tried), failures=list(failures))
+		if own and "failed" in rec:
+			return saved_result() if ok_saved else FetchResult(False, error=f"not tried: this read failed earlier in the run: {rec['failed']}"[:300])
 		# A user's "N attempts" bounds the read across all surfaces (ADR 0048, 0052); unset, every tool gets its turn.
 		cap = getattr(getattr(ctx, "cfg", None), "max_url_attempts", None)
 		spent = lambda: log_attempt.url_failures(ctx.ledger.attempts(), url)
-		if cap is not None and spent() >= cap:
-			return FetchResult(False, error=f"not tried: {cap} earlier tries failed (--max-url-attempts)")
+		if cap is not None and spent() >= cap and "free" not in rec:
+			return saved_result() if ok_saved else FetchResult(False, error=f"not tried: {cap} earlier tries failed (--max-url-attempts)")
 		host = urlparse(url).netloc
 		winner = _load_json(ctx, WINNERS).get(host)
-		free = registry.free_read_surfaces(ctx.reg)
-		free = sorted(free, key=lambda s: s.id != winner)
 		tried, problems, failures = [], [], []
-		if memo is not None and "free" in memo:
-			tried, problems, failures = (list(memo["free"][k]) for k in ("tried", "problems", "failures"))
+		free = sorted(registry.free_read_surfaces(ctx.reg), key=lambda s: s.id != winner)
+		if "free" in rec:
+			tried, problems, failures = (list(rec["free"][k]) for k in ("tried", "problems", "failures"))
 			free = []
 		for surf in free:
 			if cap is not None and spent() >= cap:
 				problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
-				return FetchResult(False, error="; ".join(problems)[:300], tried=tried, failures=failures)
-			res = self._direct(url, ctx) if surf.id == "direct.fetch" else self._wayback(url, ctx)
+				return self._failed(ctx, purpose, url, own, FetchResult(False, error="; ".join(problems)[:300], tried=tried, failures=failures))
+			if surf.id not in self.FREE_ROUTES:
+				raise registry.RegistryError(f"{surf.id}: no driver code reads this free route")
+			res = getattr(self, self.FREE_ROUTES[surf.id])(url, ctx)
 			tried.append(surf.id)
 			if res.ok:
 				self._won(ctx, url, host, surf.id)
@@ -542,17 +548,38 @@ class PageReader:
 			self._lost(ctx, host, surf.id)
 			problems.append(f"{surf.id}: {res.error}")
 			failures.append({"tool": f"{surf.id}:http", "status": "error", "code": (res.error or "failed")[:160]})
-		if memo is not None:
-			memo["free"] = {"tried": tried, "problems": problems, "failures": failures}
+		if "free" not in rec:
+			rec["free"] = {"tried": tried, "problems": problems, "failures": failures}
+			if own:
+				self._save_read_record(ctx, purpose, url, rec)
 		# A page the searcher saved is no weaker than the same agent reading it again with a paid tool (ADR 0032).
-		if saved is not None and len(saved.strip()) >= self.min_chars and not page_refusal(saved):
-			return FetchResult(True, saved, "agent", tried=tried, failures=failures)
-		budget = None if cap is None else cap - spent()
-		res = self._ask(url, ctx, purpose, host, winner, budget)
+		if ok_saved:
+			return saved_result(tried, failures)
+		res = self._ask(url, ctx, purpose, host, winner, cap, spent)
 		res.tried = tried + res.tried
 		res.failures = failures + res.failures
-		if not res.ok:
-			res.error = "; ".join([*problems, res.error or "no agent read"])[:300]
+		if res.ok:
+			return res
+		res.error = "; ".join([*problems, res.error or "no agent read"])[:300]
+		return self._failed(ctx, purpose, url, own, res)
+
+	# The driver's code for each free read surface the registry lists.
+	FREE_ROUTES = {"direct.fetch": "_direct", "wayback.fetch": "_wayback"}
+
+	def _read_record(self, ctx, purpose, url):
+		return dict(_load_json(ctx, READS).get(f"{purpose} {workspace.normalize_url(url)}") or {})
+
+	def _save_read_record(self, ctx, purpose, url, rec):
+		with self._lock:
+			reads = _load_json(ctx, READS)
+			reads[f"{purpose} {workspace.normalize_url(url)}"] = rec
+			_save_json(ctx, READS, reads)
+
+	def _failed(self, ctx, purpose, url, own, res):
+		if own:
+			rec = self._read_record(ctx, purpose, url)
+			rec["failed"] = res.error or "failed"
+			self._save_read_record(ctx, purpose, url, rec)
 		return res
 
 	def _won(self, ctx, url, host, sid):
@@ -571,18 +598,7 @@ class PageReader:
 				del winners[host]
 				_save_json(ctx, WINNERS, winners)
 
-	def _count_failed(self, ctx, url, failed):
-		with self._lock:
-			counts = _load_json(ctx, FAILED_READS)
-			if failed:
-				counts[url] = counts.get(url, 0) + 1
-			elif url not in counts:
-				return
-			else:
-				del counts[url]
-			_save_json(ctx, FAILED_READS, counts)
-
-	def _ask(self, url, ctx, purpose, host, winner, budget, exclude=(), why=""):
+	def _ask(self, url, ctx, purpose, host, winner, cap, spent, exclude=(), why=""):
 		"""One ask: the agent walks every server not in `exclude` and reports each try (ADR 0048)."""
 		# Listed by name: the order to walk them in is web-mcp-routing's, not this list's.
 		surfaces = sorted((s for s in registry.asked_read_surfaces(ctx.reg) if s.server not in exclude), key=lambda s: s.server)
@@ -600,7 +616,17 @@ class PageReader:
 		# The payload is frozen at the first ask: host memory and the budget move as reads land, and a replay must
 		# find the same ask, or a resumed read would ask again for ever.
 		frozen = ctx.ledger.dir / f"{step}.payload"
-		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (f"url: {url}\nservers: {', '.join(by_server)}\n" + (f"host memory: {memory.strip()}\n" if memory else "") + (f"attempt budget: at most {budget} tries in total\n" if budget is not None else "") + (f"already tried: {why}\n" if why else "") + f"save the page text to: {dest}\n")
+		budget = None if cap is None or frozen.exists() else cap - spent()
+		if budget is not None and budget <= 0:
+			return FetchResult(False, error=f"stopped: {cap} tries failed (--max-url-attempts)")
+		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (
+			f"url: {url}\n"
+			f"servers: {', '.join(by_server)}\n"
+			+ (f"host memory: {memory.strip()}\n" if memory else "")
+			+ (f"attempt budget: at most {budget} more tries, retries included\n" if budget is not None else "")
+			+ (f"already tried: {why}\n" if why else "")
+			+ f"save the page text to: {dest}\n"
+		)
 		if not frozen.exists():
 			frozen.parent.mkdir(parents=True, exist_ok=True)
 			workspace._atomic_write(frozen, payload)
@@ -610,19 +636,21 @@ class PageReader:
 			dest.unlink(missing_ok=True)
 			if _first_sight(ctx, step, exc.reason):
 				_record_routes(ctx, url, [{"route": "ask", "status": "error", "code": f"unanswerable: {exc.reason}"[:200]}])
-				self._count_failed(ctx, url, True)
 			return FetchResult(False, error=f"fetch ask unanswerable: {exc.reason}")
 		fresh = _first_sight(ctx, step, data)
 		attempts = [a for a in (data.get("attempts") or []) if isinstance(a, dict)]
-		rows, failures = [], []
-		for a in attempts:
+		rows, failures, tried_servers = [], [], set()
+		# Only the winner's last try is the page; an earlier failed try of the same server is logged like any other.
+		won_try = max((i for i, a in enumerate(attempts) if data.get("ok") and str(a.get("server") or "") == data.get("server")), default=None)
+		for i, a in enumerate(attempts):
 			server = str(a.get("server") or "")
 			code = " ".join(str(x) for x in (a.get("status"), a.get("code")) if x not in (None, "", "-")) or "no status from agent"
-			if server == data.get("server") and data.get("ok"):
+			if i == won_try:
 				continue
 			if str(a.get("code") or "").lower().startswith("skipped"):
 				rows.append({"route": server, "status": "skipped", "code": code})
 				continue
+			tried_servers.add(server)
 			surf = by_server.get(server)
 			cls = decide(server, error_class=None, status=a.get("status"), code=a.get("code"), url=url, seen=set()).error_class
 			status = "blocked" if cls == "blocked" else "error"
@@ -637,9 +665,9 @@ class PageReader:
 		rows += [{"route": s, "status": "error", "code": "not reported by agent"} for s in by_server if s not in reported]
 		won = by_server.get(str(data.get("server") or ""))
 		text = ""
+		# The drop file stays until the page is taken, so a replayed answer is vetted on the same text.
 		if data.get("ok") and dest.exists():
 			text = dest.read_text(encoding="utf-8", errors="replace")
-		dest.unlink(missing_ok=True)
 		if data.get("ok") and won is not None:
 			# A reported page with no saved text is the agent's slip, not the host's: logged, never demoted.
 			bad = self._vet(won, url, text) if text.strip() else ("error", None, "reported a page but saved no text")
@@ -648,16 +676,19 @@ class PageReader:
 					# The agent stops at its first page, so a server it left unreported was never reached: no row.
 					_record_routes(ctx, url, [r for r in rows if r["status"] != "skipped" and r["code"] != "not reported by agent"], won.id)
 					self._log(ctx, won.id, "mcp", url, "ok", content=text.encode("utf-8"))
-					self._count_failed(ctx, url, False)
+				dest.unlink(missing_ok=True)
 				self._won(ctx, url, host, won.id)
 				return FetchResult(True, text, won.id, tried=[won.id])
 			if fresh:
 				self._log(ctx, won.id, "mcp", url, bad[0], bad[1], reason=bad[2])
 			failures.append({"tool": f"{won.id}:mcp", "status": bad[0], "code": bad[2]})
 			if not exclude:
-				# The text was no page: ask once more for the servers not yet tried.
-				done = sorted(reported & set(by_server))
-				more = self._ask(url, ctx, purpose, host, winner, budget, exclude=done, why=f"{', '.join(done)} ({won.server} returned {bad[2]})")
+				# The text was no page: ask once more for the servers not yet tried. A server passed over is asked
+				# again, and one left unreported is logged by the follow-up, not here.
+				if fresh:
+					_record_routes(ctx, url, [r for r in rows if r["status"] != "skipped" and r["code"] != "not reported by agent"])
+				done = sorted((tried_servers | {won.server}) & set(by_server))
+				more = self._ask(url, ctx, purpose, host, winner, cap, spent, exclude=done, why=f"{', '.join(done)} ({won.server} returned {bad[2]})")
 				more.failures = failures + more.failures
 				if not more.ok:
 					more.error = f"{won.id}: {bad[2]}; {more.error or ''}"[:300]
@@ -666,6 +697,5 @@ class PageReader:
 			rows.append({"route": str(data.get("server") or "unnamed"), "status": "error", "code": "page from a server not named in the ask: not used"})
 		if fresh:
 			_record_routes(ctx, url, rows)
-			self._count_failed(ctx, url, True)
 		why = "; ".join(f"{f['tool'].split(':')[0]} {f['code']}" for f in failures) or "agent read failed"
 		return FetchResult(False, error=why[:300], tried=[s.id for s in surfaces if s.server in reported], failures=failures + [{"tool": f"{by_server[r['route']].id}:mcp", "status": "error", "code": r["code"]} for r in rows if r["route"] in by_server and r["code"] == "not reported by agent"])

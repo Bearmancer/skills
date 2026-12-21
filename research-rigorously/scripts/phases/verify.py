@@ -59,7 +59,7 @@ def _payload(ctx, claim, n, paradigms, variant, surfaces):
 	lines = "\n".join(registry.surface_line(ctx.reg, s, paradigm=False) for s in surfaces)
 	kept = (claim.get("steer_publishers") or {}).get(str(n))
 	have = ", ".join(_claim_publishers(ctx, claim) if kept is None else kept) or "none yet"
-	return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, search_step(claim['id'], n))}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these; pick among a server's tools, in that skill's order, by {registry.WEB_ROUTING}):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
+	return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, search_step(claim['id'], n))}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these; {registry.ORDER_NOTE}):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
 
 
 def _rows(data, key):
@@ -447,8 +447,11 @@ def _round_surfaces(ctx, paradigms, n):
 	providers = getattr(cfg, "providers", None) or getattr(ctx, "providers", None)
 	everything = registry.search_surfaces(ctx.reg, paradigms)
 	kept = [s for s in everything if registry.provider_match(s, providers)]
-	if providers and not kept:
+	warned = ctx.step_data.setdefault("providers-warned", set()) if hasattr(ctx, "step_data") else set()
+	if providers and not kept and n not in warned:
+		warned.add(n)
 		print(f"warning: --providers {','.join(providers)} matches no {'/'.join(paradigms)} surface: round {n} uses all of them", file=sys.stderr)
+	if providers and not kept:
 		return everything
 	return kept
 

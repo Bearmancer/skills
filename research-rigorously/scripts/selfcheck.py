@@ -1506,6 +1506,32 @@ def _():
 		assert "tavily.extract" not in ctx.layout.host_demoted("https://x.test/nosave")
 
 
+@check("fetch.more-asks-servers-passed-over", "new")
+def _():
+	# The winner's text is a robot page and the agent passed the rest over: the follow-up names every server but
+	# the one that was tried, and the winner's earlier failed try is logged too.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		robot = "Checking your browser before accessing. Please enable JavaScript and cookies to continue."
+
+		def answer(role, step, prompt):
+			url, order, dest = _read_prompt(prompt)
+			if step.endswith(".more"):
+				return "ok: false\n"
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			dest.write_text(robot, encoding="utf-8")
+			rows = "".join(f'  - {{server: {x}, status: null, code: "skipped: wall rule"}}\n' for x in order if x != "tavily")
+			return f'ok: true\nserver: tavily\nattempts:\n  - {{server: tavily, status: 500, code: "upstream"}}\n  - {{server: tavily, status: 200, code: null}}\n{rows}'
+
+		ctx.runner = ScriptedRunner(answer)
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/wall", ctx).ok
+		assert len(ctx.runner.prompts) == 2, ctx.runner.steps
+		servers = re.search(r"^servers: (.+)$", ctx.runner.prompts[1], re.M)[1].split(", ")
+		assert "tavily" not in servers and len(servers) == 5, servers
+		tav = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
+		assert len(tav) == 2, tav
+
+
 @check("fetch.rejected-attempt-not-silent", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
@@ -1518,26 +1544,31 @@ def _():
 		assert any(r["url"] == url and any(x["route"] == "bogus" and "not one of the servers named" in x["code"] for x in r["routes"]) for r in rows), rows
 
 
-@check("fetch.failed-walks-stop-asking", "new")
+@check("fetch.failed-read-final-in-run", "new")
 def _():
-	# A URL whose reads failed MAX_FAILED_TRIES times is not asked again; a read that works clears its count.
+	# With the real runner a repeat read would only replay the failed answer: it asks nothing and logs nothing
+	# again, a saved copy still counts, and the gate's recheck is a read of its own.
 	with tempfile.TemporaryDirectory() as tmp:
-		ctx = _ladder_ctx(Path(tmp))
-		fetcher = fetch.PageReader(http_get=_blocked_http)
-		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: None))
+		tmp = Path(tmp)
+		ctx = _ladder_ctx(tmp)
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		calls = []
+		fetcher = fetch.PageReader(http_get=lambda *a, **k: calls.append(a) or _blocked_http(*a, **k))
 		url = "https://x.test/loop"
-		for n in range(log_attempt.MAX_FAILED_TRIES - 1):
-			ctx.runner = ScriptedRunner(_read_agent(lambda host, server: None, code=f"failed {n}"))
-			assert not fetcher.read_url(url, ctx).ok
-		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: _READ_PAGE))
-		assert fetcher.read_url(url, ctx).ok
-		for n in range(log_attempt.MAX_FAILED_TRIES):
-			ctx.runner = ScriptedRunner(_read_agent(lambda host, server: None, code=f"again {n}"))
+		try:
+			fetcher.read_url(url, ctx)
+		except driver.NeedsAgent as exc:
+			ask = Path(exc.asks[0])
+		reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
+		reply.write_text('ok: false\nattempts:\n  - {server: exa, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
+		assert not fetcher.read_url(url, ctx).ok
+		seen, rows = len(calls), len(ctx.ledger.attempts())
+		for _ in range(4):
 			res = fetcher.read_url(url, ctx)
-			assert not res.ok and not res.error.startswith("not tried"), res.error
-		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: _READ_PAGE))
-		res = fetcher.read_url(url, ctx)
-		assert not res.ok and res.error.startswith("not tried") and not ctx.runner.steps, (res.error, ctx.runner.steps)
+			assert not res.ok and res.error.startswith("not tried"), res.error
+		assert len(calls) == seen and len(ctx.ledger.attempts()) == rows, (len(calls), seen)
+		assert fetcher.read_url(url, ctx, saved=_READ_PAGE).ok
+		assert raises(driver.NeedsAgent, lambda: fetcher.read_url(url, ctx, purpose="gate.urlaudit", memo={}))
 
 
 @check("fetch.replay-logged-once", "new")
@@ -1559,7 +1590,7 @@ def _():
 		rows = [a for a in ctx.ledger.attempts() if a.get("url") == url and a["surface"] == "exa.fetch"]
 		links = [r for r in map(json.loads, ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()) if r["url"] == url and r.get("surface") == "exa.fetch"]
 		assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
-		assert json.loads((ctx.ledger.dir / fetch.FAILED_READS).read_text(encoding="utf-8")) == {url: 1}
+		assert "failed" in next(iter(json.loads((ctx.ledger.dir / fetch.READS).read_text(encoding="utf-8")).values()))
 
 
 def _winner_ctx(tmp):
@@ -2236,6 +2267,18 @@ def _():
 	assert raises(registry.RegistryError, lambda: registry.validate(bad))
 	bad = copy.deepcopy(registry.load())
 	bad["servers"]["tavily"]["routing"] = "elsewhere"
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	# A page read is the driver's over HTTP alone, or the agent's on a routed server: nothing else is ever read.
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["ocr"]["capabilities"]["read"]["read"] = True
+	bad["servers"]["ocr"]["capabilities"]["read"]["ladder"] = "fetch"
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["microsoft-learn"]["capabilities"]["docs"]["read"] = True
+	bad["servers"]["microsoft-learn"]["capabilities"]["docs"]["ladder"] = "fetch"
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["exa"]["capabilities"]["search"]["read"] = True
 	assert raises(registry.RegistryError, lambda: registry.validate(bad))
 
 
@@ -3836,7 +3879,31 @@ def _():
 		ctx.cfg = SimpleNamespace(max_url_attempts=5)
 		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
 		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/cap", ctx).ok
-		assert "attempt budget: at most 3 tries in total" in ctx.runner.prompts[0], ctx.runner.prompts[0]
+		assert "attempt budget: at most 3 more tries, retries included" in ctx.runner.prompts[0], ctx.runner.prompts[0]
+	# The free routes spend the whole cap: no ask goes out with nothing left to spend.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=2)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+		res = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/spent", ctx)
+		assert not res.ok and not ctx.runner.steps and "--max-url-attempts" in res.error, (res.error, ctx.runner.steps)
+	# A resume reads the answer to the ask it already sent, though the free routes brought the count to the cap.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		ctx = _ladder_ctx(tmp)
+		ctx.cfg = SimpleNamespace(max_url_attempts=3)
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		try:
+			fetcher.read_url("https://x.test/resumed", ctx)
+		except driver.NeedsAgent as exc:
+			ask = Path(exc.asks[0])
+		text = ask.read_text(encoding="utf-8")
+		dest = Path(re.search(r"save the page text to: (.+)", text)[1].strip())
+		dest.write_text(_READ_PAGE, encoding="utf-8")
+		Path(re.search(r"reply file: (.+)", text)[1].strip()).write_text("ok: true\nserver: tavily\n", encoding="utf-8")
+		assert fetcher.read_url("https://x.test/resumed", ctx).ok
+		assert sum(a["surface"] == "direct.fetch" for a in ctx.ledger.attempts()) == 1
 
 
 @check("batches.worker-procedure-yaml-only", "new")

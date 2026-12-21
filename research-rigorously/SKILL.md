@@ -87,7 +87,7 @@ Confirm the mode in the question batch, proposing the one [`scripts/infer_mode.p
 
 Page grabbing runs only as part of research; there is no fetch-only shortcut. The driver walks this path inside a run ([`scripts/fetch.py`](scripts/fetch.py)), and an agent making a web call by hand follows it too.
 
-1. Pick by capability in [`references/routing.md`](references/routing.md#pick-by-capability), by hand too ([ADR 0035](references/design.md)). For a server the `web-mcp-routing` skill routes, that skill names the tool, the order and the cost. Use an MCP route only where your tool catalog carries that server. The one script route is Exa's (see [Exa script](#exa-script)).
+1. Pick by capability in [`references/routing.md`](references/routing.md#pick-by-capability), by hand too ([ADR 0035](references/design.md)). For a server the `web-mcp-routing` skill routes, that skill names the tool, the order and the cost; any other surface's routes are in [`registry/registry.yaml`](registry/registry.yaml). Use an MCP route only where your tool catalog carries that server. The one script route is Exa's (see [Exa script](#exa-script)).
 2. Read a page in the order of [`references/routing.md`](references/routing.md#page-reads), and stop at the first read that holds the content ([ADR 0048](references/design.md)).
    - Inside the paid rungs, act on each failure as the `web-mcp-routing` skill's failure table and wall rule say; a spent or missing server is skipped and listed, never a stop. What each class records is in [`references/failures.md`](references/failures.md#failure-classes).
 3. Report every server you were named in the reply, not one route and one error. On a failed try report the real status and code, `not available in session` for a server your catalog lacks, or the reason you skipped it. If you saw neither status nor code, omit both.
@@ -98,9 +98,9 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 
 ## Exa script
 
-`rr exa answer|batch|agent` makes the Exa calls the MCP server does not ([`scripts/exa.py`](scripts/exa.py), [ADR 0035](references/design.md)). It needs `EXA_API_KEY`, and this skill holds no key ([ADR 0044, 0051](references/design.md)): run it through the launcher of the `mcp-key-rotation` skill, which puts the live key into the child's environment. Take that skill's command line ("Commands and client entry line") and replace `run <vendor> --follow` with `run exa -- uv run <skill dir>/rr.py exa ...`.
+`rr exa answer|batch|agent` makes the Exa calls the MCP server does not ([`scripts/exa.py`](scripts/exa.py), [ADR 0035](references/design.md)). It needs `EXA_API_KEY`, and this skill holds no key ([ADR 0044, 0051](references/design.md)): run it through the launcher of the `mcp-key-rotation` skill, which puts the live key into the child's environment. Take that skill's command line ("Commands and client entry line"), with its paths written out, and replace `run <vendor> --follow` with `run exa -- uv run <skill dir>/rr.py exa ...`.
 
-- Start an Exa agent run with the `agent_run` MCP tool. Stop or cancel one with `rr exa agent stop|cancel <run_id>`, and run batches with `rr exa batch ...`, both through the launcher.
+- Start an Exa agent run with the Exa server's agent tool, which the `web-mcp-routing` skill names. Stop or cancel one with `rr exa agent stop|cancel <run_id>`, and run batches with `rr exa batch ...`, both through the launcher.
 
 ## URL audit: single home for all skills
 

@@ -13,7 +13,7 @@ host configures server `x`: check your tool catalog before trying an MCP route.
 |---|---|
 | R1 | keyword |
 | R2 | semantic, answer-agent |
-| R3 | scholarly-archive, crawl-map, browser-unlocker (page reads only), structured-extraction (page reads only) |
+| R3 | scholarly-archive, crawl-map, browser-unlocker (no search surface), structured-extraction (no search surface) |
 
 ## Pick by capability
 
@@ -44,7 +44,7 @@ A URL is read once per run, in this order; the first route that returns the page
 (a robot check, a paywall or a soft 404) is a failure. Every route failed: the URL is blocked; never guess its
 content. Never script login POSTs to sites that count failed logins; a captcha is an owner step.
 
-1. `direct.fetch` - http: `GET <url>`
-2. `wayback.fetch` - http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
+1. `direct.fetch`, run by the driver over HTTP
+2. `wayback.fetch`, run by the driver over HTTP
 3. A page the searcher already saved, when it is no refusal page.
-4. One ask naming `apify`, `brightdata`, `exa`, `firecrawl`, `tavily`, `zenrows`: the agent walks the `web-mcp-routing` read rungs, then its render rungs, in that skill's order and under its wall rule.
+4. One ask naming `apify`, `brightdata`, `exa`, `firecrawl`, `tavily`, `zenrows`: the agent walks the `web-mcp-routing` skill's "Read known URL" rung, then its "Render or beat a wall" rung, in that skill's order and under its wall rule.

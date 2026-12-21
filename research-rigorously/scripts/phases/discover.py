@@ -32,7 +32,7 @@ ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driv
 
 def _wave_payload(ctx, d, wave, kind, text, step):
 	label = "aspect" if kind == "wave" else "cluster"
-	return f"topic: {d.state.prompt}\nmode: {d.state.mode}\nclaim: wave{wave}\nround: 1\n{label}: {text}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, step)}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{RULES_AUTHORITY if d.state.mode == 'rules' else ''}\n{domains.prompt_block(ctx.step_data['domain'])}\nsurfaces (use several paradigms; pick among a server's tools, in that skill's order, by {registry.WEB_ROUTING}):\n{discovery_surface_lines(ctx)}\n{ATTEMPTS_INSTRUCTION}\n"
+	return f"topic: {d.state.prompt}\nmode: {d.state.mode}\nclaim: wave{wave}\nround: 1\n{label}: {text}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, step)}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{RULES_AUTHORITY if d.state.mode == 'rules' else ''}\n{domains.prompt_block(ctx.step_data['domain'])}\nsurfaces (use several paradigms; {registry.ORDER_NOTE}):\n{discovery_surface_lines(ctx)}\n{ATTEMPTS_INSTRUCTION}\n"
 
 
 def _crediter(ctx, st, key, label):
