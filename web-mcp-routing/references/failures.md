@@ -1,6 +1,6 @@
 # Route failures: triage and signatures
 
-Lessons measured in `research-rigorously` runs and archived findings (2026-12-02 to 2026-12-12), stripped of site names. Read it when a route fails, returns something thin, or you are about to call a page unreachable.
+Lessons measured in `research-rigorously` runs and archived findings, stripped of site names. Read it when a route fails, returns something thin, or you are about to call a page unreachable.
 
 This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 
@@ -34,7 +34,7 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 | ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works   | service-side fault: use the other lane                                                                                          |
 | ZenRows browser | `ERR_CONNECTION_CLOSED`                                                          | not recovered by retrying the same route                                                                                        |
 | Exa             | `SOURCE_NOT_AVAILABLE`                                                           | the source blocks Exa: next family                                                                                              |
-| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`2026/12/04`)                                                                                           |
+| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`YYYY/MM/DD`)                                                                                          |
 | Tavily          | "failed to fetch url"                                                            | blocked or JS-only: render route                                                                                                |
 | Apify           | `NOT_FOUND`, `rate-limit-exceeded`                                               | 404 target, rate                                                                                                                |
 | Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows           | the Actor has no route to the site: stop                                                                                        |

@@ -1,6 +1,6 @@
 # Exa
 
-Read 2026-12-11 (3 tools); live names matched on 2026-12-12. Prices below came from Exa's published rates, not the tool descriptions.
+Prices below come from Exa's published rates, not the tool descriptions.
 
 **Use for:** semantic search where the ideal page is easier to describe than to keyword; batch fetch of known URLs as clean text; a resumable multi-step research and enrichment agent.
 
@@ -12,7 +12,7 @@ Read 2026-12-11 (3 tools); live names matched on 2026-12-12. Prices below came f
 - Fetch: 1-100 URLs per call; `maxCharacters` default 3000 per page and it truncates.
 - Agent: `query` or `runId`, never both; effort defaults to `low`; up to 5 data sources; `budget` applies only to `auto` and `ultra`; `maxDurationSeconds` is ultra-only.
 
-## Cost (2026-12-11)
+## Cost
 
 Search about $7 per 1,000 requests (`auto`), fetch $1 per 1,000 pages. Agent fixed efforts run $0.012 (minimal) to $1.00 (xhigh) per request; `auto` and `ultra` are metered with default caps of $5 and $20. Each data source bills its own rate. The agent result carries `usage` and `costDollars`.
 

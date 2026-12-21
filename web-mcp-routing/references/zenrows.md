@@ -1,6 +1,6 @@
 # ZenRows
 
-Read 2026-12-11 (63 tools); live names matched on 2026-12-12. Credits are the unit; `account_usage` is free.
+Credits are the unit; `account_usage` is free.
 
 **Use for:** a single-page fetch that renders and passes light bot protection (`scrape`), AI field extraction (`extract`), asynchronous batches of many URLs, site crawl, and a stateful hosted browser.
 

@@ -1,6 +1,6 @@
 # Tavily
 
-Read 2026-12-11 (5 tools); live names matched on 2026-12-12. The tool descriptions state no billing.
+The tool descriptions state no billing.
 
 **Use for:** search with source links, text of known URLs, a URL map of a site, content crawl of a section, and a written multi-source research response.
 
