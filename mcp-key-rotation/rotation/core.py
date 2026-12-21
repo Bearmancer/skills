@@ -24,10 +24,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-# The interpreter and the skill path every client entry names. SKILL.md is their home; `safety.interpreter-matches-skill-md` keeps the two equal.
-PYTHON = r"C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe"
-SKILL_PATH = r"C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py"
 SKILL_DIR = Path(__file__).resolve().parent.parent
+# The interpreter and script every client entry names, resolved at run time: the Python running this code and this copy of rotate.py.
+PYTHON = sys.executable
+SKILL_PATH = str(SKILL_DIR / "rotate.py")
 MARK_DAYS = 7
 CHECK_INTERVAL = 120
 USAGE_DEADLINE = 10

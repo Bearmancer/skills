@@ -5,25 +5,17 @@ description: "402, quota, out of credits, rotate a key, rotate.py, keyed MCP ser
 
 # mcp-key-rotation
 
-One value, one design, one interface, one implementation, one way of driving: no variants, aliases, shims or legacy flags. Each fact has one home. No key value appears in any file, log or output, only a label and a 12-hex fingerprint.
-
-The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` whose fingerprint has no live mark. Preferring a key means moving its line up. A key switches only when its usage reply decides it, or, for Exa in follow mode, when a reply matches `spent_reply`. A flagged error triggers one usage call on that key, and the reply writes a mark or nothing. No other vendor error text is matched. ZenRows does not rotate (`rotate: false`): its server gets the first readable key, errors reach the caller unchanged, no mark applies and `next zenrows` refuses. Vendor facts (variable, server command, usage endpoints, `spent_below`, `spent_reply`, `rotate`) live in `vendors.json`; rules, marks and the gate in `references/rotation.md`.
+The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env` with no live mark; to prefer a key, move its line up. Read [`references/rotation.md`](references/rotation.md) before changing how a key switches: it holds the secrets rule, marks, the gate and the launcher. Vendor facts live in [`vendors.json`](vendors.json).
 
 ## Commands and client entry line
 
-Interpreter and script (their one home; `selfcheck` keeps the code constants equal to this string). Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name:
+`<python.exe>` is the full path of a Python 3.15 interpreter and `<skill dir>` the full path of this skill's installed folder; write both out. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` checks each app's entry against the interpreter that runs `state` and the `rotate.py` it runs, so run `state` with the same line:
 
 ```text
-C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe -I C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py run <vendor> --follow
+<python.exe> -I <skill dir>/rotate.py run <vendor> --follow
 ```
 
-| Command                            | Does                                                                                                |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `run <vendor> --follow`            | MCP proxy for one keyed server; the client entry line above                                         |
-| `run <vendor> -- <program> [args]` | Run a program once with the live key; stdout belongs to the program                                 |
-| `next <vendor>`                    | Mark the live key spent for 7 days; prints `from`, `to` and `resets` as JSON                        |
-| `state [<vendor>]`                 | One usage call per key; writes and clears marks by the usage reply; checks both apps' entries; JSON |
-| `selfcheck [--list] [-k SUBSTR]`   | Offline cases under a temp HOME; exit 0 only when none failed                                       |
+The commands are in `rotate.py --help`. `next` prints `from`, `to` and `resets` as JSON; `state` prints JSON; `selfcheck` exits 0 only when no case failed.
 
 ## Launcher outcome contract
 

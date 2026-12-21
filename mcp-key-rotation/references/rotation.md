@@ -1,13 +1,13 @@
 # Key rotation
 
-`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. A vendor with `rotate: false` never switches (see "Vendors that do not rotate"). The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only; no key value appears in any file, log or output, only a label and a 12-hex fingerprint.
+`rotate.py` switches the API key of a keyed web-data MCP server when the vendor's own usage reply says the live key is spent or refused, or, for Exa in follow mode, when a reply matches `spent_reply`. A vendor with `rotate: false` never switches (see "Vendors that do not rotate"). The commands, the client entry line, the interpreter path and the launcher outcome contract are in `SKILL.md`. This file holds the rules behind them: the secrets rule, marks, the gate and the launcher. Python standard library only.
 
 ## Where each fact lives
 
 | Fact                                                                                                    | Home                                                           |
 | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | Per vendor: variable, server command, usage endpoints and paths, `spent_below`, `spent_reply`, `rotate` | `vendors.json` (checked by the `lint.` cases of the selfcheck) |
-| Interpreter path, script path, commands, outcome contract, done check                                   | `SKILL.md`                                                     |
+| Client entry line, outcome contract, done check                                                         | `SKILL.md`                                                     |
 | Secrets rule, marks, gate, launcher                                                                     | this file                                                      |
 | Which web tool to call for a job                                                                        | `web-mcp-routing`                                              |
 
@@ -56,7 +56,7 @@ Bright Data's second source (`/trials/free_tier`) needs the `billing.read` permi
 
 ### Documentation behind each `spent_below`
 
-`spent_below` is one number per vendor in that vendor's usage unit; its value lives in `vendors.json`. This list is the evidence for the number, read 2026-12-19. Every keyed account is free tier, so no overage, per-key budget or cap exists that a usage reply could hide.
+`spent_below` is one number per vendor in that vendor's usage unit; its value lives in `vendors.json`. This list is the evidence for the number. Every keyed account is free tier, so no overage, per-key budget or cap exists that a usage reply could hide.
 
 - apify: "once you consume all the prepaid usage, Apify services get suspended"; no per-call minimum is documented (`apify-docs`, billing and subscriptions pages).
 - brightdata: no per-request charge or minimum balance is documented; a negative balance suspends the account, and the 402 on dataset calls is a per-request shortfall, not a floor. Free accounts hold promo credit in `balance`, so both sources are compared.
@@ -71,7 +71,7 @@ Bright Data's second source (`/trials/free_tier`) needs the `billing.read` permi
 
 - **Request routing.** Before forwarding a request, the proxy resolves the live key. When it differs from the child's, the proxy swaps first. Unknown methods, `server/discover` included, are forwarded unchanged.
 - **Flagged replies.** A flagged reply to a `tools/call` is held while one gate worker thread tries `spent_reply`, then runs the gate. A mark written, or a different live key already resolved, swaps the child. Otherwise the held reply is released unchanged. No thread that reads the host or a child runs the gate, so a slow usage call stalls no other reply.
-- **Swap.** One swap per rotation, even when several calls fail together. Every pending request is answered: a `tools/call` with an `isError` result reading `key rotated; retry once`, any other method with a JSON-RPC error of the same text. Then the old child is stopped (stdin closed, 2 seconds, process tree killed), one child starts on the new live key, and the host's `initialize` and `notifications/initialized` are replayed to it. A rotation ends that server's browser and interact sessions.
+- **Swap.** One swap per rotation, even when several calls fail together. Every pending request is answered: a `tools/call` with an `isError` result reading `key rotated; retry once`, any other method with a JSON-RPC error of the same text. Then the old child is stopped (stdin closed, 2 seconds, process tree killed), one child starts on the new live key, and the host's `initialize` and `notifications/initialized` are replayed to it.
 - **Startup rescue.** A child that exits within 20 seconds of its spawn, before it answered anything, with a request pending, goes through the gate. So does an error reply to `initialize` in that window. The gate runs with a deadline that fits the 22-second budget the host's 30-second connect allows. A mark written respawns on the next live key (at most 3 rescues), or enters spent mode when that was the last key. No mark: an error reply to `initialize` is relayed to the host unchanged and the proxy stays up; a child that exited makes the proxy answer every pending request and exit with the child's code.
 - **Any other child exit.** Every pending request is answered with a `server exited` error, the exit is logged and the proxy exits with the child's code; the host restarts it.
 - **Spent mode.** With no live key the proxy stays up with no child. It answers `initialize` itself (tools capability only), `ping` with `{}`, `tools/list` with an empty list, each `tools/call` with the `isError` text `all <vendor> keys spent; first resets <ISO>`, and any other request with a JSON-RPC error. Notifications are dropped. A tick re-reads the marks (at the earliest `until`, at most every 30 seconds); when a key is live it starts the real server, replays the handshake and sends `notifications/tools/list_changed`. Claude Code refreshes the tool list on that notification; OpenCode documents no such refresh, so there the list may stay empty until the app reconnects. A server that started in spent mode keeps the tools-only capability set until the app reconnects, so its resources, prompts and logging stay hidden.
@@ -85,6 +85,7 @@ Script mode (`run <vendor> -- <program>`) starts the program once with the live 
 
 ## Maintenance
 
+- One value, one design, one interface, one implementation, one way of driving: no variants, aliases, shims or legacy flags.
 - Change a vendor's endpoint, field path, pinned server version, `spent_below` or `spent_reply` in `vendors.json` only. A change to the `exa-mcp-server` pin means re-checking `spent_reply` against the new version's error format. `command` pins an exact version (`@<version>`, never `latest`); every usage source carries its `source` (a docs URL or `repo path:line@SHA`).
 - A new rule gets a case in `rotation/selfcheck.py` or `rotation/selfcheck_follow.py`. Run the whole `selfcheck`, never a subset, before a change is called done; its cases run under a temp HOME and never touch `~/.secrets` or `~/.rigor`.
 - `state` and the real vendors are never run from a selfcheck.
