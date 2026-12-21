@@ -1,6 +1,6 @@
 # Route failures: triage and signatures
 
-Lessons measured in `research-rigorously` runs and archived findings (2026-12-02 to 2026-12-12), stripped of site names. Read it when a route fails, returns something thin, or you are about to call a page unreachable.
+Lessons measured in `research-rigorously` runs and archived findings, stripped of site names. Read it when a route fails, returns something thin, or you are about to call a page unreachable.
 
 This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 
@@ -9,7 +9,7 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 1. **Is the domain alive?** Before blaming a fetcher, resolve it over DNS-over-HTTPS (`dns.google/resolve`). In one audit, 9 of 14 "failed to get" results were dead or parked domains. Read the answer: NXDOMAIN is dead; NOERROR with zero A records is no site; a registrar placeholder with HTTP 200 is a parked page, not the target.
 2. **What did the route say?** Classify by the table below before choosing the next route.
 3. **Is the body the target?** A 200 is not success. Check length and that the text names the thing you asked for (see "False successes").
-4. **Different route family, once.** Never repeat the failed route on the same page. Record each failure in the ledger (`briefing.md`).
+4. **Different route family, once.** Repeat the failed route on the same page only where this file or the server card names a single retry. Record each failure in the ledger (`briefing.md`).
 
 ## Classes and actions
 
@@ -34,7 +34,7 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 | ZenRows         | live API "Network error contacting ... fetch failed" while the batch API works   | service-side fault: use the other lane                                                                                          |
 | ZenRows browser | `ERR_CONNECTION_CLOSED`                                                          | not recovered by retrying the same route                                                                                        |
 | Exa             | `SOURCE_NOT_AVAILABLE`                                                           | the source blocks Exa: next family                                                                                              |
-| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`2026/12/04`)                                                                                           |
+| Exa             | `CRAWL_NOT_FOUND` 404 or `CRAWL_LIVECRAWL_TIMEOUT` 504 on a URL with a dash date | retry with slash dates (`YYYY/MM/DD`)                                                                                           |
 | Tavily          | "failed to fetch url"                                                            | blocked or JS-only: render route                                                                                                |
 | Apify           | `NOT_FOUND`, `rate-limit-exceeded`                                               | 404 target, rate                                                                                                                |
 | Apify           | a run stuck `processing`, or sitemap-and-glob runs returning zero rows           | the Actor has no route to the site: stop                                                                                        |

@@ -1,6 +1,6 @@
 # Tavily
 
-Read 2026-12-11 (5 tools); live names matched on 2026-12-12. The tool descriptions state no billing.
+The tool descriptions state no billing.
 
 **Use for:** search with source links, text of known URLs, a URL map of a site, content crawl of a section, and a written multi-source research response.
 
@@ -8,7 +8,7 @@ Read 2026-12-11 (5 tools); live names matched on 2026-12-12. The tool descriptio
 
 ## Limits that decide
 
-- Search `max_results` 5-20, default 5 (a floor of 5); depth `basic`, `advanced`, `fast` or `ultra-fast`; `country` takes a full country name and works only with the `general` topic.
+- Search `max_results` 5-20, default 5 (a floor of 5); depth `basic`, `advanced`, `fast` or `ultra-fast`.
 - Map and crawl default to depth 1, breadth 20, `limit` 50: shallow unless raised.
 - Research: 20 requests per minute.
 

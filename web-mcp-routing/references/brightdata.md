@@ -1,6 +1,6 @@
 # Bright Data
 
-Read 2026-12-11 (33 tools); live names matched on 2026-12-12. Billing is per record or run, stated per tool.
+Billing is per record or run, stated per tool.
 
 **Use for:** live fetch and search; ready-made scrapers for named sites that return structured records; pre-collected marketplace datasets filtered exactly; LinkedIn people and company search; a snapshot-ref scraping browser.
 

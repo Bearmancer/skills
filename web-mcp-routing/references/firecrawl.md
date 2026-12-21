@@ -4,14 +4,14 @@ Credits are the unit.
 
 **Use for:** one-page scrape in many formats, ranked search, site map and bounded crawl, a live interact session, local document parse, a structured-JSON research agent, monitors, and separate indexes for code, US law and papers; people, company and job lookups; typed provider records (Alexandria).
 
-**Skip when:** the page is free to read with the built-in `WebFetch` or `fetch/fetch`; one fact needs only a search; a named person needs `people_company_enrich`, not search.
+**Skip when:** the page is free to read with the built-in `WebFetch` or `fetch/fetch`; one fact needs only a search.
 
 ## Limits that decide
 
 - Search `limit` 1-100; include and exclude domains are mutually exclusive; the `gov` category cannot combine with others.
 - `maxAge` 0 asks for a live fetch; a default scrape may serve recently indexed content.
 - Agent: `maxCredits` default 2500; poll `agent_status` every 15-30 s; typical run 1-3 minutes.
-- Interact code timeout 1-300 s; about 2 concurrent interact jobs on this host, and an open session counts.
+- Interact code timeout 1-300 s; about 2 concurrent interact jobs per account, and an open session counts.
 - Alexandria read: 1-10 calls. People and company enrich: at most 10 records per call.
 - Credit history: last 90 days.
 
