@@ -490,9 +490,9 @@ def _():
 	assert registry.checking_roles()
 
 
-@check("docs.failure-table-covers-classes-and-levels", "new")
+@check("docs.references-exist-and-failure-table-covers-classes-and-levels", "new")
 def _():
-	# Every `references/...` path SKILL.md names exists (replaces the pin on SKILL.md's failure heading).
+	# Every `references/...` path SKILL.md names exists.
 	text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
 	named = set(re.findall(r"`(references/[^`<>*\s]+)`", text))
 	assert "references/failures.md" in named, "SKILL.md names no references/failures.md"
@@ -3290,6 +3290,65 @@ def _():
 		assert yaml.safe_load(resumed.layout.run_yaml.read_text(encoding="utf-8"))["status"] == "waiting"
 		assert not hasattr(driver, "SUSPENDED") and 2 not in driver.EXIT.values()
 		assert not hasattr(resumed.layout, "needs_you")
+
+
+@check("driver.report-restart-line-runs-as-printed", "new")
+def _():
+	# The `start --restart` line REPORT.md names after a brake or a reverted publish parses and starts the run again.
+	import shlex
+
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		code, ctx = _naming_start(tmp)
+		assert code == 3, code
+		d = driver.Driver.resume(ctx.layout.run, {})
+		d.state.context["brakes"] = ["deadline"]
+		d._fail("verify", "gathering stopped", [])
+		report = ctx.layout.report.read_text(encoding="utf-8")
+		line = re.search(r"`(rr\.py start [^`]+)` with a larger", report)
+		assert line, report
+		argv = shlex.split(line[1])[1:]
+		assert "--site-root" in argv and "--prompt-file" in argv and "--restart" in argv, argv
+		argv[argv.index("--max-minutes") + 1] = "120"
+		d._fail("live_check", "live check failed", [])
+		assert f"start a new run with `{line[1]}`" in ctx.layout.report.read_text(encoding="utf-8")
+		publisher = cli.make_publisher
+		cli.make_publisher = lambda main_root, cfg=None: None
+		try:
+			with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+				code = cli.run_main(argv, services=_naming_services)
+		except SystemExit as exc:
+			code = exc.code
+		finally:
+			cli.make_publisher = publisher
+		assert code == 3, (code, err.getvalue())
+		state = yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))
+		assert state["prompt"] == "why is the sky blue", state["prompt"]
+		assert state["context"]["mode_override"] == "answer" and state["context"]["model"] == "m1"
+		assert state["context"]["budget"]["max_minutes"] == 120 and state["context"]["budget"]["max_claims"] == 50, state["context"]["budget"]
+
+
+@check("cli.model-refusal-leaves-run-untouched", "new")
+def _():
+	# A resume refused for its --model exits 1 before it writes run.yaml or drops ASKS.md.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		code, ctx = _naming_start(tmp)
+		assert code == 3, code
+		before = ctx.layout.run_yaml.read_text(encoding="utf-8")
+		publisher = cli.make_publisher
+		cli.make_publisher = lambda main_root, cfg=None: None
+		try:
+			with contextlib.redirect_stdout(io.StringIO()) as out:
+				code = cli.run_main(["resume", "--topic", "naming-t", "--state-root", str(tmp / "state"), "--model", "m2", "--max-claims", "200"], services=_naming_services)
+		finally:
+			cli.make_publisher = publisher
+		assert code == 1 and "differs from pinned model m1" in out.getvalue(), (code, out.getvalue())
+		assert ctx.layout.run_yaml.read_text(encoding="utf-8") == before
+		assert ctx.layout.asks.is_file(), "a refused resume dropped ASKS.md"
+		code, _ = _cli_run(tmp, "resume", "--model", "m2", "--allow-model-change")
+		assert code == 3, code
+		assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"]["answered_by"] == ["m1", "m2"]
 
 
 # ---------------------------------------------------------------- exa script (rr exa)

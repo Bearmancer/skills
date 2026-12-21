@@ -22,8 +22,8 @@ A run renders into the run's own `site/` dir, laid out with the site-relative pa
 `main`; publishing fails clearly otherwise.
 No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<hash>.ask.md` for the agent that
 loaded the skill, which writes the reply file and resumes; `run/asks.jsonl` records each ask's status, times and batch (`rr asks`). `--model` records which model answered. `--max-asks`
-caps the ask files a non-ship phase may write; at the ceiling the run keeps the open claims that meet the true
-rule as `true`, marks the rest `unchecked`, and goes on to the gates. The same settlement happens, at once,
+caps the ask files a non-ship phase may write; at the ceiling the run keeps as `true` only the open claims that meet
+the true rule after `verify.MIN_ROUNDS_TRUE` rounds, marks the rest `unchecked`, and goes on to the gates. The same settlement happens, at once,
 when the topic's wall clock passes `--max-minutes` (default 90) or its fresh-subagent batches reach
 `--max-spawns` (default 8 + 0.36 per claim of `--max-claims`, 26 at 50; two kept for the gates). Both count from the topic's first start, live in
 `<topic>/clock.json`, and survive `--restart`, which also keeps every answered reply in `<topic>/replies/`
@@ -130,6 +130,18 @@ def finish_run(ctx, d):
 		shutil.rmtree(ctx.layout.root, ignore_errors=True)
 
 
+def model_refusal(args, context):
+	"""The error line for a `--model` that differs from the run's pinned model or its answered_by, else None."""
+	if not args.model or args.allow_model_change:
+		return None
+	pinned, answered = context.get("model"), context.get("answered_by") or []
+	if pinned and args.model != pinned:
+		return f"error: model {args.model} differs from pinned model {pinned}; resume with --allow-model-change to change it"
+	if answered and args.model not in answered:
+		return f"error: model {args.model} differs from answered_by {answered}; use --allow-model-change to change it"
+	return None
+
+
 def slug_type(value):
 	from .workspace import topic_slug
 
@@ -218,6 +230,10 @@ def run_main(argv=None, services=real_services):
 		if previous is None:
 			print(f"error: no run for {args.topic} in {layout.run} (run.yaml is missing)")
 			return 1
+		# A model refusal comes before anything touches the run, so a refused resume leaves run.yaml and ASKS.md as they were.
+		if refusal := model_refusal(args, previous.context):
+			print(refusal)
+			return 1
 		main_root = Path(previous.context["site_root"])
 		run_id = previous.run_id
 		# A run made before naming 2 has no key and keeps its names (ADR 0053).
@@ -277,12 +293,6 @@ def run_main(argv=None, services=real_services):
 	if args.model:
 		pinned = d.state.context.get("model")
 		answered = d.state.context.setdefault("answered_by", [])
-		if pinned and args.model != pinned and not getattr(args, "allow_model_change", False):
-			print(f"error: model {args.model} differs from pinned model {pinned}; resume with --allow-model-change to change it")
-			return 1
-		if answered and args.model not in answered and not getattr(args, "allow_model_change", False):
-			print(f"error: model {args.model} differs from answered_by {answered}; use --allow-model-change to change it")
-			return 1
 		if not pinned:
 			d.state.context["model"] = args.model
 		if args.model not in answered:
@@ -317,7 +327,7 @@ HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <com
   rr asks            status of a run's asks: answered, pending, superseded (read-only)
   rr gen-routing     regenerate references/routing.md (--check to verify)
   rr selfcheck       run the skill's own checks (--list, -k <substr>)
-  rr exa             Exa answer, batch and agent-run calls (EXA_API_KEY)
+  rr exa             Exa answer and batch calls, and stop or cancel an agent run (EXA_API_KEY)
 
 Run `rr <command> --help` for a command's arguments.
 """

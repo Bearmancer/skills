@@ -53,13 +53,14 @@ Read the exit code from `$LASTEXITCODE` straight after the command; your shell t
   - Before every resume, read the `Progress` line. `rr asks --topic <slug> --status asked` lists the unanswered asks.
   - When `claims_by_aspect` shows an aspect at 0 claims with claims at the budget, ask the user before `resume --max-claims`; a restart is never the fix for coverage.
 - **1, failed**: publishing is gated and fails closed; fix the cause `REPORT.md` names (usually a claim or a sentence, not a gate), then `rr resume --topic <slug>`.
-  - After a failed `live-check`, `resume` refuses: restart (see [Start, resume, remove](#start-resume-remove)). If `REPORT.md` says the revert itself failed, run `resume` to retry it first.
+  - After a failed `live-check`, `resume` refuses: run the `start --restart` line `REPORT.md` names. If `REPORT.md` says the revert itself failed, run `resume` to retry it first.
+  - An `error:` line instead means the command was refused before the run moved, and `REPORT.md` does not name it: do what that line says.
 - **2, bad command line**: fix the flags from `rr <command> --help`.
 - **0, done**: the page is live and the topic's state is deleted. Report the run's `unavailable` list (see [Failure and drop levels](#failure-and-drop-levels-single-home)).
 
 ## Budgets and brakes
 
-Each `start`, `--restart` included, sets the claim budget and the ask ceiling from its own flags (values in `start --help`). The wall clock and the spawn count run from the topic's first `start` and carry across `--restart` and `resume`. Extend a budget or brake only on the user's word: once a brake has fired, with the full Start command plus `--restart` and the larger flag `REPORT.md` names, or with `resume --max-minutes|--max-spawns|--max-claims` while the run is still gathering.
+Each `start`, `--restart` included, sets the claim budget and the ask ceiling from its own flags (values in `start --help`). The wall clock and the spawn count run from the topic's first `start` and carry across `--restart` and `resume`. Extend a budget or brake only on the user's word: once a brake has fired, with the `start --restart` line `REPORT.md` names, raising the flag it names; while the run is still gathering, with `resume --max-minutes|--max-spawns|--max-claims`.
 
 `unchecked` means verification stopped before a verdict; `unchecked_reason` says why. It asserts nothing about the evidence: report those claims on their own, never as findings.
 
