@@ -1,6 +1,6 @@
 ---
 name: code-modernization
-description: "Kotlin and Python code: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, pyproject. Write, review, refactor, fix, migrate; shortest code, current APIs, CPython 3.13."
+description: "Kotlin and Python code: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, requirements.txt. Write, review, refactor, fix, migrate; shortest code, current APIs, CPython 3.13."
 ---
 
 # Code modernization, shortest
@@ -14,7 +14,7 @@ Pick the language from the file extensions in play, else the request, and read t
 | Signal                                                                                       | Playbook               |
 | -------------------------------------------------------------------------------------------- | ---------------------- |
 | `.kt`, `.kts`, `.gradle`, `libs.versions.toml`, Compose, KMP, Kotlin/JS, Wasm, Native, Maven | `references/kotlin.md` |
-| `.py`, notebooks, pytest, `uv`, `pyproject.toml`, `.python-version`                          | `references/python.md` |
+| `.py`, notebooks, pytest, `uv`, `requirements.txt`, `.python-version`                        | `references/python.md` |
 
 No signal matches: ask which language in one line.
 
