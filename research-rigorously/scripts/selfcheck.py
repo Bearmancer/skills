@@ -2692,6 +2692,21 @@ def _():
 		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 4
 		led.append_attempt(row(4))
 		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 5
+		log_attempt.append(path, row("outside, then ours at once"))
+		led.append_attempt(row("ours"))
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 7
+		real = log_attempt.append
+
+		def racing(target, record):
+			real(target, row("written during ours"))
+			real(target, record)
+
+		log_attempt.append = racing
+		try:
+			led.append_attempt(row("ours, raced"))
+		finally:
+			log_attempt.append = real
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 9
 		path.write_text(json.dumps(row("only")) + "\n", encoding="utf-8")
 		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 1
 		with path.open("a", encoding="utf-8") as fh:

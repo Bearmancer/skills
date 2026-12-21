@@ -383,7 +383,11 @@ class Ledger:
 		return self.sources_doc["sources"]
 
 	def attempts(self):
-		"""The rows of attempts.jsonl, parsed again only when the file changed outside this ledger."""
+		"""The rows of attempts.jsonl, parsed again only when the file changed outside this ledger.
+
+		The rows are shared between calls: read them, never change them. A change is seen by the file's size, time
+		stamps and inode, so only a same-size hand edit within one time-stamp tick could go unseen.
+		"""
 		with self.lock:
 			stat = _file_stat(self.attempts_path)
 			if stat is None or stat != self._attempts_stat:
@@ -479,7 +483,8 @@ class Ledger:
 			after = _file_stat(self.attempts_path)
 			line = json.dumps(record, ensure_ascii=True, sort_keys=True)
 			# Our row joins the parsed rows only when nothing else wrote to the file before or during it.
-			if known and after is not None and after[2] == before[2] + len(line.encode("utf-8")) + 1:
+			# Text mode writes the newline as os.linesep.
+			if known and after is not None and after[2] == before[2] + len(line.encode("utf-8")) + len(os.linesep):
 				self._attempts.append(json.loads(line))
 				self._attempts_stat = after
 			else:
