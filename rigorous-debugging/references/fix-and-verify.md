@@ -71,8 +71,8 @@ Where step 8's proof happens, so the offer is a verified result and not a propos
 
 The offer's rules live in [SKILL.md step 9](../SKILL.md#9-offer-the-final-fix). An example, for a service returning HTTP 500 because its database file is locked by a stale second instance:
 
-- **Start the service against a private copy of the data directory (recommended).** Scenario: a second copy started at boot (PID 4120) holds the lock on the live database file; restoring the page from a copy of the data, which this session proved works, needs no process to be stopped. Without it the 500 returns on every request. Non-destructive.
-- **Stop the stale instance (PID 4120) and restart the service.** Scenario: it removes the lock at the source, so the live data is served again. Without it the lock persists. Destructive to that one process, so it runs only on its own explicit answer.
+- **Stop the stale instance (PID 4120) and restart the service (recommended: it removes the lock at the source).** Scenario: a second copy started at boot (PID 4120) holds the lock on the live database file, as the recorded lock owner shows; stopping it should free the lock and serve the live data again. That part is unproven, because stopping a process this session did not start is never a probe. Without it the lock persists and the 500 returns on every request. Destructive: it stops one process and restarts a service this session did not start, so it runs only on its own explicit answer.
+- **Start the service against a private copy of the data directory.** Scenario: serving a copy of the data, which this session proved works, brings the page back with no process stopped, but the lock stays and writes go to the copy, not the live file. Without it the 500 continues until the lock is freed. Non-destructive.
 - **Report only.** You get the cause and the eliminated alternatives; nothing changes.
 
 ## Regression run
