@@ -42,15 +42,15 @@ Adapter quirks it already handles: debugpy needs `console: "internalConsole"` an
 
 ## Adapters
 
-| Runtime                  | Adapter    | Install                                               | Launch                      |
-| ------------------------ | ---------- | ----------------------------------------------------- | --------------------------- |
-| Python                   | debugpy    | `uv pip install debugpy`                              | `debugpy-adapter`           |
-| Go                       | dlv        | `go install github.com/go-delve/delve/cmd/dlv@latest` | `dlv dap`                   |
-| C, C++, Swift, Rust, Zig | lldb-dap   | ships with LLVM and Xcode command-line tools          | `lldb-dap`                  |
-| C, C++, Rust             | codelldb   | VS Code extension binary                              | stdio                       |
-| JavaScript, TypeScript   | js-debug   | `@vscode/js-debug`                                    | stdio                       |
-| .NET                     | netcoredbg | GitHub releases                                       | stdio                       |
-| Ruby                     | rdbg       | `gem install debug`                                   | stdio                       |
+| Runtime                  | Adapter    | Install                                               | Launch            |
+| ------------------------ | ---------- | ----------------------------------------------------- | ----------------- |
+| Python                   | debugpy    | `uv pip install debugpy`                              | `debugpy-adapter` |
+| Go                       | dlv        | `go install github.com/go-delve/delve/cmd/dlv@latest` | `dlv dap`         |
+| C, C++, Swift, Rust, Zig | lldb-dap   | ships with LLVM and Xcode command-line tools          | `lldb-dap`        |
+| C, C++, Rust             | codelldb   | VS Code extension binary                              | stdio             |
+| JavaScript, TypeScript   | js-debug   | `@vscode/js-debug`                                    | stdio             |
+| .NET                     | netcoredbg | GitHub releases                                       | stdio             |
+| Ruby                     | rdbg       | `gem install debug`                                   | stdio             |
 
 `debugpy-adapter` sits in the scripts folder of the interpreter that `uv python find` prints; give its full path when that folder is not on PATH.
 

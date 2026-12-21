@@ -15,12 +15,12 @@ Wrapper gotchas: flags between `uv run` and the script go to uv, not Python, so 
 
 ## Four ways to attach
 
-| Method                    | When                                                 | How                                                                            |
-| ------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `breakpoint()` in source  | You can edit and restart; the most reliable          | Add the line (tagged and recorded); run normally                               |
-| pdb from the first line   | No source edit; stops at entry                       | `uv run dbg.py script.py args`, `dbg.py` holding `import pdb; pdb.main()`      |
-| Post-mortem               | The exception already happened                       | `import pdb; pdb.pm()` after it propagates, or `pytest --pdb`                  |
-| debugpy                   | IDE, remote host, container, or scripted DAP control | `uv run debugpy --listen 127.0.0.1:5678 --wait-for-client script.py`           |
+| Method                   | When                                                 | How                                                                       |
+| ------------------------ | ---------------------------------------------------- | ------------------------------------------------------------------------- |
+| `breakpoint()` in source | You can edit and restart; the most reliable          | Add the line (tagged and recorded); run normally                          |
+| pdb from the first line  | No source edit; stops at entry                       | `uv run dbg.py script.py args`, `dbg.py` holding `import pdb; pdb.main()` |
+| Post-mortem              | The exception already happened                       | `import pdb; pdb.pm()` after it propagates, or `pytest --pdb`             |
+| debugpy                  | IDE, remote host, container, or scripted DAP control | `uv run debugpy --listen 127.0.0.1:5678 --wait-for-client script.py`      |
 
 For post-mortem on an exception you catch yourself (a test harness, a worker loop), call `pdb.post_mortem(exc.__traceback__)` inside the `except` block; `uv run dbg.py -c continue script.py` runs a script and drops into post-mortem on any uncaught exception. Remove either before cleanup.
 
