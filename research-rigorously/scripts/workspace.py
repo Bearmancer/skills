@@ -30,7 +30,7 @@ def _root(state_root=None):
 
 
 def publish_lock_file(state_root=None):
-	"""The one publish lock, shared by every run (ADR 0024)."""
+	"""The one publish lock, shared by every run."""
 	return _root(state_root) / "publish.lock"
 
 

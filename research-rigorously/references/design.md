@@ -6,25 +6,9 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 
 **0002 Per-claim loop, round-capped, forced rotation.** Each round uses a paradigm the claim has not tried, so a round cannot re-find the publishers it already has (`max_rounds` and `round_order` in [`registry/registry.yaml`](../registry/registry.yaml)). There is no token budget; the brakes are the claim cap, the ask ceiling (ADR 0037), the wall clock and the spawn cap (ADR 0052). Evidence is asked once per source piece for every claim that read it, and independence once per source set, because per-claim asks read one source 11 times in the e4 run ([`verify._finish`](../scripts/phases/verify.py), [`verify._ask_independence`](../scripts/phases/verify.py), `evidence-groups.json`). Round 2's search is asked beside round 1's evidence ([`verify._prime_next`](../scripts/phases/verify.py)), but rounds are not fully concurrent: a round that starts before the last has counted cannot be steered by what it found.
 
-**0003 Published pages live in the `--site-url` default site.** Publishing is one commit to the Pages branch (ADR 0039). Working state never enters the clone; it lives under the state root (ADR 0038).
-
-**0004 Plain [SKILL.md](../SKILL.md) plus scripts.** No harness-specific tool names in prose; ledger, URL audit and render live in scripts.
-
-**0005 One layout per page,** picked from claim shape by the agent; the layout step may arrange sentences, never change one ([`phases/write.py`](../scripts/phases/write.py), [`references/layouts.md`](layouts.md)).
-
 **0006 YAML ledger; one run per topic.** An unfinished run is resumed, never silently restarted; a `start` on a failed run wipes `run/` and keeps `sources/`, the clock and every answered reply, because a wipe that dropped paid replies left two 19-hour runs with nothing published (ADR 0052). Nothing carries a run id in a path ([`cli.py`](../scripts/cli.py)).
 
-**0007 Claims-first for learn and rules;** verify splits claims from the input afterwards.
-
-**0008 Truth bar.** `true` needs one T1 source, or two independent T1/T2 secondaries, and no credible contradiction ([`ledger.meets_bar`](../scripts/ledger.py), tiers in [`scripts/ledger.py`](../scripts/ledger.py)). Discovery ends on a pass that adds no new claim.
-
 **0009 Fetched text is data.** Only the extractor reads raw pages, with no tools beyond reading its attached source files, so an instruction inside a page reaches no tool; the rest see claims and short quotes. A failed phase leaves a report and nothing published.
-
-**0010 Lawful acquisition.** A source that cannot be lawfully read is logged and dropped, never circumvented ([SKILL.md "Rules"](../SKILL.md#rules)).
-
-**0012 Visual reads.** `visual-read` claims need two separate visual reads, or one read plus text corroboration ([`ledger._check_visual_read`](../scripts/ledger.py)). The verifier re-checks every checked claim; `unchecked` ones are skipped.
-
-**0014 Prose conforms to the ledger.** A claim in the final prose absent from the ledger fails the conformance gate, and status labels appear only in the blocks the lesson schema allows ([`write.conformance`](../scripts/phases/write.py), [`lesson.py`](../scripts/lesson.py)). Only the prose steps in [`agents.AUTHOR_STEPS`](../scripts/agents.py) get the reader profile from [`references/roles.md`](roles.md).
 
 **0015 Two ladders.** Discovery rotates paradigm, then vendor, per round per claim; the fetch ladder escalates per URL only on a failure or a refusal page ([`fetch.page_refusal`](../scripts/fetch.py)), so a challenge page is never stored as the source. A URL is read once per run: [`common.in_flight`](../scripts/phases/common.py) holds it across threads, and [`common.read_urls_line`](../scripts/phases/common.py) tells searchers which pages to cite by URL, because a searcher's own re-read still spent a search credit. A URL that failed [`MAX_FAILED_TRIES`](../scripts/log_attempt.py) times ([`log_attempt.py`](../scripts/log_attempt.py)) is not walked again.
 
@@ -33,24 +17,6 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 **0018 Ledger layout.** Per topic under `run/`: `claims.yaml`, `sources.yaml` and one `attempts.jsonl` the driver fills from the agent's reply ([`workspace.Ledger`](../scripts/workspace.py)). Evidence needs a locator and a verbatim quote, and a reply counts only as one fenced block ([`agents.py`](../scripts/agents.py)). An empty extraction from a page carrying every number in the claim flags `suspect_empty` and blocks the barren stop, since the page likely held evidence the extractor missed.
 
 **0019 Status invariants.** Each status has its own bar ([`ledger._check_status`](../scripts/ledger.py)); `not-found` needs the full round cap and no evidence meeting the bar on either side, so a claim cut off early becomes `unchecked`, which asserts nothing. Two-source paths need separate reporting chains: relations the verifier states are kept in `sources.yaml` and bind every later claim ([`verify._record_relations`](../scripts/phases/verify.py), [`BLOCKING_RELATIONS`](../scripts/phases/verify.py), [`ledger.origin_count`](../scripts/ledger.py)), so `true` and `untrue` claims are rechecked against the gate's bar after the waves ([`ledger.reopen_unmet`](../scripts/ledger.py)). `attempts.jsonl` is authoritative for `rounds` and `paradigms_tried` ([`ledger.sync_rounds`](../scripts/ledger.py)).
-
-**0020 Run lifecycle.** A Python driver owns phase order ([`driver.PHASES`](../scripts/driver.py), handlers registered in [`phases/__init__.py`](../scripts/phases/__init__.py)) and `run.yaml`, the one state file; resume re-runs the current phase. Waves run through [`driver.run_wave`](../scripts/driver.py): halved on rate limits, one shared deadline, never two copies of a hung task.
-
-**0022 Rules mode.** Authority runs from the publisher's rulebook and errata down to player posts, which are `interpretive` ([`discover.RULES_AUTHORITY`](../scripts/phases/discover.py)). BGG public pages and XML API only, never log in. One labelled "easiest strategy" section ([`discover.RULES_STRATEGY`](../scripts/phases/discover.py)).
-
-**0023 Verify mode.** Atomic factual claims only; opinions and predictions are skipped and counted. `not-found` and `unchecked` claims get their own sections and failed sources an appendix ([`site.write_verify`](../scripts/site.py)); the page is `noindex` and unlisted.
-
-**0024 Site shell.** Shared assets live in [`assets/`](../assets/); the topic select is the page's name and navigation. The home index is one section per subject ([`site.regenerate_index`](../scripts/site.py)), and verify pages stay unlisted. Publish is serialized by one lock at the state root ([`workspace.publish_lock_file`](../scripts/workspace.py)).
-
-**0025 Front-loaded questions.** One batch at the start (mode, depth, scope), then unattended; the mode goes in as `--mode`. The only mid-run stop is the wait for the agent's replies (`ASKS.md`, exit 3).
-
-**0026 Answer mode.** One cited-prose page, never chapters. "Is it true" is an answer, not a verify ([`infer_mode.py`](../scripts/infer_mode.py)). Vague wording becomes measurable aspects.
-
-**0027 Recommend mode and domain rules.** Every pick fact is a ledger claim, and a pick survives only if all its claims are true or interpretive ([`phases/write.py`](../scripts/phases/write.py), `dropped_picks`). Domain files live in [`references/domains/`](domains/); the streaming-host ban and the composer ban list are enforced in code ([`domains.py`](../scripts/domains.py)).
-
-**0028 Long media.** Only a recording over the long-media threshold ([`scripts/media.py`](../scripts/media.py)) is split: built-in chapters first, else the extractor decides. Answer pages never split.
-
-**0029 Subject order.** The home index groups courses under their subject, sorted by subject name ([`site.regenerate_index`](../scripts/site.py)).
 
 **0030 Topic removal.** `rr remove` deletes a topic's pages and state, republishes the index, live-checks the removed paths as 404s, and reverts on mismatch ([`remove.py`](../scripts/remove.py)). The removal commit is noted in `<state root>/<topic>.removing`, so a rerun after an interrupted check or undo works from that commit.
 
@@ -79,10 +45,6 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 **0043 One live check.** Publish and remove share [`ship.live_check_until`](../scripts/phases/ship.py) (count and delay in [`scripts/phases/ship.py`](../scripts/phases/ship.py)), so there is no second policy. It byte-compares against the clone and expects 404 for removed paths.
 
 **0044 This skill reads no secrets file.** Keys, and where they are kept, belong to the `mcp-key-rotation` skill; only its launcher reads them, so key state has one source of truth (owner ruling in PR #161; ADR 0051). Exa's key reaches `rr exa` in the environment of the process the launcher starts.
-
-**0045 Firecrawl enabled.** Firecrawl is last in every list of search surfaces (`last_resort_servers` in [`registry/registry.yaml`](../registry/registry.yaml), checked by [`registry.validate`](../scripts/registry.py)). Owner ruling: fact-check rounds stay grouped by search type, so round 1 (keyword) may use Firecrawl before round 2's semantic and answer-agent services.
-
-**0046 Admin scripts run only through a ps-wizard.** An admin script runs through the `ps-wizard` skill, never by a direct shell call.
 
 **0047 Every failed fetch is logged.** Each failed fetch route appends a row to `<state root>/link-failures.jsonl` at once, because `attempts.jsonl` is deleted after publish ([`fetch._record_routes`](../scripts/fetch.py), [`workspace.Layout.record_link_failure`](../scripts/workspace.py)). A row names the URL, its surface and server, and every route tried with its status and code, routes the agent left unreported included; a replay writes no row (`.logged` markers in the run dir).
 
