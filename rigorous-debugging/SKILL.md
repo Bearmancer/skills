@@ -139,6 +139,8 @@ Eliminated: <hypothesis ruled out> - <the evidence>   (one line each)
 Follow-ups not taken: <silent-failure spots, missing seams, or "none">
 ```
 
+When step 9's question was skipped on prior approval, add `Chose: <option>; alternatives: <the others, one clause each>` after `Fix`.
+
 A not-fixed stop uses the same lines with `Fixed.` replaced by `Not fixed.` and `Test`, `QA` and `Diff` omitted, and names the investigation log's path so the investigation can resume:
 
 - **Report only** (the user picked it): `Root cause` and `Fix` describe the confirmed cause and the prepared fix.

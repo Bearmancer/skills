@@ -1,6 +1,6 @@
 # Sources and licenses
 
-This skill merges seven debugging skills. Every file here was rewritten for this skill (modified), except where a script header says it was copied. Where the sources disagreed, [SKILL.md](SKILL.md) rules.
+This skill merges the debugging skills below. Every file here was rewritten for this skill (modified), except where a script header says it was copied.
 
 | Source                                                                                                                                                     | Upstream                                                                                    | License                                | Used for                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -14,7 +14,7 @@ This skill merges seven debugging skills. Every file here was rewritten for this
 
 ## MIT License
 
-Applies to the material derived from the six MIT sources above, under each source's copyright notice.
+Applies to the material derived from the MIT sources above, under each source's copyright notice.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
