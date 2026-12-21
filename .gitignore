@@ -2,7 +2,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
-**/evals/*/files/uv.lock
+**/evals/**/uv.lock
 /*-workspace/
 
 .claude/
