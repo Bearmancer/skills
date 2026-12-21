@@ -1,12 +1,12 @@
 # research-rigorously design record
 
-Decisions in force, one entry each; code comments cite the numbers. Limits, budgets, tiers, layouts and status names are owned by the code named in each entry and are not copied here.
+The decisions in force, one entry each, numbered; code comments and `SKILL.md` cite them as `ADR 00NN`. Read the entry a comment cites before changing the code under it, and the maintainer rules below before any change to the skill. Limits, budgets, tiers, layouts and status names are owned by the code each entry names and are not copied here: read the code for a number.
 
 **0001 The published page is the only artifact; pages are generated.** Pages are never hand-edited; a fix goes through the ledger and a new run. A successful run deletes its own state, so the published page is what remains.
 
 **0002 Per-claim loop, round-capped, forced rotation.** Each round uses a paradigm not yet tried for that claim. The round cap is `max_rounds` in `registry/registry.yaml`; statuses are the `status` enum in `schema/claims.schema.json`. `unchecked` means verification stopped at the ask limit and asserts nothing about the evidence. There is no token budget; the brakes are the claim cap, the ask ceiling (ADR 0037) and the wall clock and spawn cap (ADR 0052). Pipelined rounds: a claim's round 2 search (`verify-discovery`) is asked in the same wave as round 1's evidence and fetch asks, not after them, steered away from the publishers round 1 found. It is the ask round 2 would raise itself (same step name and prompt), so a resume finds its reply. The prompt's publisher list, `steer_publishers` in the claim (`schema/claims.schema.json`), is fixed when the search is first built: the claim's own publishers plus those round 1's reply listed, whether or not their pages gave evidence yet; it also stops a resume that finds one page's evidence in from wording round 1's search afresh and asking it again. Only the search is early: round 2's pages are read, its attempts logged and its round started after round 1 counts, so `rounds` never runs ahead of `attempts.jsonl`, `round_publishers` is taken after round 1's evidence, `new_publishers` and the stalled rule (ADR 0052) count against it, and a claim still cannot be `true` before `MIN_ROUNDS_TRUE` settled rounds. Settle order and the truth bar (ADR 0008) are unchanged. Round 2 runs unless round 1 settles the claim `untrue` or `interpretive`, which leaves that search unused. Round 3 stays sequential: it is asked only once round 2 left the claim unsettled. Rounds were not run fully concurrent, because a round that starts before the last has counted cannot be steered by what it found. Per-source asks: a source is read once for every claim that cites it, so evidence is asked per source, not per claim and source. A verify wave first collects each claim's round in its own thread (search, page reads: `verify._collect`); the main thread then raises one evidence ask per source piece, listing the claims of the wave that read it (`verify._finish`), at most `MAX_CLAIMS_PER_ASK` (10) an ask, so more claims make more asks of at most 10, in ledger order. A source's claims are grouped the first time they are met and the groups are kept in `evidence-groups.json` in the run directory, so a claim that comes to the source later (or a resume with fewer claims in the wave) forms a group of its own and never changes a pending ask or the chunks of the rest. The step is `verify.evidence.<source>.g<hash of the sorted claim ids>.k<piece>`: a resume finds the same ask and its reply, and a claim that returns to the source in a later round finds the reply it already has. The reply is `verdicts` rows, each naming a claim by id with `verdict` `supports`, `contradicts` or `none` (a claim with passages of both kinds has a row of each). A missing row, a malformed row, a row for a claim that was not listed, a spliced quote (`...`) or a quote the piece does not contain gives that claim no evidence, never support, and rejected rows are counted in the claim's `reply_flags`. Rows are judged one by one, so a bad row costs only its own claim: a spliced quote no longer earns the whole reply a re-ask, as it did when each ask held one claim. A claim takes its evidence only when its fetches and every ask it appears in have answered, so a round stays all or nothing. Independence is asked per source set, not per claim and round: the claims settling in one wave whose supporting (or contradicting) T2 rows come from the same sources share one ask (`verify.independence.<hash of the sources>.g<hash of the claim ids>`), and the reply gives each claim an `independent` verdict and a `rationale`, with the relations stated once and recorded in `sources.yaml` as before. A claim the reply gives no valid verdict is not independent. A claim that settle asks nothing of yet (support before `MIN_ROUNDS_TRUE`, the round-1 rule) is not listed. The independence group is the claims that settle in the same wave, not frozen: a claim that settles in another wave forms another ask, which costs an ask and never changes an outcome. Each claim's outcome follows from its own verdicts exactly as under per-claim asks: settle order, the truth bar (ADR 0008), `MIN_ROUNDS_TRUE` and the independence rules (ADR 0019) are unchanged, and a claim settled alone gets the same outcome as in a shared wave (`verify.grouped-asks-match-solo-outcomes`). Pipelined rounds are unchanged: a waiting round's next search is asked beside these asks. Why: the e4 run's 98 evidence asks covered 40 claims and 55 sources, one source read 11 times; one fixture of four claims and four pages went from 10 evidence asks and 3 independence asks to 4 and 2.
 
-**0003 Published pages live in bearmancer.github.io.** Publishing is one commit to the Pages branch (ADR 0039). Working state never enters the clone; it lives under the state root (ADR 0038).
+**0003 Published pages live in bearmancer.github.io** (the `--site-url` default; the clone is `--site-root`). Publishing is one commit to the Pages branch (ADR 0039). Working state never enters the clone; it lives under the state root (ADR 0038).
 
 **0004 Plain SKILL.md plus scripts.** No harness-specific tool names in prose; ledger, URL audit and render live in scripts.
 
@@ -87,7 +87,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0043 One live check.** Publish and remove share `ship.live_check_until`, whose retry count and delay are set in `scripts/phases/ship.py`. The poll is every 5 s over the same 240 s window the earlier 12 attempts 20 s apart gave, so a page that is live early is seen early and a slow deploy still has its minutes. It byte-compares against the clone and expects 404 for removed paths. There is no second policy.
 
-**0044 This skill reads no secrets file.** Keys live in `~/.secrets/<Service>.env`, read only by the `mcp-key-rotation` launcher (ADR 0051). There is no key command here, and the one key this skill uses, Exa's, reaches `rr exa` in the environment of the process the launcher starts.
+**0044 This skill reads no secrets file.** Keys, and where they are kept, belong to the `mcp-key-rotation` skill; only its launcher reads them (ADR 0051). There is no key command here, and the one key this skill uses, Exa's, reaches `rr exa` in the environment of the process the launcher starts.
 
 **0045 Firecrawl enabled.** Firecrawl is a ladder server: keyword search, crawl-map and a browser-unlocker fetch route, MCP only. Firecrawl is last in every list of search surfaces (discovery prompts, fact-check rounds and `references/routing.md`): `last_resort_servers` in `registry/registry.yaml` names it, and `registry.validate` rejects an unknown name there. Owner ruling 2026-11-29: fact-check rounds stay grouped by search type, so round 1 (keyword) may use Firecrawl before round 2's semantic and answer-agent services. Firecrawl is still last within round 1's list.
 
@@ -103,7 +103,7 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 **0051 Key rotation lives in mcp-key-rotation; this skill reads its outcomes.**
 
-- Decision: accounts, the live key, marks, usage reads, vendor facts and the launcher both clients start (`rotate.py`, `vendors.json`) belong to `mcp-key-rotation`. This skill has no key code, no client for it, no key policy and no key or vendor command. It reads the launcher's outcome strings from tool replies (`key rotated; retry once`, and `"outcome": "rotated"` for exit 75; `all <vendor> keys spent`, and `"outcome": "spent"` for exit 69). `scripts/fetch.py` holds them in one constant block, pinned by the `decide.*` and `launcher.*` selfcheck cases. The one script that needs a key is `rr exa`, started as `rotate.py run exa -- uv run <skill dir>/rr.py exa ...`.
+- Decision: accounts, the live key, marks, usage reads, vendor facts and the launcher both clients start (`rotate.py`, `vendors.json`) belong to `mcp-key-rotation`. This skill has no key code, no client for it, no key policy and no key or vendor command. It reads the launcher's outcome strings from tool replies (`key rotated; retry once`, and `"outcome": "rotated"` for exit 75; `all <vendor> keys spent`, and `"outcome": "spent"` for exit 69). `scripts/fetch.py` holds them in one constant block, pinned by the `decide.*` and `launcher.*` selfcheck cases. The one script that needs a key is `rr exa`, started through the launcher as `run exa -- uv run <skill dir>/rr.py exa ...` (SKILL.md "Exa script").
 - Drivers: one owner for secrets and state; the cross-skill rule forbids relative paths and imports; a headless client cannot reconnect an MCP server, so the launcher answers the calls in flight with the outcome text.
 - Alternatives considered: a client module over a CLI/JSON contract (two copies of the key state and a fragile subprocess seam); reading `rotate.py state` before each page read (a usage call per read); vendor CLI rungs in the driver (no route was used by them alone).
 - Consequences: a surface whose keys are all spent is skipped and listed (`unavailable`), never a stop; a call that meets `key rotated; retry once` costs one extra ask per (server, URL); this skill and `mcp-key-rotation` agree only through those four strings, so the reviewer compares them on any change to either; rr needs no other skill installed except for the Exa script.
@@ -119,41 +119,55 @@ Decisions in force, one entry each; code comments cite the numbers. Limits, budg
 
 ## Maintainer rules
 
-- `ADR 00NN` inside this folder means this file, never `docs/adr/`.
-- The registry owns route order and surfaces only; keys, env vars, resets and usage reads belong to `mcp-key-rotation` and per-server limits to `web-mcp-routing`, reached by skill name (ADR 0051), never by import or relative path.
-- A new Python dependency goes in with `uv pip install <pkg>` and is named in `SKILL.md`; no PEP 723 header (ADR 0040). Modules under `scripts/` import as the `scripts` package. The dependency check compares the `rr.py` docstring with the imports under `scripts/`.
-- Run state lives under the state root (ADR 0038), never in the skill or the site clone; `workspace.Layout` owns every path.
-- A phase raises every independent ask in one `NeedsAgent` (`driver.gather`); only an ask whose prompt holds an earlier answer waits. Why: stopping at the first missing answer cost one resume per ask.
-- An ask several claims share is raised once, from the main thread after the wave's threads collect; an evidence ask's claim group is frozen in `evidence-groups.json` when first formed, and an independence ask lists the claims settling in the same wave; neither reads thread timing, and the step name hashes the sorted claim ids (ADR 0053). A missing or malformed reply row gives its claim no evidence and no independence. Why: per-claim asks read one source 11 times (ADR 0002).
-- A phase validates an answer's required fields before use. Why: a reply without `evidence` failed a round three times with `KeyError`.
-- An ask's hash never includes a temp-directory path; media asks use stable `run/` storage. Why: the path changed every run and the ask regenerated forever.
+Read these before changing anything in the skill. A "Why" names the failure that made the rule.
+
+Checks:
+
+- Run the full selfcheck before any commit that touches the skill (ADR 0041). From the repository root: `uv run research-rigorously/rr.py selfcheck`; CI runs the same command on Ubuntu and Windows.
 - A diff that removes an assert from a `@check` in `scripts/selfcheck.py` names its replacement.
-- A filter that drops input reports each rejection and its count. Why: quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
-- `rr --help` and `rr <command> --help` write nothing. Test: list the state root and site clone before and after; expect no diff.
-- Every flag or command named in `SKILL.md`, a docstring or a hint must exist in `rr <command> --help`; on rename, search docs and hints for the old name in the same change.
-- Publish rebuilds the home index from the full site clone, not the run's pages; after a publish every already listed topic must still be listed.
+- A check removes the host state it creates (temp folder, scheduled task, environment value) in its own teardown, on failure too. After a full selfcheck, look in the temp folder for leftover `rr-selfcheck-*` entries.
 - A renderer check asserts visible output, not metadata. Why: a metadata-only test passed while the renderer omitted the unchecked section.
-- The verifier normalizes quote and source text before judging containment. Why: a real quote was marked BAD (`contains=True`) on a normalization mismatch.
 - A before/after comparison asserts the imported module's path. Why: a script with a hardcoded worktree path imported the same code on both sides.
 - A test of a removed command asserts the exit code, not only the message. Why: removed commands printed `unknown command` and exited 0.
-- A check removes the host state it creates (temp folder, scheduled task, env value) in its own teardown, on failure too; after a full selfcheck, list `rr-selfcheck-*` for leftovers.
-- Never hand-edit `references/routing.md` (`rr gen-routing` writes it from the registry) or a generated page (fix the ledger, regenerate).
-- Never build a path from raw text: a topic goes through `workspace.topic_slug`, a role read from an ask head through `driver._safe_role`.
-- Register a new phase or handler in `scripts/phases/__init__.py`; an unregistered phase never runs.
+
+Commands and dependencies:
+
+- `ADR 00NN` inside this folder means this file, never `docs/adr/`.
+- Every flag or command named in `SKILL.md`, a docstring or a hint exists in `rr <command> --help`. On a rename, search the docs and hints for the old name in the same change.
+- `rr --help` and `rr <command> --help` write nothing. Test: list the state root and the site clone before and after; expect no difference.
+- A new Python dependency goes in with `uv pip install <pkg>` and is named in the `rr.py` docstring and in `SKILL.md` ("The command"); no PEP 723 header (ADR 0040). Keep both lists equal to the third-party imports under `scripts/` (today `pyyaml` and `jsonschema`). No selfcheck compares them, so compare them by hand. Modules under `scripts/` import as the `scripts` package.
+- The registry owns route order and surfaces only. Keys, environment variables, resets and usage reads belong to the `mcp-key-rotation` skill, and per-server limits to the `web-mcp-routing` skill; reach both by skill name, never by import or relative path (ADR 0051).
+
+State, paths and prompt files:
+
+- Run state lives under the state root (ADR 0038), never in the skill or the site clone; `workspace.Layout` owns every path.
+- Never build a path from raw text: a topic goes through `workspace.topic_slug`, and a role read from an ask head through `driver._safe_role`.
+- An ask's hash never includes a temp-directory path; media asks use stable `run/` storage. Why: the path changed every run and the ask regenerated forever.
+- Never hand-edit `references/routing.md` (`rr gen-routing` writes it from the registry) or a generated page (fix the ledger and regenerate).
+- `references/roles.md`, `references/layouts.md` and the `sources.md`, `exclusions.md` and `rules.md` files under `references/domains/` are prompt text: code reads them into the asks it writes. An edit to their wording changes those asks' hashes, so every run in flight asks those steps again. Code also parses their structure (`scripts/agents.py`, `scripts/domains.py`, `scripts/ledger.py`): keep the `Checking roles:` line, the `## step:` headings, the `## Reader profile` section, the `- Domains,` and `- Proof bans` lines and the `## Composer ban list` section as they are.
 - Put a rule that applies to every music domain in `references/domains/music/rules.md`, not in a domain file.
-- Start an Exa agent run with the `agent_run` MCP tool; stop or cancel it, and run Exa batches, with `rr exa agent ...` and `rr exa batch ...`, through the launcher.
+
+Phases and asks:
+
+- Register a new phase or handler in `scripts/phases/__init__.py`; an unregistered phase never runs.
+- A phase raises every independent ask in one `NeedsAgent` (`driver.gather`); only an ask whose prompt holds an earlier answer waits. Why: stopping at the first missing answer cost one resume per ask.
+- An ask several claims share is raised once, from the main thread, after the wave's threads collect. An evidence ask's claim group is frozen in `evidence-groups.json` when first formed, and an independence ask lists the claims settling in the same wave; neither reads thread timing, and the step name hashes the sorted claim ids (ADR 0053). A missing or malformed reply row gives its claim no evidence and no independence. Why: per-claim asks read one source 11 times (ADR 0002).
+- A phase validates an answer's required fields before use. Why: a reply without `evidence` failed a round three times with `KeyError`.
+- A filter that drops input reports each rejection and its count. Why: quotes over `ledger.MAX_QUOTE_WORDS` once dropped silently.
+- The verifier normalizes quote and source text before judging containment. Why: a real quote was marked BAD (`contains=True`) on a normalization mismatch.
+- Publish rebuilds the home index from the full site clone, not the run's pages: after a publish, every topic already listed is still listed.
 
 ## Module map (scripts/)
 
-The modules behind `rr`.
+The modules behind `rr`; `rr --help` lists the commands.
 
-- `cli.py`: the `rr` command (`start`, `resume`, `remove`, tool subcommands); `rr --help` lists them.
-- `driver.py`: phase order, retries, asks through `HandRunner`, gates. `infer_mode.py`: the first phase, mode routing. `asks.py`: ask state in `run/asks.jsonl`, `rr asks`.
-- `phases/`: `discover.py`, `ingest.py`, `verify.py`, `write.py`, `ship.py`; `common.py` holds what several phases share.
+- `cli.py`: the `rr` command: `start`, `resume`, `remove` and the tool subcommands.
+- `driver.py`: phase order, retries, asks through `HandRunner`, batches, gates. `infer_mode.py`: the first phase, mode routing. `asks.py`: ask state in `run/asks.jsonl`, and `rr asks`.
+- `phases/`: `discover.py`, `ingest.py`, `verify.py`, `write.py`, `ship.py`; `common.py` holds what several phases share, and `__init__.py` registers the handlers and settles open claims when a brake fires.
 - `exa.py`: `rr exa answer|batch|agent`, the one script route (ADR 0035, 0051).
-- `workspace.py`: Layout, Config, Ledger, Context, RunBudget, `topic_slug`. `ledger.py`: ledger store and publish gate. `lesson.py`: lesson documents.
-- `render.py`: pages and the page meta record. `footnotes.py`: footnote helpers. `site.py`: writes into the site clone, syncs shared assets. `publish.py`: commits and pushes, reverts when a live check fails. `remove.py`: topic removal. `urlaudit.py`: audits every cited URL before publish.
-- `fetch.py`: HTTP fetch, the ladder walk, and `decide` and `once`, the failure decisions with the launcher outcome strings (ADR 0017). `agents.py`: subagent reply handling. `domains.py`: domain choice and prompt blocks. `media.py`: duration helpers. `log_attempt.py`: one record per attempt in `attempts.jsonl`.
-- `registry.py`: loads `registry.yaml`. `gen_routing_table.py`: writes `references/routing.md` (`rr gen-routing`).
+- `workspace.py`: `Layout`, `Config`, `RunBudget`, `Ledger`, `Context`, `topic_slug`. `ledger.py`: the ledger rules and the publish gate. `lesson.py`: lesson documents and the layouts each mode allows.
+- `render.py`: pages and the page meta record. `footnotes.py`: footnote helpers. `site.py`: writes into the site clone and syncs shared assets. `publish.py`: commits and pushes, and reverts when a live check fails. `remove.py`: topic removal. `urlaudit.py`: audits every cited URL before publish (`rr urlaudit`).
+- `fetch.py`: HTTP fetch, the ladder walk, and `decide` and `once`, the failure decisions with the launcher outcome strings (ADR 0017). `agents.py`: step prompts from `references/roles.md`, and reply parsing. `domains.py`: domain choice, prompt blocks and the bans. `media.py`: duration helpers. `log_attempt.py`: one record per attempt in `attempts.jsonl`.
+- `registry.py`: loads and validates `registry/registry.yaml`. `gen_routing_table.py`: writes `references/routing.md` (`rr gen-routing`).
 - `locks.py`: the `publish.lock` file lock.
 - `selfcheck.py`: the one check bar, `rr selfcheck`; run the full suite, never a subset.
