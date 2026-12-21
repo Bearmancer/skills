@@ -5,7 +5,6 @@ from pathlib import Path
 from . import registry
 
 OUT = Path(registry.ROOT / "references" / "routing.md")
-COST_ORDER = {"low": 0, "med": 1, "high": 2}
 ROUTE_WORDS = {
 	"mcp": "MCP tool the host carries",
 	"cli": "a local CLI",
@@ -29,7 +28,8 @@ def render(reg):
 		"Generated from `registry/registry.yaml` by `rr gen-routing`.",
 		"",
 		f"Per surface the route order is: {route_order_sentence(reg)}. A fallback inside a server is never a new surface.",
-		"Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the",
+		f"Only agent-answered surfaces carry MCP routes (ADR 0035). For a server the `{registry.WEB_ROUTING}` skill routes, that",
+		"skill names the tool for each job, the order among servers and the cost; a `tools.x.y` route is live only where the",
 		"host configures server `x`: check your tool catalog before trying an MCP route.",
 		"",
 		"## Rounds",
@@ -38,46 +38,29 @@ def render(reg):
 		"|---|---|",
 	]
 	for i, group in enumerate(reg["round_order"], 1):
-		parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (fetch ladder only)" for p in group]
+		parts = [p if registry.discovery_surfaces(reg, p) else f"{p} (page reads only)" for p in group]
 		lines.append(f"| R{i} | {', '.join(parts)} |")
-
-	lines += [
-		"",
-		"## Pick by capability",
-		"",
-		"| Capability | Surfaces, cheapest first, last-resort servers last |",
-		"|---|---|",
-	]
+	lines += ["", "## Pick by capability", "", "| Capability | Surfaces |", "|---|---|"]
 	by_cap = {}
 	for s in surfs.values():
-		if s.cost not in COST_ORDER:
-			raise ValueError(f"{s.id}: unknown cost {s.cost!r}")
-		for name in s.routes.get("mcp", []):
-			if "." in name and name.split(".", 1)[0] not in reg["servers"]:
-				raise ValueError(f"{s.id}: mcp route {name!r} names unknown server")
 		by_cap.setdefault(s.capability, []).append(s)
 	for cap in sorted(by_cap):
-		ordered = sorted(
-			by_cap[cap],
-			key=lambda s: (registry.last_resort(reg, s), COST_ORDER[s.cost], s.id),
-		)
-		lines.append(f"| {cap} | " + ", ".join(f"`{s.id}` ({s.cost})" for s in ordered) + " |")
-
+		lines.append(f"| {cap} | " + ", ".join(f"`{s.id}`" for s in sorted(by_cap[cap], key=lambda s: s.id)) + " |")
+	free = registry.free_read_surfaces(reg)
+	asked = sorted(registry.asked_read_surfaces(reg), key=lambda s: s.server)
 	lines += [
 		"",
-		"## Bot-block chain",
+		"## Page reads",
 		"",
-		"Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a",
-		"challenge page or an empty body.",
-		"Every step exhausted: the URL is blocked; never guess its content.",
-		"Never script login POSTs to sites that count failed logins; a captcha is an owner step.",
+		"A URL is read once per run, in this order; the first route that returns the page wins, and a refusal page",
+		"(a robot check, a paywall or a soft 404) is a failure. Every route failed: the URL is blocked; never guess its",
+		"content. Never script login POSTs to sites that count failed logins; a captcha is an owner step.",
 		"",
 	]
-	for i, sid in enumerate(reg["fetch_ladder"], 1):
-		s = surfs[sid]
-		route = "; ".join(f"{kind}: " + ", ".join(f"`{registry.mcp_tool(s.server, x) if kind == 'mcp' else x}`" for x in names) for kind, names in s.routes.items())
-		lines.append(f"{i}. `{sid}` - {route}")
-
+	for i, s in enumerate(free, 1):
+		lines.append(f"{i}. `{s.id}` - " + "; ".join(f"{kind}: " + ", ".join(f"`{x}`" for x in names) for kind, names in s.routes.items()))
+	lines.append(f"{len(free) + 1}. A page the searcher already saved, when it is no refusal page.")
+	lines.append(f"{len(free) + 2}. One ask naming " + ", ".join(f"`{s.server}`" for s in asked) + f": the agent walks the `{registry.WEB_ROUTING}` read rungs, then its render rungs, in that skill's order and under its wall rule.")
 	return "\n".join(lines) + "\n"
 
 

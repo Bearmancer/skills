@@ -1,7 +1,7 @@
 """URL audit gate: every cited URL must resolve to real content before a page publishes.
 
 Flags: OK, BROKEN (dead, redirect-to-root, soft 404, network error), JS? (script shell with no text), BLOCKED
-(401/403/429/503). BLOCKED and JS? may be re-checked by a second fetcher (`recheck`), which upgrades them to OK when it
+(401/403/429/503, a robot-check page or a paywall). BLOCKED and JS? may be re-checked by a second fetcher (`recheck`), which upgrades them to OK when it
 returns the page; BGG answers 403 to bots, so its links need that second surface.
 
   rr urlaudit <url>... | -f file.md      exit 1 when any URL is not OK
@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
 
-from .fetch import ROBOT_CHECK, SOFT_404, UA, http_fetch
+from .fetch import UA, http_fetch, page_refusal
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`|]+")
 PLACEHOLDER = re.compile(r"…|\.\.\.|XXXX|<|\{|/example\b|example\.(com|org)|://mcp\.|/mcp(\?|$)|localhost|127\.0\.0\.1")
@@ -50,11 +50,6 @@ def visible(body):
 	return re.sub(rb"<[^>]+>", b" ", HIDDEN.sub(b" ", body))
 
 
-def robot_check(body):
-	text = visible(body)
-	return bool(ROBOT_CHECK.search(text)) and len(text.split()) < 150
-
-
 def classify(url, got):
 	if got.error:
 		return UrlResult(url, 0, f"BROKEN({got.error})", url)
@@ -62,10 +57,12 @@ def classify(url, got):
 		return UrlResult(url, got.code, "BLOCKED" if got.code in BLOCKED_CODES else "BROKEN", url)
 	if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
 		return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
-	if robot_check(got.body):
-		return UrlResult(url, got.code, "BLOCKED", got.final)
-	if SOFT_404.search(visible(got.body[:20_000])):
+	# The page reads' refusal check, so a page is judged one way everywhere (ADR 0015).
+	refusal = page_refusal(visible(got.body).decode("utf-8", errors="replace"))
+	if refusal == "soft 404":
 		return UrlResult(url, got.code, "BROKEN(soft-404)", got.final)
+	if refusal:
+		return UrlResult(url, got.code, "BLOCKED", got.final)
 	if JS_SHELL.search(got.body) and len(visible(got.body).split()) < 150:
 		return UrlResult(url, got.code, "JS?", got.final)
 	return UrlResult(url, got.code, "OK", got.final)

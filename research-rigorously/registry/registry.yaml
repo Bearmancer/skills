@@ -2,6 +2,8 @@
 # (rr gen-routing). Surface id = <server>.<capability>.
 # Route order inside one capability: mcp, then cli, then post, then http or a local tool.
 # MCP routes belong only to surfaces an agent answers (fetch and discovery asks); Python never calls MCP.
+# A server marked `routing: web-mcp-routing` lists no MCP tools (`mcp: []`): which of its tools does a job, in which
+# order and at what cost, is that skill's.
 # Fallback inside a server is never a new surface. A script route (`rr exa ...`) runs as its SKILL.md says.
 
 schema: 1
@@ -22,18 +24,8 @@ round_order:
     - [scholarly-archive, crawl-map, browser-unlocker, structured-extraction]
 max_rounds: 3
 
-# Fetch ladder: escalate per URL on block, cheap to expensive.
-fetch_ladder:
-    - direct.fetch
-    - tavily.extract
-    - exa.fetch
-    - wayback.fetch
-    - zenrows.fetch
-    - brightdata.scrape
-    - apify.rag-web-browser
-    - firecrawl.fetch
-
-last_resort_servers: [firecrawl]
+# Page reads (surfaces marked `read: true`): the driver runs the HTTP-only ones first, in the order listed here; then
+# one ask names every server with an MCP read surface, and the agent walks them in the web-mcp-routing skill's order.
 
 # Source tiers by type. Per-domain overrides go in tier_overrides.
 tiers:
@@ -55,67 +47,63 @@ servers:
         wired: true
         capabilities:
             fetch: {
+                read: true,
                 paradigm: crawl-map,
                 ladder: fetch,
-                cost: low,
                 routes: { http: ["GET <url>"] },
             }
 
     tavily:
+        routing: web-mcp-routing
         wired: true
         capabilities:
             search: {
                 paradigm: keyword,
                 ladder: discovery,
-                cost: low,
-                routes: { mcp: [tavily_search] },
+                routes: { mcp: [] },
             }
             extract: {
+                read: true,
                 paradigm: crawl-map,
                 ladder: fetch,
-                cost: low,
-                routes: { mcp: [tavily_extract] },
+                routes: { mcp: [] },
             }
             crawl: {
                 paradigm: crawl-map,
                 ladder: discovery,
-                cost: med,
-                routes: { mcp: [tavily_crawl, tavily_map] },
+                routes: { mcp: [] },
             }
             research: {
                 paradigm: answer-agent,
                 ladder: discovery,
-                cost: high,
-                routes: { mcp: [tavily_research] },
+                routes: { mcp: [] },
             }
 
     exa:
+        routing: web-mcp-routing
         wired: true
         capabilities:
             search: {
                 paradigm: semantic,
                 ladder: discovery,
-                cost: low,
-                routes: { mcp: [web_search_exa] },
+                routes: { mcp: [] },
             }
             fetch: {
+                read: true,
                 paradigm: crawl-map,
                 ladder: fetch,
-                cost: low,
-                routes: { mcp: [web_fetch_exa] },
+                routes: { mcp: [] },
             }
             answer: {
                 paradigm: answer-agent,
                 ladder: discovery,
-                cost: med,
                 routes: { post: ["uv run <skill dir>/rr.py exa answer <query>"] },
             }
             agent: {
                 paradigm: answer-agent,
                 ladder: discovery,
-                cost: high,
                 routes: {
-                    mcp: [agent_run],
+                    mcp: [],
                     post: [
                         "uv run <skill dir>/rr.py exa agent stop|cancel <run_id>",
                         "uv run <skill dir>/rr.py exa batch start|status|cancel",
@@ -124,74 +112,68 @@ servers:
             }
 
     firecrawl:
+        routing: web-mcp-routing
         wired: true
         capabilities:
             search: {
                 paradigm: keyword,
                 ladder: discovery,
-                cost: low,
-                routes: { mcp: [firecrawl_search] },
-            } # 2 credits / 10 results
+                routes: { mcp: [] },
+            }
             fetch: {
+                read: true,
                 paradigm: browser-unlocker,
                 ladder: fetch,
-                cost: med,
-                routes: { mcp: [firecrawl_scrape] },
-            } # 1 credit / page
+                routes: { mcp: [] },
+            }
             map: {
                 paradigm: crawl-map,
                 ladder: discovery,
-                cost: low,
-                routes: { mcp: [firecrawl_map] },
-            } # 1 credit / call
+                routes: { mcp: [] },
+            }
 
     apify:
+        routing: web-mcp-routing
         wired: true
         capabilities:
             rag-web-browser: {
+                read: true,
                 paradigm: browser-unlocker,
                 ladder: fetch,
-                cost: med,
-                routes: {
-                    mcp: [apify--rag-web-browser],
-                },
+                routes: { mcp: [] },
             }
             actor: {
                 paradigm: structured-extraction,
                 ladder: fetch,
-                cost: high,
-                routes: {
-                    mcp: [search-actors, fetch-actor-details, call-actor, get-dataset-items],
-                },
+                routes: { mcp: [] },
             }
 
     zenrows:
+        routing: web-mcp-routing
         wired: true
         capabilities:
             fetch: {
+                read: true,
                 paradigm: browser-unlocker,
                 ladder: fetch,
-                cost: med,
-                routes: { mcp: [scrape] },
-            } # HTML; credits per request: 1 standard, 5 JS render, 10 premium proxy, 25 protected (ZenRows fetch pricing); $0.001 per credit (vendor plan unit_cost); run artifacts in ~/.zenrows/runs/<run-id>
+                routes: { mcp: [] },
+            }
 
     brightdata:
+        routing: web-mcp-routing
         wired: true
         capabilities:
             search: {
                 paradigm: keyword,
                 ladder: discovery,
-                cost: med,
-                routes: { mcp: [search_engine] },
+                routes: { mcp: [] },
             }
             scrape: {
+                read: true,
                 paradigm: browser-unlocker,
                 ladder: fetch,
-                cost: high,
-                routes: {
-                    mcp: [web_fetch],
-                },
-            } # -f markdown|html|screenshot|json, --country, --mobile, --async, -o
+                routes: { mcp: [] },
+            }
 
     microsoft-learn:
         wired: true
@@ -199,7 +181,6 @@ servers:
             docs: {
                 paradigm: keyword,
                 ladder: discovery,
-                cost: low,
                 routes: {
                     mcp: [microsoft_docs_search, microsoft_docs_fetch],
                     http: ["GET learn.microsoft.com/api/search?search=<q>", "GET <hit url>"],
@@ -214,7 +195,6 @@ servers:
             search: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 routes: { http: ["GET api.openalex.org/works"] },
             }
 
@@ -224,7 +204,6 @@ servers:
             search: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 routes: { http: ["GET api.crossref.org/works"] },
             }
 
@@ -234,7 +213,6 @@ servers:
             search: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 routes: { http: ["GET api.semanticscholar.org/graph/v1/paper/search"] },
             }
 
@@ -244,7 +222,6 @@ servers:
             search: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 include_domains: [arxiv.org],
                 routes: {
                     http: ["GET export.arxiv.org/api/query"],
@@ -257,7 +234,6 @@ servers:
             lookup: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 routes: { http: ["GET api.unpaywall.org/v2/<doi>"] },
             }
 
@@ -265,9 +241,9 @@ servers:
         wired: true
         capabilities:
             fetch: {
+                read: true,
                 paradigm: scholarly-archive,
                 ladder: fetch,
-                cost: low,
                 routes: {
                     http: [
                         "GET archive.org/wayback/available",
@@ -282,7 +258,6 @@ servers:
             fulltext: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 routes: { http: ["GET archive.org/advancedsearch.php"] },
             }
 
@@ -292,7 +267,6 @@ servers:
             search: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 include_domains: [wikisource.org],
                 routes: {
                     http: ["GET wikisource.org/w/api.php"],
@@ -305,7 +279,6 @@ servers:
             query: {
                 paradigm: semantic,
                 ladder: discovery,
-                cost: low,
                 include_domains: [wikidata.org],
                 routes: {
                     http: ["GET wikidata.org/w/api.php"],
@@ -318,7 +291,6 @@ servers:
             xmlapi: {
                 paradigm: scholarly-archive,
                 ladder: discovery,
-                cost: low,
                 routes: { http: ["GET boardgamegeek.com/xmlapi2/thing"] },
             }
 
@@ -331,7 +303,6 @@ servers:
             transcript: {
                 paradigm: structured-extraction,
                 ladder: fetch,
-                cost: low,
                 routes: { local: ["yt-dlp --write-subs"] },
             }
 
@@ -341,6 +312,5 @@ servers:
             read: {
                 paradigm: structured-extraction,
                 ladder: fetch,
-                cost: low,
                 routes: { cli: ["toolbox azure docintel"] },
             } # F0 2-page windows; S0 on >4 MB or F0 403 (~$0.0015/page)

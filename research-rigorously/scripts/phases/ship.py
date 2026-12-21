@@ -264,21 +264,6 @@ def lesson_problems(ctx, d):
 	return problems
 
 
-def mcp_fetch_tools(reg):
-	"""Every fetch-ladder surface's MCP tools, in ladder order."""
-	surfaces = registry.surfaces(reg)
-	out = []
-	for sid in reg["fetch_ladder"]:
-		surf = surfaces.get(sid)
-		if surf is None:
-			continue
-		for name in surf.routes.get("mcp", ()):
-			tool = registry.mcp_tool(surf.server, name)
-			if tool not in out:
-				out.append(tool)
-	return out
-
-
 SAME_PAGE_PERCENT = 90
 
 
@@ -292,8 +277,7 @@ def _same_page(old, new):
 
 
 def recheck_refusal(ctx, url, text):
-	if urlaudit.robot_check(text.encode()):
-		return "robot-check page"
+	"""Why a recheck's page is not the page read earlier, or None (ADR 0042)."""
 	rows = {s["id"]: s for s in ctx.ledger.sources if s["url"] == url}
 	flat = lambda t: ledger.normalize_text(ctx.raw.cue_stamp.sub(" ", t or ""))
 	new = flat(text)
@@ -304,59 +288,24 @@ def recheck_refusal(ctx, url, text):
 	return None
 
 
-def _recheck_ladder(ctx, url):
-	"""The non-MCP walk of a blocked cited URL: (route rows, whether it passed)."""
-	routes = []
+def recheck_url(ctx, url, memo=None):
+	"""A blocked cited URL's second chance: one page read, held to the page read earlier (ADR 0042).
+
+	Returns (ok, routes) where routes records what was tried. `memo` is the URL's entry in the gate record: a
+	resume that still waits on the read's ask finds its free routes' outcome there and does not log them again.
+	"""
+	memo = {} if memo is None else memo
 	if ctx.fetcher is None:
-		return routes, False
-	result = None
+		return False, []
 	try:
-		result = ctx.fetcher.read_url(url, ctx, allow_mcp=False)
+		result = ctx.fetcher.read_url(url, ctx, purpose="gate.urlaudit", memo=memo)
 	except NeedsAgent:
 		raise
 	except Exception as exc:  # noqa: BLE001 - a vendor failure is a failed route, not a crash
-		routes.append({"route": "ladder-nonmcp", "status": "error", "code": str(exc)[:120]})
-	if result is not None:
-		if result.ok and (why := recheck_refusal(ctx, url, result.text)):
-			result.ok, result.error = False, why
-		routes.append({"route": "ladder-nonmcp", "status": "ok" if result.ok else "error", "code": (result.error or "")[:200], "tried": list(result.tried)})
-	return routes, bool(result is not None and result.ok)
-
-
-def recheck_url(ctx, url, memo=None):
-	"""A blocked cited URL's second chance: the non-MCP ladder, then one MCP ask.
-
-	Returns (ok, routes) where routes records what was tried. `memo` is the URL's entry
-	in the gate record: a resume that still waits on the MCP ask finds the ladder's
-	outcome there and does not walk it, or log it, again.
-	"""
-	memo = {} if memo is None else memo
-	if "ladder" not in memo:
-		memo["ladder"], memo["ladder_ok"] = _recheck_ladder(ctx, url)
-	routes = list(memo["ladder"])
-	if memo["ladder_ok"]:
-		return True, routes
-	tools = mcp_fetch_tools(ctx.reg)
-	if tools and ctx.runner is not None:
-		step = "gate.urlaudit." + workspace.url_tag(url, workspace.naming_of(ctx))
-		dest = ctx.drop_dir / f"{step}.txt"
-		dest.parent.mkdir(parents=True, exist_ok=True)
-		payload = f"url: {url}\nmcp fetch tools (try each until one returns the page):\n" + "\n".join(f"- {tool}" for tool in tools) + f"\nsave the page text to: {dest}\n"
-		try:
-			data = agents.call(ctx.runner, "discovery", "fetch", payload, step, required=("ok",))
-		except agents.Unanswerable as exc:
-			routes.append({"route": "mcp", "status": "error", "code": f"unanswerable: {exc.reason}"})
-			data = None
-		text = dest.read_text(encoding="utf-8", errors="replace") if data is not None and data.get("ok") and dest.exists() else ""
-		dest.unlink(missing_ok=True)
-		why = recheck_refusal(ctx, url, text) if text.strip() else None
-		if text.strip() and not why:
-			routes.append({"route": "mcp", "status": "ok", "tools": tools})
-			return True, routes
-		if data is not None:
-			code = why or (data.get("error") or {}).get("code") or "ok: false"
-			routes.append({"route": "mcp", "status": "error", "code": str(code), "tools": tools})
-	return False, routes
+		return False, [{"route": "page read", "status": "error", "code": str(exc)[:120]}]
+	if result.ok and (why := recheck_refusal(ctx, url, result.text)):
+		result.ok, result.error = False, why
+	return result.ok, [{"route": "page read", "status": "ok" if result.ok else "error", "code": (result.error or "")[:200], "tried": list(result.tried)}]
 
 
 def record_link_failure(ctx, url, routes):

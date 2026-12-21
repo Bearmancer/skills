@@ -282,14 +282,13 @@ def is_local(source):
 	return not re.match(r"https?://", source) and Path(source).expanduser().exists()
 
 
-def _unreported_rows(routes, data, upto=None):
-	reported = {str(a.get("route")) for a in data.get("attempts") or [] if isinstance(a, dict)}
-	kinds = list(routes) if upto is None else list(routes)[: list(routes).index(upto)]
-	return [{"route": kind, "status": "error", "code": "not reported by agent"} for kind in kinds if kind not in reported]
+# Per-run page-read memory in the run dir: the host -> surface that last read it, and the URL -> failed reads count.
+WINNERS = "winners.json"
+FAILED_READS = "failed-reads.json"
 
 
-def _load_winners(ctx):
-	path = ctx.ledger.dir / "winners.json"
+def _load_json(ctx, name):
+	path = ctx.ledger.dir / name
 	if not path.exists():
 		return {}
 	try:
@@ -298,13 +297,13 @@ def _load_winners(ctx):
 			raise ValueError("not a JSON object")
 		return data
 	except (OSError, ValueError) as exc:
-		print(f"winners.json unreadable, starting with no winners: {path}: {exc}", file=sys.stderr)
+		print(f"{name} unreadable, starting empty: {path}: {exc}", file=sys.stderr)
 		return {}
 
 
-def _save_winners(ctx, winners):
+def _save_json(ctx, name, data):
 	# Replaced with a retry: a wave task may be reading the file at this moment, which Windows refuses to replace.
-	workspace._atomic_write(ctx.ledger.dir / "winners.json", json.dumps(winners, sort_keys=True))
+	workspace._atomic_write(ctx.ledger.dir / name, json.dumps(data, sort_keys=True))
 
 
 def _first_sight(ctx, step, answer):
@@ -335,18 +334,24 @@ def _demote(ctx, url, surface, status, error_class):
 		layout.demote_host_route(url, surface)
 
 
-class LadderFetcher:
-	def __init__(self, http_get=default_http_get, run_cmd=None, min_chars=200, rate_limit_wait=5.0):
+class PageReader:
+	"""One page read (ADR 0048): the free routes the driver runs, a saved copy, then one ask for the agent's tools.
+
+	The agent walks the `web-mcp-routing` skill's read and render rungs in that skill's order and under its wall rule;
+	the driver names the servers, this host's memory and the attempt budget, then logs, demotes and remembers what
+	the agent reports.
+	"""
+
+	def __init__(self, http_get=default_http_get, run_cmd=None, min_chars=200):
 		self.http_get = http_get
 		self.run_cmd = run_cmd or DEFAULT_RUN
 		self.min_chars = min_chars
-		self.rate_limit_wait = rate_limit_wait
-		# Wave tasks read pages from threads: winners.json is read, changed and written under one lock.
-		self._winners_lock = threading.Lock()
+		# Wave tasks read pages from threads: winners.json and failed-reads.json change under one lock.
+		self._lock = threading.Lock()
 
 	def _step_id(self, ctx, label, url):
-		# Stable across a resume, so a replayed fetch finds the agent's reply.
-		return f"fetch.{label}.{workspace.url_tag(url, workspace.naming_of(ctx))}"
+		# Stable across a resume, so a replayed read finds the agent's reply.
+		return f"{label}.{workspace.url_tag(url, workspace.naming_of(ctx))}"
 
 	def _cmd(self, args, timeout=600.0):
 		return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
@@ -361,13 +366,6 @@ class LadderFetcher:
 		if status in ("error", "blocked", "empty"):
 			_record_routes(ctx, url, routes or [{"route": route, "status": status, "code": reason or error_class or "no status from agent"}], surface)
 			_demote(ctx, url, surface, status, error_class)
-
-	def read(self, source, ctx):
-		if is_local(source):
-			return self.read_local(Path(source).expanduser(), ctx)
-		if is_video_url(source):
-			return self.read_video(source, ctx)
-		return self.read_url(source, ctx)
 
 	def read_local(self, path, ctx):
 		suffix = path.suffix.lower()
@@ -429,69 +427,12 @@ class LadderFetcher:
 			audio = sorted(out.glob("audio.*"))
 			if got.returncode != 0 or not audio:
 				return FetchResult(False, tried=["ytdlp.transcript"], error=f"no captions and no audio ({(got.stderr or proc.stderr or '').strip()[:120]})")
-			stable = media_dir / f"{self._step_id(ctx, 'media', url)}{audio[0].suffix}"
+			stable = media_dir / f"{self._step_id(ctx, 'fetch.media', url)}{audio[0].suffix}"
 			shutil.move(str(audio[0]), stable)
 			res = self.read_media_file(stable, ctx, url)
 			res.tried = ["ytdlp.transcript"]
 			res.duration, res.chapters, res.description = info.get("duration"), info.get("chapters"), info.get("description")
 			return res
-
-	def read_url(self, url, ctx, allow_mcp=True):
-		reg = ctx.reg
-		surfaces = registry.surfaces(reg)
-		tried = []
-		problems = []
-		failures = []
-		rungs = [sid for sid in reg["fetch_ladder"] if (surf := surfaces.get(sid)) and surf.wired and not surf.id.startswith(("ytdlp.", "ocr."))]
-		if rungs and log_attempt.failed_tries(ctx.ledger.attempts(), url, rungs[-1]) >= log_attempt.MAX_FAILED_TRIES:
-			return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier tries failed")
-		# The non-MCP walk (the gate's recheck) holds only the surfaces that have a route other than MCP.
-		rungs = [sid for sid in rungs if allow_mcp or set(surfaces[sid].routes) != {"mcp"}]
-		# A user's "N attempts" bounds the walk across all surfaces (ADR 0048, 0052);
-		# unset, every rung gets its turn.
-		cap = getattr(getattr(ctx, "cfg", None), "max_url_attempts", None)
-		if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
-			return FetchResult(False, error=f"not tried: {cap} earlier tries failed (--max-url-attempts)")
-		host = urlparse(url).netloc
-		layout = getattr(ctx, "layout", None)
-		# Surfaces that failed for this host in an earlier run go last: demoted, never skipped (ADR 0048).
-		demoted = layout.host_demoted(url) if layout is not None else []
-		rungs = [sid for sid in rungs if sid not in demoted] + [sid for sid in rungs if sid in demoted]
-		winners = _load_winners(ctx)
-		winner = winners.get(host)
-		if winner in rungs:
-			rungs = [winner] + [sid for sid in rungs if sid != winner]
-		for sid in rungs:
-			surf = surfaces[sid]
-			if cap is not None and log_attempt.url_failures(ctx.ledger.attempts(), url) >= cap:
-				problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
-				break
-			res = self._try(sid, surf, url, ctx, allow_mcp=allow_mcp)
-			tried.append(sid)
-			if res.ok:
-				res.tried = tried
-				with self._winners_lock:
-					current = _load_winners(ctx)
-					current[host] = sid
-					_save_winners(ctx, current)
-				if layout is not None:
-					layout.clear_host_demotion(url, sid)
-				return res
-			with self._winners_lock:
-				current = _load_winners(ctx)
-				if current.get(host) == sid:
-					del current[host]
-					_save_winners(ctx, current)
-			problems.append(f"{sid}: {res.error}")
-			failures += res.failures or [{"tool": f"{sid}:{next(iter(surf.routes), '')}", "status": "error", "code": (res.error or "failed")[:160]}]
-		return FetchResult(False, error="; ".join(problems)[:300] or "no fetch surface", tried=tried, failures=failures)
-
-	def _try(self, sid, surf, url, ctx, retried=False, allow_mcp=True):
-		if sid == "direct.fetch":
-			return self._direct(url, ctx)
-		if sid == "wayback.fetch":
-			return self._wayback(url, ctx)
-		return self._agent(sid, surf, url, ctx, retried, allow_mcp)
 
 	def _vet(self, surf, url, text):
 		"""Why fetched text is not the page asked for, as (status, error_class, reason); None when it is usable."""
@@ -559,64 +500,179 @@ class LadderFetcher:
 		self._log(ctx, "wayback.fetch", "http", url, "ok", content=resp.body)
 		return FetchResult(True, text, "wayback.fetch")
 
-	def _agent(self, sid, surf, url, ctx, retried, allow_mcp=True):
-		step = self._step_id(ctx, sid, url) + (".retry" if retried else "")
-		# One drop file per URL, kept across a resume: the agent saves it before the run reads it.
+	def read(self, source, ctx, saved=None):
+		"""Read a local file, a video or a URL; `saved` is the page text a searcher already saved for this URL."""
+		if is_local(source):
+			return self.read_local(Path(source).expanduser(), ctx)
+		if is_video_url(source):
+			return self.read_video(source, ctx)
+		return self.read_url(source, ctx, saved=saved)
+
+	def read_url(self, url, ctx, saved=None, purpose="fetch", memo=None):
+		"""The free routes, then `saved` when it is a usable page, then one ask; `purpose` names the ask's step.
+
+		`memo` is a caller's record kept across a resume: once it holds the free routes' failure, a resumed read
+		goes straight to its ask and does not walk or log them again.
+		"""
+		if _load_json(ctx, FAILED_READS).get(url, 0) >= log_attempt.MAX_FAILED_TRIES:
+			return FetchResult(False, error=f"not tried: {log_attempt.MAX_FAILED_TRIES} earlier reads failed")
+		# A user's "N attempts" bounds the read across all surfaces (ADR 0048, 0052); unset, every tool gets its turn.
+		cap = getattr(getattr(ctx, "cfg", None), "max_url_attempts", None)
+		spent = lambda: log_attempt.url_failures(ctx.ledger.attempts(), url)
+		if cap is not None and spent() >= cap:
+			return FetchResult(False, error=f"not tried: {cap} earlier tries failed (--max-url-attempts)")
+		host = urlparse(url).netloc
+		winner = _load_json(ctx, WINNERS).get(host)
+		free = registry.free_read_surfaces(ctx.reg)
+		free = sorted(free, key=lambda s: s.id != winner)
+		tried, problems, failures = [], [], []
+		if memo is not None and "free" in memo:
+			tried, problems, failures = (list(memo["free"][k]) for k in ("tried", "problems", "failures"))
+			free = []
+		for surf in free:
+			if cap is not None and spent() >= cap:
+				problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
+				return FetchResult(False, error="; ".join(problems)[:300], tried=tried, failures=failures)
+			res = self._direct(url, ctx) if surf.id == "direct.fetch" else self._wayback(url, ctx)
+			tried.append(surf.id)
+			if res.ok:
+				self._won(ctx, url, host, surf.id)
+				res.tried = tried
+				return res
+			self._lost(ctx, host, surf.id)
+			problems.append(f"{surf.id}: {res.error}")
+			failures.append({"tool": f"{surf.id}:http", "status": "error", "code": (res.error or "failed")[:160]})
+		if memo is not None:
+			memo["free"] = {"tried": tried, "problems": problems, "failures": failures}
+		# A page the searcher saved is no weaker than the same agent reading it again with a paid tool (ADR 0032).
+		if saved is not None and len(saved.strip()) >= self.min_chars and not page_refusal(saved):
+			return FetchResult(True, saved, "agent", tried=tried, failures=failures)
+		budget = None if cap is None else cap - spent()
+		res = self._ask(url, ctx, purpose, host, winner, budget)
+		res.tried = tried + res.tried
+		res.failures = failures + res.failures
+		if not res.ok:
+			res.error = "; ".join([*problems, res.error or "no agent read"])[:300]
+		return res
+
+	def _won(self, ctx, url, host, sid):
+		with self._lock:
+			winners = _load_json(ctx, WINNERS)
+			winners[host] = sid
+			_save_json(ctx, WINNERS, winners)
+		layout = getattr(ctx, "layout", None)
+		if layout is not None:
+			layout.clear_host_demotion(url, sid)
+
+	def _lost(self, ctx, host, sid):
+		with self._lock:
+			winners = _load_json(ctx, WINNERS)
+			if winners.get(host) == sid:
+				del winners[host]
+				_save_json(ctx, WINNERS, winners)
+
+	def _count_failed(self, ctx, url, failed):
+		with self._lock:
+			counts = _load_json(ctx, FAILED_READS)
+			if failed:
+				counts[url] = counts.get(url, 0) + 1
+			elif url not in counts:
+				return
+			else:
+				del counts[url]
+			_save_json(ctx, FAILED_READS, counts)
+
+	def _ask(self, url, ctx, purpose, host, winner, budget, exclude=(), why=""):
+		"""One ask: the agent walks every server not in `exclude` and reports each try (ADR 0048)."""
+		# Listed by name: the order to walk them in is web-mcp-routing's, not this list's.
+		surfaces = sorted((s for s in registry.asked_read_surfaces(ctx.reg) if s.server not in exclude), key=lambda s: s.server)
+		if not surfaces:
+			return FetchResult(False, error="no agent read tool left")
+		by_server = {s.server: s for s in surfaces}
+		step = self._step_id(ctx, purpose, url) + (".more" if exclude else "")
+		# One drop file per read, kept across a resume: the agent saves it before the run reads it.
 		dest = ctx.drop_dir / f"{step}.txt"
 		dest.parent.mkdir(parents=True, exist_ok=True)
-		routes = {kind: names for kind, names in surf.routes.items() if allow_mcp or kind != "mcp"}
-		route_lines = "\n".join(f"- {kind}: " + ", ".join(registry.mcp_tool(surf.server, name) if kind == "mcp" else name for name in names) for kind, names in routes.items())
-		payload = f"url: {url}\nsurface: {sid}\nroutes (try in this order; each later route is the fallback if an earlier one fails; report every route you tried):\n{route_lines}\nsave the page text to: {dest}\n"
-		if surf.server == "exa":
-			payload += "Exa /contents policy: request text with maxCharacters 20000, livecrawl fallback; a 504 is blocked, not empty.\n"
+		layout = getattr(ctx, "layout", None)
+		demoted = [sid for sid in (layout.host_demoted(url) if layout is not None else []) if sid in {s.id for s in surfaces}]
+		first = next((s.server for s in surfaces if s.id == winner), None)
+		memory = (f"{first} read this host last time: try it first. " if first else "") + (f"{', '.join(registry.surfaces(ctx.reg)[sid].server for sid in demoted)} failed on this host before: try them last." if demoted else "")
+		# The payload is frozen at the first ask: host memory and the budget move as reads land, and a replay must
+		# find the same ask, or a resumed read would ask again for ever.
+		frozen = ctx.ledger.dir / f"{step}.payload"
+		payload = frozen.read_text(encoding="utf-8") if frozen.exists() else (
+			f"url: {url}\n"
+			f"servers: {', '.join(by_server)}\n"
+			+ (f"host memory: {memory.strip()}\n" if memory else "")
+			+ (f"attempt budget: at most {budget} tries in total\n" if budget is not None else "")
+			+ (f"already tried: {why}\n" if why else "")
+			+ f"save the page text to: {dest}\n"
+		)
+		if not frozen.exists():
+			frozen.parent.mkdir(parents=True, exist_ok=True)
+			workspace._atomic_write(frozen, payload)
 		try:
 			data = agents.call(ctx.runner, "discovery", "fetch", payload, step, required=("ok",))
 		except agents.Unanswerable as exc:
 			dest.unlink(missing_ok=True)
 			if _first_sight(ctx, step, exc.reason):
-				self._log(ctx, sid, next(iter(routes)), url, "error", "unknown", reason=f"unanswerable: {exc.reason}")
+				_record_routes(ctx, url, [{"route": "ask", "status": "error", "code": f"unanswerable: {exc.reason}"[:200]}])
+				self._count_failed(ctx, url, True)
 			return FetchResult(False, error=f"fetch ask unanswerable: {exc.reason}")
-		route = data.get("route") if data.get("route") in routes else next(iter(routes))
 		fresh = _first_sight(ctx, step, data)
+		attempts = [a for a in (data.get("attempts") or []) if isinstance(a, dict)]
+		rows, failures = [], []
+		for a in attempts:
+			server = str(a.get("server") or "")
+			code = " ".join(str(x) for x in (a.get("status"), a.get("code")) if x not in (None, "", "-")) or "no status from agent"
+			if server == data.get("server") and data.get("ok"):
+				continue
+			if str(a.get("code") or "").lower().startswith("skipped"):
+				rows.append({"route": server, "status": "skipped", "code": code})
+				continue
+			surf = by_server.get(server)
+			cls = decide(server, error_class=None, status=a.get("status"), code=a.get("code"), url=url, seen=set()).error_class
+			status = "blocked" if cls == "blocked" else "error"
+			failures.append({"tool": f"{surf.id if surf else server}:mcp", "status": status, "code": code[:160]})
+			if surf is None:
+				rows.append({"route": server, "status": status, "code": f"{code}; not one of the servers named"})
+			elif fresh:
+				reason = SPENT_REASON if launcher_outcome(a.get("status"), a.get("code")) == "spent" else code
+				self._log(ctx, surf.id, "mcp", url, status, cls, reason=reason[:200])
+				self._lost(ctx, host, surf.id)
+		reported = {str(a.get("server") or "") for a in attempts} | {str(data.get("server") or "")}
+		rows += [{"route": s, "status": "error", "code": "not reported by agent"} for s in by_server if s not in reported]
+		won = by_server.get(str(data.get("server") or ""))
+		text = ""
 		if data.get("ok") and dest.exists():
 			text = dest.read_text(encoding="utf-8", errors="replace")
-			dest.unlink(missing_ok=True)
-			if bad := self._vet(surf, url, text):
-				if fresh:
-					self._log(ctx, sid, route, url, bad[0], bad[1], reason=bad[2])
-				return FetchResult(False, error=bad[2])
-			# A usable agent fetch settles the URL however short the text is;
-			# the next surface is only tried when the ask failed (ADR 0015).
-			if text.strip():
-				if fresh:
-					_record_routes(ctx, url, _unreported_rows(routes, data, upto=route), sid)
-					self._log(ctx, sid, route, url, "ok", content=text.encode("utf-8"))
-				return FetchResult(True, text, sid)
-			if fresh:
-				self._log(ctx, sid, route, url, "empty", reason="no readable text")
-			return FetchResult(False, error="surface returned no readable text")
 		dest.unlink(missing_ok=True)
-		err = data.get("error") or {}
-		ats = [a for a in (data.get("attempts") or []) if isinstance(a, dict)] or [{"route": route, "status": err.get("status"), "code": err.get("code")}]
-
-		def code_of(a):
-			parts = [str(x) for x in (a.get("status"), a.get("code")) if x not in (None, "", "-")]
-			return " ".join(parts) or "no status from agent"
-
-		rows = [{"route": str(a.get("route") or route), "status": "blocked" if derive_class(a.get("status"), a.get("code")) == "blocked" else "error", "code": code_of(a)} for a in ats]
-		rows += _unreported_rows(routes, data)
-		# The attempt that carries a launcher outcome or a 429 decides; else the last one.
-		pick = next((a for a in ats if launcher_outcome(a.get("status"), a.get("code")) or str(a.get("status")).strip() == "429"), ats[-1])
-		why = "; ".join(f"{r['route']} {r['code']}" for r in rows)[:300]
-		seen = ctx.step_data.setdefault("seen", set())
-		got = once(ctx.ledger.dir, step, data, lambda: list(decide(surf.server, error_class=None, status=pick.get("status"), code=pick.get("code"), url=url, seen=seen)))
-		# A `.handled` file from a run before PR3 holds one word: read it as a plain move to the next surface.
-		action, cls = got if len(got) == 2 else (NEXT_SURFACE, "unknown")
+		if data.get("ok") and won is not None:
+			# A reported page with no saved text is the agent's slip, not the host's: logged, never demoted.
+			bad = self._vet(won, url, text) if text.strip() else ("error", None, "reported a page but saved no text")
+			if bad is None:
+				if fresh:
+					# The agent stops at its first page, so a server it left unreported was never reached: no row.
+					_record_routes(ctx, url, [r for r in rows if r["status"] != "skipped" and r["code"] != "not reported by agent"], won.id)
+					self._log(ctx, won.id, "mcp", url, "ok", content=text.encode("utf-8"))
+					self._count_failed(ctx, url, False)
+				self._won(ctx, url, host, won.id)
+				return FetchResult(True, text, won.id, tried=[won.id])
+			if fresh:
+				self._log(ctx, won.id, "mcp", url, bad[0], bad[1], reason=bad[2])
+			failures.append({"tool": f"{won.id}:mcp", "status": bad[0], "code": bad[2]})
+			if not exclude:
+				# The text was no page: ask once more for the servers not yet tried.
+				done = sorted(reported & set(by_server))
+				more = self._ask(url, ctx, purpose, host, winner, budget, exclude=done, why=f"{', '.join(done)} ({won.server} returned {bad[2]})")
+				more.failures = failures + more.failures
+				if not more.ok:
+					more.error = f"{won.id}: {bad[2]}; {more.error or ''}"[:300]
+				return more
+		elif data.get("ok") and fresh:
+			rows.append({"route": str(data.get("server") or "unnamed"), "status": "error", "code": "page from a server not named in the ask: not used"})
 		if fresh:
-			spent = launcher_outcome(pick.get("status"), pick.get("code")) == "spent"
-			self._log(ctx, sid, str(pick.get("route") or route), url, "blocked" if cls == "blocked" else "error", cls, reason=SPENT_REASON if spent else why, routes=rows)
-		if not retried and action in (RETRY, RATE_LIMITED):
-			if action == RATE_LIMITED:
-				ctx.sleep(self.rate_limit_wait)
-			return self._agent(sid, surf, url, ctx, True, allow_mcp)
-		return FetchResult(False, error=why, failures=[{"tool": f"{sid}:{r['route']}", "status": r["status"], "code": r["code"]} for r in rows])
+			_record_routes(ctx, url, rows)
+			self._count_failed(ctx, url, True)
+		why = "; ".join(f"{f['tool'].split(':')[0]} {f['code']}" for f in failures) or "agent read failed"
+		return FetchResult(False, error=why[:300], tried=[s.id for s in surfaces if s.server in reported], failures=failures + [{"tool": f"{by_server[r['route']].id}:mcp", "status": "error", "code": r["code"]} for r in rows if r["route"] in by_server and r["code"] == "not reported by agent"])

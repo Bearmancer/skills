@@ -237,13 +237,15 @@ Role discovery. One wave task: search for common misconceptions, myths and frequ
 
 ## step: fetch
 
-Role discovery. Read one URL with the named surface and save the page text to the given file. Do not summarise. Work the listed routes in order and stop at the first one that returns the page; that route goes in `route`. Report every route you tried in `attempts` — failed ones with the vendor status and code, a tool missing from your catalog with code `not available in session` — not one route and one error. Never write a key value into the reply or the file. The driver logs the attempts.
+Role discovery. Read one URL and save the page text to the given file. Do not summarise. The driver has already tried a direct GET and the Wayback archive. Walk the `web-mcp-routing` skill's read rungs, then its render rungs, using only the listed servers, in that skill's order and under its wall rule: once a reader fails on a wall, take a render tool, not another reader. Put a server the host memory names first or last where it says. Retry a tool only as that skill's failure table allows, or once after a `key rotated; retry once` answer; report an `all ... keys spent` answer and pass that server over. Stop at the attempt budget when one is given. Stop at the first tool that returns the page and name its server in `server`. Report every listed server in `attempts`, in the order you tried them: failed ones with the vendor status and code, one you passed over with code `skipped: wall rule`, and one missing from your catalog with code `not available in session`. Never write a key value into the reply or the file. The driver logs the attempts.
 
 ```yaml
-ok: false
-route: mcp
+ok: true
+server: zenrows
 attempts:
-    - { route: mcp, status: 403, code: "failed to fetch url" }
+    - { server: tavily, status: 403, code: "failed to fetch url" }
+    - { server: exa, status: null, code: "skipped: wall rule" }
+    - { server: zenrows, status: 200, code: null }
 ```
 
 ## step: media

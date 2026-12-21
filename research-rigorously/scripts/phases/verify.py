@@ -56,10 +56,10 @@ def search_step(cid, n):
 
 
 def _payload(ctx, claim, n, paradigms, variant, surfaces):
-	lines = "\n".join(f"- {s.id} (cost {s.cost}{registry.domain_note(s)}) " + "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items()) for s in surfaces)
+	lines = "\n".join(registry.surface_line(ctx.reg, s, paradigm=False) for s in surfaces)
 	kept = (claim.get("steer_publishers") or {}).get(str(n))
 	have = ", ".join(_claim_publishers(ctx, claim) if kept is None else kept) or "none yet"
-	return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, search_step(claim['id'], n))}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
+	return f"claim: {claim['id']}\nclaim text: {claim['text']}\nround: {n}\nquery_variant: {variant}\nparadigm: {', '.join(paradigms)}\npublishers already on this claim (a source from these adds nothing; find a new, independent publisher): {have}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, search_step(claim['id'], n))}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{domains.prompt_block(ctx.step_data.get('domain', 'general'))}\nsurfaces of this paradigm (use only these; pick among a server's tools, in that skill's order, by {registry.WEB_ROUTING}):\n{lines}\n{discover.ATTEMPTS_INSTRUCTION}\n"
 
 
 def _rows(data, key):
@@ -441,11 +441,23 @@ def _stalled(ctx, claim, n):
 	return not (ledger.meets_bar(ledger.supporting(claim, sources)) or ledger.meets_bar(ledger.contradicting(claim, sources)))
 
 
+def _round_surfaces(ctx, paradigms, n):
+	"""A round's surfaces, held to `--providers` like wave discovery; a round it would empty keeps all of them, with a warning."""
+	cfg = getattr(ctx, "cfg", None)
+	providers = getattr(cfg, "providers", None) or getattr(ctx, "providers", None)
+	everything = registry.search_surfaces(ctx.reg, paradigms)
+	kept = [s for s in everything if registry.provider_match(s, providers)]
+	if providers and not kept:
+		print(f"warning: --providers {','.join(providers)} matches no {'/'.join(paradigms)} surface: round {n} uses all of them", file=sys.stderr)
+		return everything
+	return kept
+
+
 def _search_ask(ctx, claim, n, found=()):
 	"""What a round-n search ask is built from: its paradigms and its prompt."""
 	paradigms = registry.round_paradigms(ctx.reg, n)
 	variant = common.VARIANTS[(n - 1) % len(common.VARIANTS)]
-	surfaces = registry.search_surfaces(ctx.reg, paradigms)
+	surfaces = _round_surfaces(ctx, paradigms, n)
 	_steer(ctx, claim, n, found)
 	return paradigms, _payload(ctx, claim, n, paradigms, variant, surfaces)
 

@@ -3,7 +3,8 @@
 Generated from `registry/registry.yaml` by `rr gen-routing`.
 
 Per surface the route order is: MCP tool the host carries, then a local CLI, then the `rr exa` script, then HTTP or a local tool. A fallback inside a server is never a new surface.
-Only agent-answered surfaces carry MCP routes (ADR 0035). A `tools.x.y` route is live only where the
+Only agent-answered surfaces carry MCP routes (ADR 0035). For a server the `web-mcp-routing` skill routes, that
+skill names the tool for each job, the order among servers and the cost; a `tools.x.y` route is live only where the
 host configures server `x`: check your tool catalog before trying an MCP route.
 
 ## Rounds
@@ -12,43 +13,38 @@ host configures server `x`: check your tool catalog before trying an MCP route.
 |---|---|
 | R1 | keyword |
 | R2 | semantic, answer-agent |
-| R3 | scholarly-archive, crawl-map, browser-unlocker (fetch ladder only), structured-extraction (fetch ladder only) |
+| R3 | scholarly-archive, crawl-map, browser-unlocker (page reads only), structured-extraction (page reads only) |
 
 ## Pick by capability
 
-| Capability | Surfaces, cheapest first, last-resort servers last |
+| Capability | Surfaces |
 |---|---|
-| actor | `apify.actor` (high) |
-| agent | `exa.agent` (high) |
-| answer | `exa.answer` (med) |
-| crawl | `tavily.crawl` (med) |
-| docs | `microsoft-learn.docs` (low) |
-| extract | `tavily.extract` (low) |
-| fetch | `direct.fetch` (low), `exa.fetch` (low), `wayback.fetch` (low), `zenrows.fetch` (med), `firecrawl.fetch` (med) |
-| fulltext | `internet-archive.fulltext` (low) |
-| lookup | `unpaywall.lookup` (low) |
-| map | `firecrawl.map` (low) |
-| query | `wikidata.query` (low) |
-| rag-web-browser | `apify.rag-web-browser` (med) |
-| read | `ocr.read` (low) |
-| research | `tavily.research` (high) |
-| scrape | `brightdata.scrape` (high) |
-| search | `arxiv.search` (low), `crossref.search` (low), `exa.search` (low), `openalex.search` (low), `semantic-scholar.search` (low), `tavily.search` (low), `wikisource.search` (low), `brightdata.search` (med), `firecrawl.search` (low) |
-| transcript | `ytdlp.transcript` (low) |
-| xmlapi | `bgg.xmlapi` (low) |
+| actor | `apify.actor` |
+| agent | `exa.agent` |
+| answer | `exa.answer` |
+| crawl | `tavily.crawl` |
+| docs | `microsoft-learn.docs` |
+| extract | `tavily.extract` |
+| fetch | `direct.fetch`, `exa.fetch`, `firecrawl.fetch`, `wayback.fetch`, `zenrows.fetch` |
+| fulltext | `internet-archive.fulltext` |
+| lookup | `unpaywall.lookup` |
+| map | `firecrawl.map` |
+| query | `wikidata.query` |
+| rag-web-browser | `apify.rag-web-browser` |
+| read | `ocr.read` |
+| research | `tavily.research` |
+| scrape | `brightdata.scrape` |
+| search | `arxiv.search`, `brightdata.search`, `crossref.search`, `exa.search`, `firecrawl.search`, `openalex.search`, `semantic-scholar.search`, `tavily.search`, `wikisource.search` |
+| transcript | `ytdlp.transcript` |
+| xmlapi | `bgg.xmlapi` |
 
-## Bot-block chain
+## Page reads
 
-Walk in order per URL; the first step that returns the target content wins. Bot-blocked means 401, 403, 429, 503, a
-challenge page or an empty body.
-Every step exhausted: the URL is blocked; never guess its content.
-Never script login POSTs to sites that count failed logins; a captcha is an owner step.
+A URL is read once per run, in this order; the first route that returns the page wins, and a refusal page
+(a robot check, a paywall or a soft 404) is a failure. Every route failed: the URL is blocked; never guess its
+content. Never script login POSTs to sites that count failed logins; a captcha is an owner step.
 
 1. `direct.fetch` - http: `GET <url>`
-2. `tavily.extract` - mcp: `tools.tavily.tavily_extract`
-3. `exa.fetch` - mcp: `tools.exa.web_fetch_exa`
-4. `wayback.fetch` - http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
-5. `zenrows.fetch` - mcp: `tools.zenrows.scrape`
-6. `brightdata.scrape` - mcp: `tools.brightdata.web_fetch`
-7. `apify.rag-web-browser` - mcp: `tools.apify["apify--rag-web-browser"]`
-8. `firecrawl.fetch` - mcp: `tools.firecrawl.firecrawl_scrape`
+2. `wayback.fetch` - http: `GET archive.org/wayback/available`, `GET web.archive.org/cdx/search/cdx`
+3. A page the searcher already saved, when it is no refusal page.
+4. One ask naming `apify`, `brightdata`, `exa`, `firecrawl`, `tavily`, `zenrows`: the agent walks the `web-mcp-routing` read rungs, then its render rungs, in that skill's order and under its wall rule.

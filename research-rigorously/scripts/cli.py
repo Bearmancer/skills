@@ -80,11 +80,11 @@ class Services:
 
 def real_services(main_root):
 	from . import urlaudit
-	from .fetch import LadderFetcher
+	from .fetch import PageReader
 
 	return Services(
 		runner=None,
-		fetcher=LadderFetcher(),
+		fetcher=PageReader(),
 		audit_urls=lambda urls: urlaudit.audit(urls),
 	)
 

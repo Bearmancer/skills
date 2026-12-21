@@ -24,11 +24,7 @@ def _surfaces(ctx):
 
 
 def discovery_surface_lines(ctx):
-	rows = []
-	for s in _surfaces(ctx):
-		routes = "; ".join(f"{kind}: " + ", ".join(registry.mcp_tool(s.server, name) if kind == "mcp" else name for name in names) for kind, names in s.routes.items())
-		rows.append(f"- {s.id} ({s.paradigm}, cost {s.cost}{registry.domain_note(s)}) {routes}")
-	return "\n".join(rows)
+	return "\n".join(registry.surface_line(ctx.reg, s) for s in _surfaces(ctx))
 
 
 ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driver logs them): {surface: <surface id>, route: <mcp|cli|post|http|local>, url: <url>, status: <ok|error|blocked|empty>, error_class: <blocked|rate_limit|unavailable|unknown, only with error or blocked; a failed key, credit or launcher outcome (`key rotated`, `all ... keys spent`) is unavailable, and a tool missing from your catalog is reported with code `not available in session` and error_class unavailable>, query_variant: <supporting|opposing|primary|other-language>}"
@@ -36,7 +32,7 @@ ATTEMPTS_INSTRUCTION = "report every attempt, any route, in `attempts` (the driv
 
 def _wave_payload(ctx, d, wave, kind, text, step):
 	label = "aspect" if kind == "wave" else "cluster"
-	return f"topic: {d.state.prompt}\nmode: {d.state.mode}\nclaim: wave{wave}\nround: 1\n{label}: {text}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, step)}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{RULES_AUTHORITY if d.state.mode == 'rules' else ''}\n{domains.prompt_block(ctx.step_data['domain'])}\nsurfaces (use several paradigms):\n{discovery_surface_lines(ctx)}\n{ATTEMPTS_INSTRUCTION}\n"
+	return f"topic: {d.state.prompt}\nmode: {d.state.mode}\nclaim: wave{wave}\nround: 1\n{label}: {text}\nsources dir: {ctx.drop_dir} (save each page's text there as <name>.txt; the driver files it as sN.txt)\n{common.read_urls_line(ctx, step)}source kinds: {', '.join(common.source_kinds(ctx.reg))}\n{RULES_AUTHORITY if d.state.mode == 'rules' else ''}\n{domains.prompt_block(ctx.step_data['domain'])}\nsurfaces (use several paradigms; pick among a server's tools, in that skill's order, by {registry.WEB_ROUTING}):\n{discovery_surface_lines(ctx)}\n{ATTEMPTS_INSTRUCTION}\n"
 
 
 def _crediter(ctx, st, key, label):
