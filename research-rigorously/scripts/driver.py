@@ -64,9 +64,9 @@ BRAKE_FLAGS = {"asks": "--max-asks", "deadline": "--max-minutes", "spawns": "--m
 
 
 def _shell_quote(value):
-	"""Quote a value for PowerShell (and POSIX shells): single quotes, an inner quote doubled.
+	"""Quote a value for PowerShell: single quotes, an inner quote doubled.
 
-	A backslash is quoted too: bare, a POSIX shell drops it from a Windows path.
+	A backslash is quoted too, so a POSIX parse of the line keeps a Windows path whole.
 	"""
 	text = str(value)
 	return text if re.fullmatch(r"[\w@%+=:,./-]+", text) else "'" + text.replace("'", "''") + "'"
@@ -422,13 +422,14 @@ class Driver:
 		The prompt goes to `RESTART_PROMPT` beside the report; `start` reads it before the wipe.
 		"""
 		st, ctx = self.state, self.state.context
+		state_root = Path(self.run_dir.parent.parent).expanduser().resolve()
 		prompt_file = self.run_dir / RESTART_PROMPT
 		prompt_file.write_text(st.prompt or "", encoding="utf-8")
 		budget = ctx.get("budget") or {}
 		flags = [
 			("--site-root", ctx.get("site_root")),
 			("--site-url", ctx.get("site_url")),
-			("--state-root", self.run_dir.parent.parent),
+			("--state-root", state_root),
 			("--topic", st.topic),
 			("--mode", ctx.get("mode_override") or st.mode),
 			("--kind", ctx.get("course_kind")),
@@ -441,7 +442,7 @@ class Driver:
 		parts = [rr_command("start"), *(f"{flag} {_shell_quote(value)}" for flag, value in flags if value not in (None, ""))]
 		if ctx.get("allow_kind_downgrade"):
 			parts.append("--allow-kind-downgrade")
-		parts += ["--restart", f"--prompt-file {_shell_quote(prompt_file)}"]
+		parts += ["--restart", f"--prompt-file {_shell_quote(prompt_file.expanduser().resolve())}"]
 		return "`" + " ".join(parts) + "`"
 
 	def write_record(self, status=None):

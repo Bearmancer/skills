@@ -12,7 +12,7 @@ The decisions in force, one entry each, numbered; code comments and [`SKILL.md`]
 
 **0005 One layout per page,** picked from claim shape by the agent; the layout step may arrange sentences, never change one ([`phases/write.py`](../scripts/phases/write.py), [`references/layouts.md`](layouts.md)).
 
-**0006 YAML ledger; one run per topic.** An unfinished run is resumed, never silently restarted; a `start` on a done or failed run wipes `run/` and keeps `sources/`, the clock and every answered reply, because a wipe that dropped paid replies left two 19-hour runs with nothing published (ADR 0052). Nothing carries a run id in a path ([`cli.py`](../scripts/cli.py)).
+**0006 YAML ledger; one run per topic.** An unfinished run is resumed, never silently restarted; a `start` on a failed run wipes `run/` and keeps `sources/`, the clock and every answered reply, because a wipe that dropped paid replies left two 19-hour runs with nothing published (ADR 0052). Nothing carries a run id in a path ([`cli.py`](../scripts/cli.py)).
 
 **0007 Claims-first for learn and rules;** verify splits claims from the input afterwards.
 
@@ -104,7 +104,7 @@ Read these before changing anything in the skill. A "Why" names the failure that
 
 Checks:
 
-- Run `rr selfcheck` in full before any commit that touches the skill (ADR 0041).
+- Run `rr selfcheck` before any commit that touches the skill (ADR 0041).
 - A diff that removes an assert from a `@check` in [`scripts/selfcheck.py`](../scripts/selfcheck.py) names its replacement.
 - A check removes the host state it creates (temp folder, scheduled task, environment value) in its own teardown, on failure too. After a full selfcheck, look in the temp folder for leftover `rr-selfcheck-*` entries.
 - A renderer check asserts visible output, not metadata. Why: a metadata-only test passed while the renderer omitted the unchecked section.

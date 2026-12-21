@@ -28,7 +28,7 @@ when the topic's wall clock passes `--max-minutes` (default 90) or its fresh-sub
 `--max-spawns` (default 8 + 0.36 per claim of `--max-claims`, 26 at 50; two kept for the gates). Both count from the topic's first start, live in
 `<topic>/clock.json`, and survive `--restart`, which also keeps every answered reply in `<topic>/replies/`
 and replays it. `--max-url-attempts` caps the fetch tries per URL across all surfaces (default: every rung).
-Exit: 0 done, 1 failed, 3 waiting on the agent (ASKS.md).
+Exit: 0 done, 1 failed, 2 bad command line, 3 waiting on the agent (ASKS.md).
 """
 
 import argparse

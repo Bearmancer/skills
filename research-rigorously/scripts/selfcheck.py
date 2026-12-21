@@ -166,6 +166,7 @@ def git(cwd, *args):
 		text=True,
 		encoding="utf-8",
 		check=False,
+		env=publishing.git_env(),
 	)
 	if proc.returncode != 0:
 		raise AssertionError(f"git {args} failed: {proc.stderr[:200]}")
@@ -174,9 +175,9 @@ def git(cwd, *args):
 
 def setup_clone(base, *, other_topic=True, subject="Politics"):
 	remote = base / "remote.git"
-	subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+	subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True, env=publishing.git_env())
 	clone = base / "clone"
-	subprocess.run(["git", "init", str(clone)], check=True, capture_output=True)
+	subprocess.run(["git", "init", str(clone)], check=True, capture_output=True, env=publishing.git_env())
 	git(clone, "checkout", "-b", "main")
 	git(clone, "config", "user.email", "t@example.com")
 	git(clone, "config", "user.name", "Test")
@@ -2750,6 +2751,29 @@ def _():
 	assert not hasattr(publishing, "LocalPublisher")
 	with tempfile.TemporaryDirectory() as tmp:
 		assert raises(publishing.PublishError, lambda: publishing.GitPublisher(Path(tmp)))
+
+
+@check("publish.nested-git-drops-inherited-repo-vars", "new")
+def _():
+	# A hook's GIT_DIR and GIT_CONFIG_* never reach the clone `-C` names.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		outer, inner = tmp / "outer", tmp / "inner"
+		for repo in (outer, inner):
+			subprocess.run(["git", "init", str(repo)], check=True, capture_output=True, env=publishing.git_env())
+		inherited = {"GIT_DIR": str(outer / ".git"), "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare", "GIT_CONFIG_VALUE_0": "true"}
+		saved = {k: os.environ.get(k) for k in inherited}
+		os.environ.update(inherited)
+		try:
+			top = publishing.run_git(inner, "rev-parse", "--show-toplevel")
+			bare = publishing.run_git(inner, "config", "--bool", "core.bare")
+		finally:
+			for k, v in saved.items():
+				if v is None:
+					os.environ.pop(k, None)
+				else:
+					os.environ[k] = v
+		assert Path(top).resolve() == inner.resolve() and bare == "false", (top, bare)
 
 
 @check("live-check.one-policy", "new")

@@ -24,8 +24,7 @@ jobs:
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v7
-            # rr's production driver is `uv run` (research-rigorously/SKILL.md), so this workflow uses uv;
-            # the rotation workflow runs `python -I`, the production form of rotate.py.
+            # rr's production driver is `uv run` (research-rigorously/SKILL.md), so this workflow uses uv.
             - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
               with:
                   python-version: "3.15"
