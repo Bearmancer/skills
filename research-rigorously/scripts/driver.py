@@ -69,6 +69,20 @@ def _shell_quote(value):
 	return text if re.fullmatch(r"[\w@%+=:,./\\-]+", text) else "'" + text.replace("'", "''") + "'"
 
 
+# This skill's entry script, resolved from this file so a printed command names the installed copy.
+RR_SCRIPT = Path(__file__).resolve().parent.parent / "rr.py"
+
+
+def rr_command(*args):
+	"""An `rr` command line that runs as printed: `uv run <this rr.py> <args>`, each part quoted for PowerShell."""
+	return " ".join(["uv run", _shell_quote(RR_SCRIPT), *(str(a) for a in args)])
+
+
+def resume_command(topic, state_root):
+	"""The `resume` line for a topic, with its state root, so it runs as printed."""
+	return rr_command("resume", "--topic", topic, "--state-root", _shell_quote(Path(state_root).expanduser().resolve()))
+
+
 class GateFailed(Exception):
 	def __init__(self, gate, problems):
 		super().__init__(f"gate {gate} failed")
@@ -391,9 +405,13 @@ class Driver:
 			raise_flags = " or ".join(dict.fromkeys(BRAKE_FLAGS.get(b, "--max-minutes") for b in brakes))
 			braked = f"Gathering stopped at a brake ({', '.join(brakes)}): resume cannot gather more. On the user's word, run {self.restart_command()} with a larger {raise_flags}; it replays every answered ask and keeps the clock.\n"
 		(self.run_dir / "REPORT.md").write_text(
-			f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `rr.py resume --topic {st.topic}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else (f"The publish was reverted: start a new run with {self.restart_command()}; answered replies are replayed.\n" if phase == "live_check" else f"Fix the cause, then `rr.py resume --topic {st.topic}` re-runs phase {phase}; the ledger and every answered ask are kept. Never edit run.yaml or the ledger by hand.\n")) + braked,
+			f"# Run {st.run_id} failed\n\n- Topic: {st.topic}\n- Mode: {st.mode}\n- Phase: {phase}\n- Reason: {reason}\n\n## Problems\n\n{body}\n\n" + (f"The publish is live and its undo did not finish: run `{self.resume_command()}` to retry it. Do not start a new run.\n" if st.context.get("undo_problems") and not st.context.get("reverted") else (f"The publish was reverted: start a new run with {self.restart_command()}; answered replies are replayed.\n" if phase == "live_check" else f"Fix the cause, then `{self.resume_command()}` re-runs phase {phase}; the ledger and every answered ask are kept. Never edit run.yaml or the ledger by hand.\n")) + braked,
 			encoding="utf-8",
 		)
+
+	def resume_command(self):
+		"""The `resume` line a failure report names."""
+		return resume_command(self.state.topic, self.run_dir.parent.parent)
 
 	def restart_command(self):
 		"""The `start --restart` line a failure report names, with every flag the topic's start set, so it runs as printed.
@@ -417,7 +435,7 @@ class Driver:
 		]
 		# An unset --max-asks follows --max-claims, so only an explicit one is carried.
 		flags += [(f"--{key.replace('_', '-')}", budget.get(key)) for key in workspace.BUDGET_KEYS if key != "max_asks" or ctx.get("max_asks_explicit")]
-		parts = ["rr.py start", *(f"{flag} {_shell_quote(value)}" for flag, value in flags if value not in (None, ""))]
+		parts = [rr_command("start"), *(f"{flag} {_shell_quote(value)}" for flag, value in flags if value not in (None, ""))]
 		if ctx.get("allow_kind_downgrade"):
 			parts.append("--allow-kind-downgrade")
 		parts += ["--restart", f"--prompt-file {_shell_quote(prompt_file)}"]

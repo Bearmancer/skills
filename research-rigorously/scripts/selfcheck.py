@@ -3294,24 +3294,16 @@ def _():
 
 @check("driver.report-restart-line-runs-as-printed", "new")
 def _():
-	# The `start --restart` line REPORT.md names after a brake or a reverted publish parses and starts the run again.
+	# The `resume` and `start --restart` lines REPORT.md names name this skill's rr.py through `uv run`, parse,
+	# and resume or start the run again.
 	import shlex
 
-	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		code, ctx = _naming_start(tmp)
-		assert code == 3, code
-		d = driver.Driver.resume(ctx.layout.run, {})
-		d.state.context["brakes"] = ["deadline"]
-		d._fail("verify", "gathering stopped", [])
-		report = ctx.layout.report.read_text(encoding="utf-8")
-		line = re.search(r"`(rr\.py start [^`]+)` with a larger", report)
-		assert line, report
-		argv = shlex.split(line[1])[1:]
-		assert "--site-root" in argv and "--prompt-file" in argv and "--restart" in argv, argv
-		argv[argv.index("--max-minutes") + 1] = "120"
-		d._fail("live_check", "live check failed", [])
-		assert f"start a new run with `{line[1]}`" in ctx.layout.report.read_text(encoding="utf-8")
+	def rr_argv(command):
+		parts = shlex.split(command)
+		assert parts[:2] == ["uv", "run"] and Path(parts[2]) == SKILL.resolve() / "rr.py" and Path(parts[2]).is_file(), parts[:3]
+		return parts[3:]
+
+	def run_cli(argv):
 		publisher = cli.make_publisher
 		cli.make_publisher = lambda main_root, cfg=None: None
 		try:
@@ -3321,7 +3313,33 @@ def _():
 			code = exc.code
 		finally:
 			cli.make_publisher = publisher
-		assert code == 3, (code, err.getvalue())
+		return code, err.getvalue()
+
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		code, ctx = _naming_start(tmp)
+		assert code == 3, code
+		d = driver.Driver.resume(ctx.layout.run, {})
+		d._fail("verify", "a claim failed", [])
+		resume = re.search(r"Fix the cause, then `([^`]+)` re-runs phase", ctx.layout.report.read_text(encoding="utf-8"))
+		assert resume, ctx.layout.report.read_text(encoding="utf-8")
+		argv = rr_argv(resume[1])
+		assert argv[:3] == ["resume", "--topic", "naming-t"] and Path(argv[argv.index("--state-root") + 1]) == (tmp / "state").resolve(), argv
+		code, err = run_cli(argv)
+		assert code == 3, (code, err)
+		d = driver.Driver.resume(ctx.layout.run, {})
+		d.state.context["brakes"] = ["deadline"]
+		d._fail("verify", "gathering stopped", [])
+		report = ctx.layout.report.read_text(encoding="utf-8")
+		line = re.search(r"`(uv run \S+ start [^`]+)` with a larger", report)
+		assert line, report
+		argv = rr_argv(line[1])
+		assert argv[0] == "start" and "--site-root" in argv and "--prompt-file" in argv and "--restart" in argv, argv
+		argv[argv.index("--max-minutes") + 1] = "120"
+		d._fail("live_check", "live check failed", [])
+		assert f"start a new run with `{line[1]}`" in ctx.layout.report.read_text(encoding="utf-8")
+		code, err = run_cli(argv)
+		assert code == 3, (code, err)
 		state = yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))
 		assert state["prompt"] == "why is the sky blue", state["prompt"]
 		assert state["context"]["mode_override"] == "answer" and state["context"]["model"] == "m1"

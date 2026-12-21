@@ -215,10 +215,10 @@ def run_main(argv=None, services=real_services):
 	if args.cmd == "start":
 		if previous is not None:
 			if previous.context.get("undo_problems") and not previous.context.get("reverted"):
-				print(f"error: the publish for {args.topic} is live and its undo did not finish; retry the undo with `rr.py resume --topic {args.topic}`")
+				print(f"error: the publish for {args.topic} is live and its undo did not finish; retry the undo with `{driver.resume_command(args.topic, args.state_root)}`")
 				return 1
 			if previous.status not in (driver.DONE, driver.FAILED) and not args.restart:
-				print(f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `rr.py resume --topic {args.topic}`, or wipe it and start over with `start --restart` (the sources stay)")
+				print(f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `{driver.resume_command(args.topic, args.state_root)}`, or wipe it and start over with `start --restart` (the sources stay)")
 				return 1
 			wipe_run(layout)
 		main_root = args.site_root.resolve()

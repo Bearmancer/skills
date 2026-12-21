@@ -90,7 +90,7 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 2. Bot-blocked: walk the Bot-block chain in [`references/routing.md`](references/routing.md#bot-block-chain), giving every page-reading tool its turn, your own generic fetch tool after the chain's rungs, and stop at the first fetch that holds the content ([ADR 0048](references/design.md)).
    - Act on each failure by its class in [`references/failures.md`](references/failures.md#failure-classes); a spent or unreachable surface is skipped and listed, never a stop.
 3. Report every route you tried in the reply, not one route and one error. On a failed fetch report the real status and code, or `not available in session` for a tool your catalog lacks. If you saw neither, omit both.
-4. Flag or drop the claim a blocked URL carried. A later fetch error on a source already fetched never downgrades it: its saved text stays usable.
+4. Flag or drop the claim a blocked URL carried; never guess its content. A later fetch error on a source already fetched never downgrades it: its saved text stays usable.
 5. Generic fetch-failure lessons live in the `web-mcp-routing` skill. Research-source facts:
    - Document hosts (Issuu, Yumpu) are reached through Exa.
    - An oversized PDF is replaced by a smaller source, or saved as a binary where the fetch tool offers that.
@@ -123,4 +123,4 @@ A run degraded by a spent or unreachable surface still ends with exit 0 and prin
 ## Files
 
 - [`references/routing.md`](references/routing.md): regenerate with `rr gen-routing`; never hand-edit.
-- [`evals/`](evals/): read when changing a brake.
+- [`evals/evals.json`](evals/evals.json) and [`evals/collect.py`](evals/collect.py): the brake benchmark's evals and its collector; read when changing a brake.
