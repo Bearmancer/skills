@@ -1,6 +1,6 @@
 # Issue tracker: Fibery
 
-Issues, specs and plans are `Dev/Issue` rows in the `lord-lance` Fibery workspace. Use the Fibery MCP tools; never `gh issue`. Field, label and state names, and the body rule: `get_databases ["Dev/Issue"]`.
+Issues, specs and plans are `Dev/Issue` rows in the `lord-lance` Fibery workspace. Use the Fibery MCP tools; never `gh issue`. Field, label and state names, and the body and naming rules: `get_databases ["Dev/Issue","Dev/Project"]`.
 
 ## Calls
 
@@ -15,7 +15,7 @@ Issues, specs and plans are `Dev/Issue` rows in the `lord-lance` Fibery workspac
 - **Rewrite the body**: `read_document <secret>`, then `replace_document_blocks <secret> [{"blockId":"…","content":"<markdown>"}]`
 - **Close**: **Comment** the reason, then state Done; Duplicate for a duplicate; Canceled for `wontfix` (add the `wontfix` label, except on a `wayfinder:` ticket)
 
-Refer to an issue as `Fibery #<fibery/public-id>`. A rejected request (triage's `.out-of-scope/`) is a Canceled issue labelled `wontfix` with the reason in a comment; check for a prior rejection with **List** on `wontfix` without the open-state clause. Research findings go in issue comments, not repo files.
+Refer to an issue as `Fibery #<fibery/public-id>`. A rejected enhancement (triage's `.out-of-scope/`) is a Canceled issue labelled `wontfix` and `enhancement`, with the reason in a comment. An already-implemented request is closed Done with a comment pointing to where it lives, and gets no `wontfix`. Check for a prior rejection with **List** using two `q/in` clauses, `wontfix` and `enhancement`, without the open-state clause. Research findings go in issue comments, not repo files.
 
 ## Pull requests as a triage surface
 
