@@ -4,7 +4,7 @@ Credits are the unit.
 
 **Use for:** one-page scrape in many formats, ranked search, site map and bounded crawl, a live interact session, local document parse, a structured-JSON research agent, monitors, and separate indexes for code, US law and papers; people, company and job lookups; typed provider records (Alexandria).
 
-**Skip when:** the page is free to read with the built-in `WebFetch` or `fetch/fetch`; one fact needs only a search; a named person needs `people_company_enrich`, not search.
+**Skip when:** the page is free to read with the built-in `WebFetch` or `fetch/fetch`; one fact needs only a search.
 
 ## Limits that decide
 

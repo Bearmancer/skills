@@ -8,7 +8,7 @@ The tool descriptions state no billing.
 
 ## Limits that decide
 
-- Search `max_results` 5-20, default 5 (a floor of 5); depth `basic`, `advanced`, `fast` or `ultra-fast`; `country` takes a full country name and works only with the `general` topic.
+- Search `max_results` 5-20, default 5 (a floor of 5); depth `basic`, `advanced`, `fast` or `ultra-fast`.
 - Map and crawl default to depth 1, breadth 20, `limit` 50: shallow unless raised.
 - Research: 20 requests per minute.
 
