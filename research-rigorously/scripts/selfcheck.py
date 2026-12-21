@@ -81,10 +81,12 @@ class ScriptedRunner:
 		self.answer = answer
 		self.steps = []
 		self.contexts = []
+		self.prompts = []
 
 	def run(self, role, prompt, step="", context=None):
 		self.steps.append(step)
 		self.contexts.append(context)
+		self.prompts.append(prompt)
 		return self.answer(role, step, prompt)
 
 
@@ -585,29 +587,23 @@ def _():
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
-		ctx = SimpleNamespace(
-			drop_dir=tmp / "sources",
-			step_data={},
-			clock=None,
-			reg=registry.load(),
-			ledger=workspace.Ledger(tmp / "topic"),
-			runner=driver.HandRunner(tmp / "agent"),
-		)
-		ctx.drop_dir.mkdir(parents=True)
-		reg = registry.load()
-		surf = registry.surfaces(reg)["tavily.extract"]
-		fetcher = fetch.LadderFetcher(min_chars=5)
+		ctx = _ladder_ctx(tmp)
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		fetcher = fetch.PageReader(http_get=_blocked_http, min_chars=5)
 		asks = {}
 		for url in ("https://a.test/1", "https://b.test/2"):
-			assert raises(driver.NeedsAgent, lambda u=url: fetcher._agent("tavily.extract", surf, u, ctx, False))
-			asks[url] = max((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
+			try:
+				fetcher.read_url(url, ctx)
+			except driver.NeedsAgent as exc:
+				asks[url] = Path(exc.asks[0]).read_text(encoding="utf-8")
+		assert len(asks) == 2 and asks["https://a.test/1"] != asks["https://b.test/2"]
 		head = asks["https://a.test/1"]
-		dest = Path(re.search(r"save the page text to: (.+)", head)[1].strip())
+		_url, _order, dest = _read_prompt(head)
 		dest.write_text("page one text", encoding="utf-8")
 		reply = Path(re.search(r"reply file: (.+)", head)[1].strip())
-		reply.write_text("ok: true\nroute: mcp\n", encoding="utf-8")
-		got = fetcher._agent("tavily.extract", surf, "https://a.test/1", ctx, False)
-		assert got.ok and got.text == "page one text", got
+		reply.write_text("ok: true\nserver: tavily\nattempts:\n  - {server: tavily, status: 200, code: null}\n", encoding="utf-8")
+		got = fetcher.read_url("https://a.test/1", ctx)
+		assert got.ok and got.text == "page one text" and got.surface == "tavily.extract", got
 
 
 @check("in_app.round-asks-all-evidence", "old-ADAPT")
@@ -1182,7 +1178,7 @@ def _():
 		media = ctx.layout.media / "audio.mp3"
 		media.parent.mkdir(parents=True, exist_ok=True)
 		media.write_bytes(b"x")
-		assert raises(driver.NeedsAgent, lambda: fetch.LadderFetcher().read_media_file(media, ctx, "https://x.test/a.mp3"))
+		assert raises(driver.NeedsAgent, lambda: fetch.PageReader().read_media_file(media, ctx, "https://x.test/a.mp3"))
 		ask = min(ctx.layout.run.glob("*.ask.md"))
 		attached = re.findall(r"^- (.+\.mp3)$", ask.read_text(encoding="utf-8"), re.MULTILINE)
 		assert attached, ask.read_text(encoding="utf-8")[:300]
@@ -1304,59 +1300,77 @@ def _agent_ctx(tmp):
 	return ctx
 
 
+_READ_PAGE = "page text long enough " * 20
+
+
+def _read_prompt(prompt):
+	"""What a page-read ask names: its URL, its servers in walk order (host memory applied) and its drop file."""
+	url = re.search(r"^url: (\S+)", prompt, re.M)[1]
+	servers = re.search(r"^servers: (.+)$", prompt, re.M)[1].split(", ")
+	memory = re.search(r"^host memory: (.+)$", prompt, re.M)
+	first = re.search(r"(\S+) read this host last time", memory[1]) if memory else None
+	last = re.search(r"(?:try it first\. )?([\w, -]+) failed on this host before", memory[1]) if memory else None
+	first = [first[1]] if first else []
+	last = [s.strip() for s in last[1].split(",")] if last else []
+	order = first + [s for s in servers if s not in first and s not in last] + [s for s in last if s in servers and s not in first]
+	return url, order, Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+
+
+def _read_agent(reads, code="failed to fetch url"):
+	"""A scripted agent for page-read asks: `reads(host, server)` returns the page text, or None for a 403."""
+
+	def answer(role, step, prompt):
+		url, order, dest = _read_prompt(prompt)
+		host = re.match(r"https?://([^/]+)", url)[1]
+		rows = []
+		for server in order:
+			text = reads(host, server)
+			if text is None:
+				rows.append(f'  - {{server: {server}, status: 403, code: "{code}"}}\n')
+				continue
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			dest.write_text(text, encoding="utf-8")
+			rows.append(f"  - {{server: {server}, status: 200, code: null}}\n")
+			return f"ok: true\nserver: {server}\nattempts:\n" + "".join(rows)
+		return "ok: false\nattempts:\n" + "".join(rows)
+
+	return answer
+
+
 @check("fetch.agent-short-text-settled", "new")
 def _():
+	# A page the agent read counts however short it is; the length floor is the free routes' own.
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _agent_ctx(tmp)
-		surf = registry.surfaces(registry.load())["tavily.extract"]
-		fetcher = fetch.LadderFetcher(min_chars=200)
-		assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False))
-		ask = min((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
-		dest = Path(re.search(r"save the page text to: (.+)", ask)[1].strip())
-		dest.write_text("x" * 120, encoding="utf-8")
-		reply = Path(re.search(r"reply file: (.+)", ask)[1].strip())
-		reply.write_text("ok: true\nroute: mcp\n", encoding="utf-8")
-		got = fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False)
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: "x" * 120 if server == "tavily" else None))
+		got = fetch.PageReader(http_get=_blocked_http, min_chars=200).read_url("https://x.test/a", ctx)
 		assert got.ok and len(got.text) == 120, got
 
 
-@check("fetch.agent-false-escalates", "new")
+@check("fetch.agent-failure-ends-the-read", "new")
 def _():
+	# One ask per page: when the agent's walk fails, the read fails, and nothing is asked again.
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _agent_ctx(tmp)
-		surf = registry.surfaces(registry.load())["tavily.extract"]
-		fetcher = fetch.LadderFetcher()
-		assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False))
-		ask = min((tmp / "agent").glob("*.ask.md")).read_text(encoding="utf-8")
-		reply = Path(re.search(r"reply file: (.+)", ask)[1].strip())
-		reply.write_text('ok: false\nerror: { status: 403, code: "blocked" }\n', encoding="utf-8")
-		got = fetcher._agent("tavily.extract", surf, "https://x.test/a", ctx, False)
-		assert not got.ok
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: None))
+		got = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/a", ctx)
+		assert not got.ok and len(ctx.runner.steps) == 1, ctx.runner.steps
 
 
 @check("fetch.failure-logged-with-reason", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _agent_ctx(tmp)
-		ctx.topic = "t"
-		ctx.layout = workspace.Layout(tmp / "state", "t")
-		ctx.stamp = lambda: "2026-12-02T00:00:00Z"
-		surf = registry.surfaces(registry.load())["tavily.extract"]
-		fetcher = fetch.LadderFetcher()
-		for n, body in enumerate(("ok: false\n", 'ok: false\nerror: { status: 403, code: "blocked" }\n')):
-			url = f"https://x.test/{n}"
-			assert raises(driver.NeedsAgent, lambda: fetcher._agent("tavily.extract", surf, url, ctx, False))
-			ask = max((tmp / "agent").glob("*.ask.md"), key=lambda p: p.stat().st_mtime_ns).read_text(encoding="utf-8")
-			Path(re.search(r"reply file: (.+)", ask)[1].strip()).write_text(body, encoding="utf-8")
-			assert not fetcher._agent("tavily.extract", surf, url, ctx, False).ok
+		ctx = _ladder_ctx(Path(tmp))
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		for n, body in enumerate(("ok: false\n", 'ok: false\nattempts:\n  - {server: tavily, status: 403, code: "blocked"}\n')):
+			ctx.runner = ScriptedRunner(lambda role, step, prompt, body=body: body)
+			assert not fetcher.read_url(f"https://x.test/{n}", ctx).ok
 		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-		assert [r["url"] for r in rows] == ["https://x.test/0", "https://x.test/1"], rows
-		assert rows[0]["routes"][0]["code"] == "no status from agent", rows[0]
-		assert "403" in rows[1]["routes"][0]["code"], rows[1]
 		assert all(r["source"] == "fetch" for r in rows)
+		silent = [rt for r in rows if r["url"] == "https://x.test/0" for rt in r["routes"] if rt["code"] == "not reported by agent"]
+		assert len(silent) == 6, rows
+		tav = next(r for r in rows if r["url"] == "https://x.test/1" and r.get("surface") == "tavily.extract")
+		assert "403" in tav["routes"][0]["code"], tav
 
 
 @check("fetch.settled-url-not-refetched", "new")
@@ -1377,7 +1391,7 @@ def _():
 		calls = []
 
 		class Fetcher:
-			def read(self, url, ctx):
+			def read(self, url, ctx, saved=None):
 				calls.append(url)
 				return fetch.FetchResult(True, "page text long enough " * 20, "surf")
 
@@ -1421,7 +1435,7 @@ def _():
 		ctx = _ladder_ctx(tmp)
 		page = f"<html><head><title>Just a moment...</title></head><body>{challenge}</body></html>".encode()
 		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\nattempts:\n  - {route: mcp, status: 403, code: blocked}\n")
-		res = fetch.LadderFetcher(http_get=lambda url, timeout=30.0: fetch.HttpResponse(200, page, "text/html")).read_url("https://x.test/cf", ctx)
+		res = fetch.PageReader(http_get=lambda url, timeout=30.0: fetch.HttpResponse(200, page, "text/html")).read_url("https://x.test/cf", ctx)
 		assert not res.ok, res
 		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
 		direct = [r for r in rows if r["url"] == "https://x.test/cf" and any(rt.get("route") == "http" for rt in r["routes"])]
@@ -1431,83 +1445,174 @@ def _():
 @check("fetch.all-tools-tried-listed", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		prompts = []
+		ctx = _ladder_ctx(Path(tmp))
 
 		def answer(role, step, prompt):
-			prompts.append((step, prompt))
-			return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n  - {route: cli, status: null, code: "not available in session"}\n'
+			_url, order, _dest = _read_prompt(prompt)
+			rows = "".join(f'  - {{server: {s}, status: null, code: "not available in session"}}\n' if s == "exa" else f'  - {{server: {s}, status: 403, code: "failed to fetch url"}}\n' for s in order)
+			return "ok: false\nattempts:\n" + rows
 
 		ctx.runner = ScriptedRunner(answer)
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-		res = fetcher.read_url("https://x.test/all", ctx)
-		assert not res.ok and len(res.tried) == 8, res.tried
-		assert len(prompts) == 6, len(prompts)
+		res = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/all", ctx)
+		assert not res.ok and len(ctx.runner.steps) == 1, ctx.runner.steps
+		assert res.tried[:2] == ["direct.fetch", "wayback.fetch"] and len(res.tried) == 8, res.tried
 		tools = {f["tool"].split(":")[0] for f in res.failures}
-		assert tools >= {"tavily.extract", "zenrows.fetch", "firecrawl.fetch"}
-		assert any(f["code"] == "not available in session" for f in res.failures)
-		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-		url_rows = [r for r in rows if r["url"] == "https://x.test/all"]
-		tav = next(r for r in url_rows if len(r["routes"]) == 2)
+		assert tools >= {"tavily.extract", "zenrows.fetch", "firecrawl.fetch", "direct.fetch"}, tools
+		assert any("not available in session" in f["code"] for f in res.failures)
+		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if "x.test/all" in x]
+		tav = next(r for r in rows if r.get("surface") == "tavily.extract")
 		assert tav["routes"][0]["code"] == "403 failed to fetch url", tav
-		assert tav["routes"][1]["code"] == "not available in session", tav
+		assert next(r for r in rows if r.get("surface") == "exa.fetch")["routes"][0]["code"] == "not available in session"
 
 
 @check("fetch.unreported-route-logged", "new")
 def _():
+	# A failed walk that leaves a named server unreported logs it; a read that stops at its first page does not.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: tavily, status: 403, code: "failed to fetch url"}\n')
+		assert not fetcher.read_url("https://x.test/quiet", ctx).ok
+		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+		silent = {rt["route"] for r in rows if r["url"] == "https://x.test/quiet" for rt in r["routes"] if rt["code"] == "not reported by agent"}
+		assert silent == {"exa", "zenrows", "brightdata", "apify", "firecrawl"}, silent
+		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: _READ_PAGE if server == "tavily" else None))
+		assert fetcher.read_url("https://x.test/loud", ctx).ok
+		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+		assert not any(rt["code"] == "not reported by agent" for r in rows if r["url"] == "https://x.test/loud" for rt in r["routes"]), rows
+
+		# The agent names only its winner, which sorts after servers it never reached: still no row.
+		def winner_only(role, step, prompt):
+			url, order, dest = _read_prompt(prompt)
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			dest.write_text(_READ_PAGE, encoding="utf-8")
+			return "ok: true\nserver: zenrows\n"
+
+		ctx.runner = ScriptedRunner(winner_only)
+		assert fetcher.read_url("https://x.test/terse", ctx).ok
+		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+		assert not any(r["url"] == "https://x.test/terse" and r.get("surface") not in ("direct.fetch", "wayback.fetch") for r in rows), rows
+
+
+@check("fetch.page-reported-but-not-saved", "new")
+def _():
+	# The agent says it read the page but saved nothing: one more ask, a logged failure, no demotion.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: true\nserver: tavily\n")
+		got = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/nosave", ctx)
+		assert not got.ok and len(ctx.runner.steps) == 2 and ctx.runner.steps[1].endswith(".more"), ctx.runner.steps
+		assert "saved no text" in got.error, got.error
+		assert "tavily.extract" not in ctx.layout.host_demoted("https://x.test/nosave")
+
+
+@check("fetch.more-asks-servers-passed-over", "new")
+def _():
+	# The winner's text is a robot page and the agent passed the rest over: the follow-up names every server but
+	# the one that was tried, and the winner's earlier failed try is logged too.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		robot = "Checking your browser before accessing. Please enable JavaScript and cookies to continue."
+
+		def answer(role, step, prompt):
+			url, order, dest = _read_prompt(prompt)
+			if step.endswith(".more"):
+				return "ok: false\n"
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			dest.write_text(robot, encoding="utf-8")
+			rows = "".join(f'  - {{server: {x}, status: null, code: "skipped: wall rule"}}\n' for x in order if x != "tavily")
+			return f'ok: true\nserver: tavily\nattempts:\n  - {{server: tavily, status: 500, code: "upstream"}}\n  - {{server: tavily, status: 200, code: null}}\n{rows}'
+
+		ctx.runner = ScriptedRunner(answer)
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/wall", ctx).ok
+		assert len(ctx.runner.prompts) == 2, ctx.runner.steps
+		servers = re.search(r"^servers: (.+)$", ctx.runner.prompts[1], re.M)[1].split(", ")
+		assert "tavily" not in servers and len(servers) == 5, servers
+		tav = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
+		assert len(tav) == 2, tav
+
+
+@check("fetch.saved-copy-outlives-the-cap", "new")
+def _():
+	# The cap stops the free routes partway: the searcher's saved page still counts.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=1)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+		got = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/capped", ctx, saved=_READ_PAGE)
+		assert got.ok and not ctx.runner.steps, (got.error, ctx.runner.steps)
+
+
+@check("fetch.repeat-read-after-success", "new")
+def _():
+	# A repeat read replays the winning answer and finds the same page, never a failure.
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		ctx = _ladder_ctx(tmp)
-		url = "https://x.test/quiet"
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		url = "https://x.test/twice"
+		try:
+			fetcher.read_url(url, ctx)
+		except driver.NeedsAgent as exc:
+			text = Path(exc.asks[0]).read_text(encoding="utf-8")
+		Path(re.search(r"save the page text to: (.+)", text)[1].strip()).write_text(_READ_PAGE, encoding="utf-8")
+		Path(re.search(r"reply file: (.+)", text)[1].strip()).write_text("ok: true\nserver: tavily\n", encoding="utf-8")
+		assert fetcher.read_url(url, ctx).ok
+		rows = len(ctx.ledger.attempts())
+		assert fetcher.read_url(url, ctx).ok and len(ctx.ledger.attempts()) == rows
 
-		def answer(role, step, prompt):
-			dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
-			dest.parent.mkdir(parents=True, exist_ok=True)
-			dest.write_text("page text long enough " * 20, encoding="utf-8")
-			return "ok: true\nroute: post\n"
 
-		ctx.runner = ScriptedRunner(answer)
-		# exa.agent lists two routes in the ask (mcp, then post): the agent reports the second, so the first is unreported.
-		surf = registry.surfaces(ctx.reg)["exa.agent"]
-		res = fetch.LadderFetcher(http_get=_blocked_http)._agent("exa.agent", surf, url, ctx, False)
-		assert res.ok and res.surface == "exa.agent", (res.ok, res.surface)
+@check("fetch.budget-spent-passes-the-rest-over", "new")
+def _():
+	# A walk that used its whole budget never reached the other servers: they are passed over, not failed.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=4)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: tavily, status: 403, code: "a"}\n  - {server: exa, status: 403, code: "b"}\n')
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/budget", ctx).ok
 		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-		assert any(r["url"] == url and any(x["route"] == "mcp" and x["code"] == "not reported by agent" for x in r["routes"]) for r in rows), rows
+		codes = {rt["code"] for r in rows if r["url"] == "https://x.test/budget" for rt in r["routes"]}
+		assert "not reported by agent" not in codes and "skipped: budget spent" in codes, codes
 
 
 @check("fetch.rejected-attempt-not-silent", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url"}\n')
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: bogus, status: 403, code: "failed to fetch url"}\n')
 		url = "https://x.test/bogus"
-		res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
+		res = fetch.PageReader(http_get=_blocked_http).read_url(url, ctx)
 		assert not res.ok
 		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
-		assert any(r["url"] == url and any(x["route"] == "bogus" for x in r["routes"]) for r in rows), rows
+		assert any(r["url"] == url and any(x["route"] == "bogus" and "not one of the servers named" in x["code"] for x in r["routes"]) for r in rows), rows
 
 
-@check("fetch.failed-walks-stop-asking", "new")
+@check("fetch.failed-read-final-in-run", "new")
 def _():
+	# With the real runner a repeat read would only replay the failed answer: it asks nothing and logs nothing
+	# again, a saved copy still counts, and the gate's recheck is a read of its own.
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		ctx = _ladder_ctx(tmp)
+		ctx.runner = driver.HandRunner(tmp / "agent")
 		calls = []
-
-		def answer(role, step, prompt):
-			calls.append(step)
-			return 'ok: false\nattempts:\n  - {route: bogus, status: 403, code: "failed to fetch url %d"}\n' % len(calls)
-
-		ctx.runner = ScriptedRunner(answer)
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=lambda *a, **k: calls.append(a) or _blocked_http(*a, **k))
 		url = "https://x.test/loop"
-		for _ in range(log_attempt.MAX_FAILED_TRIES):
-			assert not fetcher.read_url(url, ctx).ok
-		before = len(calls)
-		res = fetcher.read_url(url, ctx)
-		assert not res.ok and "not tried" in res.error and len(calls) == before, (res.error, len(calls) - before)
+		try:
+			fetcher.read_url(url, ctx)
+		except driver.NeedsAgent as exc:
+			ask = Path(exc.asks[0])
+		reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
+		reply.write_text('ok: false\nattempts:\n  - {server: exa, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
+		assert not fetcher.read_url(url, ctx).ok
+		seen, rows = len(calls), len(ctx.ledger.attempts())
+		for _ in range(4):
+			res = fetcher.read_url(url, ctx)
+			assert not res.ok and res.error.startswith("not tried"), res.error
+		assert len(calls) == seen and len(ctx.ledger.attempts()) == rows, (len(calls), seen)
+		assert fetcher.read_url(url, ctx, saved=_READ_PAGE).ok
+		assert raises(driver.NeedsAgent, lambda: fetcher.read_url(url, ctx, purpose="gate.urlaudit", memo={}))
 
 
 @check("fetch.replay-logged-once", "new")
@@ -1516,32 +1621,25 @@ def _():
 		tmp = Path(tmp)
 		ctx = _ladder_ctx(tmp)
 		ctx.runner = driver.HandRunner(tmp / "agent")
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		url = "https://x.test/replay"
-		surf = registry.surfaces(ctx.reg)["exa.fetch"]
 		try:
-			fetcher._agent("exa.fetch", surf, url, ctx, False)
+			fetcher.read_url(url, ctx)
 		except driver.NeedsAgent as exc:
 			ask = Path(exc.asks[0])
 		reply = Path(re.search(r"reply file: (.+)", ask.read_text(encoding="utf-8"))[1].strip())
-		reply.write_text('ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
-		fetcher._agent("exa.fetch", surf, url, ctx, False)
-		fetcher._agent("exa.fetch", surf, url, ctx, False)
-		rows = [a for a in ctx.ledger.attempts() if a.get("url") == url]
-		links = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines() if url in x] if ctx.layout.link_failures.exists() else []
+		reply.write_text('ok: false\nattempts:\n  - {server: exa, status: 403, code: "failed to fetch url"}\n', encoding="utf-8")
+		fetcher.read_url(url, ctx)
+		fetcher.read_url(url, ctx)
+		rows = [a for a in ctx.ledger.attempts() if a.get("url") == url and a["surface"] == "exa.fetch"]
+		links = [r for r in map(json.loads, ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()) if r["url"] == url and r.get("surface") == "exa.fetch"]
 		assert len(rows) == 1 and len(links) == 1, (len(rows), len(links))
+		assert "failed" in next(iter(json.loads((ctx.ledger.dir / fetch.READS).read_text(encoding="utf-8")).values()))
 
 
-def _winner_ctx(tmp, winner_text=True):
+def _winner_ctx(tmp):
 	ctx = _ladder_ctx(tmp)
-
-	def answer(role, step, prompt):
-		dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
-		dest.parent.mkdir(parents=True, exist_ok=True)
-		dest.write_text("page text long enough " * 20, encoding="utf-8")
-		return "ok: true\nroute: cli\n"
-
-	ctx.runner = ScriptedRunner(answer)
+	ctx.runner = ScriptedRunner(_read_agent(lambda host, server: _READ_PAGE if server == "tavily" else None))
 	return ctx
 
 
@@ -1549,90 +1647,83 @@ def _winner_ctx(tmp, winner_text=True):
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _winner_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		first = fetcher.read_url("https://x.test/a", ctx)
-		assert first.ok and first.surface == "tavily.extract", (first.surface, first.tried)
+		assert first.ok and first.surface == "tavily.extract" and _memory(ctx) == "", (first.surface, _memory(ctx))
 		second = fetcher.read_url("https://x.test/b", ctx)
-		assert second.ok and second.tried[0] == "tavily.extract", second.tried
+		assert second.ok and _memory(ctx).startswith("tavily read this host last time: try it first."), _memory(ctx)
 
 
 @check("fetch.host-memory-ignores-failures", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: None))
 		assert not fetcher.read_url("https://x.test/c", ctx).ok
 		after_dir = Path(tmp) / "after"
 		after_dir.mkdir()
 		ctx = _winner_ctx(after_dir)
-		after = fetcher.read_url("https://x.test/d", ctx)
-		assert after.ok and after.tried[0] == "direct.fetch", after.tried
+		assert fetcher.read_url("https://x.test/d", ctx).ok and "last time" not in _memory(ctx), _memory(ctx)
 
 
 def _pair_ctx(tmp):
 	ok = set()
 	ctx = _ladder_ctx(tmp)
-
-	def answer(role, step, prompt):
-		host = re.search(r"url: https?://([^/\s]+)", prompt)[1]
-		sid = re.search(r"surface: (\S+)", prompt)[1]
-		if (host, sid) not in ok:
-			return 'ok: false\nattempts:\n  - {route: cli, status: 403, code: "failed to fetch url"}\n'
-		dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
-		dest.parent.mkdir(parents=True, exist_ok=True)
-		dest.write_text("page text long enough " * 20, encoding="utf-8")
-		return "ok: true\nroute: cli\n"
-
-	ctx.runner = ScriptedRunner(answer)
+	by_server = {s.server: s.id for s in registry.asked_read_surfaces(ctx.reg)}
+	ctx.runner = ScriptedRunner(_read_agent(lambda host, server: _READ_PAGE if (host, by_server.get(server)) in ok else None))
 	return ctx, ok
+
+
+def _memory(ctx):
+	"""The host-memory line of the last page-read ask, or ""."""
+	prompt = ctx.runner.prompts[-1] if getattr(ctx.runner, "prompts", None) else ""
+	found = re.search(r"^host memory: (.+)$", prompt, re.M)
+	return found[1] if found else ""
 
 
 @check("fetch.winner-demoted-on-failure", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		ok.add(("x.test", "tavily.extract"))
 		assert fetcher.read_url("https://x.test/a", ctx).ok
 		ok.clear()
 		assert not fetcher.read_url("https://x.test/b", ctx).ok
 		ok.add(("x.test", "tavily.extract"))
-		after = fetcher.read_url("https://x.test/c", ctx)
-		assert after.ok and after.tried[0] == "direct.fetch", after.tried
+		assert fetcher.read_url("https://x.test/c", ctx).ok
+		assert "last time" not in _memory(ctx) and "tavily" in _memory(ctx) and "failed on this host before" in _memory(ctx), _memory(ctx)
 
 
 @check("fetch.demotion-scoped-to-host", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		ok.update({("a.test", "tavily.extract"), ("b.test", "tavily.extract")})
 		assert fetcher.read_url("https://a.test/1", ctx).ok
 		assert fetcher.read_url("https://b.test/1", ctx).ok
 		ok.discard(("b.test", "tavily.extract"))
 		assert not fetcher.read_url("https://b.test/2", ctx).ok
 		ok.add(("b.test", "tavily.extract"))
-		b3 = fetcher.read_url("https://b.test/3", ctx)
-		assert b3.ok and b3.tried[0] == "direct.fetch", b3.tried
-		kept = fetcher.read_url("https://a.test/2", ctx)
-		assert kept.ok and kept.tried[0] == "tavily.extract", kept.tried
+		assert fetcher.read_url("https://b.test/3", ctx).ok and "last time" not in _memory(ctx), _memory(ctx)
+		assert fetcher.read_url("https://a.test/2", ctx).ok and _memory(ctx).startswith("tavily read this host last time: try it first."), _memory(ctx)
 
 
 @check("fetch.demotion-then-repromotes", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		ok.add(("y.test", "tavily.extract"))
 		assert fetcher.read_url("https://y.test/1", ctx).ok
 		ok.clear()
 		assert not fetcher.read_url("https://y.test/2", ctx).ok
 		ok.add(("y.test", "tavily.extract"))
-		back = fetcher.read_url("https://y.test/3", ctx)
-		assert back.ok and back.tried[0] == "direct.fetch", back.tried
-		again = fetcher.read_url("https://y.test/4", ctx)
-		assert again.ok and again.tried[0] == "tavily.extract", again.tried
+		assert fetcher.read_url("https://y.test/3", ctx).ok
+		assert fetcher.read_url("https://y.test/4", ctx).ok and _memory(ctx).startswith("tavily read this host last time"), _memory(ctx)
+		assert "tavily" not in _memory(ctx).split("try it first.", 1)[1], _memory(ctx)
 
 
 @check("fetch.winners-persist-across-resume", "new")
@@ -1640,9 +1731,9 @@ def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
 		ok.add(("p.test", "tavily.extract"))
-		assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://p.test/a", ctx).ok
-		resumed = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://p.test/b", ctx)
-		assert resumed.ok and resumed.tried[0] == "tavily.extract", resumed.tried
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://p.test/a", ctx).ok
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://p.test/b", ctx).ok
+		assert _memory(ctx).startswith("tavily read this host last time"), _memory(ctx)
 
 
 @check("fetch.demotion-persists-across-resume", "new")
@@ -1650,12 +1741,12 @@ def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
 		ok.add(("q.test", "tavily.extract"))
-		assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://q.test/a", ctx).ok
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://q.test/a", ctx).ok
 		ok.clear()
-		assert not fetch.LadderFetcher(http_get=_blocked_http).read_url("https://q.test/b", ctx).ok
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://q.test/b", ctx).ok
 		ok.add(("q.test", "tavily.extract"))
-		resumed = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://q.test/c", ctx)
-		assert resumed.ok and resumed.tried[0] == "direct.fetch", resumed.tried
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://q.test/c", ctx).ok
+		assert "last time" not in _memory(ctx) and "tavily" in _memory(ctx), _memory(ctx)
 
 
 @check("fetch.winners-scoped-to-run", "new")
@@ -1663,13 +1754,12 @@ def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
 		ok.add(("r.test", "tavily.extract"))
-		assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://r.test/a", ctx).ok
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://r.test/a", ctx).ok
 		other_dir = Path(tmp) / "other-run"
 		other_dir.mkdir()
 		other, other_ok = _pair_ctx(other_dir)
 		other_ok.add(("r.test", "tavily.extract"))
-		fresh = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://r.test/b", other)
-		assert fresh.ok and fresh.tried[0] == "direct.fetch", fresh.tried
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://r.test/b", other).ok and _memory(other) == "", _memory(other)
 
 
 @check("fetch.winners-file-unreadable-tolerated", "new")
@@ -1677,12 +1767,12 @@ def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx, ok = _pair_ctx(Path(tmp))
 		ok.add(("s.test", "tavily.extract"))
-		assert fetch.LadderFetcher(http_get=_blocked_http).read_url("https://s.test/a", ctx).ok
+		assert fetch.PageReader(http_get=_blocked_http).read_url("https://s.test/a", ctx).ok
 		path = ctx.ledger.dir / "winners.json"
 		path.write_text('{"s.test": "tav', encoding="utf-8")
 		err = io.StringIO()
 		with contextlib.redirect_stderr(err):
-			res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://s.test/b", ctx)
+			res = fetch.PageReader(http_get=_blocked_http).read_url("https://s.test/b", ctx)
 		assert res.ok and "winners.json" in err.getvalue(), (res.ok, err.getvalue())
 		assert json.loads(path.read_text(encoding="utf-8")) == {"s.test": "tavily.extract"}
 
@@ -1695,141 +1785,69 @@ def _():
 		assert common._decide(ctx, reply) == [fetch.NEXT_SURFACE] and common._decide(ctx, reply) == [fetch.NEXT_SURFACE]
 
 
-@check("fetch.ask-lists-only-mcp-routes", "new")
+@check("fetch.ask-names-servers-not-tools", "new")
 def _():
-	# The driver runs no vendor rung: every ladder surface is asked for its MCP route only.
+	# The ask names the servers; which tool, in which order, is the web-mcp-routing skill's (one home).
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		prompts = {}
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.update({re.search(r"surface: (\S+)", prompt)[1]: prompt}) or "ok: false\n")
-		res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/mcp", ctx)
-		assert not res.ok
-		for sid in ("tavily.extract", "exa.fetch", "zenrows.fetch", "brightdata.scrape", "apify.rag-web-browser", "firecrawl.fetch"):
-			assert "- mcp:" in prompts[sid] and "- cli:" not in prompts[sid] and "- post:" not in prompts[sid], (sid, prompts[sid])
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/mcp", ctx).ok
+		prompt = ctx.runner.prompts[0]
+		_url, order, _dest = _read_prompt(prompt)
+		assert sorted(order) == ["apify", "brightdata", "exa", "firecrawl", "tavily", "zenrows"], order
+		assert "tools." not in prompt.split("---")[-1] and "- mcp:" not in prompt and "web-mcp-routing" in prompt, prompt
 
 
-@check("fetch.rate-limit-retried-once", "new")
+@check("fetch.rate-limit-left-to-the-agent", "new")
 def _():
+	# A rate limit is retried inside the agent's one walk: the driver logs its class and asks nothing more.
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		prompts = []
-
-		def answer(role, step, prompt):
-			prompts.append((step, prompt))
-			if "surface: exa.fetch" in prompt:
-				return 'ok: false\nattempts:\n  - {route: mcp, status: 429, code: "429"}\n'
-			return "ok: false\n"
-
-		ctx.runner = ScriptedRunner(answer)
-		res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/429", ctx)
-		assert not res.ok
-		exa = [p for p in prompts if "surface: exa.fetch" in p[1]]
-		assert len(exa) == 2 and exa[1][0].endswith(".retry"), exa
-		assert all("tools.exa.web_fetch_exa" in p[1] for p in exa)
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: exa, status: 429, code: "429"}\n')
+		res = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/429", ctx)
+		assert not res.ok and len(ctx.runner.steps) == 1, ctx.runner.steps
+		row = next(a for a in ctx.ledger.attempts() if a["surface"] == "exa.fetch")
+		assert row["error_class"] == "rate_limit", row
 		assert any(f["tool"].startswith("exa.fetch") and "429" in f["code"] for f in res.failures)
+		assert "exa.fetch" not in ctx.layout.host_demoted("https://x.test/429"), "a rate limit says nothing about the host"
 
 
-@check("fetch.blocked-no-switch", "new")
+@check("fetch.blocked-demotes-for-the-host", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		prompts = []
-
-		def answer(role, step, prompt):
-			prompts.append((step, prompt))
-			if "surface: exa.fetch" in prompt:
-				return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "source_not_available"}\n'
-			return "ok: false\n"
-
-		ctx.runner = ScriptedRunner(answer)
-		res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://x.test/block", ctx)
-		assert not res.ok
-		assert len([p for p in prompts if "surface: exa.fetch" in p[1]]) == 1
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: exa, status: 403, code: "source_not_available"}\n')
+		res = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/block", ctx)
+		assert not res.ok and len(ctx.runner.steps) == 1
+		row = next(a for a in ctx.ledger.attempts() if a["surface"] == "exa.fetch")
+		assert row["status"] == "blocked" and row["error_class"] == "blocked", row
+		assert "exa.fetch" in ctx.layout.host_demoted("https://x.test/block")
 
 
-@check("fetch.try-limit-counts-last-surface", "new")
+@check("fetch.saved-copy-stands-in-for-paid-reads", "new")
 def _():
-	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		walks = []
-
-		def answer(role, step, prompt):
-			walks.append(step)
-			return 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url %d"}\n  - {route: cli, status: null, code: "not available in session"}\n' % len(walks)
-
-		ctx.runner = ScriptedRunner(answer)
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-		url = "https://x.test/limit"
-		for _ in range(log_attempt.MAX_FAILED_TRIES):
-			res = fetcher.read_url(url, ctx)
-			assert not res.error.startswith("not tried"), res.error
-		assert log_attempt.failed_tries(ctx.ledger.attempts(), url, "firecrawl.fetch") == 3
-		res = fetcher.read_url(url, ctx)
-		assert res.error.startswith("not tried"), res.error
-
-
-@check("fetch.helper-only-after-all-tools", "new")
-def _():
-	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
+	# A page the searcher saved is used, with the kind it reported, once the free routes fail: no paid read is asked (ADR 0032).
+	def setup(tmp, answer):
 		ctx = _ladder_ctx(tmp)
 		ctx.cfg = workspace.Config(state_root=tmp / "state")
 		ctx.step_data = {}
 		ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
-		ctx.fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-		reply = {
-			"sources": [
-				{
-					"url": "https://x.test/h",
-					"kind": "blog",
-					"publisher": "B",
-					"text": "helper copy of the page " * 12,
-				}
-			],
-			"failed": [],
-		}
+		ctx.runner = ScriptedRunner(answer)
+		ctx.fetcher = fetch.PageReader(http_get=_blocked_http)
+		return ctx
+
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = setup(Path(tmp), _read_agent(lambda host, server: _READ_PAGE))
+		reply = {"sources": [{"url": "https://x.test/h", "kind": "blog", "publisher": "B", "text": "saved copy of the page " * 12}], "failed": []}
 		rows = common.take_sources(ctx, reply)
-		assert rows and rows[0][0]["kind"] == "unknown", rows[0][0]
-		got = ctx.step_data["fetch_failures"][0]
-		assert got["url"] == "https://x.test/h" and len(got["routes"]) >= 8, got
-		assert {r["tool"].split(":")[0] for r in got["routes"]} >= {
-			"tavily.extract",
-			"exa.fetch",
-			"firecrawl.fetch",
-		}, got
+		assert rows and rows[0][0]["kind"] == "blog" and rows[0][1].startswith("saved copy"), rows[0]
+		assert not ctx.runner.steps and "fetch_failures" not in ctx.step_data, ctx.runner.steps
 	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		ctx = _ladder_ctx(tmp)
-		ctx.cfg = workspace.Config(state_root=tmp / "state")
-		ctx.step_data = {}
-		ctx.raw = workspace.RawStore(SimpleNamespace(sources=tmp / "raw"))
-
-		def answer(role, step, prompt):
-			if "surface: tavily.extract" not in prompt:
-				return "ok: false\n"
-			dest = Path(re.search(r"save the page text to: (.+)", prompt)[1].strip())
-			dest.write_text("fetched page text", encoding="utf-8")
-			return "ok: true\nroute: mcp\n"
-
-		ctx.runner = ScriptedRunner(answer)
-		ctx.fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-		rows = common.take_sources(
-			ctx,
-			{
-				"sources": [{"url": "https://x.test/ok", "kind": "blog", "publisher": "B"}],
-				"failed": [],
-			},
-		)
-		assert rows and rows[0][0]["kind"] == "blog", rows[0][0]
-		assert not ctx.step_data.get("fetch_failures")
-
-
-# ---------------------------------------------------------------- ceiling (3 new)
+		# A saved copy that is a challenge page is no page: the read asks for the agent's tools.
+		ctx = setup(Path(tmp), _read_agent(lambda host, server: _READ_PAGE if server == "zenrows" else None))
+		challenge = "Just a moment... Checking your browser before accessing x.test. " * 5
+		rows = common.take_sources(ctx, {"sources": [{"url": "https://x.test/cf", "kind": "blog", "publisher": "B", "text": challenge}], "failed": []})
+		assert rows and rows[0][1] == _READ_PAGE and len(ctx.runner.steps) == 1, rows
 
 
 @check("ceiling.true-and-unchecked", "new")
@@ -2270,26 +2288,8 @@ def _():
 
 @check("routing.mcp-first", "new")
 def _():
-	reg = registry.load()
-	surf = registry.surfaces(reg)["exa.agent"]
-	assert next(iter(surf.routes)) == "mcp"
-	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		prompt = {}
-
-		class R:
-			def run(self, role, text, step="", context=None):
-				prompt["text"] = text
-				raise RuntimeError("stop")
-
-		ctx = SimpleNamespace(drop_dir=tmp, step_data={}, runner=R())
-		try:
-			fetch.LadderFetcher()._agent("exa.agent", surf, "https://x.test/a", ctx, False)
-		except RuntimeError:
-			pass
-		text = prompt["text"]
-		assert "mcp: tools.exa.agent_run" in text
-		assert text.index("mcp:") < text.index("post:") and "fallback" in text
+	surf = registry.surfaces(registry.load())["exa.agent"]
+	assert list(surf.routes) == ["mcp", "post"], surf.routes
 
 
 @check("routing.mcp-order-rejected", "new")
@@ -2300,11 +2300,37 @@ def _():
 	assert raises(registry.RegistryError, lambda: registry.validate(bad))
 
 
-@check("routing.last-resort-names", "new")
+@check("routing.routed-servers-list-no-tools", "new")
 def _():
+	# A server web-mcp-routing routes names no MCP tool here (one home); any other MCP route names its tools.
 	bad = copy.deepcopy(registry.load())
-	bad["last_resort_servers"] = ["firecrawl", "no-such-server"]
+	bad["servers"]["tavily"]["capabilities"]["search"]["routes"]["mcp"] = ["tavily_search"]
 	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["microsoft-learn"]["capabilities"]["docs"]["routes"]["mcp"] = []
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["tavily"]["routing"] = "elsewhere"
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	# A page read is the driver's over HTTP alone, or the agent's on a routed server: nothing else is ever read.
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["ocr"]["capabilities"]["read"]["read"] = True
+	bad["servers"]["ocr"]["capabilities"]["read"]["ladder"] = "fetch"
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["microsoft-learn"]["capabilities"]["docs"]["read"] = True
+	bad["servers"]["microsoft-learn"]["capabilities"]["docs"]["ladder"] = "fetch"
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	bad = copy.deepcopy(registry.load())
+	bad["servers"]["tavily"]["capabilities"]["extract"]["routes"]["http"] = ["GET <url>"]
+	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	# Search asks list surfaces by id and say the order is web-mcp-routing's.
+	reg = registry.load()
+	for p in reg["paradigms"]:
+		ids = [s.id for s in registry.search_surfaces(reg, [p])]
+		assert ids == sorted(ids), ids
+	for module in (discover, verify):
+		assert "registry.ORDER_NOTE" in Path(module.__file__).read_text(encoding="utf-8"), module
 
 
 @check("layout.dirs-created", "new")
@@ -2618,6 +2644,106 @@ def _():
 		assert sum(1 for r in view.values() if r["status"] == "asked") == 1
 
 
+@check("asks.long-lived-store-matches-a-fresh-one", "new")
+def _():
+	# A store kept across a process reads only what changed: after its own writes, another store's appends,
+	# a garbage row and a torn tail, each sync leaves it where a fresh store would be, its next row takes
+	# the next seq, and each bad row is reported once, under its own line number.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		log = tmp / asks.STORE
+
+		def ask(store, name):
+			(tmp / f"{name}.ask.md").write_text(f"role: discovery\nstep: {asks.step_name(name)}\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+			store.asked(name, "discovery")
+
+		def append(text):
+			with log.open("a", encoding="utf-8") as fh:
+				fh.write(text)
+
+		def same(store):
+			got = store.sync()
+			want = asks.AskStore(tmp, write=False).sync()
+			strip = lambda view: {n: {k: v for k, v in r.items() if k != "ts"} for n, r in view.items()}
+			assert strip(got) == strip(want), (got, want)
+
+		kept = asks.AskStore(tmp, model="m-1")
+		viewer = asks.AskStore(tmp, write=False)
+		err = io.StringIO()
+		with contextlib.redirect_stderr(err):
+			ask(kept, "fetch.a-0000000001")
+			ask(asks.AskStore(tmp, model="another-model"), "fetch.other-0000000002")
+			ask(kept, "fetch.c-0000000003")
+			same(kept)
+			ask(kept, "fetch.d-0000000004")
+			ask(kept, "fetch.e-0000000005")
+			append("[1]\n")
+			(tmp / "fetch.a-0000000001.reply.md").write_text("ok", encoding="utf-8")
+			same(kept)
+			same(viewer)
+			append('{"ask": "fetch.x')
+			same(kept)
+			ask(kept, "fetch.f-0000000006")
+			same(kept)
+			same(viewer)
+			(tmp / "fetch.loose-0000000009.ask.md").write_text("role: discovery\nstep: fetch.loose\nfresh subagent: no\n---\nbody\n", encoding="utf-8")
+			assert "fetch.loose-0000000009" in viewer.sync()
+			kept.sync()
+			same(viewer)
+			ask(kept, "fetch.g-0000000007")
+			same(kept)
+			rows = sum(1 for line in log.read_text(encoding="utf-8").splitlines() if line.startswith("{") and line.endswith("}"))
+			ask(kept, "fetch.h-0000000008")
+		last = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+		assert last["ask"] == "fetch.h-0000000008" and last["seq"] == rows, (last, rows)
+		lines = log.read_text(encoding="utf-8").splitlines()
+		bad = {i for i, line in enumerate(lines, 1) if line == "[1]" or line.startswith('{"ask": "fetch.x')}
+		warned = {int(n) for n in re.findall(r"unreadable row (\d+) of", err.getvalue())}
+		assert warned == bad, (warned, bad)
+
+
+@check("ledger.attempts-match-the-file-after-every-write", "new")
+def _():
+	# The ledger keeps attempts.jsonl parsed; whoever writes it, its rows must equal a fresh parse.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		led = workspace.Ledger(tmp)
+		path = led.attempts_path
+		row = lambda i: {"claim": "fetch", "round": 1, "surface": "direct.fetch", "url": f"https://e.com/{i}", "status": "error"}
+		assert led.attempts() == []
+		for i in range(3):
+			led.append_attempt(row(i))
+			assert led.attempts() == ledger.load_attempts(path)
+		log_attempt.append(path, row("outside"))
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 4
+		led.append_attempt(row(4))
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 5
+		log_attempt.append(path, row("outside, then ours at once"))
+		led.append_attempt(row("ours"))
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 7
+		real = log_attempt.append
+
+		def racing(target, record):
+			real(target, row("written during ours"))
+			real(target, record)
+
+		log_attempt.append = racing
+		try:
+			led.append_attempt(row("ours, raced"))
+		finally:
+			log_attempt.append = real
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 9
+		path.write_text(json.dumps(row("only")) + "\n", encoding="utf-8")
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 1
+		with path.open("a", encoding="utf-8") as fh:
+			fh.write('{"claim": "fet')
+		assert led.attempts() == ledger.load_attempts(path)
+		led.append_attempt(row(5))
+		assert led.attempts() == ledger.load_attempts(path)
+		led.append_attempt(row(6))
+		assert raises(json.JSONDecodeError, led.attempts) and raises(json.JSONDecodeError, lambda: ledger.load_attempts(path))
+
+
 @check("asks.layout-owns-the-store-path", "new")
 def _():
 	layout = workspace.Layout("state", "topic")
@@ -2771,7 +2897,7 @@ def _audit_ctx(tmp, fetcher_result, reply):
 	row = ctx.ledger.sources[0]
 	row["raw_path"], _ = ctx.raw.put(row["id"], "page text long enough quote 1")
 	ctx.audit_urls = lambda urls: [SimpleNamespace(ok=False, flag="BROKEN", url=urls[0], code=0)]
-	ctx.fetcher = SimpleNamespace(read_url=lambda url, c, allow_mcp=True: fetcher_result)
+	ctx.fetcher = SimpleNamespace(read_url=lambda url, c, purpose="fetch", memo=None: fetcher_result)
 	ctx.runner = ScriptedRunner(lambda *a: reply)
 	ctx.stamp = lambda: "2026-11-26T00:00:00Z"
 	return ctx
@@ -2811,22 +2937,14 @@ def _():
 def _():
 	reg = registry.load()
 	surfs = registry.surfaces(reg)
-	expected = {
-		"brightdata.scrape": "web_fetch",
-		"apify.rag-web-browser": "apify--rag-web-browser",
-		"microsoft-learn.docs": "microsoft_docs_search",
-	}
-	for sid, tool in expected.items():
-		assert tool in surfs[sid].routes.get("mcp", []), sid
-		assert surfs[sid].routes.get("mcp", [])[0] == tool
+	routed = {name for name, srv in reg["servers"].items() if srv.get("routing") == registry.WEB_ROUTING}
+	assert routed == {"tavily", "exa", "firecrawl", "apify", "zenrows", "brightdata"}, routed
+	assert surfs["microsoft-learn.docs"].routes["mcp"][0] == "microsoft_docs_search"
 	assert "mcp" not in surfs["wayback.fetch"].routes
-	firecrawl = reg["servers"]["firecrawl"]
-	assert firecrawl["wired"]
-	assert surfs["firecrawl.search"].routes["mcp"][0] == "firecrawl_search"
-	assert surfs["firecrawl.fetch"].routes["mcp"][0] == "firecrawl_scrape"
-	assert surfs["firecrawl.map"].routes["mcp"][0] == "firecrawl_map"
-	assert reg["fetch_ladder"][-1] == "firecrawl.fetch"
-	assert "browserbase" not in reg["servers"]
+	assert sorted(s.server for s in registry.asked_read_surfaces(reg)) == sorted(routed), registry.asked_read_surfaces(reg)
+	assert [s.id for s in registry.free_read_surfaces(reg)] == ["direct.fetch", "wayback.fetch"]
+	assert "browserbase" not in reg["servers"] and "last_resort_servers" not in reg and "fetch_ladder" not in reg
+	assert not any("cost" in cap for srv in reg["servers"].values() for cap in srv["capabilities"].values())
 
 
 @check("routing.mcp-tool-brackets", "new")
@@ -2839,34 +2957,31 @@ def _():
 	listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
 	assert 'tools["microsoft-learn"].microsoft_docs_search' in listing
 	text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
-	assert 'tools.apify["apify--rag-web-browser"]' in text
-	assert "tools.apify.apify--rag-web-browser" not in text
+	assert "tools.apify" not in text and "tavily_search" not in text
 
 
-@check("routing.search-firecrawl-last", "new")
+@check("routing.order-is-web-mcp-routings", "new")
 def _():
+	# Which tool, in which order (Firecrawl last) and at what cost is web-mcp-routing's: asks point there and name none.
 	reg = registry.load()
-	ids = [s.id for s in registry.search_surfaces(reg, reg["paradigms"])]
-	listed = [line.split()[1] for line in discover.discovery_surface_lines(SimpleNamespace(reg=reg)).splitlines()]
-	for order in (ids, listed):
-		others = [i for i, x in enumerate(order) if not x.startswith("firecrawl.")]
-		assert order.index("firecrawl.search") > max(others), order
-	search = [s.id for s in registry.search_surfaces(reg, reg["paradigms"]) if s.capability == "search"]
-	assert search[-1] == "firecrawl.search", search
-	assert reg["servers"]["firecrawl"]["capabilities"]["search"]["cost"] == "low"
+	listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
+	assert "- tavily.search (keyword) mcp: the tavily tool for search (web-mcp-routing)" in listing, listing
+	assert "firecrawl_search" not in listing and "cost" not in listing, listing
 	text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
 	row = next(line for line in text.splitlines() if line.startswith("| search |"))
-	assert row.endswith("`firecrawl.search` (low) |"), row
+	assert "(low)" not in row and "firecrawl.search" in row, row
 
 
-@check("verify.rounds-firecrawl-last", "new")
+@check("verify.rounds-follow-providers", "new")
 def _():
+	# --providers holds verification rounds as it holds wave discovery; a round it would empty keeps all its surfaces.
 	class Captured(Exception):
 		pass
 
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		ctx = tmp_ledger_ctx(tmp)
+		ctx.cfg.providers = ["exa"]
 		claim, _ = ctx.ledger.add_claim("Water boils at 100 C at sea level", origin="discovered")
 		ctx.runner = driver.HandRunner(tmp / "agent")
 		seen = []
@@ -2877,18 +2992,20 @@ def _():
 
 		original = verify._payload
 		verify._payload = capture
+		err = io.StringIO()
 		try:
-			for n in range(1, ctx.reg["max_rounds"] + 1):
-				claim["rounds"] = n - 1
-				assert raises(Captured, lambda: _do_round(ctx, claim["id"], [])), n
+			with contextlib.redirect_stderr(err):
+				for n in range(1, ctx.reg["max_rounds"] + 1):
+					claim["rounds"] = n - 1
+					assert raises(Captured, lambda: _do_round(ctx, claim["id"], [])), n
 		finally:
 			verify._payload = original
 	assert len(seen) == ctx.reg["max_rounds"], seen
-	assert any("firecrawl.search" in ids for ids in seen), seen
-	for ids in seen:
-		fc = [i for i, x in enumerate(ids) if x.startswith("firecrawl.")]
-		rest = [i for i, x in enumerate(ids) if not x.startswith("firecrawl.")]
-		assert not fc or not rest or min(fc) > max(rest), ids
+	assert seen[1] and all(sid.startswith("exa.") for sid in seen[1]), seen
+	assert not all(sid.startswith("exa.") for sid in seen[0]) and "round 1 uses all of them" in err.getvalue(), (seen, err.getvalue())
+	with contextlib.redirect_stderr(err):
+		verify._round_surfaces(ctx, registry.round_paradigms(ctx.reg, 1), 1)
+	assert err.getvalue().count("round 1 uses all of them") == 1, err.getvalue()
 
 
 @check("log.search-mcp-route", "new")
@@ -2899,9 +3016,9 @@ def _():
 	for surface in ("arxiv.search", "wikidata.query", "wikisource.search"):
 		assert raises(log_attempt.AttemptError, lambda surface=surface: log_attempt.build_record(reg, claim="c", round_no=1, surface=surface, route="mcp", url="https://x.test/a", status="ok")), surface
 	listing = discover.discovery_surface_lines(SimpleNamespace(reg=reg))
-	assert "- arxiv.search (scholarly-archive, cost low, include_domains arxiv.org)" in listing, listing
+	assert "- arxiv.search (scholarly-archive, include_domains arxiv.org)" in listing, listing
 	payload = verify._payload(SimpleNamespace(reg=reg, drop_dir=Path("x"), step_data={}), {"id": "c1", "text": "t"}, 1, ["scholarly-archive"], "supporting", [s for s in registry.search_surfaces(reg, ["scholarly-archive"]) if s.id == "arxiv.search"])
-	assert "- arxiv.search (cost low, include_domains arxiv.org)" in payload, payload
+	assert "- arxiv.search (include_domains arxiv.org)" in payload, payload
 
 
 @check("routing.no-browserbase", "new")
@@ -2917,7 +3034,7 @@ def _():
 	text = (SKILL / "references" / "routing.md").read_text(encoding="utf-8")
 	for gone in ("## Fetch ladder", "## Surfaces", "## POST scripts"):
 		assert gone not in text, gone
-	for kept in ("## Rounds", "## Pick by capability", "## Bot-block chain"):
+	for kept in ("## Rounds", "## Pick by capability", "## Page reads"):
 		assert kept in text, kept
 	assert "## Key policy" not in text
 	assert "## Error classes" not in text
@@ -3110,8 +3227,9 @@ def _():
 		assert size == 2 and all(r.ok for r in results.values()), (size, [r.error for r in results.values()])
 
 
-def _launcher_reply(code, route="mcp", status="null"):
-	return f'ok: false\nattempts:\n  - {{route: {route}, status: {status}, code: "{code}"}}\n'
+def _launcher_reply(code, server=None, route="mcp", status="null"):
+	who = f"server: {server}" if server else f"route: {route}"
+	return f'ok: false\nattempts:\n  - {{{who}, status: {status}, code: "{code}"}}\n'
 
 
 @check("launcher.rotated-retries-once", "new")
@@ -3124,20 +3242,13 @@ def _():
 		attempt = {"surface": "exa.search", "route": "mcp", "url": "https://q.test/1", "status": "error", "error_class": "unavailable"}
 		assert common.handle_errors(ctx, {"errors": [row], "attempts": [attempt]}, "discover.w1.a1") == [fetch.RETRY]
 		assert common.handle_errors(ctx, {"errors": [row], "attempts": [attempt], "again": True}, "discover.w1.a1.rotated") == [fetch.NEXT_SURFACE]
-	# The fetch path: one retry ask on the same surface, then the next surface; a replay neither logs nor decides again.
+	# The page-read path: the agent retries inside its one walk; the driver logs the class and a replay logs nothing.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
-		prompts = []
-
-		def answer(role, step, prompt):
-			prompts.append((step, prompt))
-			return _launcher_reply("key rotated; retry once") if "surface: tavily.extract" in prompt else "ok: false\n"
-
-		ctx.runner = ScriptedRunner(answer)
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("key rotated; retry once", server="tavily"))
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		res = fetcher.read_url("https://x.test/rot", ctx)
-		tav = [p for p in prompts if "surface: tavily.extract" in p[1]]
-		assert not res.ok and len(tav) == 2 and tav[1][0].endswith(".retry"), tav
+		assert not res.ok and len(ctx.runner.steps) == 1 and "key rotated" in agents.step_prompt("fetch"), ctx.runner.steps
 		rows = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
 		assert rows and all(r["error_class"] == "unavailable" for r in rows), rows
 		fetcher.read_url("https://x.test/rot", ctx)
@@ -3148,20 +3259,19 @@ def _():
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
-		prompts = []
 
 		def answer(role, step, prompt):
-			prompts.append(prompt)
-			return _launcher_reply("all tavily keys spent; first resets 2026-12-31T00:00:00Z") if "surface: tavily.extract" in prompt else "ok: false\n"
+			_url, order, _dest = _read_prompt(prompt)
+			rows = "".join(f'  - {{server: {s}, status: null, code: "all tavily keys spent; first resets 2026-12-31T00:00:00Z"}}\n' if s == "tavily" else f'  - {{server: {s}, status: 403, code: "failed to fetch url"}}\n' for s in order)
+			return "ok: false\nattempts:\n" + rows
 
 		ctx.runner = ScriptedRunner(answer)
 		url = "https://x.test/spent"
-		res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx)
-		assert not res.ok
-		assert len([p for p in prompts if "surface: tavily.extract" in p]) == 1, "a spent surface is skipped at once, with no retry"
-		assert any("surface: exa.fetch" in p for p in prompts), "the walk goes on to the next surface"
+		res = fetch.PageReader(http_get=_blocked_http).read_url(url, ctx)
+		assert not res.ok and len(ctx.runner.steps) == 1
 		row = next(a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract")
 		assert row["error_class"] == "unavailable" and row["reason"] == "surface unavailable, skipped", row
+		assert any(a["surface"] == "exa.fetch" for a in ctx.ledger.attempts()), "the walk goes on to the next server"
 		others = [a for a in ctx.ledger.attempts() if a["surface"] != "tavily.extract" and a["status"] != "ok"]
 		assert log_attempt.url_failures(ctx.ledger.attempts(), url) == len(others), "the skipped surface is no failed try"
 		entry = next(f for f in res.failures if f["tool"].startswith("tavily.extract"))
@@ -3171,36 +3281,34 @@ def _():
 
 @check("decide.fetch-spent-logs-unavailable", "new")
 def _():
-	# The fetch path carries no class: the attempt row takes the one `decide` returns, never `unknown`.
+	# The page-read reply carries no class: the attempt row takes the one `decide` returns, never `unknown`.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
-		surf = registry.surfaces(ctx.reg)["tavily.extract"]
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		for n, code in enumerate(('{\\"vendor\\": \\"tavily\\", \\"outcome\\": \\"spent\\", \\"resets\\": null}', "all tavily keys spent; first resets unknown")):
-			ctx.runner = ScriptedRunner(lambda role, step, prompt, code=code: _launcher_reply(code))
-			assert not fetcher._agent("tavily.extract", surf, f"https://x.test/s{n}", ctx, False).ok
+			ctx.runner = ScriptedRunner(lambda role, step, prompt, code=code: _launcher_reply(code, server="tavily"))
+			assert not fetcher.read_url(f"https://x.test/s{n}", ctx).ok
 		rows = [a for a in ctx.ledger.attempts() if a["surface"] == "tavily.extract"]
 		assert [r["error_class"] for r in rows] == ["unavailable", "unavailable"], rows
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("too many requests", status="429"))
-		assert not fetcher._agent("tavily.extract", surf, "https://x.test/r", ctx, True).ok
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("too many requests", server="tavily", status="429"))
+		assert not fetcher.read_url("https://x.test/r", ctx).ok
 		assert ctx.ledger.attempts()[-1]["error_class"] == "rate_limit", ctx.ledger.attempts()[-1]
 
 
 @check("run.record-lists-unavailable", "new")
 def _():
-	# The list is built from what the fetch path logged: a spent surface is on it, a surface that failed for another reason is not.
+	# The list is built from what the page reads logged: a spent surface is on it, a surface that failed for another reason is not.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
 		ended, _ = ctx.ledger.add_claim("Ended by a rate-limited wave", origin="discovered")
 		ended["status"], ended["unchecked_reason"] = "unchecked", log_attempt.RATE_LIMITED_REASON
 		other, _ = ctx.ledger.add_claim("Ended by a round that failed", origin="discovered")
 		other["status"], other["unchecked_reason"] = "unchecked", "round failed 3 times: x"
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
-		surfaces = registry.surfaces(ctx.reg)
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("all tavily keys spent; first resets unknown"))
-		assert not fetcher._agent("tavily.extract", surfaces["tavily.extract"], "https://x.test/a", ctx, False).ok
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 500, code: "boom"}\n')
-		assert not fetcher._agent("exa.fetch", surfaces["exa.fetch"], "https://x.test/a", ctx, True).ok
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: _launcher_reply("all tavily keys spent; first resets unknown", server="tavily"))
+		assert not fetcher.read_url("https://x.test/a", ctx).ok
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: exa, status: 500, code: "boom"}\n')
+		assert not fetcher.read_url("https://x.test/b", ctx).ok
 		ctx.ledger.save()
 		d = SimpleNamespace(state=SimpleNamespace(context={}))
 		assert ship.build_record(ctx, d)["unavailable"] == [ended["id"], "tavily.extract"]
@@ -3476,7 +3584,7 @@ def _():
 	reg = registry.load()
 	assert registry.ERROR_CLASSES == ("blocked", "rate_limit") and registry.UNAVAILABLE == "unavailable"
 	assert not hasattr(registry, "lender") and not hasattr(registry, "key_note") and not hasattr(registry, "key_info") and "pool" not in registry.Surface._fields
-	assert "browserbase" not in reg["servers"] and not any("browserbase" in sid for sid in reg["fetch_ladder"])
+	assert "browserbase" not in reg["servers"] and not any(s.server == "browserbase" for s in registry.asked_read_surfaces(reg))
 
 
 @check("attempts.error-class-set-matches-instruction", "new")
@@ -3505,36 +3613,45 @@ def _():
 
 @check("fetch.agent-refusal-is-blocked", "new")
 def _():
-	# A challenge page an agent saved as the page is a block (ADR 0015): never stored as the source.
+	# A challenge page an agent saved as the page is a block (ADR 0015): never stored, and one more ask covers the servers left.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
 		challenge = "Just a moment... Checking your browser before accessing x.test. " * 5
 
 		def answer(role, step, prompt):
-			dest = Path(re.search(r"save the page text to: (\S+)", prompt)[1])
+			if step.endswith(".more"):
+				return "ok: false\n"
+			_url, _order, dest = _read_prompt(prompt)
 			dest.parent.mkdir(parents=True, exist_ok=True)
 			dest.write_text(challenge, encoding="utf-8")
-			return "ok: true\nroute: mcp\n"
+			return "ok: true\nserver: zenrows\nattempts:\n  - {server: zenrows, status: 200, code: null}\n"
 
 		ctx.runner = ScriptedRunner(answer)
-		surf = registry.surfaces(ctx.reg)["zenrows.fetch"]
-		res = fetch.LadderFetcher(http_get=_blocked_http)._agent("zenrows.fetch", surf, "https://x.test/cf", ctx, False)
-		assert not res.ok and res.error == "robot-check page", res
+		res = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/cf", ctx)
+		assert not res.ok and "robot-check page" in res.error, res
+		assert len(ctx.runner.steps) == 2 and ctx.runner.steps[1].endswith(".more"), ctx.runner.steps
+		_url, order, _dest = _read_prompt(ctx.runner.prompts[1])
+		assert "zenrows" not in order and len(order) == 5 and "zenrows returned robot-check page" in ctx.runner.prompts[1], ctx.runner.prompts[1]
 		rows = [a for a in ctx.ledger.attempts() if a["surface"] == "zenrows.fetch"]
 		assert len(rows) == 1 and rows[0]["status"] == "blocked" and rows[0]["error_class"] == "blocked", rows
 
 
-@check("fetch.nonmcp-walk-skips-mcp-only-surfaces", "new")
+@check("fetch.memo-skips-free-routes-on-resume", "new")
 def _():
-	# The gate's recheck walks the surfaces that have a route other than MCP: the MCP-only ones are neither asked nor logged as failed tries.
+	# The gate's recheck keeps a memo across a resume: the free routes run and log once, then the read waits on its ask.
 	with tempfile.TemporaryDirectory() as tmp:
-		ctx = _ladder_ctx(Path(tmp))
-		prompts = []
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: prompts.append(prompt) or "ok: false\n")
-		url = "https://x.test/nonmcp"
-		res = fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx, allow_mcp=False)
-		assert not res.ok and res.tried == ["direct.fetch", "wayback.fetch"] and not prompts, (res.tried, prompts)
-		assert {a["surface"] for a in ctx.ledger.attempts() if a["url"] == url} == {"direct.fetch", "wayback.fetch"}
+		tmp = Path(tmp)
+		ctx = _ladder_ctx(tmp)
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		calls = []
+		fetcher = fetch.PageReader(http_get=lambda url, timeout=30.0: calls.append(url) or fetch.HttpResponse(403))
+		url, memo = "https://x.test/memo", {}
+		for _ in range(2):
+			assert raises(driver.NeedsAgent, lambda: fetcher.read_url(url, ctx, purpose="gate.urlaudit", memo=memo))
+		assert len(calls) == 2 and memo["free"]["tried"] == ["direct.fetch", "wayback.fetch"], (calls, memo)
+		assert len([a for a in ctx.ledger.attempts() if a["url"] == url]) == 2
+		asked = sorted(p.name for p in (tmp / "agent").glob("*.ask.md"))
+		assert len(asked) == 1 and asked[0].startswith("gate.urlaudit."), asked
 
 
 @check("fetch.reads-threaded", "new")
@@ -3542,7 +3659,7 @@ def _():
 	# Wave tasks read pages from threads: every read lands, and winners.json and the attempt log stay whole.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _winner_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		urls = [f"https://h{i % 3}.test/{i}" for i in range(24)]
 		results, _size = driver.run_wave({u: u for u in urls}, lambda url: fetcher.read_url(url, ctx), size=24)
 		assert all(r.ok and r.value.ok for r in results.values()), [r.error for r in results.values() if not r.ok]
@@ -3806,9 +3923,41 @@ def _():
 	]
 	assert log_attempt.url_failures(rows, url) == 3
 	assert log_attempt.url_failures([*rows, {"claim": "fetch", "url": url, "surface": "x", "status": "ok"}], url) == 0
-	ctx = SimpleNamespace(reg=registry.load(), ledger=SimpleNamespace(attempts=lambda: rows), cfg=SimpleNamespace(max_url_attempts=3))
-	res = fetch.LadderFetcher().read_url(url, ctx)
-	assert not res.ok and "--max-url-attempts" in res.error, res.error
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = SimpleNamespace(reg=registry.load(), ledger=SimpleNamespace(attempts=lambda: rows, dir=Path(tmp)), cfg=SimpleNamespace(max_url_attempts=3))
+		res = fetch.PageReader().read_url(url, ctx)
+		assert not res.ok and "--max-url-attempts" in res.error, res.error
+	# Under the cap, the ask carries what is left of it.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=5)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/cap", ctx).ok
+		assert "attempt budget: at most 3 more tries, retries included" in ctx.runner.prompts[0], ctx.runner.prompts[0]
+	# The free routes spend the whole cap: no ask goes out with nothing left to spend.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=2)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+		res = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/spent", ctx)
+		assert not res.ok and not ctx.runner.steps and "--max-url-attempts" in res.error, (res.error, ctx.runner.steps)
+	# A resume reads the answer to the ask it already sent, though the free routes brought the count to the cap.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		ctx = _ladder_ctx(tmp)
+		ctx.cfg = SimpleNamespace(max_url_attempts=3)
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		try:
+			fetcher.read_url("https://x.test/resumed", ctx)
+		except driver.NeedsAgent as exc:
+			ask = Path(exc.asks[0])
+		text = ask.read_text(encoding="utf-8")
+		dest = Path(re.search(r"save the page text to: (.+)", text)[1].strip())
+		dest.write_text(_READ_PAGE, encoding="utf-8")
+		Path(re.search(r"reply file: (.+)", text)[1].strip()).write_text("ok: true\nserver: tavily\n", encoding="utf-8")
+		assert fetcher.read_url("https://x.test/resumed", ctx).ok
+		assert sum(a["surface"] == "direct.fetch" for a in ctx.ledger.attempts()) == 1
 
 
 @check("batches.worker-procedure-yaml-only", "new")
@@ -3964,7 +4113,7 @@ def _():
 def _fetch_stub():
 	"""A fetcher whose read asks the agent once per URL."""
 
-	def read(url, ctx):
+	def read(url, ctx, saved=None):
 		text = ctx.runner.run("discovery", f"fetch {url}", step=f"fetch.stub.{hashlib.sha256(url.encode()).hexdigest()[:8]}")
 		return fetch.FetchResult(True, text, "stub")
 
@@ -4053,7 +4202,7 @@ def _():
 		ctx = _wave_ctx(tmp)
 		long_text = "[00:00:00] intro\n[01:00:00] outro\n"
 
-		def read(url, c):
+		def read(url, c, saved=None):
 			if url.endswith("/ready"):
 				return fetch.FetchResult(True, long_text, "stub")
 			return fetch.FetchResult(True, c.runner.run("discovery", f"fetch {url}", step="fetch.stub.slow"), "stub")
@@ -4079,7 +4228,7 @@ def _():
 		for name in ("one.mp3", "two.mp3"):
 			(tmp / name).write_bytes(name.encode() * 4)
 			files.append(tmp / name)
-		fetcher = fetch.LadderFetcher()
+		fetcher = fetch.PageReader()
 		for f in files:
 			assert _wave_asked(lambda f=f: fetcher.read_media_file(f, ctx, str(f)))
 		view = asks.AskStore(ctx.layout.run).sync()
@@ -4129,7 +4278,7 @@ def _():
 		ctx.audit_urls = lambda urls: [SimpleNamespace(ok=False, flag="BROKEN", url=u, code=404) for u in urls]
 		walks = []
 
-		def read_url(url, c, allow_mcp=True):
+		def read_url(url, c, purpose="fetch", memo=None):
 			c.runner.run("discovery", f"ladder {url}", step=f"fetch.stub.{hashlib.sha256(url.encode()).hexdigest()[:8]}")
 			walks.append(url)
 			return fetch.FetchResult(False, error="gone")
@@ -4157,7 +4306,7 @@ def _():
 
 		got = _wave_asked(run)
 		names = _wave_steps(got)
-		# The verifier batches, the challenge and every URL's ladder go out together.
+		# The verifier batches, the challenge and every URL's page read go out together.
 		assert [n for n in names if n.startswith("gate.b")] == ["gate.b1", "gate.b2"], names
 		assert "challenge.c2" in names and sum(".stub." in n for n in names) == 4, names
 		# Batch 1 answered (c1 disputed): its recheck is asked beside the rest, not after batch 2.
@@ -4166,12 +4315,7 @@ def _():
 		names = _wave_steps(got)
 		assert "gate.c1.recheck" in names and "gate.b2" in names and "challenge.c2" in names, names
 		reply_all(got)
-		got = _wave_asked(run)
-		names = _wave_steps(got)
-		# The ladders are answered and not walked again; each URL now waits on its one MCP ask.
-		assert sorted(n.rsplit(".", 1)[0] for n in names) == ["gate.urlaudit"] * 4, names
-		assert len(walks) == 4, walks
-		reply_all(got)
+		# Every read is answered: the gates fail on the four URLs, and no read is walked again.
 		assert raises(driver.GateFailed, run)
 		assert len(walks) == 4, walks
 		rows = (ctx.cfg.state_root / "link-failures.jsonl").read_text(encoding="utf-8").splitlines()
@@ -4269,7 +4413,7 @@ def _pipelined(tmp):
 	ctx.step_data["domain"] = "general"
 	fetched = []
 
-	def read(url, c):
+	def read(url, c, saved=None):
 		fetched.append(url)
 		return fetch.FetchResult(True, _PAGE, "stub")
 
@@ -4386,7 +4530,7 @@ def _():
 		ctx = _wave_ctx(Path(tmp))
 		ctx.step_data["domain"] = "general"
 		calls = []
-		ctx.fetcher = SimpleNamespace(read=lambda url, c: calls.append(url) or fetch.FetchResult(True, _PAGE, "stub"))
+		ctx.fetcher = SimpleNamespace(read=lambda url, c, saved=None: calls.append(url) or fetch.FetchResult(True, _PAGE, "stub"))
 		common.take_sources(ctx, _sources_reply("https://x.test/a"))
 		claim = {"id": "c1", "text": "t", "evidence": []}
 		d = SimpleNamespace(state=SimpleNamespace(prompt="p", mode="learn"))
@@ -4421,7 +4565,7 @@ def _():
 		ctx.step_data["domain"] = "general"
 		calls, entered = [], threading.Event()
 
-		def read(url, c):
+		def read(url, c, saved=None):
 			calls.append(url)
 			if len(calls) == 1:
 				entered.set()
@@ -4511,7 +4655,7 @@ def _g_run(tmp, claims=_G_CLAIMS, pages=_G_PAGES, rounds=_G_ROUNDS, evidence=_G_
 	ctx = _wave_ctx(tmp)
 	ctx.step_data["domain"] = "general"
 	by_url = {page[0]: page for page in pages.values()}
-	ctx.fetcher = SimpleNamespace(read=lambda url, c: fetch.FetchResult(True, by_url[url][3], "stub"))
+	ctx.fetcher = SimpleNamespace(read=lambda url, c, saved=None: fetch.FetchResult(True, by_url[url][3], "stub"))
 	for text in claims:
 		ctx.ledger.add_claim(text, origin="discovered")
 	saved = (common.log_reply_attempts, verify.round_attempts)
@@ -4730,9 +4874,9 @@ def _():
 	# R3: a row names the surface that failed (and its server), not only the route kinds it tried.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
-		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {route: mcp, status: 403, code: "failed to fetch url"}\n')
+		ctx.runner = ScriptedRunner(_read_agent(lambda host, server: None))
 		url = "https://x.test/surface"
-		assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok
+		assert not fetch.PageReader(http_get=_blocked_http).read_url(url, ctx).ok
 		rows = [r for r in map(json.loads, ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()) if r["url"] == url]
 		assert rows and all(r.get("surface") for r in rows), rows
 		tav = next(r for r in rows if r["surface"] == "tavily.extract")
@@ -4747,24 +4891,28 @@ def _direct_http(state):
 
 @check("fetch.host-routes-demote-never-remove", "new")
 def _():
-	# R2: a surface that failed for a host in an earlier run is tried last in the next, never dropped (ADR 0048).
+	# R2: a surface that failed for a host in an earlier run is named last in the next, never dropped (ADR 0048);
+	# the free routes always run first, so a demoted one is still tried.
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		first, ok = _pair_ctx(tmp / "one")
 		state = {"direct": False}
-		ok.add(("h.test", "tavily.extract"))
-		assert fetch.LadderFetcher(http_get=_direct_http(state)).read_url("https://h.test/1", first).ok
-		assert json.loads(first.layout.host_routes.read_text(encoding="utf-8")) == {"h.test": ["direct.fetch"]}
-		# A new run (no winners.json) on the same state root: direct is demoted for h.test, and no other host.
-		second, _ok2 = _pair_ctx(tmp / "two")
+		ok.add(("h.test", "zenrows.fetch"))
+		assert fetch.PageReader(http_get=_direct_http(state)).read_url("https://h.test/1", first).ok
+		demoted = json.loads(first.layout.host_routes.read_text(encoding="utf-8"))["h.test"]
+		assert "direct.fetch" in demoted and "zenrows.fetch" not in demoted and len(demoted) >= 3, demoted
+		# A new run (no winners.json) on the same state root: the failed servers are named last for h.test, and for no other host.
+		second, ok2 = _pair_ctx(tmp / "two")
 		second.layout = first.layout
+		ok2.add(("h.test", "zenrows.fetch"))
+		ok2.add(("other.test", "tavily.extract"))
+		assert fetch.PageReader(http_get=_direct_http(state)).read_url("https://other.test/1", second).ok and _memory(second) == "", _memory(second)
+		assert fetch.PageReader(http_get=_direct_http(state)).read_url("https://h.test/2", second).ok
+		assert "failed on this host before" in _memory(second) and "zenrows" not in _memory(second), _memory(second)
+		# The free route demoted for h.test still runs first: it reads the page and its demotion lifts.
 		state["direct"] = True
-		assert fetch.LadderFetcher(http_get=_direct_http(state)).read_url("https://other.test/1", second).tried == ["direct.fetch"]
-		got = fetch.LadderFetcher(http_get=_direct_http(state)).read_url("https://h.test/2", second)
-		# Every other rung failed, so the demoted one was still tried, last, and it read the page.
-		assert got.ok and got.surface == "direct.fetch" and got.tried[0] != "direct.fetch" and got.tried[-1] == "direct.fetch", got.tried
-		assert len(got.tried) == len(set(got.tried)) >= 5, got.tried
-		# The read lifted direct's demotion and demoted the rungs that failed in its place; none was removed from the walk.
+		got = fetch.PageReader(http_get=_direct_http(state)).read_url("https://h.test/3", second)
+		assert got.ok and got.surface == "direct.fetch" and got.tried == ["direct.fetch"], got.tried
 		after = json.loads(first.layout.host_routes.read_text(encoding="utf-8"))["h.test"]
 		assert "direct.fetch" not in after and "tavily.extract" in after, after
 
@@ -4774,7 +4922,7 @@ def _():
 	# A missing tool or a rate limit says nothing about the host: only blocks, empty pages and unknown failures demote.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _ladder_ctx(Path(tmp))
-		fetcher = fetch.LadderFetcher(http_get=_blocked_http)
+		fetcher = fetch.PageReader(http_get=_blocked_http)
 		url = "https://m.test/a"
 		fetcher._log(ctx, "tavily.extract", "mcp", url, "error", registry.UNAVAILABLE, reason="not available in session")
 		fetcher._log(ctx, "exa.fetch", "mcp", url, "error", "rate_limit", reason="429")
@@ -4803,7 +4951,7 @@ def _():
 			path.write_text(junk, encoding="utf-8")
 			err = io.StringIO()
 			with contextlib.redirect_stderr(err):
-				res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://c.test/a", ctx)
+				res = fetch.PageReader(http_get=_blocked_http).read_url("https://c.test/a", ctx)
 			assert res.ok, (junk, res.error)
 			assert ("host-routes.json" in err.getvalue()) == (junk != '{"c.test": "direct.fetch", "d.test": [7, "x"]}'), (junk, err.getvalue())
 			# The next save rewrites the file whole, and it reads back.
@@ -4828,7 +4976,7 @@ def _():
 		err = io.StringIO()
 		try:
 			with contextlib.redirect_stderr(err):
-				res = fetch.LadderFetcher(http_get=_blocked_http).read_url("https://w.test/a", ctx)
+				res = fetch.PageReader(http_get=_blocked_http).read_url("https://w.test/a", ctx)
 		finally:
 			workspace._atomic_write = real
 		assert res.ok and res.surface == "tavily.extract" and "host-routes.json not saved" in err.getvalue(), (res.error, err.getvalue())
@@ -4855,7 +5003,7 @@ def _():
 
 
 def _naming_services(root):
-	return cli.Services(None, SimpleNamespace(read=lambda source, ctx: fetch.FetchResult(False, error="offline")), None, None)
+	return cli.Services(None, SimpleNamespace(read=lambda source, ctx, saved=None: fetch.FetchResult(False, error="offline")), None, None)
 
 
 def _cli_run(tmp, *argv):
@@ -4886,8 +5034,8 @@ def _():
 		assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"]["naming"] == 2
 		url = "https://www.talkclassical.com/threads/12/"
 		tag = hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
-		fetcher = fetch.LadderFetcher()
-		assert fetcher._step_id(ctx, "tavily.extract", url) == f"fetch.tavily.extract.www-talkclassical-com.{tag}"
+		fetcher = fetch.PageReader()
+		assert fetcher._step_id(ctx, "fetch", url) == f"fetch.www-talkclassical-com.{tag}"
 		assert workspace.ids_tag(["c1", "c4"], 2) == "c1-c4" and workspace.ids_tag([f"c{n}" for n in range(1, 40)], 2) == workspace.ids_tag([f"c{n}" for n in range(1, 40)], 1)
 		ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\nverdicts: []\n```")
 		verify._ask_evidence(ctx, {"id": "s1", "url": "https://x.test/a"}, 1, "page", [{"id": "c1", "text": "t"}, {"id": "c4", "text": "u"}])
@@ -4896,8 +5044,8 @@ def _():
 
 @check("naming.old-run-keeps-old-names-and-never-rereplays", "new")
 def _():
-	# A run made before naming 2 has no `naming` key: resume keeps every step name, so the
-	# `.logged` and `.handled` markers written under them still match and no decision replays.
+	# A run made before naming 2 has no `naming` key: resume keeps its hash-only tags, so the
+	# `.logged` markers written under them still match and nothing is logged twice.
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		_code, fresh = _naming_start(tmp)
@@ -4905,31 +5053,28 @@ def _():
 		doc["context"].pop("naming")
 		fresh.layout.run_yaml.write_text(yaml.safe_dump(doc), encoding="utf-8")
 		url = "https://www.talkclassical.com/threads/12/"
-		old = f"fetch.exa.fetch.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
+		old = f"fetch.{hashlib.sha256(url.encode('utf-8')).hexdigest()[:10]}"
 
 		def resume():
-			"""A new process: a new Context from run.yaml and an exa fetch that answers 500."""
+			"""A new process: a new Context from run.yaml and an exa read that answers 500."""
 			_code, ctx = _cli_run(tmp, "resume", "--model", "m1")
 			assert ctx.cfg.naming == 1, ctx.cfg.naming
 			ctx.topic, ctx.stamp, ctx.sleep = "naming-t", lambda: "2026-12-02T00:00:00Z", lambda _s: None
-			ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nerror: { status: 500, code: "boom" }\n' if "surface: exa.fetch" in prompt else "ok: false\n")
+			ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - { server: exa, status: 500, code: "boom" }\n')
 			return ctx
 
 		def exa_rows(ctx):
 			return [a for a in ctx.ledger.attempts() if a["surface"] == "exa.fetch" and a["url"] == url]
 
 		ctx = resume()
-		assert fetch.LadderFetcher(http_get=_blocked_http)._step_id(ctx, "exa.fetch", url) == old
-		assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, ctx).ok
+		assert fetch.PageReader(http_get=_blocked_http)._step_id(ctx, "fetch", url) == old
+		assert not fetch.PageReader(http_get=_blocked_http).read_url(url, ctx).ok
 		first = len(exa_rows(ctx))
-		# A `.handled` file from before PR3 holds one word: it reads as next_surface, never an error.
-		for marker in ctx.ledger.dir.glob(f"{old}-*.handled"):
-			marker.write_text("next_surface", encoding="utf-8")
-		# The next resume finds the markers written under the old names: nothing is logged or decided twice, no renamed step.
+		# The next resume finds the markers written under the old names: nothing is logged twice, no renamed step.
 		again = resume()
-		assert not fetch.LadderFetcher(http_get=_blocked_http).read_url(url, again).ok
-		assert len(exa_rows(again)) == first >= 1, (first, len(exa_rows(again)))
-		assert list(again.ledger.dir.glob(f"{old}-*.handled")) and not list(again.ledger.dir.glob("fetch.exa.fetch.www-*")), sorted(p.name for p in again.ledger.dir.glob("fetch.*"))
+		assert not fetch.PageReader(http_get=_blocked_http).read_url(url, again).ok
+		assert len(exa_rows(again)) == first == 1, (first, len(exa_rows(again)))
+		assert list(again.ledger.dir.glob(f"{old}-*.logged")) and not list(again.ledger.dir.glob("fetch.www-*")), sorted(p.name for p in again.ledger.dir.glob("fetch.*"))
 
 
 @check("run.yaml-records-batch-concurrency", "new")

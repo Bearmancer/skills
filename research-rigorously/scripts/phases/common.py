@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .. import agents, domains, driver, ledger, log_attempt, registry, urlaudit, workspace
-from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult, decide, once, page_refusal
+from ..fetch import MEDIA_SUFFIXES, TEXT_SUFFIXES, FetchResult, decide, once
 from ..workspace import normalize_url, source_kinds, tier_for
 
 INPUT_SUFFIXES = (".pdf", *TEXT_SUFFIXES, *MEDIA_SUFFIXES)
@@ -17,7 +17,6 @@ MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
 MAX_CLAIM_WORDS = 45
 MAX_SOURCE_CHARS = 60000
 MAX_SOURCES_PER_ROUND = 6
-MIN_TEXT_CHARS = 200
 
 
 def find_inputs(prompt):
@@ -296,7 +295,8 @@ def take_sources(ctx, reply, pending=None):
 				text = path.read_text(encoding="utf-8", errors="replace") if path else ""
 			text = text or str(src.get("text") or "")
 			try:
-				res = ctx.fetcher.read(url, ctx)
+				# The searcher's saved copy stands in for a paid re-read when the free routes fail (ADR 0032).
+				res = ctx.fetcher.read(url, ctx, saved=text or None)
 			except driver.NeedsAgent as exc:
 				# The drop file stays: the agent's own copy is still needed when this fetch fails.
 				waits += exc.asks
@@ -305,8 +305,6 @@ def take_sources(ctx, reply, pending=None):
 				path.unlink(missing_ok=True)
 			if not res.ok:
 				ctx.step_data.setdefault("fetch_failures", []).append({"url": url, "routes": res.failures or [{"tool": "ladder", "code": (res.error or "failed")[:160]}]})
-			if not res.ok and len(text.strip()) >= MIN_TEXT_CHARS and not page_refusal(text):
-				res, kind = FetchResult(True, text, "agent"), "unknown"
 			row = store_source(ctx, url, res, kind=kind, publisher=publisher, language=src.get("language"), authority=authority)
 			if row["status"] == "read":
 				out.append((row, source_text(ctx, row)))

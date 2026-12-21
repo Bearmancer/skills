@@ -11,6 +11,7 @@ reply), asked_at (file mtime, an upper bound, on a backfilled ask), answered_at,
 
 import argparse
 import json
+import os
 import re
 import sys
 import threading
@@ -18,6 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 STORE = "asks.jsonl"
+# Bytes before the read offset kept to tell an appended asks.jsonl from a rewritten one.
+SEAL_BYTES = 64
 ASKED, ANSWERED, SUPERSEDED = "asked", "answered", "superseded"
 STATUSES = (ASKED, ANSWERED, SUPERSEDED)
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
@@ -70,6 +73,11 @@ def read_head(path):
 	return out
 
 
+def _identity(st):
+	"""Which file a stat result belongs to: a replaced asks.jsonl forces a full reload."""
+	return (st.st_dev, st.st_ino)
+
+
 def _mtime(path):
 	try:
 		return path.stat().st_mtime
@@ -86,28 +94,81 @@ class AskStore:
 		self.write = write
 		self._last = None
 		self._n = 0
+		# Incremental reads (ADR 0037): the byte offset and line count of asks.jsonl already applied,
+		# the file's identity, and whether memory may differ from that file prefix.
+		self._offset = 0
+		self._lines = 0
+		self._identity = None
+		self._seal = b""
+		self._dirty = True
 
 	def _apply(self, row):
 		self._n += 1
 		self._last[row["ask"]] = row
 
 	def _load(self):
-		self._last, self._n = {}, 0
-		if not self.path.exists():
+		self._last, self._n, self._offset, self._lines, self._seal, self._dirty = {}, 0, 0, 0, b"", False
+		self._read_new()
+
+	def _parse(self, line, number):
+		"""One row of asks.jsonl, or None with a warning (once per row number) when it is not an ask row."""
+		try:
+			row = json.loads(line)
+			if not isinstance(row, dict) or not set(FIELDS) <= row.keys() or row["status"] not in STATUSES or not isinstance(row["seq"], int):
+				raise ValueError("not an ask row")
+		except ValueError as err:
+			if (str(self.path), number) not in _WARNED:
+				_WARNED.add((str(self.path), number))
+				print(f"warning: skipped unreadable row {number} of {self.path}: {err}", file=sys.stderr)
+			return None
+		return row
+
+	def _read_new(self):
+		"""Apply the rows appended to asks.jsonl since the last read.
+
+		Whole lines move the offset. The bytes just before the offset must still be the ones read last time,
+		else the file was rewritten and is read from the start. A last line with no newline is read as the old
+		full read did, but leaves the offset before it and marks memory dirty, so the next read starts afresh.
+		"""
+		try:
+			with self.path.open("rb") as fh:
+				self._identity = _identity(os.fstat(fh.fileno()))
+				fh.seek(self._offset - len(self._seal))
+				data = fh.read()
+		except FileNotFoundError:
 			return
-		for number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
-			if not line.strip():
-				continue
-			try:
-				row = json.loads(line)
-				if not isinstance(row, dict) or not set(FIELDS) <= row.keys() or row["status"] not in STATUSES or not isinstance(row["seq"], int):
-					raise ValueError("not an ask row")
-			except ValueError as err:
-				if (str(self.path), number) not in _WARNED:
-					_WARNED.add((str(self.path), number))
-					print(f"warning: skipped unreadable row {number} of {self.path}: {err}", file=sys.stderr)
-				continue
-			self._apply(row)
+		if not data.startswith(self._seal):
+			self._last, self._n, self._offset, self._lines, self._seal = {}, 0, 0, 0, b""
+			self._read_new()
+			return
+		data = data[len(self._seal) :]
+		end = data.rfind(b"\n") + 1
+		for line in data[:end].decode("utf-8").splitlines():
+			self._lines += 1
+			if line.strip() and (row := self._parse(line, self._lines)) is not None:
+				self._apply(row)
+		self._advance(data[:end])
+		if data[end:].strip():
+			self._dirty = True
+			for i, line in enumerate(data[end:].decode("utf-8").splitlines(), self._lines + 1):
+				if line.strip() and (row := self._parse(line, i)) is not None:
+					self._apply(row)
+
+	def _advance(self, consumed):
+		self._offset += len(consumed)
+		self._seal = (self._seal + consumed)[-SEAL_BYTES:]
+
+	def _refresh(self):
+		"""Bring memory up to the file: a full reload when memory may differ from it, else the new rows only."""
+		try:
+			st = self.path.stat()
+			size, same = st.st_size, _identity(st) == self._identity
+		except FileNotFoundError:
+			size, same = 0, self._identity is None
+		if self._last is None or self._dirty or size < self._offset or not same:
+			self._load()
+		else:
+			self._read_new()
 
 	def _ensure(self):
 		if self._last is None:
@@ -123,7 +184,20 @@ class AskStore:
 				if size:
 					fh.seek(size - 1)
 					torn = fh.read(1) != b"\n"
-				fh.write((("\n" if torn else "") + text).encode("utf-8"))
+				payload = (("\n" if torn else "") + text).encode("utf-8")
+				fh.write(payload)
+				fh.flush()
+				alone = fh.tell() == size + len(payload)
+				written = _identity(os.fstat(fh.fileno()))
+			# Memory stays a prefix of the file only when nothing else appended since the last read, or during this write.
+			if alone and size == self._offset and written == (self._identity or written):
+				self._identity = written
+				self._advance(payload)
+				self._lines += len(rows)
+			else:
+				self._dirty = True
+		else:
+			self._dirty = True
 		for row in rows:
 			self._apply(row)
 
@@ -177,24 +251,44 @@ class AskStore:
 			if rows:
 				self._record(rows)
 
+	def _scan(self):
+		"""The ask files as (mtime, name) in (mtime, file name) order, and the names that have a reply: one listing."""
+		asks, replies = [], set()
+		try:
+			entries = list(os.scandir(self.dir))
+		except OSError:
+			return asks, replies
+		for entry in entries:
+			name = os.path.normcase(entry.name)
+			if name.endswith(".ask.md"):
+				try:
+					# On Windows a DirEntry's stat is the listing's; a fresh stat matches Path.stat.
+					st = os.stat(entry.path) if os.name == "nt" else entry.stat()
+				except OSError as err:
+					print(f"warning: cannot stat {entry.path}: {err}", file=sys.stderr)
+					continue
+				asks.append((st.st_mtime, entry.name))
+			elif name.endswith(".reply.md") and (not entry.is_symlink() or os.path.exists(entry.path)):
+				replies.add(name[: -len(".reply.md")])
+		asks.sort()
+		return [(m, n[: -len(".ask.md")]) for m, n in asks], replies
+
 	def sync(self):
 		with _LOCK:
-			self._load()
-			files = sorted(((m, p) for p in self.dir.glob("*.ask.md") if (m := _mtime(p)) is not None), key=lambda mp: (mp[0], mp[1].name))
-			for mtime, path in files:
-				name = ask_name(path)
-				reply = path.with_name(f"{name}.reply.md")
+			self._refresh()
+			files, replies = self._scan()
+			for mtime, name in files:
 				rec = self._last.get(name)
 				backfilled = rec is None
 				if backfilled:
-					head = read_head(path)
+					head = read_head(self.dir / f"{name}.ask.md")
 					self._record([self._fresh(name, head["role"] if head else "default", stamp(mtime), True)])
 					rec = self._last[name]
-				if reply.exists() and rec["answered_at"] is None:
-					self._record([{**rec, "ts": stamp(), "status": ANSWERED, "answered_at": stamp(_mtime(reply)), "answered_by": None if backfilled else self.model}])
-				elif not reply.exists() and rec["answered_at"] is not None:
+				if os.path.normcase(name) in replies and rec["answered_at"] is None:
+					self._record([{**rec, "ts": stamp(), "status": ANSWERED, "answered_at": stamp(_mtime(self.dir / f"{name}.reply.md")), "answered_by": None if backfilled else self.model}])
+				elif os.path.normcase(name) not in replies and rec["answered_at"] is not None:
 					self._record([{**rec, "ts": stamp(), "status": ASKED, "answered_at": None, "answered_by": None, "batch": None}])
-			names = [ask_name(p) for _m, p in files]
+			names = [name for _m, name in files]
 			current = {}
 			for name in names:
 				step = self._last[name]["step"]

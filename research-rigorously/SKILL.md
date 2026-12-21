@@ -87,10 +87,10 @@ Confirm the mode in the question batch, proposing the one [`scripts/infer_mode.p
 
 Page grabbing runs only as part of research; there is no fetch-only shortcut. The driver walks this path inside a run ([`scripts/fetch.py`](scripts/fetch.py)), and an agent making a web call by hand follows it too.
 
-1. Pick by capability in [`references/routing.md`](references/routing.md#pick-by-capability), in its route order, by hand too ([ADR 0035](references/design.md)). What each MCP tool bills, caps and returns is in the `web-mcp-routing` skill. Use an MCP route only where your tool catalog carries that server. The one script route is Exa's (see [Exa script](#exa-script)).
-2. Bot-blocked: walk the Bot-block chain in [`references/routing.md`](references/routing.md#bot-block-chain), giving every page-reading tool its turn, your own generic fetch tool after the chain's rungs, and stop at the first fetch that holds the content ([ADR 0048](references/design.md)).
-   - Act on each failure by its class in [`references/failures.md`](references/failures.md#failure-classes); a spent or unreachable surface is skipped and listed, never a stop.
-3. Report every route you tried in the reply, not one route and one error. On a failed fetch report the real status and code, or `not available in session` for a tool your catalog lacks. If you saw neither, omit both.
+1. Pick by capability in [`references/routing.md`](references/routing.md#pick-by-capability), by hand too ([ADR 0035](references/design.md)). For a server the `web-mcp-routing` skill routes, that skill names the tool, the order and the cost; any other surface's routes are in [`registry/registry.yaml`](registry/registry.yaml). Use an MCP route only where your tool catalog carries that server. The one script route is Exa's (see [Exa script](#exa-script)).
+2. Read a page in the order of [`references/routing.md`](references/routing.md#page-reads), and stop at the first read that holds the content ([ADR 0048](references/design.md)). The free routes' HTTP calls are in [`registry/registry.yaml`](registry/registry.yaml).
+   - Inside the paid rungs, act on each failure as the `web-mcp-routing` skill's failure table and wall rule say; a spent or missing server is skipped and listed, never a stop. What each class records is in [`references/failures.md`](references/failures.md#failure-classes).
+3. Report every server you tried or passed over, not one route and one error, as the `fetch` step in [`references/roles.md`](references/roles.md#step-fetch) says; after a read that found the page, leave out those you never reached. If you saw neither status nor code, omit both.
 4. Flag or drop the claim a blocked URL carried; never guess its content. A later fetch error on a source already fetched never downgrades it: its saved text stays usable.
 5. Generic fetch-failure lessons live in the `web-mcp-routing` skill. Research-source facts:
    - Document hosts (Issuu, Yumpu) are reached through Exa.
@@ -98,9 +98,9 @@ Page grabbing runs only as part of research; there is no fetch-only shortcut. Th
 
 ## Exa script
 
-`rr exa answer|batch|agent` makes the Exa calls the MCP server does not ([`scripts/exa.py`](scripts/exa.py), [ADR 0035](references/design.md)). It needs `EXA_API_KEY`, and this skill holds no key ([ADR 0044, 0051](references/design.md)): run it through the launcher of the `mcp-key-rotation` skill, which puts the live key into the child's environment. Take that skill's command line ("Commands and client entry line") and replace `run <vendor> --follow` with `run exa -- uv run <skill dir>/rr.py exa ...`.
+`rr exa answer|batch|agent` makes the Exa calls the MCP server does not ([`scripts/exa.py`](scripts/exa.py), [ADR 0035](references/design.md)). It needs `EXA_API_KEY`, and this skill holds no key ([ADR 0044, 0051](references/design.md)): run it through the launcher of the `mcp-key-rotation` skill, which puts the live key into the child's environment. Take that skill's command line ("Commands and client entry line"), with its paths written out, and replace `run <vendor> --follow` with `run exa -- uv run <skill dir>/rr.py exa ...`.
 
-- Start an Exa agent run with the `agent_run` MCP tool. Stop or cancel one with `rr exa agent stop|cancel <run_id>`, and run batches with `rr exa batch ...`, both through the launcher.
+- Start an Exa agent run with the Exa server's agent tool, which the `web-mcp-routing` skill names. Stop or cancel one with `rr exa agent stop|cancel <run_id>`, and run batches with `rr exa batch ...`, both through the launcher.
 
 ## URL audit: single home for all skills
 

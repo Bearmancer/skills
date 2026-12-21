@@ -15,7 +15,6 @@ from . import registry
 
 QUERY_VARIANTS = ("supporting", "opposing", "primary", "other-language", "fetch")
 ATTEMPT_STATUSES = ("ok", "error", "blocked", "empty")
-MAX_FAILED_TRIES = 3
 
 
 class AttemptError(ValueError):

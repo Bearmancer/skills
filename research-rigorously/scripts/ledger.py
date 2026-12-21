@@ -61,9 +61,12 @@ def load_sources(path):
 
 
 def load_attempts(path):
-	if not path.exists():
-		return []
-	lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+	return parse_attempts(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def parse_attempts(text):
+	"""attempts.jsonl rows; a bad last line is skipped as a write cut short, a bad earlier one raises."""
+	lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
 	rows = []
 	for i, line in enumerate(lines):
 		try:
