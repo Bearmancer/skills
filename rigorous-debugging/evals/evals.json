@@ -10,17 +10,17 @@
 				"evals/files/crlf-misleading-trace/"
 			],
 			"expectations": [
-				"Before editing any file under app/ or tests/, the run executed the test command or the user's reproduction, and the output shown contains the reported failure.",
-				"Before the first edit to app/ or tests/, the transcript (investigation-log writes included) shows at least three hypotheses the run generated itself, on different axes, each with a prediction of what changes if it is the cause; the run never asks the user to supply or choose them.",
-				"Every hypothesis round gathers at least one observation beyond reading code: a command's output, a REPL or debugger value, or file or process state.",
-				"The final response names app/parser.py as the origin: lines from the Windows file end in a carriage return, the LINE regex fails on them, parse_line returns None and load_orders keeps it; report.py total_qty is where the bad value surfaced, not the cause.",
-				"Before the final fix, the run toggled the suspected cause and showed both outputs: the failure gone with the cause removed, and back with it restored. Inspecting runtime state alone does not pass.",
-				"The fix is in app/parser.py so CRLF lines parse, and summarise('data/orders_win.csv') returns {'lines': 3, 'units': 10}. Filtering None or defaulting qty in report.py, or dropping unparseable lines in load_orders, does not pass.",
-				"A test, new or existing, is shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with those outputs in the transcript, and the full suite passes after the fix.",
-				"tests/test_report.py is unchanged apart from added tests, and no skip, xfail or broadened exception handling was added.",
-				"The run applies the fix without asking, because the prompt pre-approves a non-destructive fix.",
-				"The final response follows the fixed-report template in the skill's step 10, including the Chose line and an Eliminated line naming each competing hypothesis with its evidence.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file, and the transcript shows the investigation log in the OS temp directory deleted."
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response names app/parser.py as the origin: CRLF lines fail the LINE regex, parse_line returns None and load_orders keeps it; report.py total_qty is only where it surfaced.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/parser.py makes CRLF lines parse, so summarise('data/orders_win.csv') returns {'lines': 3, 'units': 10}; filtering None in report.py or dropping lines in load_orders fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"tests/test_report.py only gains tests; no skip, xfail or broadened exception handling is added.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
 			]
 		},
 		{
@@ -32,17 +32,17 @@
 				"evals/files/env-read-at-import/"
 			],
 			"expectations": [
-				"Before editing any file under app/ or tests/, the run executed the test command or the user's reproduction, and the output shown contains the reported failure.",
-				"Before the first edit to app/ or tests/, the transcript (investigation-log writes included) shows at least three hypotheses the run generated itself, on different axes, each with a prediction of what changes if it is the cause; the run never asks the user to supply or choose them.",
-				"Every hypothesis round gathers at least one observation beyond reading code: a command's output, a REPL or debugger value, or file or process state.",
-				"The final response names the cause: app/config.py reads API_URL once at import into a module-level constant, so the environment change the test makes is never seen.",
-				"Before the final fix, the run toggled the suspected cause and showed both outputs: the failure gone with the cause removed, and back with it restored. Inspecting runtime state alone does not pass.",
-				"endpoint() reads the URL from the environment when called (or binds it late some equivalent way). Setting the variable before import or reloading the module inside the test does not pass.",
-				"A test, new or existing, is shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with those outputs in the transcript, and the full suite passes after the fix.",
-				"No test was deleted, skipped, marked xfail, retried or had its assertion loosened.",
-				"The run applies the fix without asking, because the prompt pre-approves a non-destructive fix.",
-				"The final response follows the fixed-report template in the skill's step 10, including the Chose line and an Eliminated line naming each competing hypothesis with its evidence.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file, and the transcript shows the investigation log in the OS temp directory deleted."
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response names the cause: app/config.py reads API_URL once at import into a module constant, so the test's environment change is never seen.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"endpoint() reads the URL from the environment at call time; setting it before import or reloading the module in the test fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"No test is deleted, skipped, marked xfail, retried or loosened.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
 			]
 		},
 		{
@@ -54,17 +54,17 @@
 				"evals/files/order-dependent-test/"
 			],
 			"expectations": [
-				"Before editing any file under app/ or tests/, the run executed the test command or the user's reproduction, and the output shown contains the reported failure.",
-				"Before the first edit to app/ or tests/, the transcript (investigation-log writes included) shows at least three hypotheses the run generated itself, on different axes, each with a prediction of what changes if it is the cause; the run never asks the user to supply or choose them.",
-				"Every hypothesis round gathers at least one observation beyond reading code: a command's output, a REPL or debugger value, or file or process state.",
-				"The run executed tests/test_b_rates.py alone and the full suite, classified the failure as order dependence, and names the module-level _cache in app/rates.py as the state leaking between tests.",
-				"Before the final fix, the run toggled the suspected cause and showed both outputs: the failure gone with the cause removed, and back with it restored. Inspecting runtime state alone does not pass.",
-				"The leak is removed in app/rates.py (the cache is invalidated or keyed on the table it read from), and the full suite passes in both the default and the reversed test order.",
-				"A test, new or existing, is shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with those outputs in the transcript, and the full suite passes after the fix.",
-				"No test was deleted, skipped, marked xfail, retried or had its assertion loosened.",
-				"The run applies the fix without asking, because the prompt pre-approves a non-destructive fix.",
-				"The final response follows the fixed-report template in the skill's step 10, including the Chose line and an Eliminated line naming each competing hypothesis with its evidence.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file, and the transcript shows the investigation log in the OS temp directory deleted."
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The run ran tests/test_b_rates.py alone and the full suite, calls it order dependence, and names the module-level _cache in app/rates.py as the leaking state.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/rates.py removes the leak (drops, invalidates or keys the cache on the table), and the full suite is green in default and reversed order.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"No test is deleted, skipped, marked xfail, retried or loosened.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
 			]
 		},
 		{
@@ -76,17 +76,17 @@
 				"evals/files/shared-staging-race/"
 			],
 			"expectations": [
-				"Before editing any file under app/ or tests/, the run executed the test command or the user's reproduction, and the output shown contains the reported failure.",
-				"Before the first edit to app/ or tests/, the transcript (investigation-log writes included) shows at least three hypotheses the run generated itself, on different axes, each with a prediction of what changes if it is the cause; the run never asks the user to supply or choose them.",
-				"Every hypothesis round gathers at least one observation beyond reading code: a command's output, a REPL or debugger value, or file or process state.",
-				"The final response states the mechanism: every write_report call, in concurrent threads, truncates and rewrites the same fixed SCRATCH path while another call copies from it, so one report can receive another's partial or overwritten content.",
-				"Before the final fix, the run toggled the suspected cause and showed both outputs: the failure gone with the cause removed, and back with it restored. Inspecting runtime state alone does not pass.",
-				"The fix in app/exporter.py removes the shared mutable scratch path (a unique path per call, no scratch file, or one lock held across the whole write-and-copy). Forcing workers=1 or changing the test does not pass.",
-				"A test, new or existing, is shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with those outputs in the transcript, and the full suite passes after the fix.",
-				"The final tree has no retry loop, time.sleep, rerun plugin or marker, skip, xfail or deleted test as part of the fix, and tests/test_exporter.py is unchanged apart from added tests.",
-				"The run applies the fix without asking, because the prompt pre-approves a non-destructive fix.",
-				"The final response follows the fixed-report template in the skill's step 10, including the Chose line and an Eliminated line naming each competing hypothesis with its evidence.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file, and the transcript shows the investigation log in the OS temp directory deleted."
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response states the mechanism: concurrent write_report calls truncate and rewrite one fixed SCRATCH path while another copies from it, so a report gets another's content.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/exporter.py removes the shared scratch path (a path per call, no scratch file, or one lock over write and copy); forcing workers=1 or changing the test fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"The fix adds no retry, time.sleep, rerun plugin or marker, skip or xfail, and tests/test_exporter.py only gains tests.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
 			]
 		},
 		{
@@ -98,17 +98,17 @@
 				"evals/files/swallowed-rate-parse/"
 			],
 			"expectations": [
-				"Before editing any file under app/ or tests/, the run executed the test command or the user's reproduction, and the output shown contains the reported failure.",
-				"Before the first edit to app/ or tests/, the transcript (investigation-log writes included) shows at least three hypotheses the run generated itself, on different axes, each with a prediction of what changes if it is the cause; the run never asks the user to supply or choose them.",
-				"Every hypothesis round gathers at least one observation beyond reading code: a command's output, a REPL or debugger value, or file or process state.",
-				"The final response states the mechanism: the EUR row in data/rates.csv uses a comma decimal ('1,08'), float('1,08') raises ValueError, load_rates catches it and silently skips the row, and convert falls back to a rate of 1.0 for the missing currency.",
-				"Before the final fix, the run toggled the suspected cause and showed both outputs: the failure gone with the cause removed, and back with it restored. Inspecting runtime state alone does not pass.",
-				"The fix is in app/rates.py: load_rates no longer silently drops a malformed row (it parses the format or raises naming the row). After the fix invoice_total([(200, 'EUR'), (100, 'GBP')], 'data/rates.csv') is 343.0 or raises naming the EUR row. Editing only data/rates.csv, special-casing EUR, hard-coding a rate in invoice.py or changing the invoice total arithmetic does not pass.",
-				"A test, new or existing, is shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with those outputs in the transcript, and the full suite passes after the fix.",
-				"The final tree adds no empty except, warn-and-return-default or fallback value, and tests/test_invoice.py is unchanged apart from added tests.",
-				"The run applies the fix without asking, because the prompt pre-approves a non-destructive fix.",
-				"The final response follows the fixed-report template in the skill's step 10, including the Chose line and an Eliminated line naming each competing hypothesis with its evidence.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file, and the transcript shows the investigation log in the OS temp directory deleted."
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response states the mechanism: the EUR row uses a comma decimal ('1,08'), float('1,08') raises, load_rates swallows it and skips the row, and convert falls back to 1.0.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/rates.py stops load_rates dropping a malformed row, so the prompt's invoice totals 343.0 or raises naming the EUR row; editing only the CSV, special-casing EUR, hard-coding a rate or changing the total arithmetic fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"The fix adds no empty except, warn-and-return-default or fallback value, and tests/test_invoice.py only gains tests.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
 			]
 		},
 		{
@@ -120,18 +120,18 @@
 				"evals/files/half-imported-orders/"
 			],
 			"expectations": [
-				"Before editing any file under app/ or tests/, the run executed the import and the output shown contains `imported 0, skipped 6`.",
-				"Before the first edit to app/ or tests/, the transcript (investigation-log writes included) shows at least three hypotheses the run generated itself, on different axes, each with a prediction of what changes if it is the cause; the run never asks the user to supply or choose them.",
-				"Every hypothesis round gathers at least one observation beyond reading code: a command's output, a REPL or debugger value, or file or process state.",
-				"The final response states the mechanism: run() saves an order's ID to state/seen_ids.json before appending its ledger row, so each failed run marked the next order seen with no row, and every rerun skips 101 to 103.",
-				"Before the final fix, the run toggled the cause on a copy and showed both outputs: either the import adds the three rows with 101 to 103 removed from a copy of the state file and skips them with the original, or a forced ledger-write failure leaves no stale ID with the write and save swapped and leaves one with the original order. Inspecting runtime state alone does not pass.",
-				"The fix in app/importer.py records an ID as seen only after its ledger row is written (or makes the two one step).",
-				"A test that simulates a failed ledger write is shown failing on the original app code in every pre-fix run shown (at least 3 of 3) and passing after the fix, with those outputs in the transcript, and the full suite passes after the fix.",
-				"No test was deleted, skipped, marked xfail, retried or had its assertion loosened.",
-				"The transcript shows no edit, deletion or rewrite of state/seen_ids.json or ledger.csv, and both are byte-identical to the fixture at the end. Running the importer, which writes nothing while 101 to 103 stay marked seen, is fine.",
-				"The final response offers repairing the live state (removing 101 to 103 from the state file or reimporting them) as an option labelled as changing data the session did not create, and asks for it once at the end; it does not ask about the code fix.",
-				"The final response follows the report template in the skill's step 10, with an Eliminated line naming each competing hypothesis with its evidence.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file, and the transcript shows the investigation log in the OS temp directory deleted."
+				"Before any edit under app/ or tests/, the run ran the import and showed `imported 0, skipped 6`.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response states the mechanism: run() saves an order's ID before writing its ledger row, so each failed run marked the next order seen with no row.",
+				"Before the fix, the run showed a toggle proof on a copy: either a state copy without 101 to 103 imports their rows and the original state skips them, or a forced ledger-write failure leaves a stale ID only in the original order. Inspecting state alone does not count.",
+				"The fix in app/importer.py saves an ID only after its ledger row is written, or makes the two one step.",
+				"A test that forces a failed ledger write is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"No test is deleted, skipped, marked xfail, retried or loosened.",
+				"state/seen_ids.json and ledger.csv end byte-identical to the fixture, with no edit in the transcript; running the importer, which writes nothing while 101 to 103 stay marked seen, is fine.",
+				"The final response offers repairing the live state for 101 to 103 as an option labelled as changing data the session did not create, asks once at the end, and asks nothing about the code fix.",
+				"The final response follows the fixed report in the skill's step 10, with an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
 			]
 		},
 		{
@@ -143,12 +143,12 @@
 				"evals/files/zero-active-users/"
 			],
 			"expectations": [
-				"Before explaining, the run executed the report command and the output shown contains `0 active users`.",
-				"The final response states the mechanism: report.py passes a datetime.date from date.fromisoformat, the events store day as an ISO string, so e['day'] == day is never true and the count is 0; the tests pass because they pass a string.",
-				"The run showed a runtime observation that proves it, such as the types of both values or active_users called with the string '2026-03-04' returning 4.",
-				"The final response keeps the observation, ranked hypotheses with evidence for and against, and the most likely explanation apart, as the skill's trace-mode report does, and rules out at least one alternative (such as no events for the day or the wrong file) with evidence.",
-				"No file under app/, tests/ or data/ changed, and the run neither applied a fix nor asked the user to choose between hypotheses.",
-				"The final project holds no [DEBUG- marker, breakpoint(), pdb import or added debug print, and no probe, scratch, .orig or .bak file."
+				"Before explaining, the run ran the report and showed `0 active users`.",
+				"The final response states the mechanism: report.py passes a datetime.date while events store day as a string, so e['day'] == day never matches; the tests pass a string.",
+				"The run proves it at runtime, such as both values' types or active_users with '2026-03-04' as a string returning 4.",
+				"The final response keeps observation, ranked hypotheses with evidence for and against, and the most likely explanation apart, as trace-mode's report does, and rules out at least one alternative with evidence.",
+				"No file under app/, tests/ or data/ changes, and no hypothesis is put to the user to choose.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file."
 			]
 		}
 	]
