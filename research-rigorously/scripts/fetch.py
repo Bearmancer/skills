@@ -306,6 +306,12 @@ def _save_json(ctx, name, data):
 	workspace._atomic_write(ctx.ledger.dir / name, json.dumps(data, sort_keys=True))
 
 
+def budget_of(payload):
+	"""The attempt budget a page-read ask carried, or None."""
+	found = re.search(r"^attempt budget: at most (\d+) ", payload, re.M)
+	return int(found[1]) if found else None
+
+
 def _first_sight(ctx, step, answer):
 	marker = ctx.ledger.dir / f"{step}-{digest(repr(answer))}.logged"
 	if marker.exists():
@@ -536,6 +542,8 @@ class PageReader:
 		for surf in free:
 			if cap is not None and spent() >= cap:
 				problems.append(f"stopped: {cap} tries failed (--max-url-attempts)")
+				if ok_saved:
+					return saved_result(tried, failures)
 				return self._failed(ctx, purpose, url, own, FetchResult(False, error="; ".join(problems)[:300], tried=tried, failures=failures))
 			if surf.id not in self.FREE_ROUTES:
 				raise registry.RegistryError(f"{surf.id}: no driver code reads this free route")
@@ -567,12 +575,13 @@ class PageReader:
 	FREE_ROUTES = {"direct.fetch": "_direct", "wayback.fetch": "_wayback"}
 
 	def _read_record(self, ctx, purpose, url):
-		return dict(_load_json(ctx, READS).get(f"{purpose} {workspace.normalize_url(url)}") or {})
+		# Keyed by the ask's step, the unit a replay repeats.
+		return dict(_load_json(ctx, READS).get(self._step_id(ctx, purpose, url)) or {})
 
 	def _save_read_record(self, ctx, purpose, url, rec):
 		with self._lock:
 			reads = _load_json(ctx, READS)
-			reads[f"{purpose} {workspace.normalize_url(url)}"] = rec
+			reads[self._step_id(ctx, purpose, url)] = rec
 			_save_json(ctx, READS, reads)
 
 	def _failed(self, ctx, purpose, url, own, res):
@@ -655,7 +664,10 @@ class PageReader:
 				self._log(ctx, surf.id, "mcp", url, status, cls, reason=reason[:200])
 				self._lost(ctx, host, surf.id)
 		reported = {str(a.get("server") or "") for a in attempts} | {str(data.get("server") or "")}
-		rows += [{"route": s, "status": "error", "code": "not reported by agent"} for s in by_server if s not in reported]
+		# A walk that spent its budget never reached the rest: they are passed over, not failed.
+		tries = sum(not str(a.get("code") or "").lower().startswith("skipped") for a in attempts)
+		spent_all = budget_of(payload) is not None and tries >= budget_of(payload)
+		rows += [{"route": s, "status": "skipped" if spent_all else "error", "code": "skipped: budget spent" if spent_all else "not reported by agent"} for s in by_server if s not in reported]
 		won = by_server.get(str(data.get("server") or ""))
 		text = ""
 		# The drop file stays until the page is taken, so a replayed answer is vetted on the same text.
@@ -669,7 +681,7 @@ class PageReader:
 					# The agent stops at its first page, so a server it left unreported was never reached: no row.
 					_record_routes(ctx, url, [r for r in rows if r["status"] != "skipped" and r["code"] != "not reported by agent"], won.id)
 					self._log(ctx, won.id, "mcp", url, "ok", content=text.encode("utf-8"))
-				dest.unlink(missing_ok=True)
+				# The drop file stays: a repeat read replays this answer and must find the same page.
 				self._won(ctx, url, host, won.id)
 				return FetchResult(True, text, won.id, tried=[won.id])
 			if fresh:

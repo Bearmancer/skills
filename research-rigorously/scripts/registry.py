@@ -66,7 +66,7 @@ def search_surfaces(reg, paradigms):
 
 
 # What a search ask says about order: the list is by name, and web-mcp-routing orders the servers it routes.
-ORDER_NOTE = f"listed by name; for the servers {WEB_ROUTING} routes, take the servers and each one's tool in that skill's order; a built-in web tool is no surface here"
+ORDER_NOTE = f"listed alphabetically, which is not the order to try them: for the servers {WEB_ROUTING} routes, take the servers and each one's tool in that skill's order; a built-in web tool is no surface here"
 
 
 def provider_match(surf, providers):

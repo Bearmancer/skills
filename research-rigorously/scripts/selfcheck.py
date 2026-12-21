@@ -1532,6 +1532,50 @@ def _():
 		assert len(tav) == 2, tav
 
 
+@check("fetch.saved-copy-outlives-the-cap", "new")
+def _():
+	# The cap stops the free routes partway: the searcher's saved page still counts.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=1)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\n")
+		got = fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/capped", ctx, saved=_READ_PAGE)
+		assert got.ok and not ctx.runner.steps, (got.error, ctx.runner.steps)
+
+
+@check("fetch.repeat-read-after-success", "new")
+def _():
+	# A repeat read replays the winning answer and finds the same page, never a failure.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		ctx = _ladder_ctx(tmp)
+		ctx.runner = driver.HandRunner(tmp / "agent")
+		fetcher = fetch.PageReader(http_get=_blocked_http)
+		url = "https://x.test/twice"
+		try:
+			fetcher.read_url(url, ctx)
+		except driver.NeedsAgent as exc:
+			text = Path(exc.asks[0]).read_text(encoding="utf-8")
+		Path(re.search(r"save the page text to: (.+)", text)[1].strip()).write_text(_READ_PAGE, encoding="utf-8")
+		Path(re.search(r"reply file: (.+)", text)[1].strip()).write_text("ok: true\nserver: tavily\n", encoding="utf-8")
+		assert fetcher.read_url(url, ctx).ok
+		rows = len(ctx.ledger.attempts())
+		assert fetcher.read_url(url, ctx).ok and len(ctx.ledger.attempts()) == rows
+
+
+@check("fetch.budget-spent-passes-the-rest-over", "new")
+def _():
+	# A walk that used its whole budget never reached the other servers: they are passed over, not failed.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = _ladder_ctx(Path(tmp))
+		ctx.cfg = SimpleNamespace(max_url_attempts=4)
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: 'ok: false\nattempts:\n  - {server: tavily, status: 403, code: "a"}\n  - {server: exa, status: 403, code: "b"}\n')
+		assert not fetch.PageReader(http_get=_blocked_http).read_url("https://x.test/budget", ctx).ok
+		rows = [json.loads(x) for x in ctx.layout.link_failures.read_text(encoding="utf-8").splitlines()]
+		codes = {rt["code"] for r in rows if r["url"] == "https://x.test/budget" for rt in r["routes"]}
+		assert "not reported by agent" not in codes and "skipped: budget spent" in codes, codes
+
+
 @check("fetch.rejected-attempt-not-silent", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
@@ -2278,8 +2322,15 @@ def _():
 	bad["servers"]["microsoft-learn"]["capabilities"]["docs"]["ladder"] = "fetch"
 	assert raises(registry.RegistryError, lambda: registry.validate(bad))
 	bad = copy.deepcopy(registry.load())
-	bad["servers"]["exa"]["capabilities"]["search"]["read"] = True
+	bad["servers"]["tavily"]["capabilities"]["extract"]["routes"]["http"] = ["GET <url>"]
 	assert raises(registry.RegistryError, lambda: registry.validate(bad))
+	# Search asks list surfaces by id and say the order is web-mcp-routing's.
+	reg = registry.load()
+	for p in reg["paradigms"]:
+		ids = [s.id for s in registry.search_surfaces(reg, [p])]
+		assert ids == sorted(ids), ids
+	for module in (discover, verify):
+		assert "registry.ORDER_NOTE" in Path(module.__file__).read_text(encoding="utf-8"), module
 
 
 @check("layout.dirs-created", "new")
@@ -2952,6 +3003,9 @@ def _():
 	assert len(seen) == ctx.reg["max_rounds"], seen
 	assert seen[1] and all(sid.startswith("exa.") for sid in seen[1]), seen
 	assert not all(sid.startswith("exa.") for sid in seen[0]) and "round 1 uses all of them" in err.getvalue(), (seen, err.getvalue())
+	with contextlib.redirect_stderr(err):
+		verify._round_surfaces(ctx, registry.round_paradigms(ctx.reg, 1), 1)
+	assert err.getvalue().count("round 1 uses all of them") == 1, err.getvalue()
 
 
 @check("log.search-mcp-route", "new")

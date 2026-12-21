@@ -88,9 +88,9 @@ Confirm the mode in the question batch, proposing the one [`scripts/infer_mode.p
 Page grabbing runs only as part of research; there is no fetch-only shortcut. The driver walks this path inside a run ([`scripts/fetch.py`](scripts/fetch.py)), and an agent making a web call by hand follows it too.
 
 1. Pick by capability in [`references/routing.md`](references/routing.md#pick-by-capability), by hand too ([ADR 0035](references/design.md)). For a server the `web-mcp-routing` skill routes, that skill names the tool, the order and the cost; any other surface's routes are in [`registry/registry.yaml`](registry/registry.yaml). Use an MCP route only where your tool catalog carries that server. The one script route is Exa's (see [Exa script](#exa-script)).
-2. Read a page in the order of [`references/routing.md`](references/routing.md#page-reads), and stop at the first read that holds the content ([ADR 0048](references/design.md)).
+2. Read a page in the order of [`references/routing.md`](references/routing.md#page-reads), and stop at the first read that holds the content ([ADR 0048](references/design.md)). The free routes' HTTP calls are in [`registry/registry.yaml`](registry/registry.yaml).
    - Inside the paid rungs, act on each failure as the `web-mcp-routing` skill's failure table and wall rule say; a spent or missing server is skipped and listed, never a stop. What each class records is in [`references/failures.md`](references/failures.md#failure-classes).
-3. Report every server you were named in the reply, not one route and one error. On a failed try report the real status and code, `not available in session` for a server your catalog lacks, or the reason you skipped it. If you saw neither status nor code, omit both.
+3. Report every server you tried or passed over, not one route and one error, as the `fetch` step in [`references/roles.md`](references/roles.md#step-fetch) says; after a read that found the page, leave out those you never reached. If you saw neither status nor code, omit both.
 4. Flag or drop the claim a blocked URL carried; never guess its content. A later fetch error on a source already fetched never downgrades it: its saved text stays usable.
 5. Generic fetch-failure lessons live in the `web-mcp-routing` skill. Research-source facts:
    - Document hosts (Issuu, Yumpu) are reached through Exa.

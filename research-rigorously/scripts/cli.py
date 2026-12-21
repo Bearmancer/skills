@@ -171,7 +171,7 @@ def run_main(argv=None, services=real_services):
 	s.add_argument("--allow-kind-downgrade", action="store_true", help="let a narrative course become an explainer")
 	s.add_argument("--subject", help="home-index subject for the page; default is the author's choice, reusing an existing subject when one fits")
 	s.add_argument("--model", help="the model answering the AI steps, kept in the run state")
-	s.add_argument("--providers", help="comma-separated provider/server filter for search surfaces (wave discovery and verification rounds; a round it would empty keeps all its surfaces, with a warning), saved in run.yaml")
+	s.add_argument("--providers", help="comma-separated provider/server filter for search surfaces (wave discovery, which stops if nothing matches, and verification rounds, where a round it would empty keeps all its surfaces, with a warning), saved in run.yaml")
 	s.add_argument("--allow-model-change", action="store_true", help="allow resuming or answering with a different model than the pinned one")
 	for flag in ("max-claims", "max-source-chunks", "max-asks"):
 		s.add_argument(f"--{flag}", type=int, help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)")
