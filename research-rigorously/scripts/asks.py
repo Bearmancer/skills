@@ -11,6 +11,7 @@ reply), asked_at (file mtime, an upper bound, on a backfilled ask), answered_at,
 
 import argparse
 import json
+import os
 import re
 import sys
 import threading
@@ -86,16 +87,32 @@ class AskStore:
 		self.write = write
 		self._last = None
 		self._n = 0
+		# Incremental reads (ADR 0037): the byte offset and line count of asks.jsonl already applied,
+		# whether memory may differ from that file prefix, and the ask files the last scan saw.
+		self._offset = 0
+		self._lines = 0
+		self._dirty = True
+		self._mtimes = {}
 
 	def _apply(self, row):
 		self._n += 1
 		self._last[row["ask"]] = row
 
 	def _load(self):
-		self._last, self._n = {}, 0
-		if not self.path.exists():
+		self._last, self._n, self._offset, self._lines, self._dirty = {}, 0, 0, 0, False
+		self._read_new()
+
+	def _read_new(self):
+		"""Apply the rows appended to asks.jsonl since the last read; only whole lines are read."""
+		try:
+			with self.path.open("rb") as fh:
+				fh.seek(self._offset)
+				data = fh.read()
+		except FileNotFoundError:
 			return
-		for number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
+		end = data.rfind(b"\n") + 1
+		for line in data[:end].decode("utf-8").splitlines():
+			self._lines += 1
 			if not line.strip():
 				continue
 			try:
@@ -103,11 +120,23 @@ class AskStore:
 				if not isinstance(row, dict) or not set(FIELDS) <= row.keys() or row["status"] not in STATUSES or not isinstance(row["seq"], int):
 					raise ValueError("not an ask row")
 			except ValueError as err:
-				if (str(self.path), number) not in _WARNED:
-					_WARNED.add((str(self.path), number))
-					print(f"warning: skipped unreadable row {number} of {self.path}: {err}", file=sys.stderr)
+				if (str(self.path), self._lines) not in _WARNED:
+					_WARNED.add((str(self.path), self._lines))
+					print(f"warning: skipped unreadable row {self._lines} of {self.path}: {err}", file=sys.stderr)
 				continue
 			self._apply(row)
+		self._offset += end
+
+	def _refresh(self):
+		"""Bring memory up to the file: a full reload when memory may differ from it, else the new rows only."""
+		try:
+			size = self.path.stat().st_size
+		except FileNotFoundError:
+			size = 0
+		if self._last is None or self._dirty or size < self._offset:
+			self._load()
+		else:
+			self._read_new()
 
 	def _ensure(self):
 		if self._last is None:
@@ -123,7 +152,16 @@ class AskStore:
 				if size:
 					fh.seek(size - 1)
 					torn = fh.read(1) != b"\n"
-				fh.write((("\n" if torn else "") + text).encode("utf-8"))
+				payload = (("\n" if torn else "") + text).encode("utf-8")
+				fh.write(payload)
+			# Memory stays a prefix of the file only when nothing else appended since the last read.
+			if size == self._offset and not torn:
+				self._offset += len(payload)
+				self._lines += len(rows)
+			else:
+				self._dirty = True
+		else:
+			self._dirty = True
 		for row in rows:
 			self._apply(row)
 
@@ -177,24 +215,42 @@ class AskStore:
 			if rows:
 				self._record(rows)
 
+	def _scan(self):
+		"""The ask files as (mtime, name) in (mtime, file name) order, and the names that have a reply: one listing."""
+		asks, replies = [], set()
+		try:
+			entries = list(os.scandir(self.dir))
+		except FileNotFoundError:
+			return asks, replies
+		for entry in entries:
+			if entry.name.startswith("."):
+				continue
+			if entry.name.endswith(".ask.md"):
+				try:
+					asks.append((entry.stat().st_mtime, entry.name))
+				except OSError as err:
+					print(f"warning: cannot stat {entry.path}: {err}", file=sys.stderr)
+			elif entry.name.endswith(".reply.md"):
+				replies.add(entry.name.removesuffix(".reply.md"))
+		asks.sort()
+		return [(m, ask_name(n)) for m, n in asks], replies
+
 	def sync(self):
 		with _LOCK:
-			self._load()
-			files = sorted(((m, p) for p in self.dir.glob("*.ask.md") if (m := _mtime(p)) is not None), key=lambda mp: (mp[0], mp[1].name))
-			for mtime, path in files:
-				name = ask_name(path)
-				reply = path.with_name(f"{name}.reply.md")
+			self._refresh()
+			files, replies = self._scan()
+			for mtime, name in files:
 				rec = self._last.get(name)
 				backfilled = rec is None
 				if backfilled:
-					head = read_head(path)
+					head = read_head(self.dir / f"{name}.ask.md")
 					self._record([self._fresh(name, head["role"] if head else "default", stamp(mtime), True)])
 					rec = self._last[name]
-				if reply.exists() and rec["answered_at"] is None:
-					self._record([{**rec, "ts": stamp(), "status": ANSWERED, "answered_at": stamp(_mtime(reply)), "answered_by": None if backfilled else self.model}])
-				elif not reply.exists() and rec["answered_at"] is not None:
+				if name in replies and rec["answered_at"] is None:
+					self._record([{**rec, "ts": stamp(), "status": ANSWERED, "answered_at": stamp(_mtime(self.dir / f"{name}.reply.md")), "answered_by": None if backfilled else self.model}])
+				elif name not in replies and rec["answered_at"] is not None:
 					self._record([{**rec, "ts": stamp(), "status": ASKED, "answered_at": None, "answered_by": None, "batch": None}])
-			names = [ask_name(p) for _m, p in files]
+			names = [name for _m, name in files]
 			current = {}
 			for name in names:
 				step = self._last[name]["step"]

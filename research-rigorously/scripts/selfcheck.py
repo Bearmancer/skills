@@ -2618,6 +2618,24 @@ def _():
 		assert sum(1 for r in view.values() if r["status"] == "asked") == 1
 
 
+@check("asks.long-lived-store-matches-a-fresh-one", "new")
+def _():
+	# A store kept across a process reads only what changed; its view must equal a fresh store's.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		runner = driver.HandRunner(tmp)
+		for i in range(4):
+			assert raises(driver.NeedsAgent, lambda i=i: runner.run("discovery", f"p{i}", step=f"fetch.x.{i}"))
+		other = asks.AskStore(tmp, model="m-2")
+		other.batched({next(iter(sorted(other.sync()))): "b1"})
+		first = sorted(tmp.glob("fetch.x.0-*.ask.md"))[0]
+		first.with_name(first.name.replace(".ask.md", ".reply.md")).write_text("ok", encoding="utf-8")
+		assert raises(driver.NeedsAgent, lambda: runner.run("discovery", "p0b", step="fetch.x.0"))
+		kept, fresh = runner.store.sync(), asks.AskStore(tmp, write=False).sync()
+		assert kept == fresh, (kept, fresh)
+		assert sorted(r["status"] for n, r in kept.items() if n.startswith("fetch.x.0-")) == ["asked", "superseded"], kept
+
+
 @check("asks.layout-owns-the-store-path", "new")
 def _():
 	layout = workspace.Layout("state", "topic")

@@ -2,6 +2,7 @@ import concurrent.futures as cf
 import copy
 import hashlib
 import inspect
+import os
 import re
 import sys
 import traceback
@@ -648,6 +649,20 @@ def _pack_by_load(role, items):
 	return batches
 
 
+# Attached-file hashes keyed by (path, mtime, size): a replayed ask re-reads no source file.
+_CONTENT_HASHES = {}
+
+
+def _with_digest(directory, digest, suffix):
+	"""The files in `directory` named `*-<digest><suffix>`, sorted, from one listing (a glob's matches, without its cost)."""
+	tail = f"-{digest}{suffix}"
+	try:
+		names = os.listdir(directory)
+	except FileNotFoundError:
+		return []
+	return sorted(directory / n for n in names if n.endswith(tail) and not n.startswith("."))
+
+
 class HandRunner:
 	"""Hands every AI step to the agent that loaded the skill; the skill never calls a model.
 
@@ -695,8 +710,13 @@ class HandRunner:
 
 	@staticmethod
 	def _content(path):
+		"""An attached file's content hash, computed once per file version in this process."""
 		try:
-			return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+			st = Path(path).stat()
+			key = (str(path), st.st_mtime_ns, st.st_size)
+			if key not in _CONTENT_HASHES:
+				_CONTENT_HASHES[key] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+			return _CONTENT_HASHES[key]
 		except OSError:
 			return str(path)
 
@@ -710,7 +730,7 @@ class HandRunner:
 			return False
 		kept = self.replies / f"{name}.reply.md"
 		if not kept.is_file():
-			kept = next(iter(sorted(self.replies.glob(f"*-{digest}.reply.md"))), None)
+			kept = next(iter(_with_digest(self.replies, digest, ".reply.md")), None)
 		if kept is None:
 			return False
 		self.dir.mkdir(parents=True, exist_ok=True)
@@ -742,13 +762,13 @@ class HandRunner:
 				raise BudgetSpent("claim-share", "discovery used half the clock or batches")
 		# The digest covers role, prompt and files, so an identical ask under a
 		# different step name reuses this reply instead of asking twice (ADR 0037).
-		twins = sorted(self.dir.glob(f"*-{digest}.reply.md"))
+		twins = _with_digest(self.dir, digest, ".reply.md")
 		if twins:
 			return self._answered(twins[0])
 		ask = self.dir / f"{name}.ask.md"
 		if not ask.exists():
 			# Same content already asked under another step name: wait for that ask.
-			twins = sorted(self.dir.glob(f"*-{digest}.ask.md"))
+			twins = _with_digest(self.dir, digest, ".ask.md")
 			if twins:
 				self.store.asked(askstore.ask_name(twins[0]), role, bump=False)
 				raise NeedsAgent([twins[0]])
