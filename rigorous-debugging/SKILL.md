@@ -86,7 +86,7 @@ You generate the hypotheses. They are your working record in the investigation l
 1. **Generate** three to five ranked, falsifiable hypotheses from the evidence so far, spread across orthogonal axes, drawn from the sources in [hypothesis-sources.md](references/hypothesis-sources.md). Each says: if **X** is the cause, then **changing Y** makes the bug disappear. A hypothesis without a prediction is a vibe: sharpen it or drop it.
 2. **Gather** at least one source of evidence beyond reading code: logs, process or port state, file or config state, versions, a web search of the exact error text and upstream issue trackers, a debugger or REPL value. A round that only re-reads code did not happen.
 3. **Probe** one variable at a time, choosing the probe that separates the top two hypotheses. Prefer a debugger or REPL ([dap.md](references/tools/dap.md) when it speaks DAP) over logging everything. Every probe obeys probe safety below.
-4. **Record** every observation **verbatim** with its source: `messages.length=0` is evidence, "messages seemed empty" is not.
+4. **Record** every observation **verbatim** with its source ([capture format](references/setup-and-evidence.md#capture-format)): `messages.length=0` is evidence, "messages seemed empty" is not.
 5. **Eliminate or confirm** each hypothesis the probe touches, with the evidence recorded. Newest evidence wins: drop any hypothesis the latest output contradicts, even the leader ([disconfirmation](references/setup-and-evidence.md#disconfirmation)).
 6. **Derive** new hypotheses from the new evidence: every surprise, contradiction and unexplained fact is a lead, and a negative result makes something else more likely. Return to 1.
 
