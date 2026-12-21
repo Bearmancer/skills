@@ -8,7 +8,7 @@ Find where the failure happens before deciding why. Each technique below narrows
 UI / frontend      -> console, DOM, network tab
 API / backend      -> server logs, request and response
 Database           -> queries, schema, data integrity
-Build tooling      -> config, dependencies, environment (see build-errors.md)
+Build tooling      -> config, dependencies, environment
 External service   -> connectivity, API changes, rate limits
 The test itself    -> is the assertion right? (a false negative)
 ```
@@ -43,7 +43,7 @@ Bugs often show deep in the call stack (a file created in the wrong directory, a
 2. **Find the immediate cause**: the line that does it, `execFile('git', ['init'], { cwd: projectDir })`.
 3. **Ask what called it, with which value**: `projectDir = ''`, and an empty `cwd` resolves to `process.cwd()`, the source tree.
 4. **Keep going up** each caller until you reach the origin: a test read `context.tempDir` before `beforeEach` set it.
-5. **Fix at the source** (make the early read throw), then harden the layers below (see `fix-and-verify.md`).
+5. **Fix at the source** (make the early read throw), then [harden the layers below](fix-and-verify.md#harden-defence-in-depth).
 
 When you cannot trace by reading, capture the stack at the point of the dangerous operation, **before** it runs:
 
@@ -53,7 +53,7 @@ console.error("[DEBUG-a4f2] git init", { directory, cwd: process.cwd(), stack: n
 
 In tests, write to stderr (`console.error`, `print(..., file=sys.stderr)`): loggers are often silenced. Run and filter with `rg '\[DEBUG-a4f2\]'`, then read the stacks for the test file and line that trigger it.
 
-If an artifact appears during a test run and you do not know which test makes it, bisect the tests with `scripts/find-polluter.sh` (see `flaky.md`).
+If an artifact appears during a test run and you do not know which test makes it, [find the polluting test](flaky.md#find-the-test-that-pollutes).
 
 ## Compare working with broken
 
@@ -77,6 +77,10 @@ Was the test already intermittent?
 
 Run it alone, then with verbose output, then serially (`--runInBand`, `-p no:xdist`, `-count=1`) to rule out pollution.
 
+### A build failure
+
+[build-errors.md](build-errors.md).
+
 ### A runtime error
 
 ```
@@ -91,10 +95,6 @@ Wrong behaviour, no error
      suspect a swallowed error (an observability gap).
 ```
 
-### Build failure
-
-See `build-errors.md`.
-
 ## Silent failures are the usual hiding place
 
-When the symptom is "nothing happened" or "it returned empty", look first for an error that was raised and discarded: HTTP 2xx with an empty or default body; `ok: true` with an error token in a sub-field; exit 0 with a traceback on stderr; a recovered panic; an unawaited promise or task; `catch {}` or `except: pass`; a write that succeeded but reads back stale. Make the error loud temporarily (tagged and recorded), and restore at cleanup. Each runtime reference lists its own silent-failure patterns.
+When the symptom is "nothing happened" or "it returned empty", look first for an error that was raised and discarded: the patterns in the [silent-failure scan](fix-and-verify.md#silent-failure-scan) and in each file under [runtimes/](runtimes/). Make the error loud temporarily (tagged and recorded), and restore it at cleanup.
