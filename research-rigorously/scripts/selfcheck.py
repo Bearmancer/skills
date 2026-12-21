@@ -1065,7 +1065,7 @@ def _():
 
 @check("verify_rounds.stall-never-cuts-contested-claim", "new")
 def _():
-	# Owner ruling (#674, P3 rejected): contested claims are never pushed to unchecked.
+	# Owner ruling (P3 rejected): contested claims are never pushed to unchecked.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = tmp_ledger_ctx(Path(tmp))
 		saved = _wire_rounds(ctx, [])
@@ -1865,7 +1865,7 @@ def _():
 	round1 = registry.load()["round_order"][0][0]
 	round2 = registry.load()["round_order"][1][0]
 	# c1 meets the bar after two rounds; c3 meets it after one round only, so a brake
-	# must not settle it `true` (MIN_ROUNDS_TRUE, owner ruling Fibery #674).
+	# must not settle it `true` (MIN_ROUNDS_TRUE, owner ruling).
 	claims = [claim("c1", evidence=[ev()]), claim("c2"), claim("c3", evidence=[ev()])]
 	attempts = [
 		{"claim": "c1", "round": 1, "paradigm": round1, "ladder": "discovery"},
@@ -4296,7 +4296,7 @@ def _():
 @check("rounds.search-ask-lists-read-pages-frozen", "new")
 def _():
 	# A searcher is told which pages the run already read, so it cites them instead of
-	# fetching them again (ADR 0015, Fibery #711); the list is fixed at the first build,
+	# fetching them again (ADR 0015); the list is fixed at the first build,
 	# so the ask's hash, and the reply found for it, hold while the wave reads more pages.
 	with tempfile.TemporaryDirectory() as tmp:
 		ctx = _wave_ctx(Path(tmp))
