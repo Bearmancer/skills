@@ -19,6 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 STORE = "asks.jsonl"
+# Bytes before the read offset kept to tell an appended asks.jsonl from a rewritten one.
+SEAL_BYTES = 64
 ASKED, ANSWERED, SUPERSEDED = "asked", "answered", "superseded"
 STATUSES = (ASKED, ANSWERED, SUPERSEDED)
 GATHERING_STEPS = ("ingest.", "discover.", "extract.", "verify.", "aspects.", "fetch.")
@@ -97,6 +99,7 @@ class AskStore:
 		self._offset = 0
 		self._lines = 0
 		self._identity = None
+		self._seal = b""
 		self._dirty = True
 
 	def _apply(self, row):
@@ -104,7 +107,7 @@ class AskStore:
 		self._last[row["ask"]] = row
 
 	def _load(self):
-		self._last, self._n, self._offset, self._lines, self._dirty = {}, 0, 0, 0, False
+		self._last, self._n, self._offset, self._lines, self._seal, self._dirty = {}, 0, 0, 0, b"", False
 		self._read_new()
 
 	def _parse(self, line, number):
@@ -123,27 +126,37 @@ class AskStore:
 	def _read_new(self):
 		"""Apply the rows appended to asks.jsonl since the last read.
 
-		Whole lines move the offset. A last line with no newline is read as the old full read did, but leaves
-		the offset before it and marks memory dirty, so the next read starts from the file again.
+		Whole lines move the offset. The bytes just before the offset must still be the ones read last time,
+		else the file was rewritten and is read from the start. A last line with no newline is read as the old
+		full read did, but leaves the offset before it and marks memory dirty, so the next read starts afresh.
 		"""
 		try:
 			with self.path.open("rb") as fh:
 				self._identity = _identity(os.fstat(fh.fileno()))
-				fh.seek(self._offset)
+				fh.seek(self._offset - len(self._seal))
 				data = fh.read()
 		except FileNotFoundError:
 			return
+		if not data.startswith(self._seal):
+			self._last, self._n, self._offset, self._lines, self._seal = {}, 0, 0, 0, b""
+			self._read_new()
+			return
+		data = data[len(self._seal) :]
 		end = data.rfind(b"\n") + 1
 		for line in data[:end].decode("utf-8").splitlines():
 			self._lines += 1
 			if line.strip() and (row := self._parse(line, self._lines)) is not None:
 				self._apply(row)
-		self._offset += end
-		tail = data[end:].decode("utf-8", errors="replace")
-		if tail.strip():
+		self._advance(data[:end])
+		if data[end:].strip():
 			self._dirty = True
-			if (row := self._parse(tail, self._lines + 1)) is not None:
-				self._apply(row)
+			for i, line in enumerate(data[end:].decode("utf-8").splitlines(), self._lines + 1):
+				if line.strip() and (row := self._parse(line, i)) is not None:
+					self._apply(row)
+
+	def _advance(self, consumed):
+		self._offset += len(consumed)
+		self._seal = (self._seal + consumed)[-SEAL_BYTES:]
 
 	def _refresh(self):
 		"""Bring memory up to the file: a full reload when memory may differ from it, else the new rows only."""
@@ -173,11 +186,13 @@ class AskStore:
 					torn = fh.read(1) != b"\n"
 				payload = (("\n" if torn else "") + text).encode("utf-8")
 				fh.write(payload)
+				fh.flush()
+				alone = fh.tell() == size + len(payload)
 				written = _identity(os.fstat(fh.fileno()))
-			# Memory stays a prefix of the file only when nothing else appended since the last read.
-			if size == self._offset and written == (self._identity or written):
+			# Memory stays a prefix of the file only when nothing else appended since the last read, or during this write.
+			if alone and size == self._offset and written == (self._identity or written):
 				self._identity = written
-				self._offset += len(payload)
+				self._advance(payload)
 				self._lines += len(rows)
 			else:
 				self._dirty = True
@@ -241,7 +256,7 @@ class AskStore:
 		asks, replies = [], set()
 		try:
 			entries = list(os.scandir(self.dir))
-		except FileNotFoundError:
+		except OSError:
 			return asks, replies
 		for entry in entries:
 			name = os.path.normcase(entry.name)
@@ -253,8 +268,8 @@ class AskStore:
 					print(f"warning: cannot stat {entry.path}: {err}", file=sys.stderr)
 					continue
 				asks.append((st.st_mtime, entry.name))
-			elif name.endswith(".reply.md"):
-				replies.add(entry.name[: -len(".reply.md")])
+			elif name.endswith(".reply.md") and (not entry.is_symlink() or os.path.exists(entry.path)):
+				replies.add(name[: -len(".reply.md")])
 		asks.sort()
 		return [(m, n[: -len(".ask.md")]) for m, n in asks], replies
 
@@ -269,9 +284,9 @@ class AskStore:
 					head = read_head(self.dir / f"{name}.ask.md")
 					self._record([self._fresh(name, head["role"] if head else "default", stamp(mtime), True)])
 					rec = self._last[name]
-				if name in replies and rec["answered_at"] is None:
+				if os.path.normcase(name) in replies and rec["answered_at"] is None:
 					self._record([{**rec, "ts": stamp(), "status": ANSWERED, "answered_at": stamp(_mtime(self.dir / f"{name}.reply.md")), "answered_by": None if backfilled else self.model}])
-				elif name not in replies and rec["answered_at"] is not None:
+				elif os.path.normcase(name) not in replies and rec["answered_at"] is not None:
 					self._record([{**rec, "ts": stamp(), "status": ASKED, "answered_at": None, "answered_by": None, "batch": None}])
 			names = [name for _m, name in files]
 			current = {}

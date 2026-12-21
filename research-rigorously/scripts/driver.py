@@ -659,7 +659,7 @@ def _with_digest(directory, digest, suffix):
 	tail = os.path.normcase(f"-{digest}{suffix}")
 	try:
 		names = os.listdir(directory)
-	except FileNotFoundError:
+	except OSError:
 		return []
 	return sorted(directory / n for n in names if os.path.normcase(n).endswith(tail))
 
