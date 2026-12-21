@@ -111,11 +111,11 @@ Then write the mechanism as one causal paragraph, cause to symptom. If you canno
 
 ### 8. Prepare and prove the fix, without committing to it
 
-Read [fix-and-verify.md](references/fix-and-verify.md) before writing the test. Prove the fix red to green on a copy or another reversible path where possible: show the test that already owns the contract red on the pre-fix code, extending it or writing a new one only when it does not go red deterministically; then make the smallest change that removes the mechanism, at the source. Keep the error loud: an empty `catch` or a warn-and-return-a-default only hides the symptom. When the fix cannot be proven on a copy (a live service's config, say), prepare the exact change and its undo and prove what you can read-only.
+Read [fix-and-verify.md](references/fix-and-verify.md) before writing the test. Prove the fix red to green on a copy or another reversible path ([where and how](references/fix-and-verify.md#prove-the-fix-before-offering-it)) where possible: show the test that already owns the contract red on the pre-fix code, extending it or writing a new one only when it does not go red deterministically; then make the smallest change that removes the mechanism, at the source. Keep the error loud: an empty `catch` or a warn-and-return-a-default only hides the symptom. When the fix cannot be proven on a copy (a live service's config, say), prepare the exact change and its undo and prove what you can read-only.
 
 ### 9. Offer the final fix
 
-Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). Two to four options: the recommended fix, marked with why in one clause, any real alternative, and report only. Each option states a short scenario and the counterfactual: what happens without it. An example: [fix-and-verify.md](references/fix-and-verify.md#offer-the-fix).
+Present the fix through the user-question tool (`AskUserQuestion`; if the host has none, end with exactly one closing question as the last line). One question, two to four options: the recommended fix, marked with why in one clause, any real alternative, and report only. Each option states a short scenario and the counterfactual: what happens without it. An example: [fix-and-verify.md](references/fix-and-verify.md#offer-the-fix).
 
 - Ask once, and only after exit (a) holds.
 - When the request already approves a non-destructive fix in the user's own words (such as "apply your recommended fix"), skip the question, but name the chosen option and the alternatives in the report.

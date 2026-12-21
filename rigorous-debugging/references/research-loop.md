@@ -1,6 +1,6 @@
 # Research loop
 
-Depth for [SKILL.md](../SKILL.md) step 6; the round, the exits and the budget live there.
+Depth for [SKILL.md step 6](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat); the round, the exits and the budget live there.
 
 ## Working record
 
@@ -35,7 +35,7 @@ Run them in parallel with one agent each where the user or project allows subage
 
 ## Counters
 
-Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round, against the budget in [SKILL.md](../SKILL.md) step 6.
+Keep a **failed-round counter** in the log: a round fails when it ends without a confirmed or eliminated hypothesis, or when every hypothesis is eliminated and no new lead appears. Keep a separate count of **fixes attempted**: a fix proven on a copy that did not remove the bug counts, even if its hypothesis looked confirmed. Keep a **budget count** of rounds and tool calls from the first round, against the budget in [SKILL.md step 6](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat).
 
 | Situation                                                                                   | Action                                                                                       |
 | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ Before declaring a leader confirmed, let the strongest remaining alternative pre
 
 ## Exit
 
-The two exits, the budget and the report shapes live in [SKILL.md](../SKILL.md) step 6 and step 10. Two terms they use:
+The two exits, the budget and the report shapes live in [SKILL.md step 6](../SKILL.md#6-research-loop-hypothesise-probe-derive-repeat) and [step 10](../SKILL.md#10-execute-unattended-verify-clean-up-report). Two terms they use:
 
 ### Non-contributing
 

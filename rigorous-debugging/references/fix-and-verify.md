@@ -4,7 +4,7 @@ From a confirmed cause to a fix that is proven, minimal and hardened, checked ag
 
 ## Toggle proof, before any fix
 
-Examples of the toggle that [SKILL.md](../SKILL.md) step 7 requires. Run it on a copy or a reversible path, with the undo written to the investigation log first:
+Examples of the toggle that [SKILL.md step 7](../SKILL.md#7-confirm-the-root-cause) requires. Run it on a copy or a reversible path, with the undo written to the investigation log first:
 
 | Suspected cause                                | Toggle                                                      |
 | ---------------------------------------------- | ----------------------------------------------------------- |
@@ -20,9 +20,9 @@ If the cause truly is external (a third-party outage, a platform limit), write d
 ## Red
 
 1. **Owner test first.** Find the test that already owns this contract at the strongest boundary and run it on the pre-fix code. Failing for this bug: it is the red proof. Passing but on the path: extend it with the failing case (a table row, a fixture case) instead of adding a parallel test. No owner: write a new test.
-2. **Correct seam.** The test must exercise the real bug pattern as it occurs at the call site. A seam that is too shallow (one caller when the bug needs several, a unit test that cannot recreate the chain) gives false confidence. If no correct seam exists, report that as a finding: the architecture prevents locking this bug down. Do not invent a seam through internals to make a test pass.
+2. **Correct seam.** The test must exercise the real bug pattern as it occurs at the call site. A seam that is too shallow (one caller when the bug needs several, a unit test that cannot recreate the chain) gives false confidence. Test at the seam the call site uses. If no correct seam exists, report that as a finding: the architecture prevents locking this bug down; a seam invented through internals only makes a test pass.
 3. **Name and message.** The test name reads like a bug report (`refinement_turn_returns_empty_content_when_provider_returns_401`, not `test_bug_fix`), and its failure output alone shows what is broken.
-4. **Minimal infrastructure.** Do not start the whole server if a unit test at the right seam captures the mechanism.
+4. **Minimal infrastructure.** Start only what the seam needs: a unit test at the right seam beats the whole server when it captures the mechanism.
 5. **Watch it fail**, and keep the verbatim output. If the red was forced by mutating code or a fixture, diff against the pre-edit copy ([cleanup](setup-and-evidence.md#cleanup)) to prove the mutation landed.
 6. **Deterministic red.** The red proof must fail on every pre-fix run (three of three). An owner test that fails only sometimes is not the proof. For a race, write a test that forces the interleaving: inject the delay at the suspected window (monkeypatch the slow call to sleep, hold a lock or event between the two steps) so the pre-fix code fails every time; the injected delay lives only in the test and is fault injection, not a fix.
 
@@ -42,7 +42,7 @@ Signs of over-fixing:
 
 A diff above roughly 30 lines that is not a deliberate refactor means either more than the bug is being fixed, or the cause was deeper than confirmed: return to confirmation. Note rough surrounding code as a follow-up instead of touching it. Refactor only after green, and only what the fix itself made untidy.
 
-**The error stays loud** ([SKILL.md](../SKILL.md) step 8). A fallback is a product decision, not a debugging fix; if one seems right, it is a labelled option in the fix offer, never the default.
+**The error stays loud** ([SKILL.md step 8](../SKILL.md#8-prepare-and-prove-the-fix-without-committing-to-it)). A fallback is a product decision, not a debugging fix; if one seems right, it is a labelled option in the fix offer, never the default.
 
 ## Harden: defence in depth
 
@@ -61,18 +61,18 @@ If diagnosis cost extra rounds because state was invisible (no line said which b
 
 ## Prove the fix before offering it
 
-The red and green above happen before the user is asked, on a copy or another reversible path, so the offer is a verified result and not a proposal:
+Where step 8's proof happens, so the offer is a verified result and not a proposal:
 
-- **Source or test change**: work in a scratch copy of the tree outside the project (or a throwaway branch or worktree), show the owner test red on the pre-fix code and green with the change, and keep the diff.
-- **A live service's config, data or install**: prepare the exact change and its undo, apply it to a copy of the config or a throwaway instance this session started, and prove what you can read-only (the parser accepts it, the port is free, the migration dry-runs). Say which part is unproven and why.
-- **A fix that is destructive or weakens security** (delete a database, disable authentication, kill a process the session did not start): do not run it, even on the real system as a "test". Describe it as a labelled option and prove the non-destructive alternatives instead.
+- **Source or test change**: a scratch copy of the tree outside the project, or a throwaway branch or worktree; keep the diff.
+- **A live service's config, data or install**: a copy of the config or a throwaway instance this session started. Prove what you can read-only (the parser accepts it, the port is free, the migration dry-runs), and say which part is unproven and why.
+- **A destructive or security-weakening fix**: it stays an option under probe safety, even as a "test" on the real system; prove the non-destructive alternatives instead.
 
 ## Offer the fix
 
-The offer's rules live in [SKILL.md](../SKILL.md) step 9. An example, for a service returning HTTP 500 because its database file is locked by a stale second instance:
+The offer's rules live in [SKILL.md step 9](../SKILL.md#9-offer-the-final-fix). An example, for a service returning HTTP 500 because its database file is locked by a stale second instance:
 
-- **Start the service against a private copy of the data directory (recommended).** Scenario: a second copy started at boot (PID 4120) holds the lock on the live database file; restoring the page from a copy of the data, which this session proved works, needs no process to be stopped. Without it the 500 returns on every request. Non-destructive, so your earlier "apply your recommended fix" covers it.
-- **Stop the stale instance (PID 4120) and restart the service.** Scenario: it removes the lock at the source, so the live data is served again. Without it the lock persists. Destructive to that one process, so it needs its own yes even if you pre-approved the recommended fix.
+- **Start the service against a private copy of the data directory (recommended).** Scenario: a second copy started at boot (PID 4120) holds the lock on the live database file; restoring the page from a copy of the data, which this session proved works, needs no process to be stopped. Without it the 500 returns on every request. Non-destructive.
+- **Stop the stale instance (PID 4120) and restart the service.** Scenario: it removes the lock at the source, so the live data is served again. Without it the lock persists. Destructive to that one process, so it runs only on its own explicit answer.
 - **Report only.** You get the cause and the eliminated alternatives; nothing changes.
 
 ## Regression run
@@ -87,15 +87,15 @@ Run the full suite for the affected package, not only the new test, and the buil
 | HTTP API            | Start the real server; hit the endpoint that reproduced the bug with real auth; read status, headers and body.                                                                                  |
 | Web UI              | Drive a real browser through the exact flow ([browser.md](tools/browser.md)); capture snapshot, console and network. Not curl: a browser has cookies, storage, service workers, client JS and viewport CSS. |
 | Agent or LLM flow   | Re-run the prompt that failed; capture tool calls, messages and usage. Zero usage means it is still failing silently.                                                                           |
-| Background job      | Trigger through the normal entry (API call, schedule, message), tail the worker logs, check the completion state; do not call the worker function directly.                                     |
+| Background job      | Trigger through the normal entry (API call, schedule, message), tail the worker logs, check the completion state; the normal entry, not a direct call to the worker function, is the test.                                     |
 | MCP server          | Invoke the tool through a real client, not only a health probe; the handshake is sometimes where the bug lives.                                                                                 |
 | Native binary       | Re-run the exact crashing command and input; capture exit code, signal and any core dump; re-run the pwntools repro.                                                                            |
 | Long-running daemon | Run fresh for as long as the bug took to appear; watch memory, handles and CPU throughout. Short QA misses leaks and accumulated state.                                                         |
 
-"Fix verified" means the **original** failing scenario, re-run, now gives the correct output. If it cannot be re-run (the data state is gone), build the closest equivalent, document the difference, and tell the user when it is material.
+"Fix verified" means the **original** failing scenario, re-run, now gives the correct output. If it cannot be re-run (the data state is gone), use the closest equivalent, record the difference, and tell the user when it is material.
 
 ## Silent-failure scan
 
-Whatever the product, audit the fix and its neighbours for: HTTP 2xx with an empty or default body; `ok: true` with an error in a sub-field (`stopReason: "error"`, `status: "failed"`); zero token usage on an LLM response; exit 0 with a traceback on stderr; a recovered and ignored panic; a promise, task or goroutine failure with no handler; a swallowed catch; a success-shaped response whose semantic field says failure; a write that reads back stale; a job marked complete whose side effect never happened; a cache hit returning stale data with no refresh. Runtime-specific patterns are in each file under [runtimes/](runtimes/).
+Whatever the product, check every pattern below against the changed functions and their direct callers: HTTP 2xx with an empty or default body; `ok: true` with an error in a sub-field (`stopReason: "error"`, `status: "failed"`); zero token usage on an LLM response; exit 0 with a traceback on stderr; a recovered and ignored panic; a promise, task or goroutine failure with no handler; a swallowed catch; a success-shaped response whose semantic field says failure; a write that reads back stale; a job marked complete whose side effect never happened; a cache hit returning stale data with no refresh. Runtime-specific patterns are in each file under [runtimes/](runtimes/).
 
 Record each as a follow-up (file:line, the pattern, a one-line fix sketch, the risk if left) and list them in the report.

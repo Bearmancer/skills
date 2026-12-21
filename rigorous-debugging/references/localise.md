@@ -33,7 +33,7 @@ git bisect run <loop-command>      # exit 0 = good, 1-124 = bad, 125 = skip
 git bisect reset
 ```
 
-The loop command from step 3 is the oracle. A flaky loop poisons bisection; raise the reproduction rate first.
+The loop command from [step 3](../SKILL.md#3-build-a-red-capable-feedback-loop) is the oracle. A flaky loop poisons bisection; raise the reproduction rate first.
 
 ## Trace backward to the origin
 
@@ -75,11 +75,13 @@ Was the test already intermittent?
   yes -> flaky.md
 ```
 
+An intermittent test goes to [flaky.md](flaky.md).
+
 Run it alone, then with verbose output, then serially (`--runInBand`, `-p no:xdist`, `-count=1`) to rule out pollution.
 
 ### A build failure
 
-[build-errors.md](build-errors.md).
+The build command is the loop: [build-errors.md](build-errors.md).
 
 ### A runtime error
 
