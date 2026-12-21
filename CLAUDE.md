@@ -4,7 +4,7 @@ Agent skills, one folder per skill.
 
 ## Docs
 
-Every doc in this repo is anti-brittle: it stays true when the code, the tracker or the world moves, because it holds nothing that can go stale on its own.
+Every repo doc is anti-brittle: it stays true when the code, the tracker or the world moves, because it holds nothing that can go stale on its own.
 
 - **Pointers, not copies.** Point to where a fact is defined or enforced; never repeat it.
 - **Brief.** Nothing a hook, workflow, test, schema, generated-file header or the folder layout already enforces or states. No counts or lists a lookup returns; name the lookup.
@@ -20,19 +20,20 @@ Each doc takes a format from the Matt Pocock skill pack; a doc that fits none is
 | `README.md`, docs pages    | perfect-docs             |
 | `docs/agents/*.md`         | setup-matt-pocock-skills |
 | `GLOSSARY.md`, `docs/adr/` | domain-modeling          |
+| A skill's folder           | writing-for-agents       |
 
-Plans, specs, research notes and status files live in the issue tracker, not the repo.
+Plans, specs, research notes and status files live in the issue tracker that `docs/agents/issue-tracker.md` names, not the repo.
 
 ## Conventions
 
-- A test or script that runs nested `git` commands unsets the inherited `GIT_*` variables. Why: a nested git test inherited them, hit the real repo and set `core.bare=true`.
-- After any `bunx skills` operation, check that every pin in the lock file it writes resolves with `git cat-file -e`, and run long `bunx skills` jobs only when nothing will interrupt them. Why: interrupted runs wrote pins from a transient clone, leaving most pins at unreachable commits.
+- A test or script that runs nested `git` commands unsets the inherited `GIT_*` variables. Why: inherited `GIT_*` points nested git at the real repo.
+- After any `bunx skills` operation, check that every pin in the lock file it writes resolves with `git cat-file -e`, and run long `bunx skills` jobs only when nothing will interrupt them. Why: an interrupted run writes pins from a transient clone.
 
 ## Agent skills
 
 ### Issue tracker
 
-Fibery `Dev/Issue` rows, not GitHub Issues. See `docs/agents/issue-tracker.md`.
+Fibery `Dev/Issue` rows. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
