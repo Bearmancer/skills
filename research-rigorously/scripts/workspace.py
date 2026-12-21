@@ -338,6 +338,15 @@ def _atomic_write(path, text):
 			time.sleep(0.02 * (i + 1))
 
 
+def _file_stat(path):
+	"""Which version of a file this is, or None when it is missing: an append or a rewrite changes it."""
+	try:
+		st = path.stat()
+	except FileNotFoundError:
+		return None
+	return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
 class Ledger:
 	def __init__(self, topic_dir):
 		self.dir = topic_dir
@@ -345,6 +354,8 @@ class Ledger:
 		self.sources_path = topic_dir / "sources.yaml"
 		self.attempts_path = topic_dir / "attempts.jsonl"
 		self.lock = threading.RLock()
+		# attempts.jsonl as last parsed: its rows, the stat it had then, and whether it ended on a whole line.
+		self._attempts, self._attempts_stat, self._attempts_whole = [], None, True
 		self.claims_doc = {"schema": 1, "claims": []}
 		self.sources_doc = {"schema": 1, "sources": []}
 		self.load()
@@ -372,7 +383,16 @@ class Ledger:
 		return self.sources_doc["sources"]
 
 	def attempts(self):
-		return ledger.load_attempts(self.attempts_path)
+		"""The rows of attempts.jsonl, parsed again only when the file changed outside this ledger."""
+		with self.lock:
+			stat = _file_stat(self.attempts_path)
+			if stat is None or stat != self._attempts_stat:
+				text = self.attempts_path.read_text(encoding="utf-8") if stat is not None else ""
+				self._attempts = ledger.parse_attempts(text)
+				self._attempts_stat = stat
+				# A later append keeps the parse valid only when every line parsed and the last one is whole.
+				self._attempts_whole = (not text or text.endswith("\n")) and len(self._attempts) == sum(1 for ln in text.splitlines() if ln.strip())
+			return list(self._attempts)
 
 	def claim(self, cid):
 		for c in self.claims:
@@ -453,7 +473,17 @@ class Ledger:
 
 	def append_attempt(self, record):
 		with self.lock:
+			before = _file_stat(self.attempts_path)
+			known = before is not None and before == self._attempts_stat and self._attempts_whole
 			log_attempt.append(self.attempts_path, record)
+			after = _file_stat(self.attempts_path)
+			line = json.dumps(record, ensure_ascii=True, sort_keys=True)
+			# Our row joins the parsed rows only when nothing else wrote to the file before or during it.
+			if known and after is not None and after[2] == before[2] + len(line.encode("utf-8")) + 1:
+				self._attempts.append(json.loads(line))
+				self._attempts_stat = after
+			else:
+				self._attempts_stat = None
 
 	def next_source_id(self):
 		with self.lock:

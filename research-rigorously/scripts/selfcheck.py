@@ -2676,6 +2676,33 @@ def _():
 		assert warned == bad, (warned, bad)
 
 
+@check("ledger.attempts-match-the-file-after-every-write", "new")
+def _():
+	# The ledger keeps attempts.jsonl parsed; whoever writes it, its rows must equal a fresh parse.
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		led = workspace.Ledger(tmp)
+		path = led.attempts_path
+		row = lambda i: {"claim": "fetch", "round": 1, "surface": "direct.fetch", "url": f"https://e.com/{i}", "status": "error"}
+		assert led.attempts() == []
+		for i in range(3):
+			led.append_attempt(row(i))
+			assert led.attempts() == ledger.load_attempts(path)
+		log_attempt.append(path, row("outside"))
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 4
+		led.append_attempt(row(4))
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 5
+		path.write_text(json.dumps(row("only")) + "\n", encoding="utf-8")
+		assert led.attempts() == ledger.load_attempts(path) and len(led.attempts()) == 1
+		with path.open("a", encoding="utf-8") as fh:
+			fh.write('{"claim": "fet')
+		assert led.attempts() == ledger.load_attempts(path)
+		led.append_attempt(row(5))
+		assert led.attempts() == ledger.load_attempts(path)
+		led.append_attempt(row(6))
+		assert raises(json.JSONDecodeError, led.attempts) and raises(json.JSONDecodeError, lambda: ledger.load_attempts(path))
+
+
 @check("asks.layout-owns-the-store-path", "new")
 def _():
 	layout = workspace.Layout("state", "topic")
