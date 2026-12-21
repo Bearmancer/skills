@@ -9,7 +9,7 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 1. **Is the domain alive?** Before blaming a fetcher, resolve it over DNS-over-HTTPS (`dns.google/resolve`). In one audit, 9 of 14 "failed to get" results were dead or parked domains. Read the answer: NXDOMAIN is dead; NOERROR with zero A records is no site; a registrar placeholder with HTTP 200 is a parked page, not the target.
 2. **What did the route say?** Classify by the table below before choosing the next route.
 3. **Is the body the target?** A 200 is not success. Check length and that the text names the thing you asked for (see "False successes").
-4. **Different route family, once.** Never repeat the failed route on the same page. Record each failure in the ledger (`briefing.md`).
+4. **Different route family, once.** Repeat the failed route on the same page only where this file or the server card names a single retry. Record each failure in the ledger (`briefing.md`).
 
 ## Classes and actions
 
@@ -41,7 +41,7 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 
 ## False successes
 
-- A fetch that returns about 1,000 characters is usually a stub, not the page. Treat short, boilerplate or navigation-only text, or a login redirect, as `empty`.
+- A fetch that returns about 1,000 characters is usually a stub, not the page. Treat short, boilerplate or navigation-only text as `empty`.
 - A 200 with a registrar or hosting placeholder is a parked domain.
 - Several guessed paths that return the same short soft-404 body (one case: 195 characters) mean the paths are wrong, not that the site is gone. Find the real path from the site's own links.
 - An archive or reader can return generic site text instead of the page: check the text names the target.

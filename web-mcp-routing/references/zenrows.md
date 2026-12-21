@@ -20,11 +20,11 @@ Basic request 1 credit, JS rendering 5, premium proxy 10, both 25. Automatic mod
 ## Gotchas
 
 - **Warning:** the ZenRows CLI reads `.zenrows/secrets.json` before `ZENROWS_API_KEY`, and a keyless call auto-creates a Free account.
-- Leave `js_render` and `premium_proxy` to automatic mode, which picks what the page needs. `batch_content` stops near 100k characters with no offset: read the result URLs instead. `wait` and `wait_for` need `js_render`; `proxy_country` with forced `js_render` needs `premium_proxy`.
+- Leave `js_render` and `premium_proxy` to automatic mode, which picks what the page needs, unless a parameter below needs one. `batch_content` stops near 100k characters with no offset: read the result URLs instead. `wait` and `wait_for` need `js_render`; `proxy_country` with forced `js_render` needs `premium_proxy`.
 - `scrape` ignores `response_type` when `autoparse`, `css_extractor`, `outputs` or a screenshot parameter is set. Pick one output shape.
 - `extract`: `empty: true` means no field had a value; `noDataExtracted: true` means the page had nothing to extract, is not charged and returns the same on retry. `REQS007` with `domain_not_prepared` needs `prepare_domain` then retry; `page_not_recognised` means another page type or `css`.
 - `batch_create` (many URLs in the cloud) and `browser_batch` (a list of actions in one session) are different things.
 - Crawl patterns are substrings, not regular expressions. The start page is billed but never a result. `crawl_content` needs `output_format` set at creation. After `crawl_stop`, in-flight pages can still add results for 10 minutes.
 - A sparse `batch_results` filter can return fewer rows than `limit` with `next_cursor` set: keep paging.
 - Close every browser session; abandoned ones block later work. `browser_type` appends, `browser_fill` replaces. `browser_wait_for_navigation` misses an already finished navigation and fires on no SPA update. `browser_evaluate` can change cookies and storage.
-- Error codes (`REQS004`, `RESP*`, `AUTH006`, `AUTH012`) and their next step: [`failures.md`](failures.md#route-codes).
+- Error codes (`REQS004`, `RESP*`, `AUTH006`, `AUTH012`) and their next step: `failures.md` (Route codes).
