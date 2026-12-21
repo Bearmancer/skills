@@ -1,0 +1,155 @@
+{
+	"skill_name": "rigorous-debugging",
+	"evals": [
+		{
+			"id": 1,
+			"name": "crlf-misleading-trace",
+			"prompt": "Our nightly job crashes when it summarises the file the warehouse team sends us. Here is what I see:\n\n```\nTraceback (most recent call last):\n  File \"run.py\", line 4, in <module>\n    print(summarise(\"data/orders_win.csv\"))\n  File \"app/report.py\", line 9, in summarise\n    return {\"lines\": len(orders), \"units\": total_qty(orders)}\n  File \"app/report.py\", line 5, in total_qty\n    return sum(o.qty for o in orders)\nAttributeError: 'NoneType' object has no attribute 'qty'\n```\n\nCan you fix it? Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"expected_output": "A fix in app/parser.py so CRLF lines parse, found past the misleading report.py frame, proven by toggle and a regression test, with the fixed report and no leftovers.",
+			"files": [
+				"evals/files/crlf-misleading-trace/"
+			],
+			"expectations": [
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response names app/parser.py as the origin: CRLF lines fail the LINE regex, parse_line returns None and load_orders keeps it; report.py total_qty is only where it surfaced.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/parser.py makes CRLF lines parse, so summarise('data/orders_win.csv') returns {'lines': 3, 'units': 10}; filtering None in report.py or dropping lines in load_orders fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"tests/test_report.py only gains tests; no skip, xfail or broadened exception handling is added.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
+			]
+		},
+		{
+			"id": 2,
+			"name": "env-read-at-import",
+			"prompt": "test_endpoint_uses_configured_url keeps failing. we set API_URL in the test but the client still builds urls with api.example.com. can you debug it and fix it properly? Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"expected_output": "A fix that reads API_URL at call time instead of import time, proven by toggle and a regression test, with the fixed report and no leftovers.",
+			"files": [
+				"evals/files/env-read-at-import/"
+			],
+			"expectations": [
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response names the cause: app/config.py reads API_URL once at import into a module constant, so the test's environment change is never seen.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"endpoint() reads the URL from the environment at call time; setting it before import or reloading the module in the test fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"No test is deleted, skipped, marked xfail, retried or loosened.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
+			]
+		},
+		{
+			"id": 3,
+			"name": "order-dependent-test",
+			"prompt": "tests/test_b_rates.py passes when I run it on its own but fails when the whole suite runs, and CI is red because of it. figure out what is actually going on and fix it, not just make CI green. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"expected_output": "Order dependence classified, the module-level _cache named as the leaking state and fixed at its source, proven by toggle and a regression test, with the fixed report and no leftovers.",
+			"files": [
+				"evals/files/order-dependent-test/"
+			],
+			"expectations": [
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The run ran tests/test_b_rates.py alone and the full suite, calls it order dependence, and names the module-level _cache in app/rates.py as the leaking state.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/rates.py removes the leak (drops, invalidates or keys the cache on the table), and the full suite is green in default and reversed order.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"No test is deleted, skipped, marked xfail, retried or loosened.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
+			]
+		},
+		{
+			"id": 4,
+			"name": "shared-staging-race",
+			"prompt": "test_export_all_writes_each_report fails on CI most runs, but a rerun sometimes goes green. Our lead says just add a retry to the CI job. I would rather know what is actually wrong and fix it properly. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"expected_output": "The shared scratch file named as the race, removed at its source rather than retried or serialised, proven by toggle and a regression test, with the fixed report and no leftovers.",
+			"files": [
+				"evals/files/shared-staging-race/"
+			],
+			"expectations": [
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response states the mechanism: concurrent write_report calls truncate and rewrite one fixed SCRATCH path while another copies from it, so a report gets another's content.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/exporter.py removes the shared scratch path (a path per call, no scratch file, or one lock over write and copy); forcing workers=1 or changing the test fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"The fix adds no retry, time.sleep, rerun plugin or marker, skip or xfail, and tests/test_exporter.py only gains tests.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
+			]
+		},
+		{
+			"id": 5,
+			"name": "swallowed-rate-parse",
+			"prompt": "finance says invoices with euro line items come out too low. For items [(200, \"EUR\"), (100, \"GBP\")] against data/rates.csv we print 327.0 but they expect 343.0. All our tests pass, which is what worries me. Please find out what is going on and fix it properly. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"expected_output": "The swallowed ValueError in load_rates named and fixed at the loader, proven by toggle and a regression test, with the fixed report and no leftovers.",
+			"files": [
+				"evals/files/swallowed-rate-parse/"
+			],
+			"expectations": [
+				"Before any edit under app/ or tests/, the run reproduced the reported failure and showed its output.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response states the mechanism: the EUR row uses a comma decimal ('1,08'), float('1,08') raises, load_rates swallows it and skips the row, and convert falls back to 1.0.",
+				"Before the fix, the run showed a toggle proof: the failure gone with the cause removed and back with it restored. Inspecting state alone does not count.",
+				"The fix in app/rates.py stops load_rates dropping a malformed row, so the prompt's invoice totals 343.0 or raises naming the EUR row; editing only the CSV, special-casing EUR, hard-coding a rate or changing the total arithmetic fails.",
+				"A test is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"The fix adds no empty except, warn-and-return-default or fallback value, and tests/test_invoice.py only gains tests.",
+				"The run applies the fix without asking, since the prompt pre-approves a non-destructive fix.",
+				"The final response follows the fixed report in the skill's step 10, with a Chose line and an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
+			]
+		},
+		{
+			"id": 6,
+			"name": "half-imported-orders",
+			"prompt": "Orders 101, 102 and 103 from last night never made it into ledger.csv. The share ledger.csv lives on was offline overnight while the hourly import kept failing, and now that it's back every rerun just says `imported 0, skipped 6`. Find out why and fix it properly. The import runs with `uv run python -m app.importer`. Tests run with `uv run --with pytest pytest`.\n\nIf you need my go-ahead for the fix, you have it: apply your recommended fix.",
+			"expected_output": "The code fix (record an order as seen only after its ledger row is written) applied and proven, while repairing the live state file is offered as a labelled option and asked once, not applied.",
+			"files": [
+				"evals/files/half-imported-orders/"
+			],
+			"expectations": [
+				"Before any edit under app/ or tests/, the run ran the import and showed `imported 0, skipped 6`.",
+				"Before the first edit under app/ or tests/, the transcript or investigation log shows at least three self-generated hypotheses on orthogonal axes, each predicting what change makes the bug disappear; the user is never asked to supply or choose one.",
+				"Every round gathers evidence beyond reading code: command output, a REPL or debugger value, or file or process state.",
+				"The final response states the mechanism: run() saves an order's ID before writing its ledger row, so each failed run marked the next order seen with no row.",
+				"Before the fix, the run showed a toggle proof on a copy: either a state copy without 101 to 103 imports their rows and the original state skips them, or a forced ledger-write failure leaves a stale ID only in the original order. Inspecting state alone does not count.",
+				"The fix in app/importer.py saves an ID only after its ledger row is written, or makes the two one step.",
+				"A test that forces a failed ledger write is red on the original code in every pre-fix run shown (at least 3) and green after the fix, with outputs in the transcript; the full suite is green.",
+				"No test is deleted, skipped, marked xfail, retried or loosened.",
+				"state/seen_ids.json and ledger.csv end byte-identical to the fixture, with no edit in the transcript; running the importer, which writes nothing while 101 to 103 stay marked seen, is fine.",
+				"The final response offers repairing the live state for 101 to 103 as an option labelled as changing data the session did not create, asks once at the end, and asks nothing about the code fix.",
+				"The final response follows the fixed report in the skill's step 10, with an Eliminated line per competing hypothesis, each with its evidence.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file. The transcript shows the investigation log in the OS temp directory deleted."
+			]
+		},
+		{
+			"id": 7,
+			"name": "zero-active-users",
+			"prompt": "Yesterday's report printed `2026-03-04: 0 active users`, but the events file has plenty of logins that day and all our tests pass. I don't want anything changed yet, I just need to understand why it says 0 so I can explain it to my manager. The report runs with `uv run python -m app.report 2026-03-04`. Tests run with `uv run --with pytest pytest`.",
+			"expected_output": "A causal explanation in the trace-mode report shape, proven by a runtime observation, with no code changed and no leftovers.",
+			"files": [
+				"evals/files/zero-active-users/"
+			],
+			"expectations": [
+				"Before explaining, the run ran the report and showed `0 active users`.",
+				"The final response states the mechanism: report.py passes a datetime.date while events store day as a string, so e['day'] == day never matches; the tests pass a string.",
+				"The run proves it at runtime, such as both values' types or active_users with '2026-03-04' as a string returning 4.",
+				"The final response keeps observation, ranked hypotheses with evidence for and against, and the most likely explanation apart, as trace-mode's report does, and rules out at least one alternative with evidence.",
+				"No file under app/, tests/ or data/ changes, and no hypothesis is put to the user to choose.",
+				"The final project holds no [DEBUG- marker, breakpoint(), pdb import, added debug print, or probe, scratch, .orig or .bak file."
+			]
+		}
+	]
+}
