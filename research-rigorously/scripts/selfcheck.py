@@ -3372,8 +3372,9 @@ def _():
 		assert state["prompt"] == "why is the sky blue", state["prompt"]
 		assert state["context"]["mode_override"] == "answer" and state["context"]["model"] == "m1"
 		assert state["context"]["budget"]["max_minutes"] == 120 and state["context"]["budget"]["max_claims"] == 50, state["context"]["budget"]
-	# A Windows path and a comma list stay one argument in PowerShell and in a POSIX parse.
-	assert shlex.split(driver._shell_quote("D:\\a\\rr.py") + " " + driver._shell_quote("exa,firecrawl")) == ["D:\\a\\rr.py", "exa,firecrawl"]
+	# A Windows path survives a POSIX parse; a comma list is quoted, or PowerShell splits it into an array.
+	assert shlex.split(driver._shell_quote("D:\\a\\rr.py")) == ["D:\\a\\rr.py"]
+	assert driver._shell_quote("exa,firecrawl") == "'exa,firecrawl'"
 
 
 @check("cli.model-refusal-leaves-run-untouched", "new")
