@@ -6,7 +6,7 @@ The decisions in force, one entry each, numbered; code comments and `SKILL.md` c
 
 **0002 Per-claim loop, round-capped, forced rotation.** Each round uses a paradigm the claim has not tried, so a round cannot re-find the publishers it already has (`max_rounds` and `round_order` in `registry/registry.yaml`). Evidence is asked once per source piece for every claim that read it, and independence once per source set, because per-claim asks read one source 11 times in the e4 run (`verify._finish`, `verify._ask_independence`, `evidence-groups.json`). Round 2's search is asked beside round 1's evidence (`verify._prime_next`), but rounds are not fully concurrent: a round that starts before the last has counted cannot be steered by what it found.
 
-**0003 Published pages live in bearmancer.github.io** Publishing is one commit to the Pages branch (ADR 0039). Working state never enters the clone; it lives under the state root (ADR 0038).
+**0003 Published pages live in the `--site-url` default site.** Publishing is one commit to the Pages branch (ADR 0039). Working state never enters the clone; it lives under the state root (ADR 0038).
 
 **0004 Plain SKILL.md plus scripts.** No harness-specific tool names in prose; ledger, URL audit and render live in scripts.
 
@@ -14,7 +14,6 @@ The decisions in force, one entry each, numbered; code comments and `SKILL.md` c
 
 **0006 YAML ledger; one run per topic.** An unfinished run is resumed, never silently restarted; a `start` on a done or failed run wipes `run/` and keeps `sources/`, the clock and every answered reply (ADR 0052). Nothing carries a run id in a path (`cli.py`).
 
-**0007 Claims-first for learn and rules;** verify splits claims from the input afterwards.
 
 **0008 Truth bar.** `true` needs one T1 source, or two independent T1/T2 secondaries, and no credible contradiction (`ledger.meets_bar`, tiers in `scripts/ledger.py`). Discovery ends on a pass that adds no new claim.
 
@@ -22,13 +21,12 @@ The decisions in force, one entry each, numbered; code comments and `SKILL.md` c
 
 **0010 Lawful acquisition.** A source that cannot be lawfully read is logged and dropped, never circumvented (SKILL.md "Rules").
 
-**0012 Visual reads, verify exposure.** `visual-read` claims need two separate visual reads, or one read plus text corroboration (`ledger._check_visual_read`). Verify pages are `noindex` and unlisted. The verifier re-checks every checked claim; `unchecked` ones are skipped.
+**0012 Visual reads.** `visual-read` claims need two separate visual reads, or one read plus text corroboration (`ledger._check_visual_read`). The verifier re-checks every checked claim; `unchecked` ones are skipped.
 
 **0014 Prose conforms to the ledger.** A claim in the final prose absent from the ledger fails the conformance gate, and status labels appear only in the blocks the lesson schema allows (`write.conformance`, `lesson.py`). Only author steps get the reader profile from `references/roles.md` (`agents.py`).
 
 **0015 Two ladders.** Discovery rotates paradigm, then vendor, per round per claim; the fetch ladder escalates per URL only on a failure or a refusal page (`fetch.page_refusal`), so a challenge page is never stored as the source. A URL is read once per run: `common.in_flight` holds it across threads, and `common.read_urls_line` tells searchers which pages to cite by URL, because a searcher's own re-read still spent a search credit. A URL that failed `MAX_FAILED_TRIES` times (`log_attempt.py`) is not walked again.
 
-**0016 Round order and query variants.** Round order is `round_order` in `registry/registry.yaml`. Each round rewrites the query for the variant the discovery payload names.
 
 **0017 Retry decisions.** `fetch.decide` is the one function that turns a failed call into an action and a class to log, so every caller retries the same way; its first-match order is load-bearing (launcher outcomes, then rate limits, then blocks and missing tools, then the rest). A decision is written once per reply (`fetch.once`), so a replay never decides twice. A 401 counts as blocked even when it is a vendor auth fault, because a block only reorders surfaces (ADR 0048).
 
@@ -52,7 +50,6 @@ The decisions in force, one entry each, numbered; code comments and `SKILL.md` c
 
 **0028 Long media.** Only a recording over the long-media threshold (`scripts/media.py`) is split: built-in chapters first, else the extractor decides. Answer pages never split.
 
-**0029 Subject order.** The home index groups courses under their subject, sorted by subject name (`site.index_rows`).
 
 **0030 Topic removal.** `rr remove` deletes a topic's pages and state, republishes the index, live-checks the removed paths as 404s, and reverts on mismatch (`remove.py`). The removal commit is noted in `<state root>/<topic>.removing`, so a rerun after an interrupted check or undo works from that commit.
 
