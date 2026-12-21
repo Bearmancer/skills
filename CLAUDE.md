@@ -27,7 +27,7 @@ Plans, specs, research notes and status files live in the issue tracker that `do
 ## Conventions
 
 - Run every selfcheck in full, never a subset.
-- A selfcheck workflow runs only when its `paths:` filter matches: rename a watched folder and the filter in the same change. Why: a stale filter skips the check without failing.
+- A selfcheck runs only when the `changes` job in `.github/workflows/checks.yml` matches a changed path: rename a watched folder and its pattern in the same change. Why: a stale pattern skips the check without failing.
 - A skill's rules live in its `SKILL.md`, a reference it points to, or a script header; a skill folder holds no `CLAUDE.md`. Why: a nested `CLAUDE.md` is never loaded with the skill.
 - After any `bunx skills` operation, check that every pin in the lock file it writes resolves with `git cat-file -e`, and run long `bunx skills` jobs only when nothing will interrupt them. Why: an interrupted run writes pins from a transient clone.
 
