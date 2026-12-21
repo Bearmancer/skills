@@ -24,10 +24,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
-# The interpreter and the skill path every client entry names. SKILL.md is their home; `safety.interpreter-matches-skill-md` keeps the two equal.
-PYTHON = r"C:\Users\Lance\AppData\Local\Python\pythoncore-3.15-64\python.exe"
-SKILL_PATH = r"C:\Users\Lance\.agents\skills\mcp-key-rotation\rotate.py"
 SKILL_DIR = Path(__file__).resolve().parent.parent
+# The interpreter and script every client entry names, resolved at run time: the Python running this code and this copy of rotate.py.
+PYTHON = sys.executable
+SKILL_PATH = str(SKILL_DIR / "rotate.py")
 MARK_DAYS = 7
 CHECK_INTERVAL = 120
 USAGE_DEADLINE = 10
@@ -643,12 +643,36 @@ def expected_entry(app, vendor):
 	return {"type": "stdio", "command": PYTHON, "args": argv} if app == "claude_code" else {"type": "local", "command": [PYTHON, *argv]}
 
 
+def same_path(got, want):
+	"""An absolute entry path names the same file as `want`: symlinks, and case and slash style on Windows, aside."""
+	if not isinstance(got, str) or not os.path.isabs(got):
+		return False
+	try:
+		return os.path.normcase(os.path.realpath(got)) == os.path.normcase(os.path.realpath(want))
+	except (OSError, ValueError):
+		return False
+
+
+def entry_matches(app, vendor, entry):
+	"""An app entry runs this interpreter and this rotate.py for the vendor, with nothing else in it."""
+	want = expected_entry(app, vendor)
+	if not isinstance(entry, dict) or set(entry) != set(want) or entry.get("type") != want["type"]:
+		return False
+	if app == "claude_code" and not (isinstance(entry.get("command"), str) and isinstance(entry.get("args"), list)):
+		return False
+	got_argv = [entry["command"], *entry["args"]] if app == "claude_code" else entry.get("command")
+	want_argv = [want["command"], *want["args"]] if app == "claude_code" else want["command"]
+	if not isinstance(got_argv, list) or len(got_argv) != len(want_argv):
+		return False
+	return same_path(got_argv[0], want_argv[0]) and same_path(got_argv[2], want_argv[2]) and got_argv[1:2] + got_argv[3:] == want_argv[1:2] + want_argv[3:]
+
+
 def check_apps(vendors):
 	"""Per app and vendor `ok`, `missing` or `differs`, plus `unexpected[]`: a keyed entry that carries a key route of its own."""
 	report, unexpected = {}, []
 	for app, path in app_configs().items():
 		servers = app_servers(app, path)
-		report[app] = {v: "missing" if v not in servers else "ok" if servers[v] == expected_entry(app, v) else "differs" for v in vendors}
+		report[app] = {v: "missing" if v not in servers else "ok" if entry_matches(app, v, servers[v]) else "differs" for v in vendors}
 		for name, entry in servers.items():
 			if name not in load_vendors():
 				continue

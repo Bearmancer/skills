@@ -304,7 +304,7 @@ class Proxy:
 				child.drain.join(timeout=1.0)
 
 	def tick_loop(self):
-		"""Spent mode: re-read the marks when the earliest one ends (after 7 days, or at a sooner vendor reset) or after TICK."""
+		"""Spent mode: re-read the marks when the earliest one ends (after MARK_DAYS, or at a sooner vendor reset) or after TICK."""
 		while not self.done.is_set():
 			wait = TICK
 			if self.current is None:

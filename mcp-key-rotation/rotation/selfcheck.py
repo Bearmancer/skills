@@ -873,21 +873,62 @@ def put_config(box, name, text):
 	path.write_text(text, encoding="utf-8")
 
 
-def cc(vendor):
-	return {"type": "stdio", "command": core.PYTHON, "args": ["-I", core.SKILL_PATH, "run", vendor, "--follow"]}
+def entry_script(box):
+	# `state` runs the box's copy, so its entry names that copy's rotate.py, resolved as core.SKILL_PATH is.
+	return str((box.skill / "rotate.py").resolve())
 
 
-def oc(vendor):
-	return {"type": "local", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", vendor, "--follow"]}
+def cc(box, vendor):
+	return {"type": "stdio", "command": sys.executable, "args": ["-I", entry_script(box), "run", vendor, "--follow"]}
+
+
+def oc(box, vendor):
+	return {"type": "local", "command": [sys.executable, "-I", entry_script(box), "run", vendor, "--follow"]}
+
+
+@check("state.app-entry-matches-same-file")
+def _():
+	# An entry that names the same interpreter and rotate.py by another spelling (a link, a `.` step, another slash or case on Windows) is ok.
+	def entry(python, script):
+		return {"type": "stdio", "command": python, "args": ["-I", script, "run", "tavily", "--follow"]}
+
+	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, core.SKILL_PATH))
+	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, os.path.join(os.path.dirname(core.SKILL_PATH), ".", "rotate.py")))
+	if os.name == "nt":
+		assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON.upper(), core.SKILL_PATH.replace("\\", "/")))
+	with tempfile.TemporaryDirectory() as tmp:
+		link = Path(tmp) / "rotate.py"
+		try:
+			link.symlink_to(core.SKILL_PATH)
+		except OSError:
+			link = None
+		if link is not None:
+			assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, str(link)))
+		other = Path(tmp) / "other.py"
+		other.write_text("", encoding="utf-8")
+		assert not core.entry_matches("claude_code", "tavily", entry(core.PYTHON, str(other)))
+	assert not core.entry_matches("claude_code", "tavily", {**entry(core.PYTHON, core.SKILL_PATH), "env": {}})
+	assert not core.entry_matches("claude_code", "exa", entry(core.PYTHON, core.SKILL_PATH))
+	assert core.entry_matches("opencode", "tavily", {"type": "local", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", "tavily", "--follow"]})
+	# A relative script, an argv folded into `command`, or a path that cannot be resolved is never ok.
+	assert not core.entry_matches("claude_code", "tavily", entry(core.PYTHON, "rotate.py"))
+	assert not core.entry_matches("claude_code", "tavily", {"type": "stdio", "command": [core.PYTHON, "-I", core.SKILL_PATH, "run", "tavily", "--follow"], "args": "x"})
+	assert not core.entry_matches("claude_code", "tavily", entry(core.PYTHON, core.SKILL_PATH + "\0"))
+	with Box() as box:
+		# `state` itself uses the same-file match: a `.` step in the script path reads ok.
+		dotted = cc(box, "tavily")
+		dotted["args"][1] = os.path.join(os.path.dirname(dotted["args"][1]), ".", "rotate.py")
+		put_config(box, ".claude.json", json.dumps({"mcpServers": {"tavily": dotted}}))
+		assert json.loads(box.run("state", "tavily").out)["apps"]["claude_code"]["tavily"] == "ok"
 
 
 @check("state.apps-ok-missing-differs")
 def _():
 	with Box() as box:
-		differs = cc("exa")
-		differs["args"] = ["-I", core.SKILL_PATH, "run", "exa"]
-		put_config(box, ".claude.json", json.dumps({"mcpServers": {"tavily": cc("tavily"), "exa": differs, "browse": {"type": "stdio", "command": "x"}}}))
-		jsonc = '{\n  // servers\n  "mcp": {"servers": {\n    "tavily": ' + json.dumps(oc("tavily")) + ',  /* trailing comma next */\n    "zenrows": ' + json.dumps({**oc("zenrows"), "disabled": True}) + ",\n  }},\n}\n"
+		differs = cc(box, "exa")
+		differs["args"] = ["-I", entry_script(box), "run", "exa"]
+		put_config(box, ".claude.json", json.dumps({"mcpServers": {"tavily": cc(box, "tavily"), "exa": differs, "browse": {"type": "stdio", "command": "x"}}}))
+		jsonc = '{\n  // servers\n  "mcp": {"servers": {\n    "tavily": ' + json.dumps(oc(box, "tavily")) + ',  /* trailing comma next */\n    "zenrows": ' + json.dumps({**oc(box, "zenrows"), "disabled": True}) + ",\n  }},\n}\n"
 		put_config(box, ".config/opencode/opencode.jsonc", jsonc)
 		apps = json.loads(box.run("state").out)["apps"]
 		assert apps["claude_code"] == {"apify": "missing", "brightdata": "missing", "exa": "differs", "firecrawl": "missing", "tavily": "ok", "zenrows": "missing"}, apps
@@ -902,9 +943,9 @@ def _():
 @check("state.apps-unexpected")
 def _():
 	with Box() as box:
-		servers = {"tavily": {**cc("tavily"), "env": {"TAVILY_API_KEY": "x"}}, "exa": {**cc("exa"), "headersHelper": "node h.mjs"}, "apify": {**cc("apify"), "type": "stdio", "args": ["--token", "${APIFY_TOKEN}"]}, "browse": {"type": "stdio", "command": "x", "env": {"A": "b"}}}
+		servers = {"tavily": {**cc(box, "tavily"), "env": {"TAVILY_API_KEY": "x"}}, "exa": {**cc(box, "exa"), "headersHelper": "node h.mjs"}, "apify": {**cc(box, "apify"), "type": "stdio", "args": ["--token", "${APIFY_TOKEN}"]}, "browse": {"type": "stdio", "command": "x", "env": {"A": "b"}}}
 		put_config(box, ".claude.json", json.dumps({"mcpServers": servers}))
-		put_config(box, ".config/opencode/opencode.jsonc", json.dumps({"mcp": {"servers": {"firecrawl": {**oc("firecrawl"), "environment": {"FIRECRAWL_API_KEY": "{env:FIRECRAWL_API_KEY}"}}, "zenrows": oc("zenrows")}}}))
+		put_config(box, ".config/opencode/opencode.jsonc", json.dumps({"mcp": {"servers": {"firecrawl": {**oc(box, "firecrawl"), "environment": {"FIRECRAWL_API_KEY": "{env:FIRECRAWL_API_KEY}"}}, "zenrows": oc(box, "zenrows")}}}))
 		unexpected = json.loads(box.run("state").out)["apps"]["unexpected"]
 		text = "\n".join(unexpected)
 		for name in ("claude_code tavily", "claude_code exa", "claude_code apify", "opencode firecrawl"):
@@ -952,11 +993,12 @@ def _():
 	assert proc.wait() == 0
 
 
-@check("safety.interpreter-matches-skill-md")
+@check("safety.entry-line-resolved-at-run-time")
 def _():
 	text = (core.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-	assert core.PYTHON in text and core.SKILL_PATH in text
-	assert f"{core.PYTHON} -I {core.SKILL_PATH} run <vendor> --follow" in text, "the client entry line"
+	assert "<python> -I <key-rotation dir>/rotate.py run <vendor> --follow" in text, "the client entry line"
+	assert core.PYTHON == sys.executable and Path(core.SKILL_PATH) == Path(core.__file__).resolve().parent.parent / "rotate.py"
+	assert Path(core.SKILL_PATH).is_file()
 
 
 from rotation import selfcheck_follow  # noqa: E402, F401 - registers the gate, negative, log and follow cases before the last case
