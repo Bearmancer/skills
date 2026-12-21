@@ -2765,7 +2765,7 @@ def _():
 		saved = {k: os.environ.get(k) for k in inherited}
 		os.environ.update(inherited)
 		try:
-			top = publishing.run_git(inner, "rev-parse", "--show-toplevel")
+			git_dir = publishing.run_git(inner, "rev-parse", "--absolute-git-dir")
 			bare = publishing.run_git(inner, "config", "--bool", "core.bare")
 		finally:
 			for k, v in saved.items():
@@ -2773,7 +2773,7 @@ def _():
 					os.environ.pop(k, None)
 				else:
 					os.environ[k] = v
-		assert Path(top).resolve() == inner.resolve() and bare == "false", (top, bare)
+		assert Path(git_dir).resolve() == (inner / ".git").resolve() and bare == "false", (git_dir, bare)
 
 
 @check("live-check.one-policy", "new")
@@ -3351,16 +3351,20 @@ def _():
 		assert argv[:3] == ["resume", "--topic", "naming-t"] and Path(argv[argv.index("--state-root") + 1]) == (tmp / "state").resolve(), argv
 		code, err = run_cli(argv)
 		assert code == 3, (code, err)
-		d = driver.Driver.resume(ctx.layout.run, {})
-		d.state.context["brakes"] = ["deadline"]
-		d._fail("verify", "gathering stopped", [])
+		# A driver opened on a relative run path still prints absolute paths.
+		with contextlib.chdir(tmp):
+			d = driver.Driver.resume(ctx.layout.run.relative_to(tmp), {})
+			d.state.context["brakes"] = ["deadline"]
+			d._fail("verify", "gathering stopped", [])
 		report = ctx.layout.report.read_text(encoding="utf-8")
 		line = re.search(r"`(uv run \S+ start [^`]+)` with a larger", report)
 		assert line, report
 		argv = rr_argv(line[1])
 		assert argv[0] == "start" and "--site-root" in argv and "--prompt-file" in argv and "--restart" in argv, argv
+		assert all(Path(argv[argv.index(flag) + 1]).is_absolute() for flag in ("--site-root", "--state-root", "--prompt-file")), argv
 		argv[argv.index("--max-minutes") + 1] = "120"
-		d._fail("live_check", "live check failed", [])
+		with contextlib.chdir(tmp):
+			d._fail("live_check", "live check failed", [])
 		assert f"start a new run with `{line[1]}`" in ctx.layout.report.read_text(encoding="utf-8")
 		code, err = run_cli(argv)
 		assert code == 3, (code, err)
@@ -3368,6 +3372,8 @@ def _():
 		assert state["prompt"] == "why is the sky blue", state["prompt"]
 		assert state["context"]["mode_override"] == "answer" and state["context"]["model"] == "m1"
 		assert state["context"]["budget"]["max_minutes"] == 120 and state["context"]["budget"]["max_claims"] == 50, state["context"]["budget"]
+	# A Windows path and a comma list stay one argument in PowerShell and in a POSIX parse.
+	assert shlex.split(driver._shell_quote("D:\\a\\rr.py") + " " + driver._shell_quote("exa,firecrawl")) == ["D:\\a\\rr.py", "exa,firecrawl"]
 
 
 @check("cli.model-refusal-leaves-run-untouched", "new")

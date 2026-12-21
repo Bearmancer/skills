@@ -66,10 +66,10 @@ BRAKE_FLAGS = {"asks": "--max-asks", "deadline": "--max-minutes", "spawns": "--m
 def _shell_quote(value):
 	"""Quote a value for PowerShell: single quotes, an inner quote doubled.
 
-	A backslash is quoted too, so a POSIX parse of the line keeps a Windows path whole.
+	A backslash or comma is quoted too: a POSIX parse drops a bare backslash, and PowerShell splits a bare comma into an array.
 	"""
 	text = str(value)
-	return text if re.fullmatch(r"[\w@%+=:,./-]+", text) else "'" + text.replace("'", "''") + "'"
+	return text if re.fullmatch(r"[\w@%+=:./-]+", text) else "'" + text.replace("'", "''") + "'"
 
 
 # This skill's entry script, resolved from this file so a printed command names the installed copy.

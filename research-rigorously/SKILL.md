@@ -25,7 +25,7 @@ Done when the user has answered the batch, and mode, depth and any attempt limit
 - Start: `rr start --site-root <site clone> --topic <slug> --mode <mode> --model <your model id> "<prompt>"`. Pass the confirmed mode as `--mode`.
 - Resume: `rr resume --topic <slug> --model <your model id>`.
 - Remove a topic: `rr remove --site-root <site clone> --topic <slug> [--dry-run] [--force]` ([ADR 0030](references/design.md)).
-- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes, after a failed `live-check`, or when `REPORT.md` says gathering stopped at a brake and the user agrees to raise it. Run the restart line `REPORT.md` names as printed, changing only the flag the user agreed to raise; a restart you write yourself passes the confirmed `--max-claims` again. Only once per topic per session unless the user says yes.
+- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes, after a failed `live-check`, or when `REPORT.md` says gathering stopped at a brake and the user agrees to raise it. After a failed `live-check` or a brake, run the line `REPORT.md` names; for a prompt or mode change, write the restart yourself and pass the confirmed `--max-claims` again. Only once per topic per session unless the user says yes.
 
 ## AI steps
 
