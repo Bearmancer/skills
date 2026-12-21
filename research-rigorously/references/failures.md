@@ -6,7 +6,7 @@ This skill rotates no key. The `mcp-key-rotation` skill's launcher reports a key
 
 ## Failure classes
 
-The first seven rows are the order `decide` checks: first match wins. `empty` and `unreported` describe a route's outcome in a walk.
+Order and precedence: `decide` in `scripts/fetch.py` (ADR 0017). `empty` and `unreported` describe a route's outcome in a walk.
 
 | Failure                                                                                                  | Action                                                                                                                                                         | Recorded                                        |
 | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
