@@ -70,19 +70,13 @@ def wait_until(pred, timeout=15.0, what="condition"):
 
 def alive(pid):
 	pid = int(pid)
-	if os.name == "nt":
-		handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-		if not handle:
-			return False
-		code = ctypes.c_ulong()
-		ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-		ctypes.windll.kernel32.CloseHandle(handle)
-		return code.value == 259  # STILL_ACTIVE
-	try:
-		os.kill(pid, 0)
-	except OSError:
+	handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+	if not handle:
 		return False
-	return True
+	code = ctypes.c_ulong()
+	ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+	ctypes.windll.kernel32.CloseHandle(handle)
+	return code.value == 259  # STILL_ACTIVE
 
 
 def patch(box, module, name, value):

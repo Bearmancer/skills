@@ -51,11 +51,7 @@ jobs:
         name: research-rigorously selfcheck
         needs: changes
         if: needs.changes.outputs.rr == 'true'
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [ubuntu-latest, windows-latest]
-        runs-on: ${{ matrix.os }}
+        runs-on: windows-latest
         steps:
             - uses: actions/checkout@v7
             - &setup-uv
@@ -79,11 +75,7 @@ jobs:
         name: web-mcp-routing selfcheck
         needs: changes
         if: needs.changes.outputs.rotation == 'true'
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [ubuntu-latest, windows-latest]
-        runs-on: ${{ matrix.os }}
+        runs-on: windows-latest
         steps:
             - uses: actions/checkout@v7
             - *setup-uv

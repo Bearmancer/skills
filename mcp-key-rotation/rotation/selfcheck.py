@@ -888,14 +888,13 @@ def oc(box, vendor):
 
 @check("state.app-entry-matches-same-file")
 def _():
-	# An entry that names the same interpreter and rotate.py by another spelling (a link, a `.` step, another slash or case on Windows) is ok.
+	# An entry that names the same interpreter and rotate.py by another spelling (a link, a `.` step, another slash or case) is ok.
 	def entry(python, script):
 		return {"type": "stdio", "command": python, "args": ["-I", script, "run", "tavily", "--follow"]}
 
 	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, core.SKILL_PATH))
 	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON, os.path.join(os.path.dirname(core.SKILL_PATH), ".", "rotate.py")))
-	if os.name == "nt":
-		assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON.upper(), core.SKILL_PATH.replace("\\", "/")))
+	assert core.entry_matches("claude_code", "tavily", entry(core.PYTHON.upper(), core.SKILL_PATH.replace("\\", "/")))
 	with tempfile.TemporaryDirectory() as tmp:
 		link = Path(tmp) / "rotate.py"
 		try:
@@ -973,8 +972,7 @@ def _():
 		marker = Path(tmp) / "ran"
 		for name in ("tool.cmd", "tool.bat"):
 			script = Path(tmp) / name
-			script.write_text(f'@echo off\r\necho x > "{marker}"\r\n' if os.name == "nt" else f"#!/bin/sh\ntouch '{marker}'\n", encoding="utf-8")
-			script.chmod(0o755)
+			script.write_text(f'@echo off\r\necho x > "{marker}"\r\n', encoding="utf-8")
 			try:
 				core.spawn([str(script)], dict(os.environ), subprocess.DEVNULL, windows=True)
 			except OSError as exc:
