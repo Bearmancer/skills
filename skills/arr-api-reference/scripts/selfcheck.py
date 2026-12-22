@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 WORLD = tempfile.TemporaryDirectory(prefix="arr check ", ignore_cleanup_errors=True)
-ROOT = Path(WORLD.name)
+ROOT = Path(WORLD.name).resolve()  # the runner's temp folder is a short 8.3 path
 REAL = dict(os.environ)
 for name, folder in {"ProgramData": "pd", "APPDATA": "ad", "LOCALAPPDATA": "la", "USERPROFILE": "home", "HOME": "home", "ProgramFiles": "pf"}.items():
 	(ROOT / folder).mkdir(exist_ok=True)

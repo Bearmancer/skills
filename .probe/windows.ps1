@@ -10,7 +10,7 @@ foreach ($f in 'device-fetch', 'credentials', 'triage') {
 	foreach ($m in [regex]::Matches($text, '(?ms)^[ ]*```powershell\r?\n(.*?)^[ ]*```')) {
 		$code = $m.Groups[1].Value.Replace('<port>|<port>', '^8989$').Replace('<port>', '8989')
 		"=== $f"; $t = Get-Date
-		try { & ([scriptblock]::Create($code)) | Out-String -Width 200 } catch { "ERROR $_" }
+		try { . ([scriptblock]::Create($code)) *> $env:TEMP\o.txt; Get-Content $env:TEMP\o.txt } catch { "ERROR $_" }
 		"--- $([int]((Get-Date) - $t).TotalSeconds) s"
 	}
 }
