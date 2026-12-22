@@ -42,9 +42,13 @@ Test-Path -LiteralPath $d
 
 The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`. Emptying it is no reason for a push or a post that its own step would not make.
 
+### Time limits
+
+Every command gets a time limit, so that one that waits for input cannot stall the run: the shell tool's own timeout, 60 seconds unless the command is known to need more. Installs, builds and test suites get a limit well above their usual time. A command stopped by its limit gave no answer: it counts as failed, never as passed. When it was still printing progress, run it again once with a longer limit. A stopped push, post or edit may have gone through all the same: look on GitHub before you run it again.
+
 ### Long commands
 
-A command that may run for 60 seconds or more runs detached: start it with `Start-Process pwsh -WindowStyle Hidden -PassThru`, send its output to a log that ends in a `DONE` line, and read the log with `Get-Content`.
+A command that may run for 60 seconds or more runs detached: start it with `Start-Process pwsh -WindowStyle Hidden -PassThru`, send its output to a log that ends in a `DONE` line, and read the log with `Get-Content`. Its time limit is yours to keep: past it, stop the process and its children with `taskkill /PID <id> /T /F`.
 
 ## Delegation
 
@@ -58,6 +62,8 @@ The main loop judges; subagents gather and build. Choose a subagent's model by t
 | Main loop | The triage verdict, ranking hypotheses, the root-cause conclusion, the fix design, drafting, settling a mismatch, any decision to stop                              |
 
 A brief names the one question, the clone path and SHA, the output shape (verbatim quotes as `path:line@SHA`, facts only, no conclusions), a size cap, and "do the work yourself: invoke no skill, spawn no agent". Long findings go to `$d/notes/<name>.md`, and the subagent returns that path with a five-line gist. Send independent briefs in one parallel batch.
+
+Each brief also names a scratch folder for that subagent alone, `$d/scratch/<name>`, made before it starts. Every temporary file and probe goes there, never into the shared temp folder, where subagents side by side overwrite each other's files.
 
 A subagent's report is a hypothesis: re-open every cited line before it enters the draft.
 
@@ -78,6 +84,16 @@ A feature request clears the bar only with an observed failure: what was run, wh
 The index is the map, not the evidence. Start from the symptom, not a guessed filename: `codegraph explore "<symptom> <symbol>"` returns the relevant symbols with their source and call paths. It matches words, not meaning, so use names from the code. `codegraph --help` lists the narrower queries (callers, callees, impact, affected tests).
 
 Record each candidate as `path:line@SHA`, then open the file and quote the line before it enters the draft; never cite the index's own output. An empty result is a finding: fall back to `codegraph files` and a text search, and say that the index did not resolve it.
+
+### Who changed a line
+
+The clone leaves out old file versions, and `git blame`, `git log -L` and `git log -S` on a file then download its versions one at a time. Fetch them all in one go first:
+
+```powershell
+preflight history "$d/repo" <path>...
+```
+
+It only downloads, so the commands after it answer the same as without it. When it refuses, they still work, slowly: give them a longer [time limit](#time-limits).
 
 ## Permission
 
@@ -142,7 +158,7 @@ The issue pipeline uses steps 1 and 2 to make the repro credible. The PR pipelin
 
 1. **Loop.** One command, already run, its output captured and redacted, that goes red on the reported symptom and not a neighbour of it. It gives the same verdict every run, takes seconds and runs unattended. Prefer, in order: a failing test at the seam, the CLI on a fixture diffed against known-good output, an HTTP script, a replayed capture, a throwaway harness, fuzzing, `git bisect run`, an old-versus-new differential. Flaky: raise the reproduction rate first. No loop: file nothing, offer no theory, and report what was tried.
 2. **Minimise.** Cut inputs, config and steps one at a time until every remaining element is load-bearing.
-3. **Hypotheses.** Rank three to five, each falsifiable: "if X is the cause, changing Y makes it vanish". Include the rivals: user config, version (reproduce on the default branch's HEAD and on the latest release; fixed there means stop), documented behaviour, environment, a known issue, another tool path. Run each one. Every run, failures included, is a row in the ledger.
+3. **Hypotheses.** Rank three to five, each falsifiable: "if X is the cause, changing Y makes it vanish". Include the rivals: user config, version (reproduce on the default branch's HEAD and on the latest release; fixed there means stop), documented behaviour, environment, a known issue, another tool path. Run each one. Every run, failures included, is a row in the ledger. To find the change that brought a line in, [fetch its history first](#who-changed-a-line).
 4. **Instrument.** Change one variable at a time, and prefer a debugger to logs. Tag every probe `[DEBUG-xxxx]` and search until none is left before the commit. For performance, measure a baseline first, then bisect.
 5. **Mutations.** When a red comes from an edit to code, a fixture or a stash, `diff` against a pristine copy to prove that the edit landed.
 

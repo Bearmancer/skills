@@ -771,6 +771,15 @@ def contract_finds_an_inherited_policy(box):
 	expect(res.code == 1 and "AI policy lines exist" in res.out, res)
 
 
+@case
+def own_contributing_guide_does_not_hide_the_owners_rules(box):
+	repo, body = clone_of(box, defaults={"CONTRIBUTING.md": "AI-generated issues are closed on sight.\n"}, **{"docs/contributing.md": "Run tox.\n"})
+	res = box.run("preflight.py", "contract", repo, "issue")
+	expect("file: docs" in res.out and "owner's .github repo" in res.out and "closed on sight" in res.out, res)
+	res = check_issue(box, repo, body)
+	expect(res.code == 1 and "AI policy lines exist" in res.out, res)
+
+
 FORM = "name: Bug\ndescription: d\nbody:\n  - type: input\n    attributes:\n      label: Version\n    validations:\n      required: true\n"
 
 
@@ -892,6 +901,68 @@ def delete_refuses_an_unset_folder(box):
 	d = run_directory(box)
 	res = delete_block(box, "")
 	expect(d.exists() and "refusing" in res.all, res)
+
+
+# ---- the history of a file in a blobless clone
+
+
+def blobless(box):
+	"""A blobless clone, and its upstream, of a file with 5 versions: 3 under an old name and one from a merged branch."""
+	up = box.repo(box.root / "up", **{"old name.txt": "1\n2\n3\n"})
+	box.git(up, "config", "uploadpack.allowFilter", "true")
+	box.git(up, "config", "uploadpack.allowAnySHA1InWant", "true")
+	box.commit(up, "old name.txt", "1\nb\n3\n")
+	box.commit(up, "old name.txt", "1\nc\n3\n")
+	box.git(up, "mv", "old name.txt", "new.txt")
+	box.git(up, "commit", "-q", "-m", "move")
+	box.git(up, "switch", "-q", "-c", "side")
+	box.commit(up, "new.txt", "1\nc\n3\n4\n")
+	box.git(up, "switch", "-q", "main")
+	box.commit(up, "new.txt", "0\n1\nc\n3\n")
+	box.git(up, "merge", "-q", "--no-edit", "side")
+	repo = box.root / "repo"
+	box.git(box.root, "clone", "-q", "--filter=blob:none", up.as_uri(), str(repo))
+	return repo, up
+
+
+@case
+def history_lets_blame_run_without_the_network(box):
+	repo, up = blobless(box)
+	truth = box.git(up, "blame", "-C", "new.txt")
+	res = box.run("preflight.py", "history", repo, "new.txt")
+	expect(res.code == 0 and "fetched" in res.out, res)
+	up.rename(box.root / "offline")
+	assert box.git(repo, "blame", "-C", "new.txt") == truth
+
+
+@case
+def blame_needs_the_network_without_history(box):
+	repo, up = blobless(box)
+	up.rename(box.root / "offline")
+	res = subprocess.run(["git", "-C", str(repo), "blame", "new.txt"], capture_output=True, text=True, env=box.env)
+	assert res.returncode != 0, res
+
+
+@case
+def history_refuses_an_unknown_path(box):
+	repo, _ = blobless(box)
+	res = box.run("preflight.py", "history", repo, "new.txt", "nowhere.txt")
+	expect(res.code == 3 and "nowhere.txt" in res.err, res)
+
+
+@case
+def history_says_when_the_fetch_failed(box):
+	repo, up = blobless(box)
+	up.rename(box.root / "offline")
+	res = box.run("preflight.py", "history", repo, "new.txt")
+	expect(res.code == 3 and "cannot fetch" in res.err, res)
+
+
+@case
+def history_fetches_nothing_in_a_full_clone(box):
+	repo = box.repo(box.root / "repo")
+	res = box.run("preflight.py", "history", repo, "README.md")
+	expect(res.code == 0 and "already holds" in res.out, res)
 
 
 def verdict(tmp, number, item):
