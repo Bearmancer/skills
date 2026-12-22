@@ -32,7 +32,8 @@ export function readSite(file) {
 /** The site answered for this row's name, with its page or by saying that it has none. A row without `page` is no answer. */
 export const isAnswer = (row) => Boolean(row?.ok && row.page);
 
-const plain = (url) => decodeURIComponent(new URL(url).pathname).normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const plain = (url) =>
+	decodeURIComponent(new URL(url).pathname).normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 /** The page that answered carries another name than the one asked for: an alias of the same person, or somebody else. */
 export const isMoved = (row) => Boolean(row?.found && plain(row.url) !== plain(row.page));
 

@@ -84,7 +84,10 @@ ${list(rows.filter((r) => [r.cup_status, r.boobs_status].includes("conflict")), 
 
 ## Flag with a note
 
-${list(rows.filter((r) => r.boobs_status === "noted"), (r) => `${both(r)}, note ${pair(r.freeones_note, r.babepedia_note)}`)}
+${
+	list(rows.filter((r) => r.boobs_status === "noted"), (r) =>
+		`${both(r)}, note ${pair(r.freeones_note, r.babepedia_note)}`)
+}
 
 ## Landed on another name
 
