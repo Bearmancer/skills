@@ -18,7 +18,7 @@ def scan(files, *args, env=None, script=SCANNER):
 		for name, text in files.items():
 			path = Path(tmp, name)
 			path.parent.mkdir(parents=True, exist_ok=True)
-			path.write_text(text, encoding="utf-8")
+			path.write_bytes(text if isinstance(text, bytes) else text.encode())
 		r = subprocess.run([sys.executable, str(script), *(a.replace("{}", tmp) for a in args)], capture_output=True, env=os.environ | (env or {}), timeout=30, check=False)
 	out, err = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 	assert "Traceback" not in err, err[-400:]
@@ -142,7 +142,7 @@ miss("run-catching-suspend", "a.kt", "runCatching { s.toInt() }", "runCatching {
 hit("run-blocking-in-suspend", "a.kt", "suspend fun f() = runBlocking { }", "suspend fun f(): Int {\n\trunBlocking { }\n}")
 miss("run-blocking-in-suspend", "a.kt", "fun main() = runBlocking { }", "suspend fun f() = g()\nfun h() = runBlocking { }")
 hit("async-await-at-once", "a.kt", "async { f() }.await()", "xs.map { async(IO) { g(it) }.await() }")
-miss("async-await-at-once", "a.kt", "xs.map { async { g(it) } }.awaitAll()")
+miss("async-await-at-once", "a.kt", "externalScope.async { f() }.await()", "xs.map { async { g(it) } }.awaitAll()")
 FLOW = "val s = MutableStateFlow(0)\n"
 hit("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = s.value.copy(a = 1)", "s.value = s.value + 1", "s.value++", "s.value += 1", "vm.s.value = vm.s.value + 1")))
 miss("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = other.value.copy()", "s.update { it.copy() }", "s.value = 1")), "val n = mutableIntStateOf(0)\nn.value += 1")
@@ -153,7 +153,7 @@ miss("map-filternotnull", "a.kt", "xs.mapNotNull { it.a }")
 hit("sorted-first", "a.kt", "xs.sorted().first()", "xs.sortedByDescending { it.n }.firstOrNull()")
 miss("sorted-first", "a.kt", "xs.sorted().take(3)", "xs.min()", "xs.sorted().first { it > 1 }")
 hit("number-parse-catch", "a.kt", "try { s.toInt() } catch (e: Exception) { 0 }", "runCatching { it.toInt() }.getOrNull()")
-miss("number-parse-catch", "a.kt", "s.toIntOrNull()", "try { f() } catch (e: Exception) { }")
+miss("number-parse-catch", "a.kt", "runCatching { args[0].toInt() }.getOrDefault(1)", "try { xs.first().toInt() } catch (e: Exception) { 0 }", "s.toIntOrNull()", "try { f() } catch (e: Exception) { }")
 hit("regex-in-lambda", "a.kt", 'xs.map { Regex("a").replace(it, "") }', 'xs.count { it.matches("a".toRegex()) }', 'xs.any { Regex("""^\\d{2}$""").matches(it) }', 'xs.any { Regex("^a$").matches(it) }')
 miss("regex-in-lambda", "a.kt", 'xs.filter { Regex("\\\\b${Regex.escape(it)}").containsMatchIn(t) }', 'xs.filter { t.contains("^$it".toRegex()) }', 'xs.map { Regex("""a$it""").find(t) }', "xs.map { Regex(it) }", 'val r = Regex("a")\nxs.map { r.replace(it, "") }', 'xs.map { it }.size; Regex("a")')
 hit("lines-first", "a.kt", "text.lines().first()", "p.readLines().take(3)", 'f.readLines().any { it == "" }')
@@ -374,7 +374,7 @@ PY_HIT = {
 PY_CLEAN = """from contextlib import closing, suppress
 from datetime import UTC, datetime
 from pathlib import Path
-import asyncio, sqlite3, sys
+import asyncio, itertools, sqlite3, sys
 
 # A comment with a: colon.
 async def f(xs, done=None):
@@ -384,7 +384,7 @@ async def f(xs, done=None):
 
 
 def f2():
-	return f"{", ".join(sys.argv[1:])} {datetime.now(UTC)}"
+	return f"{", ".join(sys.argv[1:])} {datetime.now(UTC)} {[*itertools.batched(sys.argv, 2)]}"
 
 
 with closing(sqlite3.connect("x")) as c, c:
@@ -427,6 +427,12 @@ def python_notebooks_are_checked_by_cell():
 	cells = [{"cell_type": "markdown", "metadata": {}, "source": ["# x"]}] + [{"cell_type": "code", "metadata": {}, "outputs": [], "execution_count": None, "source": x} for x in (["%time 1\n", "def f(a: int):\n", "\treturn a"], ["def g(a=[]): ..."])]
 	code, out = python(json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}), name="a.ipynb")
 	assert code == 1 and "cell 2:2: annotation" in out and "cell 3:1: B006" in out, out
+
+
+@case
+def python_reports_a_file_it_cannot_read_and_goes_on():
+	code, out, _ = scan({"a.py": "def f(a=[]): ...", "b.ipynb": "", "c.ipynb": "{}", "d.py": "# -*- coding: cp1252 -*-\nx = '\u00e9'".encode("cp1252")}, "{}", script=PYTHON)
+	assert code == 1 and "a.py:1: B006" in out and "b.ipynb:1: unreadable" in out and "c.ipynb:1: unreadable" in out and "d.py:1: E902" in out, out
 
 
 @case

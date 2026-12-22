@@ -79,7 +79,12 @@ if run.returncode > 1:
 found = [f"{short(Path(x['filename']))}:{f'cell {x["cell"]}:' if x['cell'] else ''}{x['location']['row']}: {x['code'] or 'invalid-syntax'}: {x['message']}" for x in json.loads(run.stdout)]
 unread = []
 for f in files:
-	for cell, text in sources(f):
+	try:
+		parts = list(sources(f))
+	except (ValueError, KeyError):
+		found.append(f"{short(f)}:1: unreadable: not a notebook of format 4")
+		continue
+	for cell, text in parts:
 		try:
 			with warnings.catch_warnings(action="ignore"):
 				tree = ast.parse(text)
