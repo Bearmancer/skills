@@ -41,7 +41,7 @@ On a performer's card, give the most trusted value first and list the others bes
    { searchPerformers(term: "<name>") { performers { id name aliases breast_type cup_size band_size urls { url } } } }
    ```
 
-   `breast_type` is `NATURAL`, `FAKE` or `NA`, and `NA` is unknown. Match on an alias or a URL, never on the name alone: a search returns several people. Check the key with `{ me { name } }`; without one, every query answers `not authorized` with status 200. A process that started before the variable was set does not have it, so restart the host when the variable is empty.
+   `breast_type` is `NATURAL`, `FAKE` or `NA`, and `NA` is unknown. Match on an alias or a URL, never on the name alone: a search returns several people. An account needs an invite, so with no key go on to source 2. Check the key with `{ me { name } }`; without one, every query answers `not authorized` with status 200. A process that started before the variable was set does not have it, so restart the host when the variable is empty.
 
 2. **FreeOnes and Babepedia,** cross-checked by the scripts below. The top of `cups.mjs` says what each status means.
 

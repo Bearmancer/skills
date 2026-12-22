@@ -31,10 +31,10 @@ The best structure of the Japanese catalogs: maker, label and series pages in re
 - **Forms:** `/works?q=<text>`, `/tags/<tag>`, `/tags/<tag>?q=<text>` for text within a tag, `/talents/<name>`, `/makers/<name>`, `/labels/<name>`, `/series/<name>`, `/works/<id>`. The id is the code, sometimes behind a maker prefix (`peachdp:PTS-499`), and the bare code resolves too.
 - **Route:** client-rendered, so use a route that renders: `tavily/extract` with advanced depth, or `firecrawl/scrape`.
 - **`q=` spans title, blurb and cast,** and matches exact phrases. Its count is breadth of discovery, never a filmography. A name plus a term, `q=<name> <term>`, tests vocabulary.
-- **Zero or shell:** a true zero is a full page with `検索結果0`. An empty extraction of a search is a failed fetch: run it again with `+` between the words. An empty extraction of a `/tags/` page can be a 404, which means that there is no such tag: confirm with a route that reports the status.
+- **Zero or shell:** a true zero is a full page with `検索結果0`. An empty extraction of a search is a failed fetch: run it again with `+` between the words. An empty extraction of a `/tags/` page can be a 404, which means that there is no such tag: confirm with `firecrawl/scrape` or `zenrows/scrape`, which report the status.
 - **Tags form a tree.** A child can be nearly empty while the works sit in the parent, so read the tag's 子タグ row and the parent's count before you trust a count. Counts stop at 10000+.
 - **Splitting a rendered list:** cut it into entries before you read any field, because a lazy pattern over the whole page pairs one work's maker with another's title. Each entry has one `/works/date/` link, with the id just above it. The number of those links is the number of rows you must get.
-- **Talent page:** birthdate, home prefecture, height, measurements, agency history, credited works.
+- **Talent page:** birthdate, home prefecture, height, measurements, agency history, credited works, X account.
 
 ## JAVBus (javbus.com)
 
