@@ -6,6 +6,7 @@ Write `argv.py`, then put `uv run argv.py` where the program's name was, with th
 
 ```python
 import sys
+
 print(sys.argv[1:])
 ```
 
@@ -13,13 +14,13 @@ print(sys.argv[1:])
 
 ## What each route loses
 
-| From                   | To                         | What arrives                                                                                            |
-| ---------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| PowerShell 7           | an `.exe`                  | Everything, `''` included. A `$null` variable passes no argument.                                       |
-| Windows PowerShell 5.1 | an `.exe`                  | Inner `"` stripped (`.name+"\|"` arrives as `.name+\|`), and `''` dropped.                              |
-| Git Bash               | an `.exe`                  | Quotes intact, but an argument that starts with `/` is [rewritten](git-bash.md#paths) as a path.        |
-| Any of them            | a `.cmd` or `.bat`         | `cmd` parses the line again: `&`, `\|` and `^` act wherever they stand outside double quotes, and inner `"` are lost or end the quoting. |
-| PowerShell             | Git's `bash.exe`           | A lone `'` is lost and `*` expands, unless the argument has a space in it.                              |
+| From                   | To                 | What arrives                                                                                                                             |
+| ---------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| PowerShell 7           | an `.exe`          | Everything, `''` included. A `$null` variable passes no argument.                                                                        |
+| Windows PowerShell 5.1 | an `.exe`          | Inner `"` stripped (`.name+"\|"` arrives as `.name+\|`), and `''` dropped.                                                               |
+| Git Bash               | an `.exe`          | Quotes intact, but an argument that starts with `/` is [rewritten](git-bash.md#paths) as a path.                                         |
+| Any of them            | a `.cmd` or `.bat` | `cmd` parses the line again: `&`, `\|` and `^` act wherever they stand outside double quotes, and inner `"` are lost or end the quoting. |
+| PowerShell             | Git's `bash.exe`   | A lone `'` is lost and `*` expands, unless the argument has a space in it.                                                               |
 
 ## Fixes
 

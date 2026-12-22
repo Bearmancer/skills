@@ -1,4 +1,5 @@
-$W = Join-Path $env:RUNNER_TEMP ("r" + $PSVersionTable.PSVersion.Major); New-Item -ItemType Directory -Force $W | Out-Null; Set-Location $W
+$W = Join-Path $env:RUNNER_TEMP ("r" + $PSVersionTable.PSVersion.Major); New-Item -ItemType Directory -Force $W |
+	Out-Null; Set-Location $W
 "### PS $($PSVersionTable.PSVersion)"
 $enc = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText("$W\argv.py", "import sys`nprint(sys.argv[1:])`n", $enc)
