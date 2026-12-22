@@ -3,14 +3,16 @@
 uv run mb_release.py RELEASE [RELEASE ...]     RELEASE is an id, a musicbrainz.org/release/ link or a Lucene release query
 uv run mb_release.py --json FILE RELEASE       save one release (id or link) as MusicBrainz sends it, credits included
 
-A query reads its first 10 releases, and stderr says how many match. `date_from` names the relation that holds the dates:
-"recorded at" first, then a performer's. An empty one means that MusicBrainz has no date for that recording.
+A query reads its first 10 releases, and stderr says how many match. A recording has a row for every span of dates that its
+place, its area or its performers carry, and `date_from` names them; two that disagree are two rows. The date of the performed
+work counts when nothing else has one. No dates in a row: MusicBrainz has none.
 
 Exit 0: every argument was read. 1: one had no release, or MusicBrainz gave no answer; stderr says which. 2: wrong usage.
 """
 
 import argparse
 import csv
+import http.client
 import json
 import re
 import sys
@@ -26,10 +28,11 @@ GAP = 1.1  # MusicBrainz allows one request a second
 TRIES = 6
 HITS = 10
 PAGE = 100
-RELATIONS = "artist-rels+place-rels"
+RELATIONS = "artist-rels place-rels area-rels work-rels"
 ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-PLACE = "recorded at"
+PLACES = {"recorded at": "place", "recorded in": "area"}
 PERFORMERS = ("conductor", "performing orchestra", "instrument", "vocal", "performer")
+WORK = "performance"
 COLUMNS = ("release", "mbid", "release_date", "label_catno", "disc", "track", "recording", "begin", "end", "place", "date_from")
 last = 0.0
 
@@ -41,7 +44,7 @@ class Stop(Exception):
 def get(path, **query):
 	"""One request at a time, at least GAP apart. A busy reply is waited out, never read as an answer."""
 	global last
-	url = f"{BASE}/{path}?{urllib.parse.urlencode({**query, 'fmt': 'json'}, safe='+')}"
+	url = f"{BASE}/{path}?{urllib.parse.urlencode({**query, 'fmt': 'json'})}"
 	for attempt in range(1, TRIES + 1):
 		time.sleep(max(0.0, last + GAP - time.monotonic()))
 		wait = 2**attempt
@@ -55,7 +58,7 @@ def get(path, **query):
 				raise Stop(f"MusicBrainz refused the request: HTTP {error.code} {error.read(300).decode('utf-8', 'replace').strip()}") from None
 			why, after = f"HTTP {error.code}", error.headers.get("Retry-After") or ""
 			wait = max(wait, int(after)) if after.isdigit() else wait
-		except (OSError, ValueError) as error:  # no connection, a cut reply, a page that is no JSON
+		except (OSError, http.client.HTTPException, ValueError) as error:  # no connection, a cut reply, a page that is no JSON
 			why = str(error) or type(error).__name__
 		finally:
 			last = time.monotonic()
@@ -75,11 +78,12 @@ def release_id(text):
 
 
 def tracks(release):
-	return [(medium.get("position"), track) for medium in release.get("media") or [] for track in medium.get("tracks") or []]
+	"""Every track with its disc, a hidden first track and data tracks included."""
+	return [(medium.get("position"), track) for medium in release.get("media") or [] for track in [*filter(None, [medium.get("pregap")]), *(medium.get("tracks") or []), *(medium.get("data-tracks") or [])]]
 
 
 def fetch(mbid):
-	release = get(f"release/{mbid}", inc=f"recordings+artist-credits+labels+recording-level-rels+{RELATIONS}")
+	release = get(f"release/{mbid}", inc=f"recordings artist-credits labels recording-level-rels {RELATIONS}")
 	recordings = [track["recording"] for _, track in tracks(release)]
 	if any(recording.get("relations") for recording in recordings):
 		return release
@@ -100,16 +104,27 @@ def fetch(mbid):
 
 
 def sessions(recording):
-	"""(begin, end, place, date_from) of each session, in order of date."""
+	"""(begin, end, place, date_from) of each span of dates, in order; an undated place joins the spans that name none."""
+	spans, undated = {}, []
 	relations = recording.get("relations") or []
-	places = [r for r in relations if r["type"] == PLACE]
-	named = "; ".join(dict.fromkeys(r["place"]["name"] for r in places if r.get("place")))
-	for kind in (PLACE, *PERFORMERS):
-		dated = [r for r in relations if r["type"] == kind and (r.get("begin") or r.get("end"))]
-		if dated:
-			own = kind == PLACE
-			return sorted({(r.get("begin") or "", r.get("end") or "", ((r.get("place") or {}).get("name", "") if own else named), kind) for r in dated})
-	return [("", "", named, "")]
+	for relation in sorted(relations, key=lambda r: r["type"] not in PLACES):
+		kind = relation["type"]
+		place = (relation.get(PLACES.get(kind)) or {}).get("name")
+		if relation.get("begin") or relation.get("end"):
+			if place or kind in PERFORMERS:
+				places, sources = spans.setdefault((relation.get("begin") or "", relation.get("end") or ""), ([], []))
+				places += [place] if place else []
+				sources.append(kind)
+		elif place:
+			undated.append(place)
+	if not spans:
+		spans = {(r.get("begin") or "", r.get("end") or ""): ([], [WORK]) for r in relations if r["type"] == WORK and (r.get("begin") or r.get("end"))}
+	bare = [places for places, _ in spans.values() if not places]
+	for places in bare:
+		places += undated
+	if undated and not bare:
+		spans["", ""] = (undated, [])
+	return [(*span, *("; ".join(dict.fromkeys(names)) for names in found)) for span, found in sorted(spans.items() or [(("", ""), ([], []))])]
 
 
 def rows(release):
@@ -146,6 +161,11 @@ def main(argv=None):
 			parser.error("--json takes one release id or link")
 	except Stop as error:
 		parser.error(f"--json: {error}")
+	for text in args.release:
+		if ":" not in text and not release_id(text):
+			parser.error(f"{text!r} is no id, link or query. A query names a field, such as barcode: or release:. Did the shell take its quotes out?")
+	if args.json and not args.json.parent.is_dir():
+		parser.error(f"--json: no folder {args.json.parent}")
 
 	sys.stdout.reconfigure(encoding="utf-8")
 	out = csv.writer(sys.stdout, lineterminator="\n")

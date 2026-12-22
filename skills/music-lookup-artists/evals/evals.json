@@ -16,6 +16,7 @@
 				"Vladimir Ashkenazy and Rodney Friend have role 1, and only Beethoven and Brahms have role 4",
 				"London Philharmonic Orchestra and London Philharmonic Choir have role 1",
 				"The four movements of Symphony no. 5 are one work on disc 1, and the applause is no work",
+				"Every works[].composer is Beethoven or Brahms alone, and no performer stands in one",
 				"release has the label Made-Up Records and the catalogue number MU 1001",
 				"by_role and distinct_artists agree with the artists list",
 				"The reply or the review lists name the artists whose credits had to be corrected"
@@ -46,11 +47,12 @@
 			],
 			"expectations": [
 				"tags.json is an object with a titles list, whose entry has title_file \"title 01.mkv\" and a chapters list",
-				"All 6 chapters are there with a kind: chapters 2 to 4 music, 5 applause, 6 talk or interview, 1 not music",
-				"Chapters 2 to 4 have work, movement and movement_number of Beethoven's Piano Concerto No. 5",
+				"All 7 chapters are there with a kind: chapters 2 to 5 music, 6 applause, 7 talk or interview, 1 not music",
+				"Chapters 2 to 5 have work, movement and movement_number of Dvořák's Symphony No. 9",
 				"performance_year, performance_date and venue are null or flagged, and 2010 is not given as the performance year",
-				"seconds is a number for each chapter, 1238 for chapter 2",
-				"Each chapter has confidence and evidence, and what was inferred from the length is not marked high"
+				"seconds is a number for each chapter, 572 for chapter 2",
+				"Each chapter has confidence and evidence, and what was inferred from the length is not marked high",
+				"composer_display is given for the music chapters"
 			]
 		}
 	]

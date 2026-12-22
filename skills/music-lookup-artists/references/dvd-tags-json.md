@@ -14,6 +14,7 @@ Each concert-video disc folder has a `tags.json` with what is known of each chap
 					"chapter": 2,
 					"kind": "music",
 					"composer": "Ludwig van Beethoven",
+					"composer_display": "Ludwig van Beethoven",
 					"work": "Piano Concerto No. 5 in E-flat major, Op. 73 \"Emperor\"",
 					"movement_number": 1,
 					"movement": "Allegro",
@@ -37,6 +38,7 @@ Each concert-video disc folder has a `tags.json` with what is known of each chap
 ```
 
 - `kind` is `music`, `applause`, `encore`, `talk`, `interview`, `intro` or `trailer`. The curation tool takes an empty one as `music`, so always fill it.
+- `composer_display` is the name that the curation tool puts in the file name, first name first.
 - `seconds` is the chapter's length, and the key for matching by duration. Older files call it `duration_seconds`.
 - `confidence` is `high`, `medium` or `low`; `evidence` has the addresses or scans that show the value. A low one is flagged for the user, never guessed.
 

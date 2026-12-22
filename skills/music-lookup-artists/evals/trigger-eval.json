@@ -28,6 +28,10 @@
 		"should_trigger": true
 	},
 	{
+		"query": "which MusicBrainz release has barcode 0028948449040",
+		"should_trigger": true
+	},
+	{
 		"query": "write the FLAC tags for this box set now that we have the MBID",
 		"should_trigger": false
 	},
@@ -45,6 +49,10 @@
 	},
 	{
 		"query": "why is this FLAC folder numbered CD 1 to 14 but the DISCNUMBER tags stop at 12",
+		"should_trigger": false
+	},
+	{
+		"query": "write tags.json for this concert video folder and name the files per work",
 		"should_trigger": false
 	}
 ]

@@ -36,12 +36,15 @@ def same(got, want):
 
 def at(begin, end="", place="Kingsway Hall", kind="recorded at"):
 	dates = {"begin": begin or None, "end": end or None}
-	return {"type": kind, "target-type": "place", "place": {"name": place}, **dates} if kind == "recorded at" else {"type": kind, "target-type": "artist", "artist": {"name": "Someone"}, **dates}
+	target = {"recorded at": "place", "recorded in": "area", "performance": "work"}.get(kind, "artist")
+	return {"type": kind, "target-type": target, target: {"name": place}, **dates}
 
 
 def release(*discs, mbid=MBID, title="Box", labels=(("Decca", "485 1717"),)):
 	"""Each disc is a list of (recording name, relations)."""
-	media = [{"position": d, "format": "CD", "tracks": [{"position": t, "title": name, "recording": {"id": name, "title": name, "relations": relations}} for t, (name, relations) in enumerate(disc, 1)]} for d, disc in enumerate(discs, 1)]
+	media = [
+		{"position": d, "format": "CD", "tracks": [{"position": t, "title": name, "recording": {"id": name, "title": name, "relations": relations}} for t, (name, relations) in enumerate(disc, 1)]} for d, disc in enumerate(discs, 1)
+	]
 	return {"id": mbid, "title": title, "date": "2021-10-29", "label-info": [{"label": {"name": name} if name else None, "catalog-number": number} for name, number in labels], "media": media}
 
 
@@ -53,9 +56,10 @@ class MusicBrainz(http.server.BaseHTTPRequestHandler):
 		status, headers = 200, {}
 		if isinstance(answer, tuple):
 			status, headers, answer = answer
+		cut = headers.pop("cut", 0)
 		body = answer.encode() if isinstance(answer, str) else json.dumps(answer).encode()
 		self.send_response(status)
-		for name, value in {"Content-Length": str(len(body)), **headers}.items():
+		for name, value in {"Content-Length": str(len(body) + cut), **headers}.items():
 			self.send_header(name, value)
 		self.end_headers()
 		self.wfile.write(body)
@@ -108,9 +112,39 @@ def two_sessions_never_mix():
 def a_performer_dates_what_the_place_does_not():
 	conductor, orchestra = at("1946-10-30", "1946-10-30", kind="conductor"), at("1946-10", kind="performing orchestra")
 	_, rows, _ = run(MBID, answers=[release([("a", [at("", place="Musikverein"), orchestra, conductor])])])
-	same([dates(r) for r in rows], [("a", "1946-10-30", "1946-10-30", "Musikverein", "conductor")])
-	_, rows, _ = run(MBID, answers=[release([("a", [conductor, at("1946-10-29", "1946-10-31")])])])
-	same([dates(r)[1:] for r in rows], [("1946-10-29", "1946-10-31", "Kingsway Hall", "recorded at")])
+	same([dates(r) for r in rows], [("a", "1946-10", "", "Musikverein", "performing orchestra"), ("a", "1946-10-30", "1946-10-30", "Musikverein", "conductor")])
+
+
+@case
+def relations_that_agree_are_one_row():
+	_, rows, _ = run(MBID, answers=[release([("a", [at("1954", "1954", kind=kind) for kind in ("vocal", "vocal", "conductor", "recorded at", "instrument", "performer")])])])
+	same([dates(r) for r in rows], [("a", "1954", "1954", "Kingsway Hall", "recorded at; vocal; conductor; instrument; performer")])
+
+
+@case
+def relations_that_differ_are_rows_of_their_own():
+	place, conductor = at("1955"), at("1955-04-22", "1955-04-23", kind="conductor")
+	_, rows, _ = run(MBID, answers=[release([("a", [conductor, place])])])
+	same([dates(r)[1:] for r in rows], [("1955", "", "Kingsway Hall", "recorded at"), ("1955-04-22", "1955-04-23", "", "conductor")])
+
+
+@case
+def an_undated_place_is_never_lost():
+	_, rows, _ = run(MBID, answers=[release([("a", [at("1955"), at("", place="Sofiensaal")]), ("b", [at("", place="Musikverein")])])])
+	same([dates(r) for r in rows], [("a", "", "", "Sofiensaal", ""), ("a", "1955", "", "Kingsway Hall", "recorded at"), ("b", "", "", "Musikverein", "")])
+
+
+@case
+def an_area_stands_for_an_unknown_place():
+	_, rows, _ = run(MBID, answers=[release([("a", [at("1955", place="Vienna", kind="recorded in")])])])
+	same([dates(r)[1:] for r in rows], [("1955", "", "Vienna", "recorded in")])
+
+
+@case
+def the_work_dates_a_recording_only_when_nothing_else_does():
+	work = at("1955-04-22", "1955-04-25", kind="performance")
+	_, rows, _ = run(MBID, answers=[release([("a", [work, at("", place="Musikverein")]), ("b", [work, at("1955-04-22", kind="conductor")])])])
+	same([dates(r) for r in rows], [("a", "1955-04-22", "1955-04-25", "Musikverein", "performance"), ("b", "1955-04-22", "", "", "conductor")])
 
 
 @case
@@ -175,6 +209,8 @@ def what_is_no_release_says_so_and_the_rest_goes_on():
 @case
 def a_busy_reply_is_waited_out():
 	good = release([("a", [at("1954")])])
+	code, rows, _ = run(MBID, OTHER, answers=[(200, {"cut": 50}, good), good, good | {"id": OTHER}])
+	same((code, len(rows)), (0, 2))
 	code, rows, _ = run(MBID, answers=[(503, {"Retry-After": "7"}, {"error": "busy"}), (429, {}, ""), "<html>not json", good])
 	same((code, len(rows), len(SEEN)), (0, 1, 4))
 	backoff = [w for w in WAITS if w > script.GAP]
@@ -199,7 +235,28 @@ def requests_are_spaced_and_named():
 	run(MBID, OTHER, answers=[release([("a", [at("1954")])]), release([("b", [at("1954")])], mbid=OTHER)])
 	same({agent for *_, agent in SEEN}, {"music-lookup-artists/1.0"})
 	assert WAITS[-1] > script.GAP - 0.5, WAITS
-	same(set(SEEN[0][1]["inc"].split()), {"recordings+artist-credits+labels+recording-level-rels+artist-rels+place-rels"} if "+" in SEEN[0][1]["inc"] else {"recordings", "artist-credits", "labels", "recording-level-rels", "artist-rels", "place-rels"})
+	same(set(SEEN[0][1]["inc"].split()), {"recordings", "artist-credits", "labels", "recording-level-rels", "artist-rels", "place-rels", "area-rels", "work-rels"})
+
+
+@case
+def a_query_arrives_as_written():
+	run('+artist:"Végh & co" -release:x', answers=[{"count": 0, "releases": []}])
+	same(SEEN[0][1]["query"], '+artist:"Végh & co" -release:x')
+
+
+@case
+def a_query_in_pieces_is_refused_before_any_request():
+	code, rows, said = run("artist:Solti AND release:Symphony", "no.", "5")
+	assert code == 2 and not SEEN and not rows and "'no.'" in said and "quotes" in said, (code, said)
+
+
+@case
+def hidden_and_data_tracks_count():
+	box = release([("a", [at("1954")])])
+	hidden, data = ({"position": n, "recording": {"id": name, "title": name, "relations": [at("1955")]}} for n, name in ((0, "hidden"), (2, "data")))
+	box["media"][0] |= {"pregap": hidden, "data-tracks": [data]}
+	_, rows, _ = run(MBID, answers=[box])
+	same([(r["recording"], r["track"]) for r in rows], [("hidden", "0"), ("a", "1"), ("data", "2")])
 
 
 @case
@@ -214,8 +271,8 @@ def json_saves_the_release_with_a_large_box_filled_in():
 
 @case
 def json_takes_one_release():
-	for args in ((MBID, OTHER), ("barcode:1",), (f"https://musicbrainz.org/work/{MBID}",)):
-		same(run("--json", "x.json", *args)[0], 2)
+	for file, args in (("x.json", (MBID, OTHER)), ("x.json", ("barcode:1",)), ("x.json", (f"https://musicbrainz.org/work/{MBID}",)), ("no such folder/x.json", (MBID,))):
+		same((run("--json", file, *args)[0], SEEN), (2, []))
 
 
 @case
