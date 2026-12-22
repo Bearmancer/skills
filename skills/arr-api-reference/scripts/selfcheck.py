@@ -148,7 +148,7 @@ def servarr(app, clients=(), backup_ends="completed", makes=True, damaged=False,
 				return 200, schema
 			case "GET", ["downloadclient", number]:
 				return 200, state["clients"][int(number) - 1]
-			case ("POST" | "PUT"), ["downloadclient", *_]:
+			case (("POST" | "PUT"), ["downloadclient", *_]):
 				sent = json.loads(body)
 				if any(c["name"] == sent["name"] for c in state["clients"]) and method == "POST":
 					return 400, [{"propertyName": "Name", "errorMessage": "Should be unique"}]

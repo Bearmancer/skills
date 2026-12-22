@@ -19,18 +19,18 @@ Open only the file of the service you need, read its values into the process, an
 
 ## The files
 
-| File                | Must hold                                         | The live value                                                                                    |
-| ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `Sonarr.env`        | `SONARR_API_KEY`                                  | `ApiKey` in the app's `config.xml`                                                                |
-| `Radarr.env`        | `RADARR_API_KEY`                                  | the same                                                                                          |
-| `Prowlarr.env`      | `PROWLARR_API_KEY`                                | the same                                                                                          |
-| `SABnzbd.env`       | `SABNZBD_API_KEY`                                 | `api_key` in `[misc]` of `sabnzbd.ini`                                                            |
-| `Bazarr.env`        | `BAZARR_API_KEY`                                  | `auth.apikey` in `config.yaml`                                                                    |
-| `Emby.env`          | `EMBY_API_KEY`                                    | a row of `Tokens_2` in `authentication.db` ([emby.md](emby.md#keys))                              |
-| `qBittorrent.env`   | `QBITTORRENT_USERNAME`                            | `web_ui_username` in `/api/v2/app/preferences`                                                    |
-| `OpenSubtitles.env` | `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` | the provider's own account (Bazarr's `opensubtitlescom`)                                          |
-| `Addic7ed.env`      | `ADDIC7ED_USERNAME`, `ADDIC7ED_PASSWORD`          | the provider's own account (Bazarr's `addic7ed`)                                                  |
-| `SubDL.env`         | `SUBDL_API_KEY`                                   | the provider's own account (Bazarr's `subdl`)                                                     |
+| File                | Must hold                                          | The live value                                                       |
+| ------------------- | -------------------------------------------------- | -------------------------------------------------------------------- |
+| `Sonarr.env`        | `SONARR_API_KEY`                                   | `ApiKey` in the app's `config.xml`                                   |
+| `Radarr.env`        | `RADARR_API_KEY`                                   | the same                                                             |
+| `Prowlarr.env`      | `PROWLARR_API_KEY`                                 | the same                                                             |
+| `SABnzbd.env`       | `SABNZBD_API_KEY`                                  | `api_key` in `[misc]` of `sabnzbd.ini`                               |
+| `Bazarr.env`        | `BAZARR_API_KEY`                                   | `auth.apikey` in `config.yaml`                                       |
+| `Emby.env`          | `EMBY_API_KEY`                                     | a row of `Tokens_2` in `authentication.db` ([emby.md](emby.md#keys)) |
+| `qBittorrent.env`   | `QBITTORRENT_USERNAME`                             | `web_ui_username` in `/api/v2/app/preferences`                       |
+| `OpenSubtitles.env` | `OPENSUBTITLES_USERNAME`, `OPENSUBTITLES_PASSWORD` | the provider's own account (Bazarr's `opensubtitlescom`)             |
+| `Addic7ed.env`      | `ADDIC7ED_USERNAME`, `ADDIC7ED_PASSWORD`           | the provider's own account (Bazarr's `addic7ed`)                     |
+| `SubDL.env`         | `SUBDL_API_KEY`                                    | the provider's own account (Bazarr's `subdl`)                        |
 
 Where each config file is: [device-fetch.md](device-fetch.md#where-each-value-lives).
 

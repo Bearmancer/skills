@@ -2,15 +2,15 @@
 
 Header `X-Api-Key`. Base `http://<host>:<port>/api/v3`, and `/api/v1` for Prowlarr: `arr_base_and_headers(app)` gives both. Indexers have [their own page](indexers.md).
 
-| To                          | Call                                                                                                                                      |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| List or add library folders | `GET`, `POST {"path": ...}` `/rootfolder`; `DELETE /rootfolder/{id}`                                                                      |
-| Test every download client  | `POST /downloadclient/testall` gives `[{id, isValid, validationFailures}]`, with HTTP 400 when one fails                                  |
-| Search one series again     | `POST /command {"name":"SeriesSearch","seriesId":<id>}`                                                                                   |
-| Find episodes and their files | Sonarr: `GET /episode?seriesId=<id>` (400 without the id), then `GET /episodefile/<id>` |
-| Follow a command            | `GET /command/{id}` until its `status` is neither `queued` nor `started`                                                                  |
-| See the live queue          | Sonarr, Radarr: `GET /queue` (`status`, `trackedDownloadStatus`, `errorMessage`). Prowlarr has none: look in the app or in SABnzbd        |
-| Read the health checks      | `GET /health`                                                                                                                             |
+| To                            | Call                                                                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| List or add library folders   | `GET`, `POST {"path": ...}` `/rootfolder`; `DELETE /rootfolder/{id}`                                                               |
+| Test every download client    | `POST /downloadclient/testall` gives `[{id, isValid, validationFailures}]`, with HTTP 400 when one fails                           |
+| Search one series again       | `POST /command {"name":"SeriesSearch","seriesId":<id>}`                                                                            |
+| Find episodes and their files | Sonarr: `GET /episode?seriesId=<id>` (400 without the id), then `GET /episodefile/<id>`                                            |
+| Follow a command              | `GET /command/{id}` until its `status` is neither `queued` nor `started`                                                           |
+| See the live queue            | Sonarr, Radarr: `GET /queue` (`status`, `trackedDownloadStatus`, `errorMessage`). Prowlarr has none: look in the app or in SABnzbd |
+| Read the health checks        | `GET /health`                                                                                                                      |
 
 ## Writing
 

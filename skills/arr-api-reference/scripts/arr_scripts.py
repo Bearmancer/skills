@@ -358,10 +358,7 @@ def wire_bazarr(bazarr=None):
 	"""Point Bazarr at this PC's Sonarr and Radarr. Returns {app: saved?} from what Bazarr then says it holds."""
 	bazarr = bazarr or bazarr_base()
 	headers = {"X-API-KEY": get_bazarr_api_key()}
-	want = {
-		app.lower(): {"ip": arr_host(app), "port": arr_port(app), "base_url": f"/{arr_config(app, 'UrlBase').strip('/')}", "ssl": False, "apikey": get_arr_api_key(app)}
-		for app in ("Sonarr", "Radarr")
-	}
+	want = {app.lower(): {"ip": arr_host(app), "port": arr_port(app), "base_url": f"/{arr_config(app, 'UrlBase').strip('/')}", "ssl": False, "apikey": get_arr_api_key(app)} for app in ("Sonarr", "Radarr")}
 	form = {f"settings-general-use_{s}": "true" for s in want}
 	form |= {f"settings-{s}-{k}": str(v).lower() if isinstance(v, bool) else str(v) for s, values in want.items() for k, v in values.items()}
 	send("POST", f"{bazarr}/api/system/settings", headers=headers, data=form, timeout=60)

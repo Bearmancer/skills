@@ -2,14 +2,14 @@
 
 Base `http://<host>:<port>/api/v2`; `qbt_base()` gives this PC's. Each PC and each box has an instance of its own.
 
-| To                          | Call                                                                                                              |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| List torrents               | `GET /torrents/info`                                                                                              |
-| Add `.torrent` files        | `POST /torrents/add`, multipart, a `torrents` part per file, with `savepath`, `category`, `stopped`               |
-| Stop, start                 | `POST /torrents/stop`, `/start` with `hashes`                                                                     |
-| Move the files of a torrent | `POST /torrents/setSavePath` with `id=<torrent hash>&path=<folder>`; it answers 200 and moves nothing while the torrent has automatic management (`auto_tmm`)                                               |
-| Make or change a category   | `POST /torrents/createCategory`, `/editCategory` with `category`, `savePath`                                      |
-| Read or change settings     | `GET /app/preferences`; `POST /app/setPreferences` with the form field `json={"<name>": <value>}`                 |
+| To                          | Call                                                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| List torrents               | `GET /torrents/info`                                                                                                                                          |
+| Add `.torrent` files        | `POST /torrents/add`, multipart, a `torrents` part per file, with `savepath`, `category`, `stopped`                                                           |
+| Stop, start                 | `POST /torrents/stop`, `/start` with `hashes`                                                                                                                 |
+| Move the files of a torrent | `POST /torrents/setSavePath` with `id=<torrent hash>&path=<folder>`; it answers 200 and moves nothing while the torrent has automatic management (`auto_tmm`) |
+| Make or change a category   | `POST /torrents/createCategory`, `/editCategory` with `category`, `savePath`                                                                                  |
+| Read or change settings     | `GET /app/preferences`; `POST /app/setPreferences` with the form field `json={"<name>": <value>}`                                                             |
 
 Code: `add_qbt_torrents`, `set_qbt_category_dir`.
 

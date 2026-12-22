@@ -2,16 +2,16 @@
 
 `sab_api(mode=..., ...)` makes a call. By hand: `http://<host>:<port>/api?output=json&apikey=<key>&mode=...`. The key goes in the URL, not in a header, so keep the URL out of logs. A refused call can still answer 200, with `"status": false`.
 
-| To                                 | Parameters                                                                                                                              |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Read settings                      | `mode=get_config&section=misc`, which holds the API key too, or `categories`                                                                                          |
-| Change a setting                   | `mode=set_config&section=misc&keyword=<name>&value=<value>`                                                                             |
-| Make a category, change its folder | `mode=set_config&section=categories&keyword=<name>&dir=<folder>`                                                                        |
-| Delete a category                  | `mode=del_config&section=categories&keyword=<name>`                                                                                     |
-| Move a queued job to a category    | `mode=change_cat&value=<nzo_id>&value2=<category>`                                                                                      |
-| See the queue                      | `mode=queue`: `queue.slots[]` with `nzo_id`, `status`, `percentage`, `timeleft`, `cat`                                                  |
-| See finished jobs                  | `mode=history&limit=<n>`: `history.slots[]` with `name`, `category`, `status`, `storage` (final), `path` (temporary), `fail_message`    |
-| Stop or restart it                 | `mode=shutdown`, `mode=restart`                                                                                                         |
+| To                                 | Parameters                                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Read settings                      | `mode=get_config&section=misc`, which holds the API key too, or `categories`                                                         |
+| Change a setting                   | `mode=set_config&section=misc&keyword=<name>&value=<value>`                                                                          |
+| Make a category, change its folder | `mode=set_config&section=categories&keyword=<name>&dir=<folder>`                                                                     |
+| Delete a category                  | `mode=del_config&section=categories&keyword=<name>`                                                                                  |
+| Move a queued job to a category    | `mode=change_cat&value=<nzo_id>&value2=<category>`                                                                                   |
+| See the queue                      | `mode=queue`: `queue.slots[]` with `nzo_id`, `status`, `percentage`, `timeleft`, `cat`                                               |
+| See finished jobs                  | `mode=history&limit=<n>`: `history.slots[]` with `name`, `category`, `status`, `storage` (final), `path` (temporary), `fail_message` |
+| Stop or restart it                 | `mode=shutdown`, `mode=restart`                                                                                                      |
 
 Code: `set_sab_category_dir`, `remove_sab_category`, `find_arr_job`.
 

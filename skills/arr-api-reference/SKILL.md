@@ -13,9 +13,9 @@ Is something down, stuck or failing right now? Read [triage.md](references/triag
 
 ## 1. Settle which PC
 
-| The user says    | `hostname`        | Tailscale name | Chosen on purpose, so leave it                                                                                        |
-| ---------------- | ----------------- | -------------- | --------------------------------------------------------------------------------------------------------------------- |
-| nothing, Desktop | `Home`            | `home`         |                                                                                                                       |
+| The user says    | `hostname`        | Tailscale name | Chosen on purpose, so leave it                                                                                                |
+| ---------------- | ----------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| nothing, Desktop | `Home`            | `home`         |                                                                                                                               |
 | laptop           | `Lance-HP-3141KU` | `lance`        | qBittorrent is started by hand. SABnzbd and qBittorrent save some categories straight into the library, not a staging folder. |
 
 Run `hostname`. When it is not the PC that the user means, tell them in one line, and change nothing until they say which one to use.
@@ -74,14 +74,14 @@ After you change a script, run `uv run scripts/selfcheck.py` in full.
 
 ## References
 
-| Read                                           | For                                                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| [servarr.md](references/servarr.md)            | Sonarr, Radarr, Prowlarr: login, `allowedHosts`, download clients, queue, imports, logs     |
-| [indexers.md](references/indexers.md)          | Adding, syncing and copying indexers, a 429, indexers that vanish, RuTracker and Cloudflare |
-| [sabnzbd.md](references/sabnzbd.md)            | SABnzbd's API, categories, who may reach it, its Windows service                            |
-| [qbittorrent.md](references/qbittorrent.md)    | qBittorrent's API, picking files in a torrent, a remote box                                 |
-| [emby.md](references/emby.md)                  | Emby's keys, libraries and the scan after an import                                         |
-| [bazarr.md](references/bazarr.md)              | Bazarr's settings API and providers                                                         |
-| [remote.md](references/remote.md)              | Commands and files on another box over SSH                                                  |
-| [services.md](references/services.md)          | Servy, windowless starts, a port that Windows reserved                                      |
-| [credentials.md](references/credentials.md)    | The `~\.secrets` files, and where each key's live value is                                  |
+| Read                                        | For                                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [servarr.md](references/servarr.md)         | Sonarr, Radarr, Prowlarr: login, `allowedHosts`, download clients, queue, imports, logs     |
+| [indexers.md](references/indexers.md)       | Adding, syncing and copying indexers, a 429, indexers that vanish, RuTracker and Cloudflare |
+| [sabnzbd.md](references/sabnzbd.md)         | SABnzbd's API, categories, who may reach it, its Windows service                            |
+| [qbittorrent.md](references/qbittorrent.md) | qBittorrent's API, picking files in a torrent, a remote box                                 |
+| [emby.md](references/emby.md)               | Emby's keys, libraries and the scan after an import                                         |
+| [bazarr.md](references/bazarr.md)           | Bazarr's settings API and providers                                                         |
+| [remote.md](references/remote.md)           | Commands and files on another box over SSH                                                  |
+| [services.md](references/services.md)       | Servy, windowless starts, a port that Windows reserved                                      |
+| [credentials.md](references/credentials.md) | The `~\.secrets` files, and where each key's live value is                                  |
