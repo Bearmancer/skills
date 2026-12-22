@@ -1,12 +1,13 @@
 // Cross-checks <outdir>/freeones.json and babepedia.json (from fetch-resumable.mjs) for a roster.
 //   bun cups.mjs <roster.json> <outdir>     writes cups.csv and cups-report.md there
-// Status of a value: agree (both sites) | single (one site) | conflict (they differ) | unknown (neither), and for the
-//   flag also noted: Babepedia puts a remark beside it, such as removed implants, so it does not hold for every work.
+// Status of a value: agree (both sites) | single (one site, and the other answered without it) | conflict (they differ) |
+//   unknown (neither has it) | unfetched (a site has not answered for this name, so it could still disagree), and for
+//   the flag also noted: Babepedia puts a remark beside it, such as removed implants, so it does not hold for every work.
 //   Only agree and single carry a final value.
 // Exit: 0 written, 1 written with rows missing (run fetch-resumable.mjs again first), 2 wrong call or input.
 import fs from "node:fs";
 import path from "node:path";
-import { readJson, readRoster, stop } from "./shared.mjs";
+import { readRoster, readRows, stop } from "./shared.mjs";
 
 const [ROSTER, OUT] = process.argv.slice(2);
 if (!ROSTER || !OUT) stop("usage: bun cups.mjs <roster.json> <outdir>");
@@ -15,8 +16,8 @@ const names = readRoster(ROSTER), uniq = [...new Set(names)];
 const load = (site) => {
 	const file = path.join(OUT, `${site}.json`);
 	if (!fs.existsSync(file)) stop(`${file} is missing: run fetch-resumable.mjs ${site} first`);
-	const rows = readJson(file);
-	if (rows.some((r) => !("name" in r) || !("ok" in r))) {
+	const rows = readRows(file);
+	if (rows.some((r) => !(r?.name && "ok" in r))) {
 		stop(`${file}: a row lacks name or ok, so something else wrote it`);
 	}
 	console.log(`${site}.json: ${rows.length} rows, modified ${fs.statSync(file).mtime.toISOString()}`);
@@ -37,8 +38,9 @@ const judge = (a, b) => {
 const rows = uniq.map((name) => {
 	const f = freeones.get(name), b = babepedia.get(name);
 	const cups = [cupOf(f?.cup), cupOf(b?.bra)], flags = [flagOf(f?.boobs), flagOf(b?.boobs)];
-	const [cup_status, final_cup] = judge(...cups);
-	const [boobs_status, final_boobs] = b?.boobsNote ? ["noted", ""] : judge(...flags);
+	const none = f && b ? null : ["unfetched", ""];
+	const [cup_status, final_cup] = none ?? judge(...cups);
+	const [boobs_status, final_boobs] = none ?? (b.boobsNote ? ["noted", ""] : judge(...flags));
 	return {
 		name,
 		final_cup,

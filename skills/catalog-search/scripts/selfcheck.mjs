@@ -288,7 +288,7 @@ test("a wrong call or roster says so and writes nothing", () => {
 	const good = file("good.json", "[{\"name\":\"A A\"}]");
 	const out = path.join(dir, "out");
 	for (const args of [[], ["iafd", good, out], ["freeones", good]]) same(run("fetch-resumable.mjs", args).code, 2);
-	for (const text of ["[]", "{}", "[{\"nome\":\"A\"}]", "[{\"name\":\"A\"},{\"name\":\" \"}]"]) {
+	for (const text of ["[]", "{}", "[{", "null", "[{\"nome\":\"A\"}]", "[{\"name\":\"A\"},{\"name\":\" \"}]"]) {
 		const bad = file("bad.json", text);
 		for (const [script, args] of [["fetch-resumable.mjs", ["freeones", bad, out]], ["cups.mjs", [bad, out]]]) {
 			const r = run(script, args);
@@ -297,6 +297,19 @@ test("a wrong call or roster says so and writes nothing", () => {
 	}
 	same(run("cups.mjs", [good]).code, 2);
 	same(run("cups.mjs", [good, dir]).code, 2, "no site files:");
+	for (const text of ["{}", "[{", "[null]"]) {
+		file("freeones.json", text);
+		file("babepedia.json", "[]");
+		same(run("cups.mjs", [good, dir]).code, 2, `a site file with ${text}:`);
+	}
+	for (
+		const [script, args] of [["fetch-resumable.mjs", ["freeones", `${dir}/none.json`, out]], ["cups.mjs", [
+			`${dir}/none.json`,
+			dir,
+		]]]
+	) {
+		same(run(script, args).code, 2, `${script} with no roster file:`);
+	}
 	same(fs.existsSync(out), false);
 });
 
@@ -373,6 +386,7 @@ test("cups: every letter of a cup counts on both sites, and a word is no cup", (
 test("cups: rows that are missing or from the old script are named, and exit 1", () => {
 	const r = cross({ A: [{ boobs: "fake" }, { boobs: "fake" }], B: [null, null] }, { drop: { babepedia: "A" } });
 	same([r.code, section(r.report, "Not fetched")], [1, ["- babepedia: A"]]);
+	same([r.rows[0].boobs_status, r.rows[0].final_boobs, r.rows[0].freeones_boobs], ["unfetched", "", "fake"]);
 	const file = path.join(r.dir, "freeones.json");
 	const rows = JSON.parse(fs.readFileSync(file, "utf8"));
 	delete rows[1].page;

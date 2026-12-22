@@ -4,7 +4,7 @@ The filter is fail-open: a work goes only on proof, and everything unknown is HO
 
 ## Verdicts
 
-A performer is `fake` or `natural` only when a source says so and none disagrees: `final_boobs` in `cups.csv`, or StashDB's `breast_type`. Every other status (`conflict`, `noted`, `unknown`) is unknown. Cup size, a title and a tag such as big-bust are never evidence.
+A performer is `fake` or `natural` only when a source says so and none disagrees: `final_boobs` in `cups.csv`, or StashDB's `breast_type`. Every other status (`conflict`, `noted`, `unknown`, `unfetched`) is unknown. Cup size, a title and a tag such as big-bust are never evidence.
 
 Ask for the mode when the request does not settle it:
 

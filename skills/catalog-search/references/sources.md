@@ -74,7 +74,7 @@ Exa's search content comes from a cache and can be more than a year old. Open th
 ## Western catalogs
 
 - **IAFD.** Search `https://www.iafd.com/results.asp?searchtype=comprehensive&searchstring=<words joined by +>`, person `/person.rme/id=<uuid>`, title `/title.rme/id=<uuid>`, studio `/studio.rme/studio=<id>/<name>.htm`. A guessed `perfid=<Name>` link resolves for some names only, so search. Use `firecrawl/scrape`: Tavily and Exa get a shell. A person's rows have title, year, distributor and notes; a studio's have title, label and year, and full dates are on the title pages. A title page has cast, scene breakdowns, compilation yes or no, magazine and external reviews, honors. A credit name with a scene number in it helps to date a studio's releases.
-- **releaseindex.app.** Release dates by studio (`/studio/<name>`), by performer (`/performer/<name>`) and by day: the check for the last six months. It does not reach far back, and a list loads in parts.
+- **releaseindex.app.** Release dates by studio (`/studio/<name>`), by performer (`/performer/<name>`) and by day: the check for the last six months. Use `exa/web_fetch_exa` or `firecrawl/scrape`. An age notice can stand above the list: read on past it. The index does not reach far back, and a list loads in parts.
 - **StashDB.** Scenes and body facts, only with a key: `performer-filter.md` has the query.
 - **TMDB** covers few adult performers and can answer a name with someone else. Match on a birthdate or a title.
 

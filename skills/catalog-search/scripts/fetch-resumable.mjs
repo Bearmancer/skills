@@ -10,7 +10,7 @@
 // A new site is one more SITES entry, and a change to cups.mjs before its values reach the report.
 import fs from "node:fs";
 import path from "node:path";
-import { readJson, readRoster, stop } from "./shared.mjs";
+import { readRoster, readRows, stop } from "./shared.mjs";
 
 const [site, ROSTER, OUT] = process.argv.slice(2);
 const CONC = Number(process.env.CONC || 1), DELAY = Number(process.env.DELAY || 1500);
@@ -115,7 +115,7 @@ async function bio(name) {
 const names = [...new Set(readRoster(ROSTER))];
 fs.mkdirSync(OUT, { recursive: true });
 const FILE = path.join(OUT, `${site}.json`);
-const rows = new Map(fs.existsSync(FILE) ? readJson(FILE).map((r) => [r.name, r]) : []);
+const rows = new Map(fs.existsSync(FILE) ? readRows(FILE).map((r) => [r.name, r]) : []);
 const answered = (name) => {
 	const r = rows.get(name);
 	return Boolean(r?.ok && r.page && r.url === cfg.url(name));
