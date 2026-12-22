@@ -31,7 +31,7 @@ An existing thread on the same mechanism, or a CONTRIBUTING rule, can change the
 ## Commands
 
 - **Scripts:** a script name in these files means `uv run --no-project <skill dir>/scripts/<name>`, and `preflight` and `rebase-gate` are the `.py` files of those names. `--no-project` keeps uv from using a Python project it finds in the clone and writing `.venv` and `uv.lock` there. `--help` lists the flags. `preflight`'s `repodoc`, `contract` and `check` need `uv pip install ruamel.yaml` once.
-- **Shell:** run the commands in PowerShell 7 (`pwsh`). Windows PowerShell 5.1 drops a double quote inside an argument and saves `>` output as UTF-16, which corrupts a body.
+- **Shell:** run the commands in PowerShell 7.4 or later (`pwsh`). Older versions can drop a double quote inside an argument or re-encode `>` output, which corrupts a body.
 - **Text you pass as an argument** (a title, a note) goes in single quotes, with any `'` in it doubled, because PowerShell rewrites backticks and `$` inside double quotes.
 
 ## Report

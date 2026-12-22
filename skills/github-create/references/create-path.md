@@ -119,7 +119,7 @@ _Done when:_ the draft has all of these.
 
    ```powershell
    gh api --paginate "repos/<owner>/<repo>/commits/<sha>/check-runs" --jq '.check_runs[] | {name,status,conclusion}'
-   gh api "repos/<owner>/<repo>/commits/<sha>/status" --jq '.statuses[] | {context,state}'
+   gh api --paginate "repos/<owner>/<repo>/commits/<sha>/status" --jq '.statuses[] | {context,state}'
    ```
 
 2. Check the body, with the flags and exit codes of [step 5](#5-draft-and-check-the-issue), then run the [URL audit](bodies.md#url-audit):
