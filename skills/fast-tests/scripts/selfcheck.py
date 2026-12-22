@@ -29,7 +29,7 @@ def bench(files, *argv, rc=0, env=None, start=(str(BENCH),)):
 			Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
 			Path(folder, name).write_text(text, encoding="utf-8")
 		done = subprocess.run([sys.executable, *start, folder, *argv], capture_output=True, env=ENV | (env or {}), check=False)
-	out, err = done.stdout.decode("utf-8"), done.stderr.decode("utf-8", "replace")
+	out, err = done.stdout.decode("utf-8").replace("\r\n", "\n"), done.stderr.decode("utf-8", "replace")
 	assert done.returncode == rc, f"exit {done.returncode}, want {rc}\n{out[-600:]}\n{err[-600:]}"
 	return out
 
