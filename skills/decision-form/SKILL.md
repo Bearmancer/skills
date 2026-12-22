@@ -5,56 +5,32 @@ description: "Decision page with tick boxes, saved to a secret gist: many open c
 
 # Decision form
 
-The user answers by clicking. Ask them only for real decisions.
+A page of open choices that the user answers by clicking, served from the PC to the user's own devices. Each question on it is a **real decision**: one that only the user can make.
 
-## 1. Before asking
+`<skill dir>` is the folder that holds this file.
 
-- Finding facts is your job. Look them up, and ask only what the user has to choose.
-- For each claim a question rests on, run or read something that proves it. When there is no proof, say so in `explain`.
-- When an earlier note from the user asked something, answer it before you ask anything new.
+## Steps
 
-## 2. Read Fibery into `fibery.json`
+1. **Settle what to ask.** Finding facts is your job: look them up, and keep only what the user has to choose. For each claim that a question rests on, run or read something that proves it; where there is no proof, its `explain` says so. When an earlier note from the user asked something, answer that first. Done when every question is a real decision and every claim is proven or marked.
+2. **Write `questions.json`** as [below](#questions), in a form folder that lasts: inside the project or EPIC folder, never a temp folder.
+3. **Read Fibery into `fibery.json`** in the same folder, as [below](#fibery). Read it live in every round: an old file or a row typed from memory shows the user a state that is gone.
+4. **Serve** the form:
 
-The page always shows the Fibery taxonomy as tabs: Overview, one tab per project, Labels and Documents. A project's tab shows its tree of initiatives, issues and sub-issues, followed by that project's questions.
+   ```powershell
+   & "<skill dir>/scripts/host.ps1" up -Form "<folder>"
+   ```
 
-In every round, read live Fibery with the Fibery MCP (query `Dev/Project`, `Dev/Issue`, `Dev/Labels` and `Dev/Document`, and page with `q/limit` and `q/offset`), then write `fibery.json` into the form folder. Never reuse an old file, and never type rows from memory.
+   It names each fault in the two files, and you fix the file. Otherwise it prints the form link and the gist link: give the user both, then stop and wait. After any edit to either file, run it again.
+5. **Read the answers** when the user says they are done:
 
-```json
-{
-	"workspace": "lord-lance",
-	"read": "2026-12-03 21:40 IST",
-	"projects": [{ "name": "RCO 125", "url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Project/..." }],
-	"issues": [
-		{
-			"id": "42",
-			"title": "Self-sufficiency plan",
-			"url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Issue/...",
-			"project": "RCO 125",
-			"initiative": "Music",
-			"parent": null,
-			"status": "To Do",
-			"labels": ["Workstream"]
-		}
-	],
-	"labels": [{ "group": "Type", "name": "Workstream" }],
-	"documents": [
-		{
-			"title": "Failure reference",
-			"url": "https://lord-lance.fibery.io/Dev#/Dev/database/Dev/Document/...",
-			"project": null
-		}
-	]
-}
-```
+   ```powershell
+   uv run "<skill dir>/scripts/form.py" read "<folder>"
+   ```
 
-- `status` is the Fibery workflow state as read live (for example `To Do`, `In Progress` or `Done`).
-- Include every open issue. The script refuses an issue whose project is not listed.
-- `project`, `initiative`, `parent` and a label's `group` are `null` when there is none.
-- The page serves this file on the tailnet. The gist holds only the answers.
+   It prints the ticks, the notes and the ids still open, and saves `answers.json`. Take them as [below](#answers). Done when every question has an answer you can act on, or is in the next round: a new folder that holds only the open items.
+6. **Close** with `host.ps1 down`. The gist stays.
 
-## 3. Write `questions.json`
-
-Put it in a form folder that lasts, inside the project or EPIC folder, never in a temp folder.
+## Questions
 
 ```json
 {
@@ -62,7 +38,7 @@ Put it in a form folder that lasts, inside the project or EPIC folder, never in 
 	"questions": [
 		{
 			"id": "tavily-command",
-			"group": "skills",
+			"group": "Search tools",
 			"title": "Tavily typed command",
 			"text": "Should the skill keep the typed command?",
 			"explain": "Tavily is a web search company. The skill can call it in two ways: through MCP, a tool the agent calls itself, or with the typed command `tvly search`. Today the skill lists both. For example, when the MCP call fails, the agent types `tvly search`.",
@@ -82,79 +58,81 @@ Put it in a form folder that lasts, inside the project or EPIC folder, never in 
 }
 ```
 
-`group` and `rec` are optional. Everything else is required.
+- **`group`**, optional, places the question: in a project's tab when it equals the name of that Fibery project, otherwise in the Overview tab under that heading.
+- **`rec`**, optional, prints "recommended" beside the box. Every box starts unticked: the ticks are the user's alone.
+- The page adds a note field to each question, and one called "Anything else" at the end.
+- Questions, boxes and ticks have no limit. Ask everything in full, however long the form gets.
 
-When `group` equals the name of a Fibery project, the question sits in that project's tab. With any other `group`, or none, it sits in the Overview tab.
+### One box, one thing
 
-There is no limit on questions, boxes per question or ticks. Never trim or merge them to make the form shorter.
+Each box holds one thing, and the user ticks each one that they want. `up` refuses a label whose words join several, but it sees only words. Check the meaning yourself: "Vendor backups" and "Safety checks" each hide a group, and "Keep all" or "Remove all" hides every one. Give each member its own box.
 
-### One box, one thing (mandatory)
+### Explain from zero
 
-- Each box holds one thing, never a list, a group or a combination.
-- A `label` must not contain `,`, `;`, `/` or the word "and". The script refuses the form if one does.
-- The script sees only words, so check the meaning yourself: "Vendor backups" and "Safety checks" each hide a group. Give every member its own box.
-- Never offer "Keep all" or "Remove all". The user ticks each item.
+Write each question and each box for a reader with no context and no file open.
 
-### Explain from zero (every question and every box)
-
-- Write for a reader who has no context and no files open.
-- Define each term where it first appears, with no metaphors and no codenames. "Two witnesses" failed because the user could not tell what a witness was.
-- Name the real tool, file or page. "The tool", "the tag" or "the table" alone is not enough.
+- Define each term where it first appears, in plain words. A codename or metaphor fails: the user could not tell what "two witnesses" meant.
+- Name the real tool, file or page, where "the tool", "the tag" or "the table" alone would leave them guessing.
 - Give one concrete example.
-- A question's `explain` says what the thing is, what happens today and why you are asking.
-- A box's `explain` says what ticking it does and what is lost, for that box only.
-- Leave out references to cards, decision records and documents.
+- A question's `explain` says what the thing is, what happens today and why you are asking. A box's `explain` says what ticking it does and what is lost, for that box only.
+- Put the facts themselves in the text, in place of a reference to a card, a decision record or a document.
 
-Never tick a box in advance. `rec` only prints "recommended". The page adds a note field to every question, plus one called "Anything else".
+## Fibery
 
-## 4. Serve
+The page always shows the user's Fibery as tabs: Overview, one per project with its tree of issues and sub-issues, Labels and Documents. `fibery.json` has six keys:
 
-```powershell
-& <skill dir>/scripts/host.ps1 up -Form <folder>
+- **`workspace`**: the workspace's name.
+- **`read`**: when you read it, with the time zone.
+- **`projects`**, **`issues`**, **`labels`** and **`documents`**: the rows that the Fibery MCP's `query` returns for these, kept as they come, `url` included. Each result must say `"hasNext": false`.
+
+```json
+{
+	"projects": { "q/from": "Dev/Project", "q/select": { "name": "Dev/Name" }, "q/limit": "q/no-limit" },
+	"issues": {
+		"q/from": "Dev/Issue",
+		"q/select": {
+			"id": "fibery/public-id",
+			"title": "Dev/Name",
+			"project": ["Dev/Project", "Dev/Name"],
+			"parent": ["Dev/Parent Issue", "fibery/public-id"],
+			"status": ["workflow/state", "enum/name"],
+			"labels": { "q/from": "Dev/Labels", "q/select": { "name": "enum/name" }, "q/limit": 50 }
+		},
+		"q/where": ["=", ["workflow/state", "workflow/Final"], false],
+		"q/limit": "q/no-limit"
+	},
+	"labels": { "q/from": "Dev/Labels_Dev/Issue", "q/select": { "name": "enum/name" }, "q/limit": "q/no-limit" },
+	"documents": {
+		"q/from": "Dev/Document",
+		"q/select": {
+			"title": "Dev/Name",
+			"projects": { "q/from": "Dev/Projects", "q/select": { "name": "Dev/Name" }, "q/limit": 50 }
+		},
+		"q/limit": "q/no-limit"
+	}
+}
 ```
 
-`up` refuses a bad form, creates the secret gist once (`gist-id.txt`, bound to that folder, so a copy is refused), runs the server as the scheduled task `decision-form-<port>`, runs `tailscale serve`, and prints the form link and the gist link.
+The `issues` query returns every open issue. Leave out its `q/where` to show the closed ones too. The page also groups issues by an `initiative` and labels by a `group`, both text, when rows have them.
 
-- After you edit `questions.json` or `fibery.json`, run `up` again.
-- `-Port` defaults to 8765. Each form needs its own port.
-- It needs pwsh 7, uv, a logged-in `gh`, and tailscale.
-- A secret gist is unlisted, not private: anyone with the link can read it. Keep keys, passwords and personal data out of the questions.
-- The form link works only on devices in the user's tailnet.
-- Probe the server at `http://127.0.0.1:<port>/`, not `localhost`. `form.py` accepts only the Host `127.0.0.1:<port>` and the tailnet name, so `localhost` returns 404.
-- `assets/form.html` fetches `form.json` and `submit` by relative URL. Change it together with the `Handler` routes in `scripts/form.py` (`/`, `/form.json`, `/submit`) and its Host and Origin checks, because otherwise the page and the server break each other.
+## Serving
 
-Give the user both links, then stop and wait.
+- `up` needs PowerShell 7, uv, a logged-in `gh` and Tailscale on the PC. The form link opens only on devices in the user's tailnet.
+- **A secret gist is unlisted, not private**: anyone with its link can read it. It holds the answers and the form's title, and an answer repeats the labels that were ticked, so keep keys, passwords and personal data out of the questions. The page, `fibery.json` included, stays on the tailnet.
+- **One port per form.** `-Port` on `up` and `down` defaults to 8765. `up` on a port that serves another form replaces that form.
+- `up` makes the gist once and records it in `gist-id.txt`, which works only in the folder it was made for.
+- The server is the scheduled task `decision-form-<port>`. After a sign-out or a restart of the PC the form link is dead until you run `up` again. The answers and drafts are kept.
+- From the PC, probe `http://127.0.0.1:<port>/`. By the name `localhost` the server answers 404.
 
-## 5. Test
+Before you try out a form, or change the page or a script, read [`references/testing.md`](references/testing.md). **Only the user presses Submit on their form**: a press of yours saves answers that they never gave.
 
-Never press Submit on the user's form, because that writes answers the user never gave.
+## Answers
 
-To test, make a copy: put only `questions.json` and `fibery.json` in a temp folder (never `gist-id.txt`, which is refused there). Run `up -Form <temp> -Port 8766`, click through it, press Submit, run `read`, then `down -Port 8766`, and delete that temporary gist with `gh gist delete <id> --yes`.
-
-A test page that opens a confirm dialog (the clear-all button) blocks script evaluation until the dialog is answered. Answer it with the browser tool's dialog handler, and never ignore it.
-
-When a question is reworded, its old answer is dropped and its boxes start unticked. A browser draft older than the saved answers is dropped too. A draft saved with no `sigs` key is migrated on load and never dropped, because the old loader silently lost unsent drafts. After any change to the draft storage format, probe a draft of each shape (with `sigs`, without it, and with a stale base) before you ship.
-
-## 6. Read answers
-
-```powershell
-uv run <skill dir>/scripts/form.py read <folder>
-```
-
-This saves `answers.json` and prints the ticks, the notes and the ids that are still open.
-
-- A question with no tick and no note is unanswered. Never apply the recommendation in its place.
+- A question with no tick and no note is unanswered, whatever was recommended.
 - A note beats a tick.
 - A note without a tick is an answer or a question. Read it literally.
-- "Huh" or "what is X" means the explanation failed. Explain it from zero and ask again. Never guess.
-- When a note says to find something out, find it, report it, and then ask what remains.
-- When ticks conflict with each other or with a note, ask. Never pick one yourself.
-- For the next round, use a new folder that holds only the open items.
-
-## 7. Close
-
-```powershell
-& <skill dir>/scripts/host.ps1 down -Port <port>
-```
-
-The gist stays.
+- "Huh" or "what is X" means that the explanation failed. Explain it from zero and ask again.
+- When a note says to find something out, find it, report it, then ask what remains.
+- When ticks conflict with each other or with a note, ask which one holds.
+- Rewording a question, or any of its boxes, drops its saved answer and its draft: the user answers it afresh.
+- Each Submit replaces all the saved answers, and drops drafts begun before it on other devices. The gist's revisions keep the earlier answers, for when an old page left open elsewhere overwrote them.

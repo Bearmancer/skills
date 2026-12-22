@@ -19,24 +19,40 @@ if ($Mode -eq 'up') {
 	uv run $script prepare $folder
 }
 
+if ($Mode -eq 'down' -and $proxies) { $null = tailscale serve "--https=$Port" off }
 if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
 	Stop-ScheduledTask -TaskName $task
 	Unregister-ScheduledTask -TaskName $task -Confirm:$false
 }
-# Only a process whose command line matches *decision-form*form.py* is stopped; keep form.py under a folder named decision-form, or up refuses the port.
-foreach ($connection in Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
-	$owner = Get-CimInstance Win32_Process -Filter "ProcessId=$($connection.OwningProcess)"
-	if ($owner.CommandLine -notlike '*decision-form*form.py*') { throw "port $Port held by $($owner.Name) $($owner.ProcessId)" }
-	Stop-Process -Id $owner.ProcessId -Force
+# Python outlives the task that started it. Anything else on the port belongs to somebody, so leave it alone.
+$deadline = [datetime]::Now.AddSeconds(15)
+while ($listeners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+		Where-Object LocalAddress -In '127.0.0.1', '0.0.0.0', '::') {
+	$ids = @($listeners.OwningProcess | Select-Object -Unique)
+	$others = 0
+	foreach ($id in $ids) {
+		$owner = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+		if (-not $owner) { continue }
+		if ($owner.CommandLine -notlike "*\scripts\form.py*serve*--port $Port*") {
+			if ($Mode -eq 'up') { throw "port $Port held by $($owner.Name) $id" }
+			$others++
+			continue
+		}
+		Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
+	}
+	if ($others -eq $ids.Count) { break }
+	if ([datetime]::Now -gt $deadline) { throw "port $Port is still in use" }
+	Start-Sleep -Milliseconds 200
 }
 
 if ($Mode -eq 'down') {
-	if ($proxies) { $null = tailscale serve "--https=$Port" off }
 	"down: port $Port"
 	return
 }
 
-$action = New-ScheduledTaskAction -Execute (Get-Command uv).Source -Argument "run `"$script`" serve `"$folder`" --port $Port"
+# uvw is uv without a console window: closing that window would stop the form.
+$uv = (Get-Command uvw, uv -CommandType Application -ErrorAction SilentlyContinue)[0].Source
+$action = New-ScheduledTaskAction -Execute $uv -Argument "run `"$script`" serve `"$folder`" --port $Port"
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([timespan]::Zero)
 $null = Register-ScheduledTask -TaskName $task -Action $action -Settings $settings
 Start-ScheduledTask -TaskName $task

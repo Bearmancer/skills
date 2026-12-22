@@ -10,13 +10,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PAGE = Path(__file__).parents[1] / "assets" / "form.html"
-# BUNDLED (, ; / and the word "and") and SHAPE (required fibery.json keys) must match SKILL.md; change both together.
 BUNDLED = re.compile(r"[,;/]|\band\b", re.IGNORECASE)
 SHAPE = {"projects": ("name", "url"), "issues": ("id", "title", "url", "status"), "labels": ("name",), "documents": ("title", "url")}
 
 
+class Failed(Exception):
+	"""A tool did not answer; the text says why, in the tool's own words."""
+
+
+class Stale(Exception):
+	"""An answer was given to wording that has changed since."""
+
+
 def run(*args, body=None):
-	return subprocess.run(args, input=body, capture_output=True, encoding="utf-8", check=True).stdout
+	try:
+		return subprocess.run(args, input=body, capture_output=True, encoding="utf-8", check=True).stdout
+	except FileNotFoundError:
+		raise Failed(f"{args[0]} is not installed, or not on PATH") from None
+	except subprocess.CalledProcessError as error:
+		raise Failed(f"{args[0]}: {error.stderr.strip() or f'exit {error.returncode}'}") from None
 
 
 def blank(item, key):
@@ -66,8 +78,15 @@ def gaps(fibery):
 def checked(path, check):
 	if not path.exists():
 		raise SystemExit(f"{path.name} missing in {path.parent}")
-	data = json.loads(path.read_text(encoding="utf-8"))
-	if found := check(data):
+	try:
+		data = json.loads(path.read_text(encoding="utf-8-sig"))
+	except ValueError as error:
+		raise SystemExit(f"{path.name}: {error}") from None
+	try:
+		found = check(data)
+	except (AttributeError, KeyError, TypeError) as error:
+		raise SystemExit(f"{path.name}: something in it is not the list, object or text it should be ({error})") from None
+	if found:
 		raise SystemExit("\n".join(found))
 	return data
 
@@ -89,10 +108,10 @@ def gist_id(folder):
 	if text.startswith("{"):
 		record = json.loads(text)
 		if record["folder"] != where(folder):
-			raise SystemExit(f"gist-id.txt belongs to {record['folder']}, not this folder. Delete it and run prepare.")
+			raise SystemExit(f"gist-id.txt belongs to {record['folder']}, not this folder. Delete it and run up again.")
 		return record["id"]
-	if where(folder).startswith(os.path.normcase(tempfile.gettempdir())):
-		raise SystemExit("gist-id.txt in a temp folder is not bound to it. Delete it and run prepare.")
+	if Path(where(folder)).is_relative_to(where(Path(tempfile.gettempdir()))):
+		raise SystemExit("gist-id.txt in a temp folder is not bound to it. Delete it and run up again.")
 	return text
 
 
@@ -116,10 +135,13 @@ def clean(form, sent):
 	kept = {}
 	for key, answer in sent.items():
 		ticked, note = answer["ticked"], answer["note"]
+		if not note.strip() and not ticked:
+			continue
+		if key != "else" and answer.get("sig") != marks.get(key):
+			raise Stale
 		if not set(ticked) <= set(allowed[key]):
 			raise ValueError(f"unknown box in {key}")
-		if note.strip() or ticked:
-			kept[key] = {"ticked": [label for label in allowed[key] if label in ticked], "note": note, "sig": marks.get(key)}
+		kept[key] = {"ticked": [label for label in allowed[key] if label in ticked], "note": note, "sig": marks.get(key)}
 	return kept
 
 
@@ -149,6 +171,7 @@ def read(folder):
 
 
 def serve(folder, port):
+	html = PAGE.read_bytes()  # Once: a plugin update can delete this version's folder while the form is still open.
 	form, fibery, gist = load(folder), taxonomy(folder), gist_id(folder)
 	host = json.loads(run("tailscale", "status", "--json"))["Self"]["DNSName"].rstrip(".")
 	origins = {f"127.0.0.1:{port}": f"http://127.0.0.1:{port}", f"{host}:{port}": f"https://{host}:{port}"}
@@ -158,6 +181,9 @@ def serve(folder, port):
 		return {"key": gist, "form": form, "fibery": fibery, "saved": current(form, answers), "version": version, "sigs": sigs(form)}
 
 	class Handler(BaseHTTPRequestHandler):
+		def log_message(self, *args):
+			"""The scheduled task has no console to log to."""
+
 		def reply(self, code, body, kind):
 			self.send_response(code)
 			self.send_header("Content-Type", f"{kind}; charset=utf-8")
@@ -169,12 +195,12 @@ def serve(folder, port):
 		def answer(self, work):
 			try:
 				self.reply(200, json.dumps(work()).encode(), "application/json")
-			except subprocess.CalledProcessError as error:
-				self.reply(502, error.stderr.strip().encode(), "text/plain")
+			except Failed as error:
+				self.reply(502, str(error).encode(), "text/plain")
 
 		def do_GET(self):
 			if self.path == "/" and self.headers.get("Host") in origins:
-				self.reply(200, PAGE.read_bytes(), "text/html")
+				self.reply(200, html, "text/html")
 			elif self.path == "/form.json" and self.headers.get("Host") in origins:
 				self.answer(page)
 			else:
@@ -186,6 +212,8 @@ def serve(folder, port):
 				return self.send_error(403)
 			try:
 				kept = clean(form, json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+			except Stale:
+				return self.reply(409, b"a question changed after this page was opened. Reload it: the draft of every other question stays.", "text/plain")
 			except (AttributeError, KeyError, TypeError, ValueError) as error:
 				return self.reply(400, f"bad answers: {error}".encode(), "text/plain")
 
@@ -201,13 +229,16 @@ def serve(folder, port):
 
 
 if __name__ == "__main__":
-	sys.stdout.reconfigure(encoding="utf-8")
 	parser = ArgumentParser()
 	parser.add_argument("command", choices=("prepare", "serve", "read"))
 	parser.add_argument("folder", type=Path)
 	parser.add_argument("--port", type=int, default=8765)
 	args = parser.parse_args()
-	if args.command == "serve":
-		serve(args.folder, args.port)
-	else:
-		{"prepare": prepare, "read": read}[args.command](args.folder)
+	try:
+		if args.command == "serve":
+			serve(args.folder, args.port)
+		else:
+			sys.stdout.reconfigure(encoding="utf-8")
+			{"prepare": prepare, "read": read}[args.command](args.folder)
+	except Failed as error:
+		raise SystemExit(str(error)) from None

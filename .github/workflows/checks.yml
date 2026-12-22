@@ -23,6 +23,7 @@ jobs:
             lyrics: ${{ steps.match.outputs.lyrics }}
             tests: ${{ steps.match.outputs.tests }}
             wizard: ${{ steps.match.outputs.wizard }}
+            form: ${{ steps.match.outputs.form }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -59,6 +60,7 @@ jobs:
                   echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "tests=$(hit '^(skills/fast-tests/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "wizard=$(hit '^(skills/ps-wizard/(scripts/|PsWizard\.psm1$|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "form=$(hit '^(skills/decision-form/(scripts/|assets/|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -219,11 +221,26 @@ jobs:
             - name: Run the full selfcheck
               run: pwsh -NoProfile -File skills/ps-wizard/scripts/selfcheck.ps1
 
+    decision-form:
+        name: decision-form selfcheck
+        needs: changes
+        if: needs.changes.outputs.form == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install playwright
+            - name: Run the full selfcheck
+              run: uv run skills/decision-form/scripts/selfcheck.py
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard, decision-form]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled
