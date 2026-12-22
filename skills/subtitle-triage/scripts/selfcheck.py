@@ -264,6 +264,12 @@ def picture_tracks_are_never_the_reference():
 def the_running_time_is_the_picture_s():
 	clip = video((srt([*SPOKEN[:10], (200, 260, "a cue long after the end")]), "eng", None), runtime=60)
 	assert abs(fit.probe(clip)[0] - 60) < 1.1, fit.probe(clip)[0]
+	real = fit.run
+	fit.run = lambda *command: real(*command).replace(b'"DURATION"', b'"DURATION-eng"')
+	try:
+		assert abs(fit.probe(clip)[0] - 60) < 1.1, "mkvmerge adds a language to the tag's name"
+	finally:
+		fit.run = real
 
 
 @case

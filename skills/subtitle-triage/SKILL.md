@@ -44,6 +44,7 @@ No row means that Bazarr did not write the file, or that it stores the path as S
 | Sonarr's `/episode`, `/episodefile/<id>`    | Radarr's `/movie`, `/moviefile/<id>`     |
 | `/api/episodes`, `/api/providers/episodes`, `/api/series` | `/api/movies`, `/api/providers/movies`, `/api/movies` |
 | `seriesid`, `episodeid`                     | `radarrid` alone, Radarr's id            |
+| `use_subsync_threshold`, `subsync_threshold` | `use_subsync_movie_threshold`, `subsync_movie_threshold` |
 | `type=episode`                              | `type=movie`: with the wrong one, Bazarr takes the episode of that number as the video |
 
 Done when each file in question has a source, or a note that it has none.

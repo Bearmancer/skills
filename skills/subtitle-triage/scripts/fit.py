@@ -70,8 +70,9 @@ def probe(video):
 	found = json.loads(run("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", video))
 	for stream in found["streams"]:
 		if stream["codec_type"] == "video" and not stream["disposition"].get("attached_pic"):
-			# Matroska keeps each track's own length in a tag, and ffprobe's `duration` is then only the file's.
-			if tagged := re.match(r"(\d+):(\d+):([\d.]+)", stream.get("tags", {}).get("DURATION", "")):
+			# Matroska keeps each track's own length in a tag, DURATION or DURATION-eng, and ffprobe's `duration` is then the file's.
+			own = next((value for key, value in stream.get("tags", {}).items() if key.split("-")[0] == "DURATION"), "")
+			if tagged := re.match(r"(\d+):(\d+):([\d.]+)", own):
 				return int(tagged[1]) * 3600 + int(tagged[2]) * 60 + float(tagged[3]), found["streams"]
 			if "duration" in stream:
 				return float(stream["duration"]), found["streams"]
