@@ -21,7 +21,7 @@ Open the embed URL as its own tab, not the page around it: a cross-origin or san
 2. **Wait about 8 seconds**, then list what the tab fetched:
 
    ```js
-   page.evaluate(() => performance.getEntriesByType("resource").map(e => e.name).filter(u => /m3u8|mp4|mpd/.test(u)))
+   page.evaluate(() => performance.getEntriesByType("resource").map(e => e.name).filter(u => /m3u8|mp4|mpd/.test(u)));
    ```
 
    JWPlayer fetches its manifest as soon as it is set up, so the URL is usually here.
