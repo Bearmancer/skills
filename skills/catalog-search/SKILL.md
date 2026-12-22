@@ -1,6 +1,6 @@
 ---
 name: catalog-search
-description: "Search adult-film catalogs (AVBASE, JAVBus, FANZA, IAFD, StashDB): find works, series or studios by style, trope or tag mix; card one performer or split a filmography; cross-check a roster's cup and natural-or-fake on FreeOnes and Babepedia; drop works by who is in them; rank 1970s titles."
+description: "Search adult-film catalogs (AVBASE, JAVBus, FANZA, IAFD, StashDB): find works, series or studios by style, trope or tag mix; place a code in its maker, label and series; card one performer or split a filmography; cross-check a roster's cup and natural-or-fake on FreeOnes and Babepedia; drop works by who is in them; rank 1970s titles."
 ---
 
 # Catalog search
@@ -12,30 +12,31 @@ Style is a region in facet space, not a tag. Search the traces that a style leav
 | Task                                                             | Follow                                                |
 | ---------------------------------------------------------------- | ----------------------------------------------------- |
 | Works, series or studios by style, trope or tag mix              | The method below                                      |
+| The maker, label or series of a code                             | Step 2 of the method                                  |
 | One performer's facts, or a filmography split                    | [performer-facts.md](references/performer-facts.md)   |
 | Cup and natural-or-fake for a roster; drop works by who is in it | [performer-filter.md](references/performer-filter.md) |
 | 1970s titles from a roster, best first                           | [quality-ranking.md](references/quality-ranking.md)   |
 
-Read [sources.md](references/sources.md) before the first fetch of any of them: it has each site's URL forms, the route that works and the traps.
+Read [sources.md](references/sources.md) before the first fetch of any of them: it has the routes that work, the URL forms known and the traps.
 
 ## Fetching
 
-A site's own route in `sources.md` comes first. Where it names none, or it fails, the order is **tavily, exa, firecrawl, apify**. The owner set this order, and it goes before the ladder in `web-mcp-routing`; that skill still says how to drive each tool and when a retry is allowed.
+A site's own route in `sources.md` comes first. Where it names none, or it fails, the order is **tavily, exa, firecrawl, apify**, set by the owner. The `web-mcp-routing` skill says how to drive each tool and when a retry is allowed.
 
-A whole roster of bios goes through `scripts/fetch-resumable.mjs`, never page by page.
+Those tools suit about 20 pages. A roster of bios goes through `scripts/fetch-resumable.mjs`, whatever its length, and a longer run on another site starts with a new entry in its `SITES`.
 
 An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a count of zero only from a page that states it.
 
 ## Method: find by style
 
-1. **Split the seeds into facets.** Take 5 to 10 seeds and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
+1. **Split the seeds into facets.** Take 5 to 10 seeds and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). With no seeds, as in a plain tag mix, take them from the first intersection of step 3. Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
 
 2. **Learn the layers:** maker, label, series, tag. A maker page also lists other labels' releases, so filter to the label. A code gives the release order across all genres, so it tells you the era and not the category. Done when a work page confirms each layer that you will filter on.
 
 3. **Choose the space for each facet,** with the facet table in `sources.md`.
    - A facet that the site has as a tag: intersect tags. This comes first when the request names facets, such as lesbian, mature and glasses, rather than a trope.
    - Read tag labels in the catalog's own language. A translated menu hides tags behind loose words.
-   - A facet with no tag there exists only as title or blurb text: query it as text and intersect by hand. A missing tag is a fact about that taxonomy, not about the works.
+   - A facet with no tag there exists only as title or blurb text: query it as text, intersect by hand, and call those hits inferred. A missing tag is a fact about that taxonomy, not about the works.
    - A trope is setting, surprise, reluctance and pacing, and tags carry only the setting. Query the _rarest_ clause plus the setting, and read the rest off titles and blurbs: each common clause you add costs recall.
    - A clause that scores zero as text is still open. Look for it in a genre-tagged or scene-level source, and call the switch an inference until that source confirms it.
 
@@ -50,7 +51,7 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
 
 5. **Crawl** from each match one hop at a time: series, label, maker, personnel. Those are the strong edges; tags and co-cast are weak and come last. A series with one entry is a one-off: keep its title pattern, not the series. Done when a full round over the strong edges adds no match, or the report names the edges not walked.
 
-6. **Save a style card,** so that the search can be run again: intent; necessary, optional and negative facets; vocabulary with synonyms and translations; edges; sources with their exact queries; precision, recall and discovery queries; exemplars; held-out seeds; calibration date.
+6. **Save a style card,** so that the search can be run again: intent; necessary, optional and negative facets; vocabulary with synonyms and translations; edges; sources with their exact queries; precision, recall and discovery queries; exemplars; held-out seeds; calibration date. Done when the report gives the card's path and its queries, run as written, bring back the exemplars.
 
 ## Report
 

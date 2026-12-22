@@ -7,7 +7,7 @@
 // Exit: 0 written, 1 written with rows missing (run fetch-resumable.mjs again first), 2 wrong call or input.
 import fs from "node:fs";
 import path from "node:path";
-import { readRoster, readRows, stop } from "./shared.mjs";
+import { isAnswer, readRoster, readSite, stop } from "./shared.mjs";
 
 const [ROSTER, OUT] = process.argv.slice(2);
 if (!ROSTER || !OUT) stop("usage: bun cups.mjs <roster.json> <outdir>");
@@ -16,13 +16,9 @@ const names = readRoster(ROSTER), uniq = [...new Set(names)];
 const load = (site) => {
 	const file = path.join(OUT, `${site}.json`);
 	if (!fs.existsSync(file)) stop(`${file} is missing: run fetch-resumable.mjs ${site} first`);
-	const rows = readRows(file);
-	if (rows.some((r) => !(r?.name && "ok" in r))) {
-		stop(`${file}: a row lacks name or ok, so something else wrote it`);
-	}
+	const rows = readSite(file);
 	console.log(`${site}.json: ${rows.length} rows, modified ${fs.statSync(file).mtime.toISOString()}`);
-	// `page` came later than the first rows, which could hold a wall or a dead address as "no such page".
-	return new Map(rows.filter((r) => r.ok && r.page).map((r) => [r.name, r]));
+	return new Map(rows.filter(isAnswer).map((r) => [r.name, r]));
 };
 const freeones = load("freeones"), babepedia = load("babepedia");
 const lacking = [["freeones", freeones], ["babepedia", babepedia]]

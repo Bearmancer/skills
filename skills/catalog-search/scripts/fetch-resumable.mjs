@@ -2,19 +2,25 @@
 //   bun fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>
 // env: DELAY=1500 (ms after each page), LIMIT=0 (names in this run, 0 for all), CONC=1 (pages at once).
 //   Leave DELAY and CONC as they are for a full roster: both sites answered 429 within a few hundred pages at 100 to
-//   300 ms with 2 to 4 at once, and a retry at that rate got nothing. The defaults did over a thousand with no failure.
+//   300 ms with 2 to 4 at once, and Babepedia gave nothing to a retry at that rate. The defaults did over a thousand
+//   pages with no failure.
 // Row: name, url (asked), page (where it landed), ok, found, then the site's fields. found false is the site saying that
 //   it has no such page; ok false is no answer. A row that is not ok, is for another url or has no page is fetched again.
 // Exit: 0 every name in this run answered; 1 some failed, or nothing at all came back, which points at a changed site
-//   (stderr and the summary say which); 2 wrong call. Read stderr after a 0 too: it warns when few names have a value.
+//   (stderr and the summary say which); 2 wrong call, setting or input. Read stderr after a 0 too: it warns when few
+//   names have a value.
 // A new site is one more SITES entry, and a change to cups.mjs before its values reach the report.
 import fs from "node:fs";
 import path from "node:path";
-import { readRoster, readRows, stop } from "./shared.mjs";
+import { isAnswer, readRoster, readSite, stop } from "./shared.mjs";
 
 const [site, ROSTER, OUT] = process.argv.slice(2);
-const CONC = Number(process.env.CONC || 1), DELAY = Number(process.env.DELAY || 1500);
-const LIMIT = Number(process.env.LIMIT || 0);
+/** A whole number from the environment. Anything else would skip names or drop the pause without a word. */
+const setting = (key, otherwise, least) => {
+	const n = Number(process.env[key] || otherwise);
+	return Number.isInteger(n) && n >= least ? n : stop(`${key}=${process.env[key]}: give a whole number from ${least}`);
+};
+const CONC = setting("CONC", 1, 1), DELAY = setting("DELAY", 1500, 0), LIMIT = setting("LIMIT", 0, 0);
 const TRIES = 10, MAX_WAIT = 120_000, GIVE_UP_AFTER = 3;
 
 const textOf = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
@@ -57,10 +63,11 @@ const SITES = {
 		absent: (title, page) => new URL(page).pathname.startsWith("/search/") || /search results/i.test(title),
 		isBio: (title, page) => new URL(page).pathname.startsWith("/babe/") && /babepedia/i.test(title),
 		parse: (html) => {
-			const flag = field(html, "Boobs:", /^(Real|Natural|Fake|Enhanced)(?:\/\w+)?(?:\s*\((.*)\))?/i);
+			// Whatever follows the flag is a remark on it, in brackets or not.
+			const flag = field(html, "Boobs:", /^(Real|Natural|Fake|Enhanced)\b(?:\/\w+)?\W*(.*?)\W*$/i);
 			return {
 				boobs: flag?.[1].toLowerCase() ?? null,
-				boobsNote: flag?.[2]?.trim() || null,
+				boobsNote: flag?.[2] || null,
 				bra: field(html, "Bra/cup size:", /^(\d*[A-Z]+)(?![\w/])/i)?.[1] ?? null,
 			};
 		},
@@ -115,10 +122,10 @@ async function bio(name) {
 const names = [...new Set(readRoster(ROSTER))];
 fs.mkdirSync(OUT, { recursive: true });
 const FILE = path.join(OUT, `${site}.json`);
-const rows = new Map(fs.existsSync(FILE) ? readRows(FILE).map((r) => [r.name, r]) : []);
+const rows = new Map(fs.existsSync(FILE) ? readSite(FILE).map((r) => [r.name, r]) : []);
 const answered = (name) => {
 	const r = rows.get(name);
-	return Boolean(r?.ok && r.page && r.url === cfg.url(name));
+	return isAnswer(r) && r.url === cfg.url(name);
 };
 const save = () => {
 	fs.writeFileSync(`${FILE}.tmp`, JSON.stringify([...rows.values()], null, 1));

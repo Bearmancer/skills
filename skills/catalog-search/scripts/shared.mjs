@@ -6,16 +6,31 @@ export const stop = (message) => {
 	process.exit(2);
 };
 
-/** The rows of a JSON array file. PowerShell can head one with a byte order mark, which JSON.parse refuses. */
+/**
+ * The rows of a JSON array file, as UTF-8 with or without a byte order mark. Windows PowerShell saves as ANSI unless
+ * told otherwise, which would turn an accented name into another one, so any other encoding stops the run.
+ */
 export function readRows(file) {
 	let rows;
 	try {
-		rows = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+		rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(file)));
 	} catch (e) {
 		stop(`${file}: ${e.message}`);
 	}
 	return Array.isArray(rows) ? rows : stop(`${file}: this is no JSON array`);
 }
+
+/** The rows of a <site>.json that fetch-resumable.mjs wrote. A file in another shape is left alone. */
+export function readSite(file) {
+	const rows = readRows(file);
+	if (rows.some((r) => !(r?.name && "ok" in r))) {
+		stop(`${file}: a row lacks name or ok, so something else wrote it: use another folder`);
+	}
+	return rows;
+}
+
+/** The site answered for this row's name, with its page or by saying that it has none. A row without `page` is no answer. */
+export const isAnswer = (row) => Boolean(row?.ok && row.page);
 
 /** The names of a roster file, an array of { name }, trimmed and in order. Repeats stay in. */
 export function readRoster(file) {

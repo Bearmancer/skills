@@ -142,7 +142,8 @@ jobs:
             - uses: actions/checkout@v7
             - *setup-uv
             - *setup-python
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - &setup-bun
+              uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
             - name: Install dependencies
               run: |
                   uv pip install curl_cffi
@@ -280,7 +281,7 @@ jobs:
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - *setup-bun
             - name: Run the full selfcheck
               run: bun skills/catalog-search/scripts/selfcheck.mjs
 

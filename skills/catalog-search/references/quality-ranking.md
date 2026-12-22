@@ -7,7 +7,7 @@ Editorial signals stand in for quality, because IAFD has no user rating. The wei
 1. **Pool.** Take the IAFD person page of each roster performer, keep the rows from 1970 to 1979, and merge them by title id. Read the HTML and its `table.table`: markdown output does not tie a row to its title id reliably.
 2. **Read each title page,** `https://www.iafd.com/title.rme/id=<uuid>`. Skip a stub, which has neither minutes nor performers, and a loop of 10 minutes or less: loops carry no signal at all.
 3. **Score and sort,** highest first.
-4. **Test it.** Titles from the held-out list below that are in the pool must come out near the top without being named.
+4. **Test it.** Titles from the held-out list below that are in the pool must come out in the top tenth without being named.
 
 ## Score
 
@@ -22,7 +22,7 @@ Editorial signals stand in for quality, because IAFD has no user rating. The wei
 
 Check your reading on The Opening of Misty Beethoven: 5 award headings, more than 10 review lines, a best magazine score of 5 and the AVN 500 make 14.5.
 
-Most titles score low or zero, because coverage of the decade is thin: about a third have a magazine review, a quarter an external review, a tenth any honor. A zero means that nobody wrote about it there, not that it is bad. IAFD gives no release date for these titles, only a year.
+Coverage of the decade is thin: with the loops left out, about half of the titles have a magazine review, a little fewer an external review, and one in six any honor. A zero means that nobody wrote about it there, not that it is bad. IAFD gives no release date for these titles, only a year.
 
 ## Held-out titles
 
