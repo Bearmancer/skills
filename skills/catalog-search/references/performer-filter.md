@@ -31,7 +31,9 @@ Men are left out of the check. Ask the user how to treat trans performers before
 
 Use scene records tied to the work: StashDB scenes, or the Scene Breakdowns table of an IAFD title page, which most studio titles have. An unnamed person in a breakdown (`girl`, `Unknown Female`) means that the scene's cast is not known. With no breakdown, a work with exactly one female performer is one scene; any other is scenes unknown.
 
-## Where the flag comes from
+## Where the flag comes from, most trusted first
+
+On a performer's card, give the most trusted value first and list the others beside it. For a verdict, a disagreement is unknown whoever is trusted more.
 
 1. **StashDB.** `POST https://stashdb.org/graphql` with the header `ApiKey`, from the user environment variable `STASHDB_API_KEY`:
 
@@ -49,10 +51,10 @@ The two sites disagree on the flag for about 1 name in 20, and on the cup far mo
 
 1. Read the studio's title list on IAFD, then each title's cast and scene breakdown.
 2. Settle each performer's gender and drop the men. Write the rest as `roster.json`, an array of `{ "name": ... }`.
-3. Run `bun scripts/fetch-resumable.mjs freeones roster.json <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing. One process writes one site's file at a time.
+3. Run `bun scripts/fetch-resumable.mjs freeones roster.json <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing. A name that still fails on the third run stays unknown: list it. Run one process per site's file at a time.
 4. Run `bun scripts/cups.mjs roster.json <outdir>`. It prints each input's row count and modified time: check that both are from this run. Read the conflicts and the notes in `cups-report.md`; they are the names worth settling by hand.
 
-Done when nothing is missing, every unknown is listed as one, and no value was guessed.
+Done when every name has an answer or is listed as unknown, and no value was guessed.
 
 ## Calibrate before it runs alone
 

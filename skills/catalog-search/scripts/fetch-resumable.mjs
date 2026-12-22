@@ -3,9 +3,10 @@
 // env: DELAY=1500 (ms after each page), LIMIT=0 (names in this run, 0 for all), CONC=1 (pages at once).
 //   Leave DELAY and CONC as they are for a full roster: both sites answered 429 within a few hundred pages at 100 to
 //   300 ms with 2 to 4 at once, and a retry at that rate got nothing. The defaults did over a thousand with no failure.
-// Row: name, url (asked), page (where it landed), ok, found, then the site's fields. Only answered pages are saved:
-//   found false is the site saying that it has no such page. A row for another url, or from before `page`, is fetched again.
-// Exit: 0 every name in this run answered, 1 some failed (the summary has them) or no name had a page, 2 wrong call.
+// Row: name, url (asked), page (where it landed), ok, found, then the site's fields. found false is the site saying that
+//   it has no such page; ok false is no answer. A row that is not ok, is for another url or has no page is fetched again.
+// Exit: 0 every name in this run answered; 1 some failed, or nothing at all came back, which points at a changed site
+//   (stderr and the summary say which); 2 wrong call.
 // A new site is one more SITES entry, and a change to cups.mjs before its values reach the report.
 import fs from "node:fs";
 import path from "node:path";
@@ -16,7 +17,16 @@ const CONC = Number(process.env.CONC || 1), DELAY = Number(process.env.DELAY || 
 const LIMIT = Number(process.env.LIMIT || 0);
 const TRIES = 10, MAX_WAIT = 120_000, GIVE_UP_AFTER = 3;
 
-const first = (text, re) => text.match(re)?.[1] ?? null;
+const textOf = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
+/** The first value of a bio row that fits `re`: a row is an element holding only the label, then one with the value. */
+function field(html, label, re) {
+	const row = new RegExp(`>\\s*${label}\\s*</\\w+>\\s*<(\\w+)[^>]*>([\\s\\S]*?)</\\1>`, "g");
+	for (const [, , value] of html.matchAll(row)) {
+		const fits = textOf(value).match(re);
+		if (fits) return fits;
+	}
+	return null;
+}
 const SITES = {
 	freeones: {
 		// The site is on WordPress: accents, dots and apostrophes go, and what is left is joined with hyphens.
@@ -29,12 +39,12 @@ const SITES = {
 		},
 		absent: () => false,
 		isBio: (title) => /\bbio\b/i.test(title),
-		parse: (t) => ({
-			boobs: first(t, /\bBoobs (fake|natural)\b/),
-			cup: first(t, /\bCup ([A-Z]{1,4})(?![\w/])/),
-			bra: first(t, /\bBra (\d*[A-Z]+)(?![\w/])/),
-			bustCm: first(t, /\bBust ([\d.]+) cm/),
-			heightCm: first(t, /\bHeight ([\d.]+) cm/),
+		parse: (html) => ({
+			boobs: field(html, "Boobs", /^(fake|natural)$/)?.[1] ?? null,
+			cup: field(html, "Cup", /^([A-Z]{1,4})$/)?.[1] ?? null,
+			bra: field(html, "Bra", /^(\d*[A-Z]+)$/)?.[1] ?? null,
+			bustCm: field(html, "Bust", /^([\d.]+) cm$/)?.[1] ?? null,
+			heightCm: field(html, "Height", /^([\d.]+) cm$/)?.[1] ?? null,
 		}),
 	},
 	babepedia: {
@@ -46,12 +56,12 @@ const SITES = {
 		// An unknown name is no 404: it is sent to the search page, which lists other people.
 		absent: (title, page) => new URL(page).pathname.startsWith("/search/") || /search results/i.test(title),
 		isBio: (title, page) => new URL(page).pathname.startsWith("/babe/") && /babepedia/i.test(title),
-		parse: (t) => {
-			const flag = t.match(/\bBoobs:\s*(Real|Natural|Fake|Enhanced)(?:\/\w+)?(?:\s*\(([^)]*)\))?/i);
+		parse: (html) => {
+			const flag = field(html, "Boobs:", /^(Real|Natural|Fake|Enhanced)(?:\/\w+)?(?:\s*\((.*)\))?/i);
 			return {
 				boobs: flag?.[1].toLowerCase() ?? null,
 				boobsNote: flag?.[2]?.trim() || null,
-				bra: first(t, /\bBra\/cup size:\s*(\d*[A-Z]+)(?![\w/])/i),
+				bra: field(html, "Bra/cup size:", /^(\d*[A-Z]+)(?![\w/])/i)?.[1] ?? null,
 			};
 		},
 	},
@@ -60,9 +70,6 @@ const cfg = SITES[site];
 if (!cfg || !ROSTER || !OUT) stop("usage: bun fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const textOf = (html) =>
-	html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ")
-		.replace(/\s+/g, " ");
 
 let until = 0; // one site-wide pause that every worker keeps
 async function get(url) {
@@ -75,7 +82,7 @@ async function get(url) {
 				signal: AbortSignal.timeout(60_000),
 			});
 			if (r.ok) return { html: await r.text(), page: r.url || url };
-			if (r.status === 404) return { html: "", page: r.url || url };
+			if (r.status === 404) return { html: null, page: r.url || url };
 			why = String(r.status);
 			if (![429, 500, 502, 503, 504].includes(r.status)) i = TRIES;
 			retryAfter = Number(r.headers.get("retry-after")) * 1000 || 0;
@@ -91,11 +98,18 @@ async function get(url) {
 
 async function bio(name) {
 	const url = cfg.url(name), { html, page } = await get(url);
-	const title = textOf(first(html, /<title[^>]*>([\s\S]*?)<\/title>/i) ?? "").trim();
-	const found = html !== "" && !cfg.absent(title, page);
-	// A wall answers 200 too. Saved as a page with no values, it would never be fetched again.
+	const title = textOf(html?.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
+	const found = html !== null && !cfg.absent(title, page);
+	// A wall answers 200 too, or an empty page. Saved as a bio with no values, it would never be fetched again.
 	if (found && !cfg.isBio(title, page)) throw new Error(`no bio page: "${title.slice(0, 80)}"`);
-	return { name, url, page, ok: true, found, ...cfg.parse(found ? textOf(html) : "") };
+	return {
+		name,
+		url,
+		page,
+		ok: true,
+		found,
+		...cfg.parse(found ? html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "") : ""),
+	};
 }
 
 const names = [...new Set(readRoster(ROSTER))];
@@ -111,9 +125,13 @@ const save = () => {
 	fs.renameSync(`${FILE}.tmp`, FILE);
 };
 
-const missing = names.filter((n) => !answered(n)), todo = LIMIT ? missing.slice(0, LIMIT) : missing;
+// Names that failed before go last, the longest ago first, so that a few bad ones cannot keep every run from the rest.
+const order = [...rows.keys()];
+const turn = (name) => (rows.get(name)?.ok === false ? order.indexOf(name) : -1);
+const missing = names.filter((n) => !answered(n)).map((n) => [n, turn(n)]).sort((a, b) => a[1] - b[1]).map(([n]) => n);
+const todo = LIMIT ? missing.slice(0, LIMIT) : missing;
 const failed = new Map();
-let next = 0, done = 0, inARow = 0, pages = 0;
+let next = 0, done = 0, inARow = 0;
 async function worker() {
 	while (next < todo.length && inARow < GIVE_UP_AFTER) {
 		const name = todo[next++];
@@ -122,10 +140,11 @@ async function worker() {
 			const r = await bio(name);
 			rows.set(name, r);
 			inARow = 0;
-			pages += r.found;
 			said = r.found ? `${r.boobs ?? "-"} ${r.cup ?? r.bra ?? "-"}` : "no such page";
 		} catch (e) {
 			failed.set(name, String(e?.message ?? e));
+			rows.delete(name); // so that it moves to the end
+			rows.set(name, { name, url: cfg.url(name), ok: false, why: failed.get(name) });
 			inARow++;
 			said = `FAILED ${failed.get(name)}`;
 		}
@@ -139,22 +158,28 @@ save();
 if (inARow >= GIVE_UP_AFTER) {
 	console.error(`stopped: ${inARow} failures in a row, so the site is not answering this route`);
 }
-// Ten names and not one page is more likely a changed address than ten absent people.
-const noPages = todo.length - failed.size >= 10 && !pages;
-if (noPages) console.error(`no name had a page: open ${cfg.url(todo[0])} and check the url form in SITES`);
+const have = names.filter(answered).map((n) => rows.get(n)), found = have.filter((r) => r.found);
+// Ten names with nothing are more likely a changed site than ten people without a page or a value.
+const changed = have.length >= 10 && !found.length
+	? `no name has a page: open ${cfg.url(names[0])} and check the url form in SITES`
+	: found.length >= 10 && !found.some((r) => r.boobs || r.bra)
+	? `no page has a value: open ${
+		found[0].page
+	} and check parse in SITES, then delete ${FILE} so that every page is read again`
+	: "";
+if (changed) console.error(changed);
 
-const have = names.filter(answered).map((n) => rows.get(n));
 console.log(JSON.stringify(
 	{
 		site,
 		roster: names.length,
 		answered: have.length,
 		missing: names.length - have.length,
-		found: have.filter((r) => r.found).length,
+		found: found.length,
 		withFlag: have.filter((r) => r.boobs).length,
 		failed: Object.fromEntries(failed),
 	},
 	null,
 	1,
 ));
-process.exitCode = failed.size || noPages ? 1 : 0;
+process.exitCode = failed.size || changed ? 1 : 0;
