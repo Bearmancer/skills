@@ -4,19 +4,14 @@ on:
         branches: [docs/shell-gotchas-rewrite]
 permissions:
     contents: read
-    issues: read
-    pull-requests: read
 jobs:
     probe:
         runs-on: windows-latest
-        timeout-minutes: 20
+        timeout-minutes: 10
         env:
             GH_TOKEN: ${{ github.token }}
         steps:
             - uses: actions/checkout@v7
-            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-            - { name: ps7, if: always(), continue-on-error: true, timeout-minutes: 5, shell: pwsh, run: "pwsh -NoProfile -File .probe/p.ps1; exit 0" }
-            - { name: ps5, if: always(), continue-on-error: true, timeout-minutes: 5, shell: pwsh, run: "powershell -NoProfile -ExecutionPolicy Bypass -File .probe/p.ps1; exit 0" }
-            - { name: p7, if: always(), continue-on-error: true, timeout-minutes: 6, shell: pwsh, run: "pwsh -NoProfile -File .probe/p7.ps1; exit 0" }
-            - { name: gitbash, if: always(), continue-on-error: true, timeout-minutes: 5, shell: bash, run: "bash .probe/p.sh 2>&1; exit 0" }
-            - { name: bun, if: always(), continue-on-error: true, timeout-minutes: 3, shell: bash, run: "bun .probe/p.ts 2>&1; exit 0" }
+            - { name: ps7, if: always(), timeout-minutes: 3, shell: pwsh, run: "pwsh -NoProfile -File .probe/q.ps1; exit 0" }
+            - { name: ps5, if: always(), timeout-minutes: 3, shell: pwsh, run: "powershell -NoProfile -ExecutionPolicy Bypass -File .probe/q.ps1; exit 0" }
+            - { name: gitbash, if: always(), timeout-minutes: 2, shell: bash, run: "bash .probe/q.sh 2>&1; exit 0" }
