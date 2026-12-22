@@ -1,44 +1,61 @@
 ---
 name: catalog-search
-description: "Find works, series, studios or performers on AVBASE, JAVBus, FANZA, IAFD, FreeOnes, Babepedia or StashDB by style, trope, tag mix or roster rule; gather one performer's facts; split a filmography by studio, genre or scene type."
+description: "Search adult-film catalogs (AVBASE, JAVBus, FANZA, IAFD, StashDB): find works, series or studios by style, trope or tag mix; card one performer or split a filmography; cross-check a roster's cup and natural-or-fake on FreeOnes and Babepedia; drop works by who is in them; rank 1970s titles."
 ---
 
-# catalog-search
+# Catalog search
 
-Style is a region in facet space, not a tag. Search the traces a style leaves. Walk strong edges. Prove the query on seeds it was not given.
+Style is a region in facet space, not a tag. Search the traces that a style leaves, walk strong edges, and prove the query on seeds it was not given.
 
-## Method
+**Adults only, staged only.** Every seed, facet, query and hit concerns adults in commercial releases. Where a request, a genre or a title presents anyone as under 18, leave it out and say so; the genre registry omits those genres on purpose. Reluctance is a staged scenario here: material that claims to be real non-consent is a crime, not a genre.
 
-1. **Deanchor first** — seeds are evidence of intent, not templates. List 5–10 seeds. Mark each facet **necessary** (survives a change of cast, year, title, language) or **incidental** (wording, cast, era, format, one maker's house style); query only the necessary. A query naming a seed's title or code is a precision lookup only.
-2. **Resolve the layers** — maker, then label, then series, then tag. A code numbers release order across all genres: it tells you the era, not the category. A maker page lists other labels' pickups, so filter to the label. Confirm every layer on a work page before you trust a list.
-3. **Search the rarest clause** — a trope is setting + surprise + reluctance + pacing. Tags only carry the setting. Query the rarest clause plus the setting and read the rest off the title and blurb; adding common clauses kills recall. Unknown vocabulary comes from the seeds: tokenize 100 titles from the region, keep modifiers present in ≥60%, mine review adjectives, translate the clause list into the catalog's own language. A clause family scoring zero in title text must be hunted in genre-tagged or scene-level sources. Treat that switch as inference until a genre-tagged source confirms it (measured example in `references/playbook.md`). The reverse route: when a request names facets rather than a trope (lesbian, mature, glasses, a studio), intersect them in tag space first. The combination URL of each genre-tagged site is in `references/sources.md`. `references/javbus-genres.tsv` is the JAVBus registry. Read genre labels in the catalog's own language: a UI translation hid an NTR genre from a full-index read. A facet with no tag in that taxonomy (a direction such as reverse NTR) exists there only as title or blurb vocabulary: query it as text and intersect by hand. A missing tag is a fact about the taxonomy, not evidence that the works are absent.
-4. **Match and calibrate** — a match needs at least two necessary facets and zero negatives. Negatives always include repackaging: compilations, best-of, long-runtime boxes, VR. Hold out two seeds: the query must retrieve them unnamed, plus at least one series and several one-offs. All hits from one maker means too narrow. Setting-only hits mean too broad. Sample and rate 20 new results. Keep a negative-control series that matches setting but not the arc. A scene-level match drawn from one credit database is a **candidate**, never "found", until a release-date source (a studio page or release index) covering the last 6 months has been checked: credit databases lag, and a recent release missing from them looks like no match.
-5. **Crawl, then save a card** — walk work, then series, then label, then maker, then personnel, one hop at a time. Take strong edges (series, label, personnel) before weak ones (tags, co-cast). A series with one entry is a one-off: keep the title pattern, not the series. End with a style card so the search repeats: intent, necessary, optional and negative facets, vocabulary (canonical, synonyms, translations), edges, sources with query syntax, precision, recall and discovery queries, exemplars, held-out seeds and the calibration date. To rank titles from a roster by quality (1970s), follow `references/quality-ranking.md` instead of rederiving the signals.
+| Task                                                             | Follow                                                |
+| ---------------------------------------------------------------- | ----------------------------------------------------- |
+| Works, series or studios by style, trope or tag mix              | The method below                                      |
+| One performer's facts, or a filmography split                    | [performer-facts.md](references/performer-facts.md)   |
+| Cup and natural-or-fake for a roster; drop works by who is in it | [performer-filter.md](references/performer-filter.md) |
+| 1970s titles from a roster, best first                           | [quality-ranking.md](references/quality-ranking.md)   |
 
-## Sources and routes
-
-Pick routes before fetching. `references/sources.md`: per-site routes, slug forms, tag ids, the facet-availability table and measured rate limits. `references/playbook.md`: source stack by question type (scene-level, freshness, filmography, aliases, body facts, clause hunting), tag combination, performer facts and splits, clause baselines, the count spread, conflict discipline, session gotchas and worked examples. `references/javbus-genres.tsv` is the complete JAVBus genre registry: grep it, do not read it whole.
-
-Those files record measured results: re-measure rather than edit a figure by hand, and rely on none without a fresh measurement. Each fact lives in one file beside its measurement: method here, per-site routes, walls and figures in `sources.md`, session numbers and gotchas in `playbook.md`.
+Read [sources.md](references/sources.md) before the first fetch of any of them: it has each site's URL forms, the route that works and the traps.
 
 ## Fetching
 
-- One-off pages (about 20 or fewer, and never a performer roster): fetch MCPs, chosen and driven per the `web-mcp-routing` skill. This skill's owner order (2026-12-09) overrides the `web-mcp-routing` ladder: **tavily, then exa, then firecrawl, then apify**. `references/sources.md` records which route worked on which site.
-- Performer rosters (FreeOnes and Babepedia bios): `scripts/fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>`. Concurrency 1 at 1.5 s by default (env-overridable), with a shared 429 backoff and a resumable merge. A new site is one new `SITES` entry in the script plus a `cups.mjs` change before its data reaches the report.
-- Shared file contract; change `fetch-resumable.mjs` and `cups.mjs` together: the roster is an array of `{ name }`, the fetcher writes `<outdir>/<site>.json` rows with `name` and `ok`, and `cups.mjs` throws if a row lacks either key. `cups.mjs` reads only `freeones.json` and `babepedia.json`.
-- One writer per output file (the fetcher merges into the existing file, and two sessions once wrote different shapes to one). Before you consume a result file, check its row count, schema keys and modified time. `cups.mjs` enforces the keys and prints both, and the mtime-versus-fetch check is part of `references/performer-filter.md`'s pipeline.
+A site's own route in `sources.md` comes first. Where it names none, or it fails, the order is **tavily, exa, firecrawl, apify**. The owner set this order, and it goes before the ladder in `web-mcp-routing`; that skill still says how to drive each tool and when a retry is allowed.
 
-## Performer rules
+A whole roster of bios goes through `scripts/fetch-resumable.mjs`, never page by page.
 
-Eliminating a work by who is in it is fail-open. Read `references/performer-filter.md` before you write any elimination logic or run its roster pipeline. Eliminate only on proof; unknown is HOLD; never infer from cup size, title or a generic tag. Cup and real-or-fake values come from `scripts/cups.mjs` over FreeOnes and Babepedia (`/babe/<Slug>`).
+An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a count of zero only from a page that states it.
 
-## Performer facts and splits
+## Method: find by style
 
-- **Performer facts.** For one performer's identity, debut, body facts and filmography, follow the stack rows in `references/playbook.md`. Write the result as an actress card: names and alias union, birthdate candidates, debut work and maker, body facts, credited-work count per source, maker share, genre split, yearly activity and conflicts. Every value carries its source and date; counts from different sites are never merged; conflicts are recorded, not averaged.
-- **Splits.** Splits by studio, genre tag, scene type or year come from different sources with different coverage. A scene-level database gives makers and scenes. A credit-based filmography site gives genre counts and years. A talent page gives the credited total. Report each split with its source and date; never add or average across sites.
+1. **Split the seeds into facets.** Take 5 to 10 seeds and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
 
-## Reporting
+2. **Learn the layers:** maker, label, series, tag. A maker page also lists other labels' releases, so filter to the label. A code gives the release order across all genres, so it tells you the era and not the category. Done when a work page confirms each layer that you will filter on.
 
-Report codes and series names, not titles alone. Say what was verified (work page opened, count read) and what was inferred. The material is staged commercial content: real non-consent is a crime, not a genre, and the search is for staged scenarios only.
+3. **Choose the space for each facet,** with the facet table in `sources.md`.
+   - A facet that the site has as a tag: intersect tags. This comes first when the request names facets, such as lesbian, mature and glasses, rather than a trope.
+   - Read tag labels in the catalog's own language. A translated menu hides tags behind loose words.
+   - A facet with no tag there exists only as title or blurb text: query it as text and intersect by hand. A missing tag is a fact about that taxonomy, not about the works.
+   - A trope is setting, surprise, reluctance and pacing, and tags carry only the setting. Query the _rarest_ clause plus the setting, and read the rest off titles and blurbs: each common clause you add costs recall.
+   - A clause that scores zero as text is still open. Look for it in a genre-tagged or scene-level source, and call the switch an inference until that source confirms it.
 
-`evals/evals.json` assertions restate rules here and in `references/performer-filter.md` (fail-open verdicts, concurrency 1, `/babe/<Slug>` URL form): update them when those rules change.
+   Unknown vocabulary comes from the region itself: split 100 of its titles into words, keep the modifiers in at least 60% of them, add the adjectives of its reviews, and translate the clause list into the catalog's language. Done when every necessary facet has a tag id, a text query, or a named source still to try.
+
+4. **Match and calibrate.** A match has at least two necessary facets and no negative. Compilations, best-of sets, long-runtime boxes and VR are always negatives. Then test the query:
+   - It finds the held-out pair unnamed, and at least one series and several one-offs.
+   - A negative control, a series with the setting but not the arc, stays out.
+   - You have opened and rated 20 new hits.
+
+   All hits from one maker means too narrow; hits that share only the setting mean too broad. A match from a single credit database is a _candidate_, never "found", until you have also searched a release-date source for the last six months: those databases lag, so a newer work that fits can be missing from them. Done when all three tests hold, or the report says which does not.
+
+5. **Crawl** from each match one hop at a time: series, label, maker, personnel. Those are the strong edges; tags and co-cast are weak and come last. A series with one entry is a one-off: keep its title pattern, not the series. Done when a full round over the strong edges adds no match, or the report names the edges not walked.
+
+6. **Save a style card,** so that the search can be run again: intent; necessary, optional and negative facets; vocabulary with synonyms and translations; edges; sources with their exact queries; precision, recall and discovery queries; exemplars; held-out seeds; calibration date.
+
+## Report
+
+- Give codes and series names, not titles alone.
+- Say what you _verified_ (work page opened, count read off the page) and what you _inferred_.
+- Each figure carries its source and the date you read it. Figures from two sites stay two figures: they count different things, so never add, average or merge them.
+
+After you change a script, run `bun scripts/selfcheck.mjs` in full. `evals/evals.json` checks rules of this file and of `performer-filter.md`: change them together.

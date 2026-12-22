@@ -1,119 +1,191 @@
-// bun fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>   env: CONC=1 DELAY=1500 LIMIT=0
-// roster.json: array of { name }. Writes <outdir>/<site>.json, merging into any existing file; only ok rows are kept, so a rerun fetches only what is missing.
+// Fetches one bio page per roster name into <outdir>/<site>.json. Run it again to fetch only what is missing.
+//   bun fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>
+// env: DELAY=1500 (ms after each page), LIMIT=0 (names in this run, 0 for all), CONC=1 (pages at once).
+//   Leave DELAY and CONC as they are for a full roster: both sites answered 429 within a few hundred pages at 100 to
+//   300 ms with 2 to 4 at once, and a retry at that rate got nothing. The defaults did over a thousand with no failure.
+// Row: name, url (asked), page (where it landed), ok, found, then the site's fields. found false is the site saying that
+//   it has no such page; ok false is no answer. A row that is not ok, is for another url or has no page is fetched again.
+// Exit: 0 every name in this run answered; 1 some failed, or nothing at all came back, which points at a changed site
+//   (stderr and the summary say which); 2 wrong call. Read stderr after a 0 too: it warns when few names have a value.
+// A new site is one more SITES entry, and a change to cups.mjs before its values reach the report.
 import fs from "node:fs";
 import path from "node:path";
+import { readRoster, readRows, stop } from "./shared.mjs";
+
 const [site, ROSTER, OUT] = process.argv.slice(2);
-const CONC = Number(process.env.CONC || 1),
-	DELAY = Number(process.env.DELAY || 1500),
-	LIMIT = Number(process.env.LIMIT || 0);
-const slug = (name, lower) =>
-	name.trim().split(/\s+/).map((s) => s[0].toUpperCase() + (lower ? s.slice(1).toLowerCase() : s.slice(1))).join("_");
+const CONC = Number(process.env.CONC || 1), DELAY = Number(process.env.DELAY || 1500);
+const LIMIT = Number(process.env.LIMIT || 0);
+const TRIES = 10, MAX_WAIT = 120_000, GIVE_UP_AFTER = 3;
+
+const textOf = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
+/** The first value of a bio row that fits `re`: a row is an element holding only the label, then one with the value. */
+function field(html, label, re) {
+	const row = new RegExp(`>\\s*${label}\\s*</\\w+>\\s*<(\\w+)[^>]*>([\\s\\S]*?)</\\1>`, "g");
+	for (const [, , value] of html.matchAll(row)) {
+		const fits = textOf(value).match(re);
+		if (fits) return fits;
+	}
+	return null;
+}
 const SITES = {
 	freeones: {
-		url: (n) => `https://www.freeones.com/${slug(n, true)}/bio`,
-		parse: (t) => {
-			const g = (re) => t.match(re)?.[1] ?? null;
+		// The site is on WordPress: accents, dots and apostrophes go, and what is left is joined with hyphens.
+		url: (name) => {
+			const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(
+				/[^\p{L}\p{N}\s_-]/gu,
+				"",
+			);
+			return `https://www.freeones.com/${encodeURIComponent(plain.trim().replace(/[\s-]+/g, "-"))}/bio/`;
+		},
+		absent: () => false,
+		isBio: (title) => /\bbio\b/i.test(title),
+		parse: (html) => ({
+			boobs: field(html, "Boobs", /^(fake|natural)$/)?.[1] ?? null,
+			cup: field(html, "Cup", /^([A-Z]{1,4})$/)?.[1] ?? null,
+			bra: field(html, "Bra", /^(\d*[A-Z]+)$/)?.[1] ?? null,
+			bustCm: field(html, "Bust", /^([\d.]+) cm$/)?.[1] ?? null,
+			heightCm: field(html, "Height", /^([\d.]+) cm$/)?.[1] ?? null,
+		}),
+	},
+	babepedia: {
+		// Case and punctuation stay (A.J._Applegate). An alias lands on the main name's page.
+		url: (name) => {
+			const words = name.split(/\s+/).map((w) => w[0].toUpperCase() + w.slice(1));
+			return `https://www.babepedia.com/babe/${encodeURIComponent(words.join("_"))}`;
+		},
+		// An unknown name is no 404: it is sent to the search page, which lists other people.
+		absent: (title, page) => new URL(page).pathname.startsWith("/search/") || /search results/i.test(title),
+		isBio: (title, page) => new URL(page).pathname.startsWith("/babe/") && /babepedia/i.test(title),
+		parse: (html) => {
+			const flag = field(html, "Boobs:", /^(Real|Natural|Fake|Enhanced)(?:\/\w+)?(?:\s*\((.*)\))?/i);
 			return {
-				boobs: g(/Boobs\s+(fake|natural)/i)?.toLowerCase() ?? null,
-				cup: g(/Cup ([A-Z]{1,3})(?![\w/])/),
-				bra: g(/Bra ([\dA-Z]+)\b/),
-				bustCm: g(/Bust ([\d.]+) cm/),
-				heightCm: g(/Height ([\d.]+) cm/),
+				boobs: flag?.[1].toLowerCase() ?? null,
+				boobsNote: flag?.[2]?.trim() || null,
+				bra: field(html, "Bra/cup size:", /^(\d*[A-Z]+)(?![\w/])/i)?.[1] ?? null,
 			};
 		},
 	},
-	babepedia: {
-		url: (n) => `https://www.babepedia.com/babe/${slug(n)}`,
-		parse: (t) => ({
-			boobs: t.match(/Boobs:\s*(Real|Natural|Fake|Enhanced)/i)?.[1].toLowerCase() ?? null,
-			bra: t.match(/Bra\/cup size:\s*([\dA-Z]+)/i)?.[1] ?? null,
-		}),
-	},
 };
 const cfg = SITES[site];
-if (!cfg || !ROSTER || !OUT) {
-	throw new Error("usage: bun fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>");
-}
-const FILE = path.join(OUT, `${site}.json`);
+if (!cfg || !ROSTER || !OUT) stop("usage: bun fetch-resumable.mjs <freeones|babepedia> <roster.json> <outdir>");
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let until = 0;
-async function get(url, tries = 10) {
-	let wait = 3000;
-	for (let i = 0; i < tries; i++) {
+
+let until = 0; // one site-wide pause that every worker keeps
+async function get(url) {
+	for (let i = 1, wait = 3000;; i++, wait = Math.min(wait * 2, MAX_WAIT)) {
 		if (until > Date.now()) await sleep(until - Date.now());
-		let r;
+		let why, retryAfter = 0;
 		try {
-			r = await fetch(url, {
+			const r = await fetch(url, {
 				headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) roster-research/1.0" },
+				signal: AbortSignal.timeout(60_000),
 			});
+			if (r.ok) return { html: await r.text(), page: r.url || url };
+			if (r.status === 404) return { html: null, page: r.url || url };
+			why = String(r.status);
+			if (![429, 500, 502, 503, 504].includes(r.status)) i = TRIES;
+			retryAfter = Number(r.headers.get("retry-after")) * 1000 || 0;
 		} catch (e) {
-			if (i === tries - 1) throw e;
-			await sleep(wait);
-			continue;
+			why = String(e?.message ?? e);
 		}
-		if (r.ok) return await r.text();
-		if (r.status === 404) return null;
-		if (![429, 500, 502, 503, 504].includes(r.status) || i === tries - 1) throw new Error(`${r.status} ${url}`);
-		const w = Math.min(Math.max(Number(r.headers.get("retry-after")) * 1000 || 0, wait), 120000);
-		until = Math.max(until, Date.now() + w);
-		console.error(`  ${r.status} backoff ${Math.round(w / 1000)}s (try ${i + 1}/${tries})`);
-		wait = Math.min(wait * 2, 120000);
+		if (i >= TRIES) throw new Error(why);
+		const pause = Math.min(Math.max(retryAfter, wait), MAX_WAIT);
+		until = Math.max(until, Date.now() + pause);
+		console.error(`  ${why}: waiting ${Math.round(pause / 1000)} s (try ${i} of ${TRIES})`);
 	}
 }
-const names = [...new Set(JSON.parse(fs.readFileSync(ROSTER, "utf8")).map((p) => p.name))];
-const have = new Map();
-if (fs.existsSync(FILE)) { for (const r of JSON.parse(fs.readFileSync(FILE, "utf8"))) if (r.ok) have.set(r.name, r); }
-let todo = names.filter((n) => !have.has(n));
-if (LIMIT) todo = todo.slice(0, LIMIT);
-const save = () => fs.writeFileSync(FILE, JSON.stringify([...have.values()], null, 1));
+
+async function bio(name) {
+	const url = cfg.url(name), { html, page } = await get(url);
+	const title = textOf(html?.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "");
+	const found = html !== null && !cfg.absent(title, page);
+	// A wall answers 200 too, or an empty page. Saved as a bio with no values, it would never be fetched again.
+	if (found && !cfg.isBio(title, page)) throw new Error(`no bio page: "${title.slice(0, 80)}"`);
+	return {
+		name,
+		url,
+		page,
+		ok: true,
+		found,
+		...cfg.parse(found ? html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "") : ""),
+	};
+}
+
+const names = [...new Set(readRoster(ROSTER))];
+fs.mkdirSync(OUT, { recursive: true });
+const FILE = path.join(OUT, `${site}.json`);
+const rows = new Map(fs.existsSync(FILE) ? readRows(FILE).map((r) => [r.name, r]) : []);
+const answered = (name) => {
+	const r = rows.get(name);
+	return Boolean(r?.ok && r.page && r.url === cfg.url(name));
+};
+const save = () => {
+	fs.writeFileSync(`${FILE}.tmp`, JSON.stringify([...rows.values()], null, 1));
+	fs.renameSync(`${FILE}.tmp`, FILE);
+};
+
+// Names that failed before go last, the longest ago first, so that a few bad ones cannot keep every run from the rest.
+const order = [...rows.keys()];
+const turn = (name) => (rows.get(name)?.ok === false ? order.indexOf(name) : -1);
+const missing = names.filter((n) => !answered(n)).map((n) => [n, turn(n)]).sort((a, b) => a[1] - b[1]).map(([n]) => n);
+const todo = LIMIT ? missing.slice(0, LIMIT) : missing;
 const failed = new Map();
-let next = 0, done = 0;
+let next = 0, done = 0, inARow = 0;
 async function worker() {
-	for (let i = next++; i < todo.length; i = next++) {
-		const name = todo[i], url = cfg.url(name);
+	while (next < todo.length && inARow < GIVE_UP_AFTER) {
+		const name = todo[next++];
+		let said;
 		try {
-			const html = await get(url);
-			have.set(name, {
-				name,
-				url,
-				ok: true,
-				found: !!html,
-				...cfg.parse(html ? html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") : ""),
-			});
+			const r = await bio(name);
+			rows.set(name, r);
+			inARow = 0;
+			said = r.found ? `${r.boobs ?? "-"} ${r.cup ?? r.bra ?? "-"}` : "no such page";
 		} catch (e) {
 			failed.set(name, String(e?.message ?? e));
+			rows.delete(name); // so that it moves to the end
+			rows.set(name, { name, url: cfg.url(name), ok: false, why: failed.get(name) });
+			inARow++;
+			said = `FAILED ${failed.get(name)}`;
 		}
-		const r = have.get(name);
-		console.error(
-			`[${++done}/${todo.length}] fail ${failed.size} | ${name} -> ${
-				failed.has(name)
-					? "FAIL " + failed.get(name)
-					: !r.found
-					? "404"
-					: `${r.boobs ?? "-"} ${r.cup ?? r.bra ?? "-"}`
-			}`,
-		);
+		console.error(`[${++done}/${todo.length}] ${name}: ${said}`);
 		if (done % 10 === 0) save();
 		await sleep(DELAY);
 	}
 }
 await Promise.all(Array.from({ length: Math.min(CONC, todo.length) }, worker));
 save();
-const all = [...have.values()];
-console.log(
-	JSON.stringify(
-		{
-			site,
-			roster: names.length,
-			targeted: todo.length,
-			ok: all.length,
-			missing: names.length - all.length,
-			failedThisRun: failed.size,
-			found: all.filter((r) => r.found).length,
-			parsed: all.filter((r) => r.boobs).length,
-			failed: [...failed],
-		},
-		null,
-		1,
-	),
-);
+if (inARow >= GIVE_UP_AFTER) {
+	console.error(`stopped: ${inARow} failures in a row, so the site is not answering this route`);
+}
+const have = names.filter(answered).map((n) => rows.get(n)), found = have.filter((r) => r.found);
+// Ten names with nothing are more likely a changed site than ten people without a page or a value.
+const changed = have.length >= 10 && !found.length
+	? `no name has a page: open ${cfg.url(names[0])} and check the url form in SITES`
+	: found.length >= 10 && !found.some((r) => r.boobs || r.bra)
+	? `no page has a value: open ${
+		found[0].page
+	} and check parse in SITES, then delete ${FILE} so that every page is read again`
+	: "";
+if (changed) console.error(changed);
+// Fewer than half can be true, for a Japanese roster on FreeOnes for one, so this only warns.
+const flagged = found.filter((r) => r.boobs), few = (some, all) => all.length >= 10 && some.length * 2 < all.length;
+const thin = few(found, have) ? "a page" : few(flagged, found) ? "a real-or-fake flag" : "";
+if (thin && !changed) {
+	console.error(`few names have ${thin}: open two of the others by hand to see whether the site has changed`);
+}
+
+console.log(JSON.stringify(
+	{
+		site,
+		roster: names.length,
+		answered: have.length,
+		missing: names.length - have.length,
+		found: found.length,
+		withFlag: flagged.length,
+		failed: Object.fromEntries(failed),
+	},
+	null,
+	1,
+));
+process.exitCode = failed.size || changed ? 1 : 0;
