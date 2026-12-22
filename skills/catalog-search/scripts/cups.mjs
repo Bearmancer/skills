@@ -1,74 +1,102 @@
-// bun cups.mjs <roster.json> <outdir>   reads <outdir>/freeones.json + babepedia.json, writes cups.csv + cups-report.md
-// Status per field: agree (two sources match) | single (one source) | conflict (sources differ, no final value) | unknown (neither).
+// Cross-checks <outdir>/freeones.json and babepedia.json (from fetch-resumable.mjs) for a roster.
+//   bun cups.mjs <roster.json> <outdir>     writes cups.csv and cups-report.md there
+// Status of a value: agree (both sites) | single (one site) | conflict (they differ) | unknown (neither), and for the
+//   flag also noted: Babepedia puts a remark beside it, such as removed implants, so it does not hold for every work.
+//   Only agree and single carry a final value.
+// Exit: 0 written, 1 written with rows missing (run fetch-resumable.mjs again first), 2 wrong call or input.
 import fs from "node:fs";
 import path from "node:path";
+import { readJson, readRoster, stop } from "./shared.mjs";
+
 const [ROSTER, OUT] = process.argv.slice(2);
-const names = JSON.parse(fs.readFileSync(ROSTER, "utf8")).map((p) => p.name);
-const uniq = [...new Set(names)];
-const load = (f) => {
-	const p = path.join(OUT, f), rows = JSON.parse(fs.readFileSync(p, "utf8"));
-	if (rows.some((r) => !("name" in r) || !("ok" in r))) throw new Error(`${f}: rows lack name/ok keys`);
-	console.log(`${f}: ${rows.length} rows, modified ${fs.statSync(p).mtime.toISOString()}`);
-	return new Map(rows.map((r) => [r.name, r]));
+if (!ROSTER || !OUT) stop("usage: bun cups.mjs <roster.json> <outdir>");
+const names = readRoster(ROSTER), uniq = [...new Set(names)];
+
+const load = (site) => {
+	const file = path.join(OUT, `${site}.json`);
+	if (!fs.existsSync(file)) stop(`${file} is missing: run fetch-resumable.mjs ${site} first`);
+	const rows = readJson(file);
+	if (rows.some((r) => !("name" in r) || !("ok" in r))) {
+		stop(`${file}: a row lacks name or ok, so something else wrote it`);
+	}
+	console.log(`${site}.json: ${rows.length} rows, modified ${fs.statSync(file).mtime.toISOString()}`);
+	// `page` came later than the first rows, which could hold a wall or a dead address as "no such page".
+	return new Map(rows.filter((r) => r.ok && r.page).map((r) => [r.name, r]));
 };
-const fo = load("freeones.json"), bp = load("babepedia.json");
-const lackFo = uniq.filter((n) => !fo.has(n)), lackBp = uniq.filter((n) => !bp.has(n));
-if (lackFo.length || lackBp.length) {
-	console.log(
-		`WARN missing rows: freeones ${lackFo.length}, babepedia ${lackBp.length}; run fetch-resumable.mjs again before trusting the report`,
-	);
-}
-const boobsOf = (b) => (b === "real" || b === "natural" ? "natural" : b === "fake" || b === "enhanced" ? "fake" : "");
-const cupOf = (s) => s?.match(/([A-Z]{1,2})$/)?.[1] ?? "";
-const judge = (
-	a,
-	b,
-) => (a && b ? (a === b ? ["agree", a] : ["conflict", ""]) : a || b ? ["single", a || b] : ["unknown", ""]);
+const freeones = load("freeones"), babepedia = load("babepedia");
+const lacking = [["freeones", freeones], ["babepedia", babepedia]]
+	.map(([site, rows]) => [site, uniq.filter((n) => !rows.has(n))]).filter(([, gone]) => gone.length);
+
+// A band and a cup ("34DD"), or a bare cup. A cup is one letter, repeated or not; anything else is a word, not a size.
+const cupOf = (size) => size?.toUpperCase().match(/^\d*(([A-Z])\2{0,3})$/)?.[1] ?? "";
+const flagOf = (b) => ({ real: "natural", natural: "natural", fake: "fake", enhanced: "fake" })[b] ?? "";
+const judge = (a, b) => {
+	if (a && b) return a === b ? ["agree", a] : ["conflict", ""];
+	return a || b ? ["single", a || b] : ["unknown", ""];
+};
 const rows = uniq.map((name) => {
-	const f = fo.get(name), b = bp.get(name);
-	const fc = /^[A-Z]{1,3}$/.test(f?.cup ?? "") && f.cup !== "N" ? f.cup : "",
-		bc = cupOf(b?.bra),
-		fb = boobsOf(f?.boobs),
-		bb = boobsOf(b?.boobs);
-	const [cs, cv] = judge(fc, bc), [bs, bv] = judge(fb, bb);
+	const f = freeones.get(name), b = babepedia.get(name);
+	const cups = [cupOf(f?.cup), cupOf(b?.bra)], flags = [flagOf(f?.boobs), flagOf(b?.boobs)];
+	const [cup_status, final_cup] = judge(...cups);
+	const [boobs_status, final_boobs] = b?.boobsNote ? ["noted", ""] : judge(...flags);
 	return {
 		name,
-		final_cup: cv,
-		cup_status: cs,
-		freeones_cup: fc,
-		babepedia_cup: bc,
-		final_boobs: bv,
-		boobs_status: bs,
-		freeones_boobs: fb,
-		babepedia_boobs: bb,
+		final_cup,
+		cup_status,
+		freeones_cup: cups[0],
+		babepedia_cup: cups[1],
+		final_boobs,
+		boobs_status,
+		freeones_boobs: flags[0],
+		babepedia_boobs: flags[1],
+		babepedia_note: b?.boobsNote ?? "",
 		freeones_bra: f?.bra ?? "",
 		babepedia_bra: b?.bra ?? "",
-		freeones_url: f?.url ?? "",
-		babepedia_url: b?.url ?? "",
+		freeones_url: f?.page ?? "",
+		babepedia_url: b?.page ?? "",
 	};
 });
-const cols = Object.keys(rows[0]), q = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, "\"\"")}"` : v);
-fs.writeFileSync(
-	path.join(OUT, "cups.csv"),
-	[cols.join(","), ...rows.map((r) => cols.map((c) => q(String(r[c]))).join(","))].join("\n"),
-);
-const tally = (k) => JSON.stringify(Object.groupBy(rows, (r) => r[k]), (key, v) => (Array.isArray(v) ? v.length : v));
-const dups = names.filter((n, i) => names.indexOf(n) !== i);
-const list = (rs, fn) => rs.map(fn).join("\n") || "none";
-const report = `# Cups report\n\nRoster ${names.length} rows, ${uniq.length} unique names (duplicates: ${
-	[...new Set(dups)].join(", ") || "none"
-}).\nCup: ${tally("cup_status")}\nBoobs: ${
-	tally("boobs_status")
-}\nLimit: neither site dates a flag; a later implant or removal is invisible. Band size is not compared. Sites often differ by one cup letter (D/DD), so treat cup as approximate and the real/fake flag as the stronger signal.\n\n## Conflicts\n${
-	list(
-		rows.filter((r) => r.cup_status === "conflict" || r.boobs_status === "conflict"),
-		(r) =>
-			`- ${r.name}: cup ${r.freeones_cup || "-"}/${r.babepedia_cup || "-"}, boobs ${r.freeones_boobs || "-"}/${
-				r.babepedia_boobs || "-"
-			}`,
-	)
-}\n\n## Unknown in both (cup and boobs)\n${
-	list(rows.filter((r) => r.cup_status === "unknown" && r.boobs_status === "unknown"), (r) => `- ${r.name}`)
-}\n`;
+
+const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replaceAll("\"", "\"\"")}"` : v);
+const csv = [Object.keys(rows[0]), ...rows.map(Object.values)].map((r) => r.map(cell).join(",")).join("\n");
+fs.writeFileSync(path.join(OUT, "cups.csv"), `${csv}\n`);
+
+const tally = (key) =>
+	Object.entries(Object.groupBy(rows, (r) => r[key])).map(([k, v]) => `${k} ${v.length}`).join(", ");
+const list = (some, line) => some.map((r) => `- ${line(r)}`).join("\n") || "none";
+const pair = (a, b) => `${a || "-"}/${b || "-"}`;
+const both = (r) =>
+	`${r.name}: cup ${pair(r.freeones_cup, r.babepedia_cup)}, flag ${pair(r.freeones_boobs, r.babepedia_boobs)}`;
+const repeats = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))].join(", ") || "none";
+const summary = `# Cups report
+
+Roster ${names.length} rows, ${uniq.length} names (repeated: ${repeats}).
+Cup: ${tally("cup_status")}
+Real or fake: ${tally("boobs_status")}
+Not fetched: ${lacking.map(([site, gone]) => `${site} ${gone.length}`).join(", ") || "none"}
+
+Limits: neither site dates its flag, so a change over time shows only where Babepedia notes it. Band size is not compared. The sites often differ by one cup letter, so the cup is approximate and the flag is the stronger signal.
+`;
+const report = `${summary}
+## Conflicts (FreeOnes/Babepedia)
+
+${list(rows.filter((r) => [r.cup_status, r.boobs_status].includes("conflict")), both)}
+
+## Flag with a note
+
+${list(rows.filter((r) => r.boobs_status === "noted"), (r) => `${both(r)}, Babepedia: ${r.babepedia_note}`)}
+
+## Unknown on both sites (cup and flag)
+
+${list(rows.filter((r) => r.cup_status === "unknown" && r.boobs_status === "unknown"), (r) => r.name)}
+
+## Not fetched
+
+${lacking.map(([site, gone]) => `- ${site}: ${gone.join(", ")}`).join("\n") || "none"}
+`;
 fs.writeFileSync(path.join(OUT, "cups-report.md"), report);
-console.log(report.split("\n## ")[0]);
+console.log(summary);
+if (lacking.length) {
+	console.log("Rows are missing: run fetch-resumable.mjs again before you trust the report.");
+	process.exitCode = 1;
+}
