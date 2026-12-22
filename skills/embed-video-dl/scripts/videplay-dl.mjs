@@ -1,109 +1,149 @@
-// Downloads the video of a videplay embed: decrypts the manifest URL, strips the segments' stub, joins and remuxes them.
-// usage: bun videplay-dl.mjs <embed-url, or a javcc.me page-url> [outdir] [maxSegments]
+// Downloads the video of a videplay embed: finds the manifest, takes the best variant, joins and remuxes its segments.
+// usage: bun videplay-dl.mjs <embed-url, or a javcc.me page-url> <new-folder> [maxSegments, 0 = all]
 //
-// The decrypt is the one that videplay-decrypt.mjs explains: change both.
-// Every empty result prints a "0 ..." line. Keep that in an edit: an empty run is never silent.
-// Each segment is MPEG-TS behind a 70-byte PNG stub, so any segment that starts with the PNG magic loses 70 bytes.
-const crypto = require("crypto");
-const fs = require("fs");
-const path = require("path");
-const { execFileSync } = require("child_process");
+// Keep in an edit: a run that misses a segment says which, exits 1 and leaves no partial video.
+// Segments are MPEG-TS behind an image stub; "Disguised segments" in references/downloaders.md says how to find its end.
+// missav-dl.py reads playlists and joins segments by the same rules: change both, and selfcheck.py runs both.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { get } from "./page.mjs";
+import { findManifest } from "./videplay-decrypt.mjs";
 
-const embedUrl = Bun.argv[2];
-const outdir = Bun.argv[3] || ".";
-const maxSegs = parseInt(Bun.argv[4] || "0", 10);
-if (!embedUrl) {
-	console.log("usage: bun videplay-dl.mjs <embed-url> [outdir] [maxSegments]");
+const [url, folder, cap = ""] = Bun.argv.slice(2);
+if (!url || !folder || !/^\d*$/.test(cap)) {
+	console.log("usage: bun videplay-dl.mjs <embed-url, or a javcc.me page-url> <new-folder> [maxSegments, 0 = all]");
 	process.exit(2);
 }
+const outdir = path.resolve(folder);
+if (fs.existsSync(outdir) && (!fs.statSync(outdir).isDirectory() || fs.readdirSync(outdir).length)) {
+	console.log(`${outdir} is not an empty folder: name a new one`);
+	process.exit(2);
+}
+const partial = path.join(outdir, "stream.part");
+const ts = path.join(outdir, "stream.ts");
+const mp4 = path.join(outdir, "stream.mp4");
 
-let html = await (await fetch(embedUrl)).text();
-let pox = html.match(/let pox = '([^']+)'/)?.[1];
-const dp = html.match(/let dp = '([^']+)'/)?.[1];
-let plain = html.match(/https:\/\/[^"']*?(?:v|vod)-master\.m3u8\/[A-Za-z0-9+/=]+/)?.[0];
-if (!pox && !dp && !plain) {
-	const b64 = html.match(/data:text\/javascript;base64,([A-Za-z0-9+/=]+)/)?.[1];
-	if (b64) {
-		html = Buffer.from(b64, "base64").toString();
-		pox = html.match(/var defaultUrl = "([^"]+)"/)?.[1];
-		if (pox) {
-			console.log("embed: " + pox);
-			html = await (await fetch(pox)).text();
-			pox = html.match(/let pox = '([^']+)'/)?.[1];
+const attributes = line =>
+	Object.fromEntries(
+		[...line.matchAll(/([A-Z0-9-]+)=("[^"]*"|[^,]*)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, "")]),
+	);
+
+async function playlist(address, referer, empty) {
+	const r = await get(address, referer).catch(e => {
+		throw new Error(`${empty}: ${e.message}`);
+	});
+	const lines = r.body.toString().split("\n").map(l => l.trim()).filter(Boolean);
+	if (!r.ok || !lines[0]?.startsWith("#EXTM3U")) {
+		throw new Error(`${empty}: HTTP ${r.status}, no playlist at ${address}`);
+	}
+	const keys = lines.filter(l => /^#EXT-X-(SESSION-)?KEY:/.test(l)).map(line => ({ line, ...attributes(line) }));
+	const drm = keys.find(k => (k.KEYFORMAT ?? "identity") !== "identity" || k.URI?.startsWith("skd:"));
+	if (drm) throw new Error(`stopped at DRM: ${drm.line}`);
+	const odd = keys.find(k => k.METHOD !== "NONE")?.line ?? lines.find(l => /^#EXT-X-(MAP|BYTERANGE):/.test(l));
+	if (odd) cannotJoin(address, odd);
+	return { url: r.url, lines, uris: lines.filter(l => !l.startsWith("#")).map(l => new URL(l, r.url).href) };
+}
+
+function cannotJoin(address, line) {
+	throw new Error(`stopped: this script cannot join ${address} because of ${line}`);
+}
+
+function bestVariant({ url: base, lines }) {
+	const variants = lines.flatMap((line, i) => {
+		const uri = line.startsWith("#EXT-X-STREAM-INF:") && lines.slice(i + 1).find(l => !l.startsWith("#"));
+		if (!uri) return [];
+		const a = attributes(line);
+		const height = Number(a.RESOLUTION?.split("x")[1]) || Number(uri.match(/(\d{3,4})p/)?.[1]) || 0;
+		return [{ url: new URL(uri, base).href, height, bandwidth: Number(a.BANDWIDTH) || 0, audio: a.AUDIO }];
+	});
+	const [best] = variants.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
+	const audio = lines.filter(l => l.startsWith("#EXT-X-MEDIA:")).map(line => ({ line, ...attributes(line) }))
+		.filter(m => m.TYPE === "AUDIO" && best?.audio && m["GROUP-ID"] === best.audio);
+	if (audio.length && audio.every(m => m.URI)) cannotJoin(base, audio[0].line);
+	return best;
+}
+
+function mpegTs(body) {
+	if (body.length && body.length % 188 === 0 && body.every((b, i) => i % 188 || b === 0x47)) return body;
+	for (let at = body.indexOf(0x47); at !== -1; at = body.indexOf(0x47, at + 1)) {
+		const packets = Math.min(5, Math.floor((body.length - at) / 188));
+		if (packets < 3) return;
+		if (Array.from({ length: packets }, (_, k) => body[at + 188 * k]).every(b => b === 0x47)) {
+			return body.subarray(at);
 		}
 	}
 }
-const dpm = html.match(/let dp = '([^']+)'/)?.[1];
-plain = html.match(/https:\/\/[^"']*?(?:v|vod)-master\.m3u8\/[A-Za-z0-9+/=]+/)?.[0];
-let manifest = plain || "";
-if (pox && dpm) {
-	const pass = pox.split("+")[1].slice(1);
-	const j = JSON.parse(Buffer.from(dpm, "base64").toString());
-	let d = Buffer.alloc(0), prev = Buffer.alloc(0);
-	const salt = Buffer.from(j.s, "hex");
-	while (d.length < 48) {
-		prev = crypto.createHash("md5").update(Buffer.concat([prev, Buffer.from(pass), salt])).digest();
-		d = Buffer.concat([d, prev]);
-	}
-	for (const iv of [d.subarray(32, 48), Buffer.from(j.iv, "hex")]) {
-		try {
-			const a = crypto.createDecipheriv("aes-256-cbc", d.subarray(0, 32), iv);
-			const out = JSON.parse(Buffer.concat([a.update(Buffer.from(j.ct, "base64")), a.final()]).toString());
-			if (typeof out === "string" && out.includes("http")) {
-				manifest = out;
-				break;
-			}
-		} catch {}
-	}
-}
-if (!manifest) {
-	console.log("0 manifests");
-	process.exit(1);
-}
-console.log("manifest ok");
 
-const master = await (await fetch(manifest)).text();
-const variant = master.split("\n").find(l => l.startsWith("http"));
-if (!variant) {
-	console.log("0 variants");
-	process.exit(1);
-}
-const media = await (await fetch(variant)).text();
-const segs = media.split("\n").filter(l => l.startsWith("http"));
-if (!segs.length) {
-	console.log("0 segments");
-	process.exit(1);
-}
-const list = maxSegs > 0 ? segs.slice(0, maxSegs) : segs;
-console.log(`segments: ${list.length}${maxSegs ? ` (capped from ${segs.length})` : ""}`);
-
-fs.mkdirSync(outdir, { recursive: true });
-const STRIP = 70;
-let part = 0;
-const workers = Array.from({ length: 4 }, async () => {
-	while (part < list.length) {
-		const i = part++;
-		const r = await fetch(list[i]);
-		const buf = Buffer.from(await r.arrayBuffer());
-		const body = buf.subarray(0, 8).toString("latin1") === "PNG\r\n\x1a\n"
-				|| buf.subarray(0, 4).toString("hex") === "89504e47"
-			? buf.subarray(STRIP)
-			: buf;
-		fs.writeFileSync(path.join(outdir, `seg-${String(i).padStart(5, "0")}.ts`), body);
-		if (i % 25 === 0) console.log(`seg ${i}`);
-	}
-});
-await Promise.all(workers);
-
-const parts = fs.readdirSync(outdir).filter(f => /^seg-\d+\.ts$/.test(f)).sort();
-const big = Buffer.concat(parts.map(f => fs.readFileSync(path.join(outdir, f))));
-const tsPath = path.join(outdir, "stream.ts");
-fs.writeFileSync(tsPath, big);
-for (const f of parts) fs.unlinkSync(path.join(outdir, f));
-console.log(`${tsPath} (${(big.length / 1e6).toFixed(1)} MB)`);
 try {
-	execFileSync("ffmpeg", ["-v", "error", "-i", tsPath, "-c", "copy", path.join(outdir, "stream.mp4"), "-y"]);
-	console.log(path.join(outdir, "stream.mp4"));
-} catch {
-	console.log("ffmpeg remux skipped/failed; .ts kept");
+	const { embed, manifest, reason } = await findManifest(url);
+	if (!manifest) throw new Error(`0 manifests: ${reason}`);
+	console.log(`manifest: ${manifest}`);
+
+	let media = await playlist(manifest, embed, "0 variants");
+	if (!media.lines.some(l => l.startsWith("#EXTINF"))) {
+		const best = bestVariant(media);
+		if (!best) throw new Error(`0 variants in ${manifest}`);
+		console.log(`variant: ${best.height || "?"}p ${best.url}`);
+		media = await playlist(best.url, embed, "0 segments");
+	}
+	if (!media.lines.includes("#EXT-X-ENDLIST")) {
+		console.log("warning: the playlist has no end mark, so it may be live or cut short");
+	}
+	const list = media.uris.slice(0, Number(cap) || undefined);
+	if (!list.length) throw new Error(`0 segments in ${media.url}`);
+	console.log(`segments: ${list.length} of ${media.uris.length}`);
+
+	const segment = async i => {
+		const r = await get(list[i], embed).catch(e => {
+			throw new Error(`failed at segment ${i + 1} of ${list.length}: ${e.message}`);
+		});
+		const body = r.ok && mpegTs(r.body);
+		if (!body) {
+			const why = r.ok
+				? `not MPEG-TS, starts with ${JSON.stringify(r.body.toString("latin1", 0, 16))}`
+				: `HTTP ${r.status}`;
+			throw new Error(`failed at segment ${i + 1} of ${list.length}: ${why} at ${list[i]}`);
+		}
+		return body;
+	};
+	fs.mkdirSync(outdir, { recursive: true });
+	const running = [];
+	for (let done = 0, next = 0; done < list.length; done++) {
+		while (next < list.length && running.length < 4) {
+			const download = segment(next++);
+			download.catch(() => {});
+			running.push(download);
+		}
+		fs.appendFileSync(partial, await running.shift());
+		if (done % 25 === 24) console.log(`segment ${done + 1}`);
+	}
+	fs.renameSync(partial, ts);
+	console.log(`downloaded ${list.length}/${list.length}`);
+	console.log(`${ts} (${(fs.statSync(ts).size / 1e6).toFixed(1)} MB)`);
+} catch (e) {
+	if (fs.existsSync(partial)) fs.rmSync(partial);
+	console.log(e.message);
+	process.exit(1);
+}
+
+const remux = path.join(outdir, "stream.part.mp4");
+try {
+	execFileSync(
+		"ffmpeg",
+		["-v", "error", "-y", "-i", ts, "-map", "0:v", "-map", "0:a?", "-c", "copy", remux],
+		{ stdio: ["ignore", "ignore", "pipe"], maxBuffer: Infinity },
+	);
+	fs.renameSync(remux, mp4);
+	console.log(mp4);
+} catch (e) {
+	fs.rmSync(remux, { force: true });
+	if (e.code === "ENOENT") {
+		console.log("no ffmpeg on PATH: stream.ts kept, no stream.mp4");
+	} else {
+		console.log(
+			`failed at the remux, stream.ts kept: ${e.stderr?.toString().trim().split("\n").at(-1) || e.message}`,
+		);
+		process.exitCode = 1;
+	}
 }

@@ -19,7 +19,7 @@ Check every result with [step 5](../SKILL.md#5-verify-and-report).
 Some hosts dress MPEG-TS segments as images to stop scrapers. MPEG-TS repeats the byte `0x47` every 188 bytes, so find the first offset in a segment where it does. One `0x47` proves nothing, because `GIF` starts with it too:
 
 - **At byte 0:** only the file extension lies. yt-dlp copes; for a local copy, ffmpeg needs `-allowed_extensions ALL` before `-i`.
-- **Further in:** a stub comes first. In a script of your own, cut each segment at its offset and join them in order, then run `ffmpeg -i stream.ts -c copy stream.mp4`. `scripts/videplay-dl.mjs` shows the fetch and join, but its cut fits videplay only.
+- **Further in:** a stub comes first. In a script of your own, cut each segment at its offset and join them in order, then run `ffmpeg -i stream.ts -c copy stream.mp4`. `scripts/videplay-dl.mjs` does all of this for a videplay embed: copy its fetch, cut and join.
 - **Nowhere:** it is not MPEG-TS. Report the first bytes and stop.
 
 `--download-sections` fails on the second kind and has failed on the first. When it does, fetch the first three segments yourself for a proof.
