@@ -1,0 +1,6 @@
+{
+	"name": "bearmancer",
+	"description": "The Bearmancer/skills repo as one plugin.",
+	"owner": { "name": "Bearmancer" },
+	"plugins": [{ "name": "bearmancer", "source": "./" }]
+}

@@ -1,9 +1,10 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-/*-workspace/
+/skills/*-workspace/
 
-.claude/
+.claude/*
+!.claude/CLAUDE.md
 .codegraph/
 .rigor/
 
