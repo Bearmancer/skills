@@ -8,6 +8,8 @@ CPython 3.13 only, managed by uv. A newer interpreter may be installed; leave it
 - `main()` and its `if __name__` guard in a one-shot script, an argument parser for one argument (`sys.argv`), `try`/`except` that only re-raises or prints, a default that nobody overrides.
 - `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, the `shutil` file operations and bare `open()`. Use `Path`; a guard on the host rejects the others.
 
+`Path` has no `copy` or `move` in 3.13. Copy with `dst.write_bytes(src.read_bytes())`, move with `src.replace(dst)` on one drive, and delete a tree from the bottom with `p.walk(top_down=False)`, `unlink()` and `rmdir()`.
+
 ## Run and install
 
 | Task                    | Command                                                                              |
@@ -43,7 +45,7 @@ What 3.13 has and older habits skip:
 | Hash a file                          | `with p.open("rb") as f: hashlib.file_digest(f, "sha256").hexdigest()`                      |
 | Rename beside, or walk               | `p.with_stem(f"{p.stem}_x")`, `p.walk()`, `p.full_match("**/*.py")`                         |
 | Change folder for a block            | `with contextlib.chdir(p):`                                                                 |
-| Windows, pairs                       | `itertools.batched(xs, n)`, `itertools.pairwise(xs)`                                        |
+| Chunks, pairs                        | `itertools.batched(xs, n)`, `itertools.pairwise(xs)`                                        |
 | Parallel loops                       | `zip(xs, ys, strict=True)`                                                                  |
 | Search by key                        | `bisect.bisect(xs, v, key=f)`                                                               |
 | Order by dependency                  | `graphlib.TopologicalSorter(deps).static_order()`                                           |
@@ -56,7 +58,7 @@ What 3.13 has and older habits skip:
 | Time zones                           | `zoneinfo.ZoneInfo("Region/City")`; on Windows it needs `uv pip install tzdata`             |
 | Numbers                              | `math.sumprod(a, b)`, `math.fma`, `math.cbrt`, `n.bit_count()`                              |
 | TOML                                 | `tomllib.loads(text)`, which only reads                                                     |
-| One plain GET                        | `urllib.request.urlopen(url).read()`; `requests` once headers or retries matter             |
+| One plain GET                        | `urllib.request.urlopen(url).read()`; keep the client the project has for anything more     |
 | Quotes inside an f-string            | `f"{", ".join(xs)}"`                                                                        |
 
 Traps:
@@ -70,12 +72,15 @@ When you doubt that 3.13 has something, write a probe script and `uv run` it, or
 
 ## Check
 
-Run the script, or the tests, with the commands above. Done when it exits 0 and the output is what was asked for.
+1. `uv python find` in the project shows 3.13.
+2. Run the script or the tests with the commands above. When the script sends, deletes or pays, run it on a scratch folder with that call replaced, and say so.
+
+Done when it exits 0 with the output that was asked for.
 
 ## Review
 
 ```
 a.py:12  `def f(x: int) -> int:`     ->  `def f(x):`
 b.py:3   `uv run --with httpx s.py`  ->  `uv pip install httpx`, `uv run s.py`
-c.py:1   `# /// script`              ->  delete
+c.py:1   `# /// script`              ->  delete, its dependencies to `requirements.txt`
 ```

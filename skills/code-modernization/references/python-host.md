@@ -1,6 +1,6 @@
 # How uv behaves on the host
 
-Look a value up before you act on it, because versions and paths move. Paths are for Windows.
+Look a value up before you act on it, because versions and paths move, and run the command that shows a fact before you change it here. Paths are for Windows.
 
 | Question                       | Command                                              |
 | ------------------------------ | ---------------------------------------------------- |
@@ -9,12 +9,10 @@ Look a value up before you act on it, because versions and paths move. Paths are
 | What is installed              | `uv python list --only-installed`, `uv pip list`, `uv tool list --show-paths` |
 | Where is the cache             | `uv cache dir`                                       |
 
-The host guard allows `uv tool install`, `list`, `upgrade` and `uninstall`, and blocks the rest of `uv tool`.
-
 ## The setup
 
 - `%APPDATA%\uv\.python-version` holds `3.13`: the version for every script without a pin of its own.
-- `%APPDATA%\uv\uv.toml` holds `[pip]`, with `python` set to the full path of the 3.13 interpreter and `break-system-packages = true`. Both are needed: without `python`, `uv pip install` asks for a virtual environment, and without the other it refuses an interpreter that uv manages (`externally managed`).
+- `%APPDATA%\uv\uv.toml` holds `[pip]`, with `python` set to the full path that `uv python find 3.13` prints and `break-system-packages = true`. Both are needed: without `python`, `uv pip install` asks for a virtual environment, and without the other it refuses an interpreter that uv manages (`externally managed`).
 - A bare `python` can be the Microsoft Store's, from `WindowsApps`. That is one reason for `uv run`.
 
 ## Wrong version, or a `.venv` appears
@@ -27,9 +25,9 @@ The host guard allows `uv tool install`, `list`, `upgrade` and `uninstall`, and 
 
 ## A package does not import
 
-- **After an upgrade:** packages live in the folder of the exact patch version, and `uv python upgrade` moves 3.13 to a new one. Run the `uv pip install` lines again.
-- **No wheel:** a package with native code may have none for a newer Python. Before you choose an interpreter for one, check that its wheels exist for that version on Windows.
+- **After an upgrade:** the folder in that path carries no patch version. It is a link that `uv python upgrade` points at the new patch, and packages stay behind in the old patch's folder. Run the `uv pip install` lines again.
+- **No wheel:** a package with native code may have none for a newer Python. Check that it has a 3.13 wheel for Windows; if it has none, tell the user.
 
 ## The cache is large
 
-`uv cache prune` removes what nothing uses. Leave the folder itself alone. Each script with a PEP 723 header adds an environment of its own to it, which is one reason those headers are out.
+`uv cache prune` removes what nothing uses. Leave the folder itself alone. A script with a PEP 723 header adds an environment of its own to it.
