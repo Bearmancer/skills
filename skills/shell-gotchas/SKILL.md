@@ -21,15 +21,15 @@ An entry explains a failure; it authorises nothing. Before a command that stops 
 
 Done when the original command gives the right result, not when a variant of it does.
 
-| Symptom                                                                                                                          | Read                                      |
-| -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Quotes vanish, an argument splits or goes missing, `&` or `\|` runs as a command, `unexpected token` from a filter               | [arguments.md](references/arguments.md)   |
+| Symptom                                                                                                                                                                                                              | Read                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Quotes vanish, an argument splits or goes missing, `&` or `\|` runs as a command, `unexpected token` from a filter                                                                                                   | [arguments.md](references/arguments.md)   |
 | `ParserError`, `NativeCommandError`, `UnauthorizedAccess`, an empty variable, a `catch` that never runs, a wrong `$LASTEXITCODE`; a file, command, feature or service that exists but is not found or will not start | [powershell.md](references/powershell.md) |
-| A flag turns into `C:/Program Files/Git/...`, `unexpected EOF`, a missing Unix tool, a `.bat` that misbehaves only from Git Bash | [git-bash.md](references/git-bash.md)     |
-| A hang, a timeout, a port or file still held, a job to stop, a prompt that answers itself                                        | [processes.md](references/processes.md)   |
-| JSON that will not parse, a BOM, lost depth, a stray `\r`                                                                        | [json.md](references/json.md)             |
-| `Bun.$` splits, drops or refuses something, or runs in the wrong folder                                                          | [bun.md](references/bun.md)               |
-| `gh` answers 404 or rejects a flag, `UnicodeEncodeError`, `NU1102`, `JsonSerializerIsReflectionDisabled`, `git ls-files` that lists too little | [tools.md](references/tools.md) |
+| A flag turns into `C:/Program Files/Git/...`, `unexpected EOF`, a missing Unix tool, a `.bat` that misbehaves only from Git Bash                                                                                     | [git-bash.md](references/git-bash.md)     |
+| A hang, a timeout, a port or file still held, a job to stop, a prompt that answers itself                                                                                                                            | [processes.md](references/processes.md)   |
+| JSON that will not parse, a BOM, lost depth, a stray `\r`                                                                                                                                                            | [json.md](references/json.md)             |
+| `Bun.$` splits, drops or refuses something, or runs in the wrong folder                                                                                                                                              | [bun.md](references/bun.md)               |
+| `gh` answers 404 or rejects a flag, `UnicodeEncodeError`, `NU1102`, `JsonSerializerIsReflectionDisabled`, `git ls-files` that lists too little                                                                       | [tools.md](references/tools.md)           |
 
 ## Before you write one
 

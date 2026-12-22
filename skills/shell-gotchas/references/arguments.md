@@ -14,13 +14,13 @@ print(sys.argv[1:])
 
 ## What each route loses
 
-| From                   | To                 | What arrives                                                                                                                             |
-| ---------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| PowerShell 7 | an `.exe` | Everything, `''` included, except to `cmd.exe`, `find.exe`, `cscript.exe`, `wscript.exe` and `sqlcmd.exe`, which get the 5.1 treatment. A `$null` variable passes no argument. |
-| Windows PowerShell 5.1 | an `.exe`          | Inner `"` stripped (`.name+"\|"` arrives as `.name+\|`), and `''` dropped.                                                               |
-| Git Bash | an `.exe` | Quotes intact, but a `/` at the start of an argument, or after its `=`, is [rewritten](git-bash.md#paths) as a path. |
-| Any of them | a `.cmd` or `.bat` | `cmd` parses the line again: `&`, `\|` and `^` act wherever they stand outside double quotes, and inner `"` are lost or end the quoting. `%1` also splits at `=`, `,` and `;`, where `%*` keeps the line whole. |
-| PowerShell             | Git's `bash.exe`   | In an argument without a space, `'` opens a quote that swallows what follows, and `*` expands.                                           |
+| From                   | To                 | What arrives                                                                                                                                                                                                    |
+| ---------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PowerShell 7           | an `.exe`          | Everything, `''` included, except to `cmd.exe`, `find.exe`, `cscript.exe`, `wscript.exe` and `sqlcmd.exe`, which get the 5.1 treatment. A `$null` variable passes no argument.                                  |
+| Windows PowerShell 5.1 | an `.exe`          | Inner `"` stripped (`.name+"\|"` arrives as `.name+\|`), and `''` dropped.                                                                                                                                      |
+| Git Bash               | an `.exe`          | Quotes intact, but a `/` at the start of an argument, or after its `=`, is [rewritten](git-bash.md#paths) as a path.                                                                                            |
+| Any of them            | a `.cmd` or `.bat` | `cmd` parses the line again: `&`, `\|` and `^` act wherever they stand outside double quotes, and inner `"` are lost or end the quoting. `%1` also splits at `=`, `,` and `;`, where `%*` keeps the line whole. |
+| PowerShell             | Git's `bash.exe`   | In an argument without a space, `'` opens a quote that swallows what follows, and `*` expands.                                                                                                                  |
 
 ## Fixes
 

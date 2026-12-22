@@ -1,7 +1,9 @@
-$W = Join-Path $env:RUNNER_TEMP ("s" + $PSVersionTable.PSVersion.Major); New-Item -ItemType Directory -Force $W | Out-Null; Set-Location $W
+$W = Join-Path $env:RUNNER_TEMP ("s" + $PSVersionTable.PSVersion.Major); New-Item -ItemType Directory -Force $W |
+	Out-Null; Set-Location $W
 "### PS $($PSVersionTable.PSVersion)"
 function P($n, [scriptblock]$b) { "--- $n"; try { & $b 2>&1 | Out-String -Width 200 | ForEach-Object { $_.TrimEnd() } } catch { "THROWN: $($_.FullyQualifiedErrorId) :: $($_.Exception.Message)" } }
-"import subprocess,sys,time`nprint('hi',flush=True)`nsubprocess.Popen([sys.executable,'-c','import time;time.sleep(25)#kid'])`ntime.sleep(25)" | Set-Content par.py -Encoding ascii
+"import subprocess,sys,time`nprint('hi',flush=True)`nsubprocess.Popen([sys.executable,'-c','import time;time.sleep(25)#kid'])`ntime.sleep(25)" |
+	Set-Content par.py -Encoding ascii
 function Kids { @(Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object CommandLine -match '#kid').Count }
 P 'deadline' { $p = Start-Process python -ArgumentList 'par.py' -PassThru -WindowStyle Hidden -RedirectStandardOutput out.txt -RedirectStandardError err.txt; if (-not $p.WaitForExit(3000)) { taskkill /PID $p.Id /T /F }; $p.ExitCode; "out [$(Get-Content out.txt)] kids $(Kids)" }
 P 'start' { $p = Start-Process python -ArgumentList 'par.py' -PassThru -WindowStyle Hidden; $line = (Get-CimInstance Win32_Process -Filter "ProcessId=$($p.Id)").CommandLine; $p.Id, $p.StartTime.ToFileTimeUtc(), $line | Set-Content "$env:TEMP\j.pid"; Get-Content "$env:TEMP\j.pid"; Start-Sleep 2; "kids $(Kids)" }
