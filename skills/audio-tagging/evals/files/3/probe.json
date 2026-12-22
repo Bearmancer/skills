@@ -1,0 +1,24 @@
+{
+  "Files": 58,
+  "Keys": {
+    "ALBUM": 58,
+    "ARTIST": 58,
+    "COMMENT": 58,
+    "DATE": 58,
+    "DISCNUMBER": 58,
+    "ENCODER": 58,
+    "TITLE": 58,
+    "TRACKNUMBER": 58
+  },
+  "Stray": [
+    "ENCODER"
+  ],
+  "DiscNumber": {
+    "Int": 31,
+    "NTotal": 20,
+    "Unparseable": 7
+  },
+  "DiscTotals": {
+    "5": 20
+  }
+}
