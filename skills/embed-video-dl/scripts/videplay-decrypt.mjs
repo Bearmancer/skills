@@ -1,6 +1,16 @@
-// videplay/videplay.us embed decrypt — SOLVED recipe (see lab LEDGER F15)
+// Prints the HLS manifest URL of a videplay embed page.
 // usage: bun videplay-decrypt.mjs <embed-url like https://x.videplay.us/x/<id>>
-// prints the resolved HLS manifest URL. Falls back to the page's plain-text m3u8 regex.
+//
+// The page carries two strings, pox and dp, and decrypts them with CryptoJS:
+// 1. Passphrase: the text between the two "+" of pox, without its first character.
+// 2. dp: base64 of a JSON object {ct, iv, s}. Parse it as JSON: its "/" are escaped, so a regex reads ct wrong.
+// 3. Key and IV: CryptoJS passphrase mode, which is OpenSSL's EVP_BytesToKey with MD5 and the salt s (hex).
+//    D1 = MD5(pass + salt), Dn = MD5(Dn-1 + pass + salt); 32 bytes of key, then 16 of IV. The iv in dp works too.
+// 4. AES-256-CBC over ct (base64). The plaintext is the manifest URL as a JSON string, ready to use.
+// The page may also hold the URL as plain text; that is the fallback here.
+//
+// videplay-dl.mjs repeats this decrypt: change both.
+// An empty result prints "0 candidates". Keep that in an edit: an empty run is never silent.
 const html = await (await fetch(Bun.argv[2])).text();
 const crypto = require("crypto");
 const pox = html.match(/let pox = '([^']+)'/)?.[1];

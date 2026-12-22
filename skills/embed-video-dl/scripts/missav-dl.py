@@ -1,3 +1,10 @@
+# Downloads a missav.ws video through curl_cffi; "Get past a block" in SKILL.md says why.
+# usage: uv run missav-dl.py <page-url> [outdir] [maxSegs] [resolution]
+#
+# An .m3u8 URL in the page source or a packed script wins. Without one, each uuid in the page is tried at
+# <uuid>/playlist.m3u8 on the CDN.
+# Segments are named .jpeg but are plain MPEG-TS. A PNG stub is cut only when MPEG-TS follows it (0x47 at byte 70).
+# Every empty result prints a "0 ..." line. Keep that in an edit: an empty run is never silent.
 from pathlib import Path
 import re, sys, concurrent.futures
 from curl_cffi import requests

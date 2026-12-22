@@ -1,7 +1,9 @@
-// videplay/videplay.us embed downloader — decrypt + PNG-stub-strip HLS download
-// usage: bun videplay-dl.mjs <embed-url like https://x.videplay.us/x/<id>> [outdir] [maxSegments=0=all]
-// segments are MPEG-TS wrapped in a 70-byte PNG stub; stripped here before concat.
-// output: <outdir>/stream.ts (+ .mp4 when ffmpeg present)
+// Downloads the video of a videplay embed: decrypts the manifest URL, strips the segments' stub, joins and remuxes them.
+// usage: bun videplay-dl.mjs <embed-url, or a javcc.me page-url> [outdir] [maxSegments]
+//
+// The decrypt is the one that videplay-decrypt.mjs explains: change both.
+// Every empty result prints a "0 ..." line. Keep that in an edit: an empty run is never silent.
+// Each segment is MPEG-TS behind a 70-byte PNG stub, so any segment that starts with the PNG magic loses 70 bytes.
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");

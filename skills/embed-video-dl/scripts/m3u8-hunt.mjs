@@ -1,6 +1,8 @@
-// generic first-pass hunter for embed-streaming pages
-// usage: bun m3u8-hunt.mjs <page-url>
-// prints: plain manifest/file URLs, decoded base64 inline scripts (retrotube defaultUrl), encrypted-payload markers
+// First look at a page that embeds a video: prints what its source gives away.
+// usage: bun m3u8-hunt.mjs <page-url, or file:///full/path of saved HTML>
+// prints: manifest and file URLs, base64 scripts (WP Rocket's lazy load) with the URLs inside them, and player markers.
+// SKILL.md step 2 says what to do with each line.
+// An empty result prints "0 candidates", or "BLOCKED" on a Cloudflare challenge. Keep that in an edit: an empty run is never silent.
 const html = await (await fetch(Bun.argv[2], { headers: { "user-agent": "Mozilla/5.0" } })).text();
 const out = [];
 for (const m of html.matchAll(/https?:\/\/[^"'`\s\\]*?\.(?:m3u8|mp4|mpd)\/?[A-Za-z0-9+/=]*/g)) out.push(m[0]);
