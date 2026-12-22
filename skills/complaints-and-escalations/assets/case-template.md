@@ -1,6 +1,6 @@
 # Case ledger
 
-The only memory of the case across turns. Copy this file to `case.md` when the case folder is created. Every answer is recorded in the user's own words with the date it was given. A field that is still unknown says `unknown` and is listed under Gaps; it is never filled by guessing.
+Every answer is in the user's own words, with the date it was given. A field that is still unknown says `unknown` and is listed under Gaps.
 
 ## Parties
 

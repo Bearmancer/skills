@@ -1,7 +1,7 @@
 """Run: uv run tests/run_tests.py   (needs: uv pip install reportlab). Exit 1 on any failure.
 
 Any references/*.md containing `, confirm)`, `unconfirmed`, `not read`, `unread` or the host
-indiacode.nic.in fails. Close such an item by reading the official text and citing it with the date read,
+indiacode.nic.in fails. Close such an item by reading the official text and citing it,
 or by cutting the claim; never reword a note to hide an unread source.
 Why: unread or outdated sources must not sit in the references.
 """
@@ -58,7 +58,7 @@ for name, text in docs.items():
 
 # The filled example in the letter template must itself pass the scan, or the template teaches a letter the script rejects.
 tpl = (refs / "letter-template.md").read_text(encoding="utf-8")
-example = tpl.split("## 2.")[1].split("## 3.")[0].split("\n", 1)[1]
+example = tpl.split("## Filled example\n")[1].split("\n## ")[0]
 with tempfile.TemporaryDirectory() as d:
 	f = Path(d) / "example.md"
 	f.write_text(example, encoding="utf-8")
