@@ -2,7 +2,7 @@
 
 ## Paths
 
-- **An argument that starts with `/` is rewritten as a Windows path** on its way to a Windows program: `schtasks /query` fails with `'C:/Program Files/Git/query'`, and `cmd /c` opens a prompt instead. Double the slash (`schtasks //query //tn X`), or turn it off for the call with `MSYS2_ARG_CONV_EXCL='*'`. For `gh api`, leave the first slash out.
+- **A `/` at the start of an argument, or after its `=`, is rewritten as a Windows path** on its way to a Windows program: `schtasks /query` fails with `'C:/Program Files/Git/query'`, and `cmd /c` opens a prompt instead. Double the slash (`schtasks //query //tn X`), or turn it off for the call with `MSYS2_ARG_CONV_EXCL='*'`. For `gh api`, leave the first slash out.
 - **Only arguments are rewritten.** `/c/Users/me` inside a script reaches Python or Bun as it stands and does not exist. Write `C:/Users/me` there.
 - **`"C:\dir\"` never closes**, since `\"` is an escaped quote: `unexpected EOF while looking for matching '"'`. Drop the last slash, or use forward slashes.
 
@@ -19,6 +19,6 @@
 
 ## Output
 
-- **Windows programs print `\r\n`.** In `$(...)` each line but the last keeps its `\r`, so a comparison or a path built from it fails. Strip it with `tr -d '\r'`; `jq` has `-b`.
+- **Many Windows programs print `\r\n`**, `jq` and Python among them. In `$(...)` each line but the last keeps its `\r`, so a comparison or a path built from it fails. Strip it with `tr -d '\r'`; `jq` has `-b`.
 - **`pwsh ... > file` adds one `\r\n`** to text whose lines end in `\n`. `Invoke-Formatter` then stops with `Cannot determine line endings`. Write the file inside PowerShell, with `Set-Content -NoNewline`.
 - **`schtasks /query /xml` says UTF-16 in its header and prints single bytes.** Export with `Export-ScheduledTask`, and import with `Register-ScheduledTask -Xml`.

@@ -34,6 +34,7 @@ $errors
 - **`Write-Error` is terminating under `$ErrorActionPreference = 'Stop'`**, inside a `catch` too, so the cleanup after it never runs. Report with `Write-Warning`, clean up, then `throw`.
 - **`-ErrorAction SilentlyContinue` on a query** makes a failed query look like "not found". Use `Stop` in a `try`, and treat the catch as unknown.
 - **`NativeCommandError` around a program's ordinary stderr** is Windows PowerShell 5.1: progress bars and usage text look like a crash. Read stdout and `$LASTEXITCODE`. With `$ErrorActionPreference = 'Stop'`, redirecting stderr (`2>&1`, `2>$null`) throws there even when the program succeeded.
+- **`UnauthorizedAccess` on a script** is Windows PowerShell 5.1's default policy. Start it with `powershell -ExecutionPolicy Bypass -File x.ps1`.
 - **`2>&1` puts stderr among the data**, which breaks `ConvertFrom-Json`. Leave stderr alone.
 
 ## Exit codes
@@ -49,7 +50,9 @@ $errors
 - **`Compress-Archive` with a recursive file list** puts every file at the root of the zip. Pass the top-level items.
 - **`Rename-Item tv TV` on a folder** fails in Windows PowerShell 5.1 (`Source and destination path must be different`). Rename through a temporary name, or use PowerShell 7.
 - **`-Filter` takes one pattern.** Make one call for each, or use `-Include` with `-Recurse`.
-- **`>` and `Out-File` write UTF-16 in Windows PowerShell 5.1** and UTF-8 without a BOM in PowerShell 7.
+- **Windows PowerShell 5.1 writes UTF-16** with `>` and `Out-File`, and a BOM with `-Encoding utf8`. PowerShell 7 writes UTF-8 without one.
+- **`Select-String -SimpleMatch` leaves `.Matches` empty**, so a count of them is 0. Match on `[regex]::Escape($text)`.
+- **`$env:APPDATA` already ends in `Roaming`**, and `$env:LOCALAPPDATA` in `Local`.
 - **A `PATH` entry must be a folder.** One that names an `.exe` is ignored without an error. A shell that is already open keeps its old `PATH`: test an install from a new process.
 - **`Cannot run a document in the middle of a pipeline`:** the name resolved to a file that is not a program, like a broken shim. Look at `(Get-Command <name>).Source`.
 
@@ -57,6 +60,6 @@ $errors
 
 - **`Win32_Process.Name` ends in `.exe`; `Get-Process`'s `ProcessName` does not.** Anchor a pattern with `(\.exe)?$`.
 - **A service path with `\"` in it**, from a Bash-style escape inside single quotes, is stored as written and the service cannot start. Write `'"C:\a b\x.exe" -arg'`.
-- **`Win32_Service.PathName` is read-only to `Set-CimInstance`.** Use `sc.exe config <name> binPath= '...'`, with the space after `=`.
+- **`Win32_Service.PathName` is read-only to `Set-CimInstance`.** From PowerShell 7, use `sc.exe config <name> binPath= '"C:\a b\x.exe" -arg'`, with the space after `=`; from 5.1 the inner quotes [need `\"`](arguments.md#fixes).
 - **`Get-Volume -FileSystemLabel`** can miss a mounted volume. **Seen once.** Compare `Get-CimInstance Win32_LogicalDisk`, whose field is `VolumeName`.
 - **PowerShell from the Microsoft Store** fails where the installed one works: `Get-WindowsOptionalFeature -Online` with `Class not registered` or a hang, `Get-AppxPackage` with `Operation is not supported on this platform`. **Seen once.** `(Get-Process -Id $PID).Path` under `WindowsApps` shows it is the Store's. For features use `dism.exe /Online /English /Get-FeatureInfo /FeatureName:<name>`, which needs elevation, or run the cmdlet in Windows PowerShell 5.1.
