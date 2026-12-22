@@ -63,7 +63,7 @@ A long job, or one that nobody watches after the UAC prompt, starts with `Start-
 - **Resolve a program to its full path**, `(Get-Command <name>.exe).Source`, or its `.cmd` where it has no `.exe`. The bare name can find a `.ps1` shim first. Make that exact call once in a shell of its own before you deliver, since the verifier never starts anything, and have the wizard test the `ExitCode` that comes back.
 - **Register an install only when** the program was absent before the run and the install ended well. A rollback uninstalls what is registered.
 - **Read a config before you write it**, and take from it whatever the machine already declares, such as a source or a path, instead of writing your own into the wizard.
-- **A wizard that rewrites or deletes an app's config** must not run under that app: name it in `Assert-WizardPrerequisite -NotUnder`.
+- **A wizard that closes an app, or rewrites or deletes its config,** must not run under that app: name it in `Assert-WizardPrerequisite -NotUnder`.
 - **Uninstall before you delete leftovers**, then run the same search again: uninstallers and package managers put folders back.
 - **Delete exact paths from a list the wizard prints first.** A path that is missing now may be on an offline drive, so it is no reason to remove its `PATH` entry or shortcut.
 - **Run a downloaded installer only after** `Get-AuthenticodeSignature` says `Valid` with the expected signer, or its SHA-256 matches one published somewhere else than the download.
@@ -71,14 +71,19 @@ A long job, or one that nobody watches after the UAC prompt, starts with `Start-
 - **Ask for a restart only when** the install or removal reported that it needs one.
 - **Change `PATH` in the User's own list**, read without expanding it: `(Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')`. Write it back with `Set-ItemProperty HKCU:\Environment Path <new list> -Type ExpandString`; programs see it after the next sign-in. `Get-ExistingValue` can return the Machine list instead, and writing that back copies it into the User's.
 - **Reserve a port only while it is free.** On a port in use, `netsh int ipv4 add excludedportrange` exits 1 with "being used by another process". Look first: `Get-NetTCPConnection -LocalPort <port>`.
-- **A tool that says its folder is not private** found another account in the folder's access list; the Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example, where `MuseSandboxUsers` or an account that no longer exists is enough. Read the error, look with `icacls <dir>`, and change that folder only: set the folder alone, then reset what is in it. With `/T` on the first command, the files end up with an empty access list that nobody can read.
-
-  The two numbers are SYSTEM and Administrators in every display language.
+- **A tool that says its folder is not private** found another account in the folder's access list; the Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example, where `MuseSandboxUsers` or an account that no longer exists is enough. Read the error, look with `icacls <dir>`, and change that folder only: give it a new list, then reset what is in it. `icacls` refuses the whole change when a listed account no longer exists, and with `/grant ...(OI)(CI)F /T` it leaves the files with an empty list that nobody can read.
 
   ```powershell
-  icacls <dir> /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /remove:g <each other account it lists>
+  $acl = [Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($sid in [Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544') {
+      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+  }
+  Set-Acl -LiteralPath <dir> -AclObject $acl
   icacls "<dir>\*" /reset /T
   ```
+
+  That leaves you, SYSTEM and Administrators.
 
 - **Removing an Appx app of one user is a step for the owner:** `Wait-HumanAction` with `-Url ms-settings:appsfeatures`. Check it by the app's file or uninstall entry, not `Get-AppxPackage`, which fails in PowerShell from the Microsoft Store.
 - **Scheduled tasks:** read [windows-task-scheduler.md](references/windows-task-scheduler.md) first.

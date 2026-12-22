@@ -360,7 +360,7 @@ function Get-ExistingValue {
 	)
 	if ($Sink -eq 'Environment') { return [Environment]::GetEnvironmentVariable($Key, 'User') ?? [Environment]::GetEnvironmentVariable($Key, 'Machine') }
 	if (-not (Test-Path -LiteralPath $Path)) { return $null }
-	if ($Sink -eq 'Registry') { return (Get-Item -LiteralPath $Path).GetValue($Key) }
+	if ($Sink -eq 'Registry') { return (Get-Item -LiteralPath $Path).GetValue($Key -eq '(default)' ? '' : $Key) }
 	$line = Get-Content -LiteralPath $Path | Where-Object { $_.StartsWith("$Key=", 'Ordinal') } | Select-Object -First 1
 	if ($null -ne $line) { $line.Substring($Key.Length + 1) }
 }
@@ -520,7 +520,7 @@ function Invoke-NativeProcess {
 	}
 	Write-WizardLog "Finished: $FilePath (exit $($proc.ExitCode))"
 	if ($copy -and -not $copy.Wait(3000)) { Write-WizardLog "A child of $FilePath still runs and holds its output; went on without it." }
-	[pscustomobject]@{ ExitCode = $proc.ExitCode; Output = $CaptureOutput ? $proc.StandardOutput.CurrentEncoding.GetString($buffer.ToArray()) : '' }
+	[pscustomobject]@{ ExitCode = $proc.ExitCode; Output = $CaptureOutput ? [IO.StreamReader]::new([IO.MemoryStream]::new($buffer.ToArray()), $proc.StandardOutput.CurrentEncoding, $true).ReadToEnd() : '' }
 }
 
 <#
@@ -574,13 +574,25 @@ function Register-InstalledSoftware {
 	Write-WizardLog "Registered install: $Name"
 }
 
+# PowerShell waits for a program without a console, such as msiexec, and reads its exit code, only when its output goes on to Out-Default.
+function Add-Wait([string]$Command) {
+	$ast = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$null)
+	$statements = $ast.FindAll({
+			$node = $args[0]
+			$node -is [System.Management.Automation.Language.PipelineAst] -and -not $node.Background -and
+			$node.PipelineElements[-1] -is [System.Management.Automation.Language.CommandAst] -and
+			$node.Parent.GetType().Name -in 'NamedBlockAst', 'StatementBlockAst', 'PipelineChainAst'
+		}, $true)
+	foreach ($end in $statements | ForEach-Object { $_.Extent.EndOffset } | Sort-Object -Descending) { $Command = $Command.Insert($end, ' | Out-Default') }
+	$Command
+}
+
 function Uninstall-RunSoftware {
 	$hostPath = (Get-Process -Id $PID).Path
-	# Out-Default makes PowerShell wait for a program without a console, such as msiexec, and read its exit code.
 	$script:Run.Installed.Reverse()
 	foreach ($item in $script:Run.Installed) {
 		try {
-			$result = Invoke-NativeProcess $hostPath -ArgumentList '-NoProfile', '-Command', "`$ErrorActionPreference = 'Stop'`n$($item.UninstallCommand) | Out-Default`nexit `$LASTEXITCODE"
+			$result = Invoke-NativeProcess $hostPath -ArgumentList '-NoProfile', '-Command', "`$ErrorActionPreference = 'Stop'`n$(Add-Wait $item.UninstallCommand)`nexit `$LASTEXITCODE"
 			if ($result.ExitCode -notin 0, 1641, 3010) { throw "exit $($result.ExitCode)" }
 			Write-WizardLog "Uninstalled: $($item.Name)"
 		}

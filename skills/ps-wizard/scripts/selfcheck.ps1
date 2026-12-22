@@ -147,8 +147,10 @@ try {
 		[void](New-Item -ItemType Directory -Path "$fake\$_\ps-wizard" -Force)
 		Copy-Item -LiteralPath $module -Destination "$fake\$_\ps-wizard" -PassThru
 	}
-	$copies[1].LastWriteTime = (Get-Date).AddDays(-1)
-	Assert-Case 'the import line takes the newest installed module' { (& $pwsh -NoProfile -Command "Set-Variable HOME '$($fake.Replace("'", "''"))' -Force; $import; (Get-Module PsWizard).Path") -eq $copies[0].FullName }
+		foreach ($new in $copies) {
+		$copies | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays($_ -eq $new ? 0 : -1) }
+		Assert-Case "the import line takes the newest module, in $($new.Directory.Parent.Parent.Name)" { (& $pwsh -NoProfile -Command "Set-Variable HOME '$($fake.Replace("'", "''"))' -Force; $import; (Get-Module PsWizard).Path") -eq $new.FullName }
+	}
 
 	Write-Host '== Module'
 	$env:SELF_PAT = 'pat-value'; $env:SELF_URL = 'postgres://me:url-value@host/db'; $env:SELF_CMD = 'x --api-key cmd-value -File y'
@@ -191,8 +193,9 @@ try {
 		[void](New-Item -Path $key)
 		try {
 			Write-PersistedValue -Key N -Value 1 -Sink Registry -Path $key
+			Write-PersistedValue -Key '(default)' -Value 'whole key' -Sink Registry -Path $key
 			Write-PersistedValue -Key T -Value '1' -Sink Registry -Path $key
-			(Get-Item -LiteralPath $key).GetValueKind('N') -eq 'DWord' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
+			(Get-Item -LiteralPath $key).GetValueKind('N') -eq 'DWord' -and (Get-ExistingValue -Key '(default)' -Sink Registry -Path $key) -eq 'whole key' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
 		}
 		finally { Remove-Item -LiteralPath $key }
 	}
@@ -225,13 +228,20 @@ try {
 		$r = Invoke-NativeProcess $cmd -ArgumentList '/c', 'echo hi& start /b ping -n 20 127.0.0.1' -CaptureOutput
 		$r.Output -match '^hi' -and $clock.Elapsed.TotalSeconds -lt 10
 	}
-	Assert-Case 'a program past its limit is stopped' { (Get-Thrown { Invoke-NativeProcess "$env:SystemRoot\System32\ping.exe" -ArgumentList '-n', '30', '127.0.0.1' -TimeoutSeconds 2 -CaptureOutput }) -match 'did not finish within 2 s' }
+	Assert-Case 'captured output loses its byte-order mark' {
+		[IO.File]::WriteAllText("$work\bom.txt", 'text', [Text.UTF8Encoding]::new($true))
+		(Invoke-NativeProcess $cmd -ArgumentList '/c', 'type', "$work\bom.txt" -CaptureOutput).Output -eq 'text'
+	}
+	Copy-Item "$env:SystemRoot\System32\ping.exe" "$work\$tag.exe"
+	Assert-Case 'a program past its limit is stopped with its children' {
+		$thrown = Get-Thrown { Invoke-NativeProcess $cmd -ArgumentList '/c', "$tag.exe -n 60 127.0.0.1" -WorkingDirectory $work -TimeoutSeconds 2 -CaptureOutput }
+		Start-Sleep -Seconds 1
+		$thrown -match 'did not finish within 2 s' -and -not (Get-Process -Name $tag -ErrorAction Ignore)
+	}
 	Assert-Case 'a .ps1 shim is refused with the way out' { (Get-Thrown { Invoke-NativeProcess "$work\x.ps1" }) -match 'is a script, not a program' }
 	Assert-Case 'a feature state is read, and a failed query throws' { (Get-OptionalFeatureState NetFx3) -match '^(En|Dis)abled' -and (Get-Thrown { Get-OptionalFeatureState NoSuchFeature }) -match 'failed for NoSuchFeature' }
 	Assert-Case 'a blocker needs consent, then closes' {
-		$copy = "$work\$tag.exe"
-		Copy-Item "$env:SystemRoot\System32\ping.exe" $copy
-		$blocker = Start-Process $copy -ArgumentList '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+		$blocker = Start-Process "$work\$tag.exe" -ArgumentList '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
 		$refused = Get-Thrown { Close-BlockingProcess -ProcessName "$tag.exe" }
 		Close-BlockingProcess -ProcessName "$tag.exe" -NoUnsavedWork
 		$refused -match 'Close these apps first' -and $blocker.HasExited
@@ -252,10 +262,14 @@ try {
 		Register-InstalledSoftware -Name First -UninstallCommand "Add-Content -LiteralPath '$($work.Replace("'", "''"))\order.txt' 'first'"
 		Register-InstalledSoftware -Name Broken -UninstallCommand 'Get-Item C:\no-such-thing'
 		Register-InstalledSoftware -Name Windowed -UninstallCommand 'msiexec.exe /x "{00000000-0000-0000-0000-000000000001}" /qn'
+		Register-InstalledSoftware -Name WindowedExit -UninstallCommand 'msiexec.exe /x "{00000000-0000-0000-0000-000000000001}" /qn; exit $LASTEXITCODE'
+		Register-InstalledSoftware -Name InBlock -UninstallCommand 'if ($true) { msiexec.exe /x "{00000000-0000-0000-0000-000000000001}" /qn }  # note'
+		Register-InstalledSoftware -Name Plain -UninstallCommand 'cmd.exe /c exit 5; exit $LASTEXITCODE'
 		Register-InstalledSoftware -Name Last -UninstallCommand "Add-Content -LiteralPath '$($work.Replace("'", "''"))\order.txt' 'last'"
 		$code = try { throw 'boom' } catch { Complete-WizardFailure $_ 6>$null }
 		$text = Get-Content -LiteralPath $log -Raw
-		$code -eq 1 -and "$(Get-Content -LiteralPath "$work\order.txt")" -eq 'last first' -and $text -match 'Do by hand: Uninstall Broken' -and $text -match 'Do by hand: Uninstall Windowed \(exit 1605\)' -and $text -match 'INFO: Backup: '
+		$code -eq 1 -and "$(Get-Content -LiteralPath "$work\order.txt")" -eq 'last first' -and $text -match 'Do by hand: Uninstall Broken' -and $text -match 'Do by hand: Uninstall Windowed \(exit 1605\)' -and $text -match 'Do by hand: Uninstall WindowedExit \(exit 1605\)' -and
+		$text -match 'Do by hand: Uninstall InBlock \(exit 1605\)' -and $text -match 'Do by hand: Uninstall Plain \(exit 5\)' -and $text -match 'INFO: Backup: '
 	}
 	Stop-WizardRun
 
