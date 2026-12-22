@@ -4,16 +4,23 @@
 .SYNOPSIS
     Checks the skeleton in SKILL.md, the module, the verifier and open-wizard.ps1. Exits 0 only when every check passes.
 .DESCRIPTION
+    With -Installed it checks the newest installed module, the one that wizards
+    import on this PC, in place of the module in this folder.
+
     Opens wizards from session 0, where a background agent host runs, and types
     into the visible one: a synthetic secret, never a real one. Needs a logged-on
     desktop. Leave the window that it opens alone.
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console check.')]
-param()
+param([switch]$Installed)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $pwsh = Join-Path $PSHOME 'pwsh.exe'
-$module = Join-Path (Split-Path $PSScriptRoot) 'PsWizard.psm1'
+$skeleton = [regex]::Match((Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'SKILL.md') -Raw), '(?s)```powershell\r?\n(#Requires.*?)```').Groups[1].Value
+$import = [regex]::Match($skeleton, '(?m)^Import-Module .+$').Value.Trim()
+$module = $Installed ? (& $pwsh -NoProfile -Command "`$ErrorActionPreference = 'Stop'; $import; (Get-Module PsWizard).Path") : (Join-Path (Split-Path $PSScriptRoot) 'PsWizard.psm1')
+if (-not $module) { throw 'No installed ps-wizard module found.' }
+Write-Host "Module: $module"
 $runs = Join-Path ([Environment]::GetFolderPath('Desktop')) 'ps-wizard'
 $tag = "selfcheck-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 $work = Join-Path ([IO.Path]::GetTempPath()) "$tag it's here"
@@ -65,7 +72,7 @@ function Start-InSessionZero([string]$Command, [string]$User = '') {
 }
 
 function Wait-InSessionZero($Task) {
-	$deadline = (Get-Date).AddSeconds(60)
+	$deadline = (Get-Date).AddSeconds(120)
 	do { Start-Sleep -Milliseconds 300; $log = (Test-Path -LiteralPath $Task.Out) ? [string](Get-Content -LiteralPath $Task.Out -Raw) : '' }
 	while ($log -notmatch '(?m)^host session \d+ exit' -and (Get-Date) -lt $deadline)
 	Stop-ScheduledTask -TaskName $Task.Name
@@ -104,7 +111,6 @@ exit 0
 
 try {
 	Write-Host '== Skeleton and verifier'
-	$skeleton = [regex]::Match((Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'SKILL.md') -Raw), '(?s)```powershell\r?\n(#Requires.*?)```').Groups[1].Value
 	function Test-Verifier([string]$Text) {
 		$file = Join-Path $work 'verify.ps1'
 		Set-Content -LiteralPath $file -Value $Text
@@ -129,12 +135,13 @@ try {
 			, @('unattended-asks-nothing', '-Steps 3', "-Steps 3 -Unattended`nWait-HumanAction 'Click'")
 			, @('blocker-consent', $last, "$last`nClose-BlockingProcess -ProcessName 'x'")
 			, @('secret:not-echoed', $last, "$last`nWrite-WizardStatus `"got `$apiToken`"")
+			, @('path:required-exist', $last, "`$script:tool = 'C:\no such\a.exe'`nAssert-WizardPrerequisite -Path @(`$tool)`n$last")
+			, @('path:required-exist', $last, "[string]`$tool = 'C:\no such\a.exe'`nAssert-WizardPrerequisite -Path @(`$script:tool)`n$last")
 			, @('path:required-exist', 'Assert-WizardPrerequisite -Path @(', 'Assert-WizardPrerequisite -Path @(''C:\Program Files (x86)\no such'', ')
 		)) {
 		Assert-Case "the verifier fails $($case[0])" { $case[0] -in (Test-Verifier $skeleton.Replace($case[1], $case[2])) }
 	}
 	Assert-Case 'a local npm install needs no registration' { 'installs-registered' -notin (Test-Verifier $skeleton.Replace($last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install'")) }
-	$import = [regex]::Match($skeleton, '(?m)^Import-Module .+$').Value.Trim()
 	$fake = Join-Path $work 'home'
 	$copies = '.claude\plugins\cache\bearmancer\bearmancer\9.9.9\skills', '.agents\skills' | ForEach-Object {
 		[void](New-Item -ItemType Directory -Path "$fake\$_\ps-wizard" -Force)
@@ -230,6 +237,11 @@ try {
 		$refused -match 'Close these apps first' -and $blocker.HasExited
 	}
 	Assert-Case 'a wizard does not close the app it runs under' { (Get-Thrown { Close-BlockingProcess -ProcessName pwsh -NoUnsavedWork -WhatIf }) -match 'runs under pwsh' }
+	Assert-Case 'a wizard does not start under an app it changes' { (Get-Thrown { Assert-WizardPrerequisite -NotUnder 'pwsh.exe' }) -match 'started by pwsh' -and -not (Get-Thrown { Assert-WizardPrerequisite -NotUnder 'no-such-app' }) }
+	Assert-Case 'logging never throws, even with the log out of reach' {
+		$held = [IO.File]::Open($log, 'Open', 'ReadWrite', 'None')
+		try { -not (Get-Thrown { Write-WizardLog 'x' 3>$null }) } finally { $held.Dispose() }
+	}
 	Assert-Case 'a goal passes only on exactly $true, and a failed goal makes the exit code 1' {
 		Test-WizardGoal 'yes' { 'text'; $true } 6>$null
 		$one = Complete-WizardRun 6>$null
@@ -265,15 +277,14 @@ Invoke-WizardStep 'Type'
 '@
 	$open = "& '$pwsh' -NoProfile -ExecutionPolicy Bypass -File '$($PSScriptRoot.Replace("'", "''"))\open-wizard.ps1' '{0}' *>&1 | Out-File -LiteralPath '__OUT__' -Append"
 	$direct = "& '$pwsh' -NoProfile -ExecutionPolicy Bypass -File '{0}'"
-	$tasks = @{
-		refused    = Start-InSessionZero ($direct -f $refused.Replace("'", "''"))
-		unattended = Start-InSessionZero ($direct -f $unattended.Replace("'", "''"))
-		system     = Start-InSessionZero ($open -f $system.Replace("'", "''")) 'SYSTEM'
-		fails      = Start-InSessionZero ($open -f $fails.Replace("'", "''"))
-		early      = Start-InSessionZero ($open -f $early.Replace("'", "''"))
+	# One at a time: windows that open together on a busy machine can each take longer than open-wizard.ps1 waits.
+	$logs = @{
+		refused    = Wait-InSessionZero (Start-InSessionZero ($direct -f $refused.Replace("'", "''")))
+		unattended = Wait-InSessionZero (Start-InSessionZero ($direct -f $unattended.Replace("'", "''")))
+		system     = Wait-InSessionZero (Start-InSessionZero ($open -f $system.Replace("'", "''")) 'SYSTEM')
+		fails      = Wait-InSessionZero (Start-InSessionZero ($open -f $fails.Replace("'", "''")))
+		early      = Wait-InSessionZero (Start-InSessionZero ($open -f $early.Replace("'", "''")))
 	}
-	$logs = @{}
-	foreach ($name in $tasks.Keys) { $logs[$name] = Wait-InSessionZero $tasks[$name] }
 	function Get-Said([string]$File) { (Test-Path -LiteralPath "$File.txt") ? [string](Get-Content -LiteralPath "$File.txt" -Raw) : '' }
 	Assert-Case 'a wizard that needs a person is refused there and ends by itself' { $logs.refused -match 'host session 0 exit 1' -and (Get-Said $refused) -match 'nobody can see' ? $true : $(throw "$($logs.refused) $(Get-Said $refused)") }
 	Assert-Case 'an unattended one runs there' { $logs.unattended -match 'host session 0 exit 0' -and (Get-Said $unattended) -match '^session 0' ? $true : $(throw "$($logs.unattended) $(Get-Said $unattended)") }
@@ -302,6 +313,10 @@ Invoke-WizardStep 'Type'
 		$run = (Get-ChildItem -LiteralPath (Join-Path $runs "$tag-typed") -Directory | Select-Object -First 1).FullName
 		Assert-Case 'the run passes and the secret reaches its sink' { (Get-Content -LiteralPath "$run\wizard.log" -Raw) -match 'done, all 1 checks passed' -and (Get-Said $typed) -match "SECRET=$secret" }
 		foreach ($file in 'wizard.log', 'transcript.log') { Assert-Case "no typed value is in $file" { $text = Get-Content -LiteralPath "$run\$file" -Raw; $text.Contains('Do it') -and -not $text.Contains($secret) -and -not $text.Contains('plain-typed-value') } }
+		Assert-Case 'no typed value is in the PSReadLine history' {
+			$history = Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine'
+			-not (Get-ChildItem -Path $history -Filter *_history.txt -ErrorAction Ignore | Select-String -SimpleMatch $secret, 'plain-typed-value')
+		}
 		if (-not $window.HasExited) { $window.Kill($true) }
 	}
 }

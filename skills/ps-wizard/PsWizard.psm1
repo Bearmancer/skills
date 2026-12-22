@@ -246,14 +246,20 @@ function Invoke-WizardStep {
 
 <#
 .SYNOPSIS
-    Stops the run before step 1 when a required path is missing or the Desktop drive is short of space.
+    Stops the run before step 1 when a required path is missing, the Desktop drive is short of space, or the run was started by an app that it changes.
+.PARAMETER NotUnder
+    Process names, such as those of an app whose config the wizard deletes or
+    rewrites. The run stops when one of them is an ancestor of this process.
 #>
 function Assert-WizardPrerequisite {
 	[CmdletBinding()]
 	param(
 		[string[]]$Path = @(),
-		[ValidateRange(0, 1000)][int]$MinimumFreeGB = 5
+		[ValidateRange(0, 1000)][int]$MinimumFreeGB = 5,
+		[string[]]$NotUnder = @()
 	)
+	$above = Get-ProcessChain | Where-Object { ($_.Name -replace '\.exe$') -in ($NotUnder -replace '\.exe$') } | Select-Object -First 1
+	if ($above) { throw "This wizard was started by $($above.Name) ($($above.ProcessId)), which it changes. Open it with open-wizard.ps1 or from another terminal." }
 	$missing = @($Path | Where-Object { -not (Test-Path -LiteralPath $_) })
 	if ($missing) { throw "Missing required paths: $($missing -join ', ')" }
 	$drive = Get-PSDrive -Name ([IO.Path]::GetPathRoot([Environment]::GetFolderPath('Desktop')).Substring(0, 1))
@@ -429,7 +435,7 @@ function Close-BlockingProcess {
 	$running = @(Get-Process | Where-Object { $_.ProcessName -in ($ProcessName -replace '\.exe$') })
 	if (-not $running) { return }
 	$hosts = @(Get-ProcessChain | Where-Object { $_.ProcessId -in $running.Id })
-	if ($hosts) { throw "This wizard runs under $($hosts[0].Name) ($($hosts[0].ProcessId)), which it has to close. Start it with open-wizard.ps1 or from another terminal." }
+	if ($hosts) { throw "This wizard runs under $($hosts[0].Name) ($($hosts[0].ProcessId)), which it has to close. Open it with open-wizard.ps1 or from another terminal." }
 	$names = ($running | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
 	if (-not ($NoUnsavedWork -or $AllowUnsavedWorkLoss)) { throw "Close these apps first, or rerun with -AllowUnsavedWorkLoss: $names" }
 	foreach ($proc in $running) {

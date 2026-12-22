@@ -50,12 +50,12 @@ try {
 	[void](Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Settings $settings)
 	Start-ScheduledTask -TaskName $task
 	$state = $null
-	$deadline = (Get-Date).AddSeconds(30)
+	$deadline = (Get-Date).AddSeconds(90)
 	while (-not $state -and (Get-Date) -lt $deadline) {
 		Start-Sleep -Milliseconds 300
 		if (Test-Path -LiteralPath $report) { $state = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json }
 	}
-	if (-not $state) { throw "The window did not report within 30 s; task result $((Get-ScheduledTaskInfo -TaskName $task).LastTaskResult)." }
+	if (-not $state) { throw "The window did not report within 90 s; task result $((Get-ScheduledTaskInfo -TaskName $task).LastTaskResult)." }
 	if ($state.session -eq 0 -or -not $state.visible) { throw "The wizard started without a visible window (session $($state.session), visible $($state.visible)); stop pid $($state.pid)." }
 	Start-Sleep -Seconds 4
 	$state = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json

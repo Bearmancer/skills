@@ -136,12 +136,12 @@ Add-Result 'secret:not-echoed' ($secretEcho.Count -eq 0) ("a secret-named variab
 $pathMap = @{}
 foreach ($node in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
 	$value = $node.Right.Find({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $false)
-	if ($value -and $value.Extent.Text -eq $node.Right.Extent.Text) { $pathMap[$node.Left.Extent.Text] = $value.Value }
+	if ($value -and $value.Extent.Text -eq $node.Right.Extent.Text) { $pathMap[($node.Left.Extent.Text -replace '^.*\$(\w+:)?')] = $value.Value }
 }
 $required = @(foreach ($command in $commands | Where-Object { $_.GetCommandName() -eq 'Assert-WizardPrerequisite' }) {
 		foreach ($node in $command.FindAll({ $true }, $true)) {
 			if ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $node.Value }
-			elseif ($node -is [System.Management.Automation.Language.VariableExpressionAst]) { $pathMap[$node.Extent.Text] }
+			elseif ($node -is [System.Management.Automation.Language.VariableExpressionAst]) { $pathMap[($node.Extent.Text -replace '^.*\$(\w+:)?')] }
 		}
 	}) | Where-Object { $_ -match '^[A-Za-z]:\\' }
 $missingPaths = @($required | Sort-Object -Unique | Where-Object { -not (Test-Path -LiteralPath $_) })
