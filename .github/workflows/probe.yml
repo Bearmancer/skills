@@ -1,0 +1,31 @@
+name: probe
+on:
+    push:
+        branches: ["docs/decision-form-rewrite"]
+jobs:
+    probe:
+        strategy:
+            matrix:
+                part: [new, old, windows]
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+              with:
+                  enable-cache: false
+            - shell: bash
+              run: |
+                  uv python install 3.13
+                  echo "UV_PYTHON=$(uv python find --managed-python 3.13)" >> "$GITHUB_ENV"
+                  echo "UV_BREAK_SYSTEM_PACKAGES=true" >> "$GITHUB_ENV"
+            - shell: pwsh
+              run: |
+                  uv pip install playwright
+                  if ('${{ matrix.part }}' -eq 'windows') { ./.probe/windows.ps1 *>&1 | Out-Host; exit 0 }
+                  if ('${{ matrix.part }}' -eq 'old') { git checkout -q origin/master -- skills/decision-form/scripts/form.py skills/decision-form/scripts/host.ps1 skills/decision-form/assets }
+                  uv run skills/decision-form/scripts/selfcheck.py *>&1 | Out-Host
+                  Write-Host "RESULT exit $LASTEXITCODE"
+                  exit 0

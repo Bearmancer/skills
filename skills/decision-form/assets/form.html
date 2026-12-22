@@ -363,11 +363,22 @@
 	const node = (...kids) => el("span", { className: "node" }, ...kids);
 	const hub = text => el("span", { className: "node root", textContent: text });
 	const grouped = (rows, key) => Map.groupBy(rows, row => row[key] || "");
-	const closed = ["completed", "canceled"];
+	// Fibery's issue states, as the kinds that the colours above name. An unknown state counts as open, with no colour.
+	const kinds = {
+		"todo": "unstarted",
+		"in progress": "started",
+		"in review": "started",
+		"done": "completed",
+		"duplicate": "canceled",
+		"canceled": "canceled",
+	};
+	const kind = status => kinds[status.toLowerCase()] ?? status;
+	const closed = issue => ["completed", "canceled"].includes(kind(issue.status));
+	const named = row => row.name ?? row;
 
 	function dot(status) {
 		const mark = el("span", { className: "dot", title: status });
-		mark.dataset.s = status;
+		mark.dataset.s = kind(status);
 		return mark;
 	}
 
@@ -377,14 +388,14 @@
 			{ className: "bar" },
 			...[...grouped(issues, "status")].map(([status, rows]) => {
 				const part = el("i", { title: `${rows.length} ${status}` });
-				part.dataset.s = status;
+				part.dataset.s = kind(status);
 				part.style.flex = rows.length;
 				return part;
 			}),
 		);
 	}
 
-	const counts = issues => `${issues.filter(i => !closed.includes(i.status)).length} open of ${issues.length}`;
+	const counts = issues => `${issues.filter(i => !closed(i)).length} open of ${issues.length}`;
 
 	function issueTree(issues) {
 		const here = new Set(issues.map(i => i.id));
@@ -393,31 +404,28 @@
 				dot(issue.status),
 				link(issue.id, issue.url),
 				el("span", { textContent: issue.title }),
-				...(issue.labels || []).map(chip),
+				...(issue.labels || []).map(named).map(chip),
 				...(issue.parent && !here.has(issue.parent) ? [chip(`sub-issue of ${issue.parent}`)] : []),
 			);
-			head.dataset.s = issue.status;
+			head.dataset.s = kind(issue.status);
 			return branch(head, issues.filter(child => child.parent === issue.id).map(draw));
 		};
 		return issues.filter(i => !here.has(i.parent)).map(draw);
 	}
 
 	function drawProject(pane, project, issues) {
+		const initiatives = [...grouped(issues, "initiative")].map(([initiative, rows]) =>
+			branch(
+				node(el("b", { textContent: initiative || "No initiative" }), chip(counts(rows)), bar(rows)),
+				issueTree(rows),
+			)
+		);
 		pane.append(
 			el("h2", {}, link(project.name, project.url)),
 			tree(
 				branch(
 					hub(`${project.name}: ${counts(issues)}`),
-					[...grouped(issues, "initiative")].map(([initiative, rows]) =>
-						branch(
-							node(
-								el("b", { textContent: initiative || "No initiative" }),
-								chip(counts(rows)),
-								bar(rows),
-							),
-							issueTree(rows),
-						)
-					),
+					issues.some(i => i.initiative) ? initiatives : issueTree(issues),
 				),
 			),
 		);
@@ -453,7 +461,7 @@
 	}
 
 	function drawLabels(pane, fibery) {
-		const used = name => fibery.issues.filter(i => i.labels?.includes(name)).length;
+		const used = name => fibery.issues.filter(i => i.labels?.map(named).includes(name)).length;
 		pane.append(
 			tree(
 				branch(
@@ -470,11 +478,14 @@
 	}
 
 	function drawDocuments(pane, fibery) {
+		const placed = fibery.documents.flatMap(d =>
+			(d.projects?.length ? d.projects.map(named) : [d.project]).map(project => ({ ...d, project }))
+		);
 		pane.append(
 			tree(
 				branch(
 					hub(`Documents: ${fibery.documents.length}`),
-					[...grouped(fibery.documents, "project")].map(([project, rows]) =>
+					[...grouped(placed, "project")].map(([project, rows]) =>
 						branch(
 							node(el("b", { textContent: project || `Workspace ${fibery.workspace}` })),
 							rows.map(d => branch(node(link(d.title, d.url)))),
@@ -547,7 +558,10 @@
 		let group = "";
 		form.questions.forEach((q, index) => {
 			const home = homes.get(q.group);
-			if (!home && q.group && q.group !== group) overview.append(el("h2", { textContent: group = q.group }));
+			if (!home && (q.group || "") !== group) {
+				group = q.group || "";
+				overview.append(group ? el("h2", { textContent: group }) : el("hr"));
+			}
 			(home || overview).append(
 				el(
 					"section",
@@ -582,11 +596,12 @@
 		$("send").disabled = true;
 		say("Saving...");
 		const sent = JSON.stringify(state);
+		const signed = Object.entries(state).map(([id, answer]) => [id, { ...answer, sig: sigs[id] }]);
 		try {
 			const reply = await fetch("submit", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: sent,
+				body: JSON.stringify(Object.fromEntries(signed)),
 			});
 			const text = await reply.text();
 			if (!reply.ok) throw new Error(`${reply.status} ${text}`);
