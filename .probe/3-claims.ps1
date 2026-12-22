@@ -5,17 +5,24 @@ Copy-Item "$env:SystemRoot\System32\where.exe" "$d\zz.exe"; 'exit 0' | Set-Conte
 $old = $env:PATH; $env:PATH = "$d;$old"; (Get-Command zz).Source; (Get-Command zz.exe).Source
 $d2 = "$t\shim2"; [void](New-Item -ItemType Directory $d2 -Force); Move-Item "$d\zz.ps1" $d2; $env:PATH = "$d;$d2;$old"; "exe folder first: $((Get-Command zz).Source)"; $env:PATH = "$d2;$d;$old"; "ps1 folder first: $((Get-Command zz).Source)"; $env:PATH = $old
 "== icacls"
-$a = "$t\acl"; [void](New-Item -ItemType Directory "$a\sub" -Force); 'x' | Set-Content "$a\f.txt"; 'x' | Set-Content "$a\sub\g.txt"
+$a = "$t\acl"; [void](New-Item -ItemType Directory "$a\sub" -Force); 'x' |
+	Set-Content "$a\f.txt"; 'x' |
+	Set-Content "$a\sub\g.txt"
 icacls $a /inheritance:r /grant "$($env:USERNAME):(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" /T
 "-- after /T"; icacls "$a\f.txt"; icacls "$a\sub"; "read: $(Get-Content "$a\f.txt" 2>&1)"
-$a = "$t\acl2"; [void](New-Item -ItemType Directory "$a\sub" -Force); 'x' | Set-Content "$a\f.txt"; 'x' | Set-Content "$a\sub\g.txt"; icacls "$a\f.txt" /grant 'Everyone:R' | Out-Null; icacls $a /grant 'Everyone:(OI)(CI)R' | Out-Null
+$a = "$t\acl2"; [void](New-Item -ItemType Directory "$a\sub" -Force); 'x' |
+	Set-Content "$a\f.txt"; 'x' |
+	Set-Content "$a\sub\g.txt"; icacls "$a\f.txt" /grant 'Everyone:R' |
+	Out-Null; icacls $a /grant 'Everyone:(OI)(CI)R' |
+	Out-Null
 icacls $a /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F"
 "-- recipe, before reset"; icacls $a; icacls "$a\f.txt"
 icacls "$a\*" /reset /T; "-- after reset"; icacls $a /T
 "== port exclusion"
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, 47811); $l.Start()
 netsh int ipv4 add excludedportrange protocol=tcp startport=47811 numberofports=1; "exit $LASTEXITCODE"
-$l.Stop(); netsh int ipv4 add excludedportrange protocol=tcp startport=47811 numberofports=1; "free port exit $LASTEXITCODE"; netsh int ipv4 delete excludedportrange protocol=tcp startport=47811 numberofports=1 | Out-Null
+$l.Stop(); netsh int ipv4 add excludedportrange protocol=tcp startport=47811 numberofports=1; "free port exit $LASTEXITCODE"; netsh int ipv4 delete excludedportrange protocol=tcp startport=47811 numberofports=1 |
+	Out-Null
 "== Appx in 7"
 try { Import-Module Appx -ErrorAction Stop; "loaded: $((Get-Module Appx).ModuleType)"; "count $(@(Get-AppxPackage -ErrorAction Stop).Count)" } catch { "threw: $_" }
 "== DISM cmdlet in 7"
