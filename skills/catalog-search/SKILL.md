@@ -1,6 +1,6 @@
 ---
 name: catalog-search
-description: "Search adult-film catalogs (AVBASE, JAVBus, FANZA, IAFD, StashDB): find works, series or studios by style, trope or tag mix; place a code in its maker, label and series; card one performer or split a filmography; cross-check a roster's cup and natural-or-fake on FreeOnes and Babepedia; drop works by who is in them; rank 1970s titles."
+description: "Search adult-film catalogs, JAV and Western (AVBASE, JAVBus, FANZA, IAFD, StashDB): find works, series or studios by style, trope or tag mix, and save the search as a style card; place a code in its maker, label and series; card one performer or split a filmography; cross-check a roster's cup and natural-or-fake (implants) on FreeOnes and Babepedia; drop works by who is in them; rank 1970s titles."
 ---
 
 # Catalog search
@@ -29,12 +29,12 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
 
 ## Method: find by style
 
-1. **Split the seeds into facets.** Take 5 to 10 seeds and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). A plain tag mix has no seeds: go to step 3, and say in the report that no held-out pair could test the query. Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
+1. **Split the seeds into facets.** Take 5 to 10 seeds, or all that there are, and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). A plain tag mix has no seeds: go to step 3, and say in the report that no held-out pair could test the query. Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
 
 2. **Learn the layers:** maker, label, series, tag. A maker page also lists other labels' releases, so filter to the label. A code gives the release order across all genres, so it tells you the era and not the category. Done when a work page confirms each layer that you will filter on.
 
 3. **Choose the space for each facet,** with the facet table in `sources.md`.
-   - A facet that the site has as a tag: intersect tags. This comes first when the request names facets, such as lesbian, mature and glasses, rather than a trope.
+   - A facet that the site has as a tag: intersect tags. This comes first when the request names facets rather than a trope.
    - Read tag labels in the catalog's own language. A translated menu hides tags behind loose words.
    - A facet with no tag there exists only as title or blurb text: query it as text, intersect by hand, and call those hits inferred. A missing tag is a fact about that taxonomy, not about the works.
    - A trope is setting, surprise, reluctance and pacing, and tags carry only the setting. Query the _rarest_ clause plus the setting, and read the rest off titles and blurbs: each common clause you add costs recall.
@@ -42,7 +42,7 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
 
    Unknown vocabulary comes from the region itself: split 100 of its titles into words, keep the modifiers in at least 60% of them, add the adjectives of its reviews, and translate the clause list into the catalog's language. Done when every necessary facet has a tag id, a text query, or a named source still to try.
 
-4. **Match and calibrate.** A match has at least two necessary facets and no negative. Compilations, best-of sets, long-runtime boxes and VR are always negatives. Then test the query:
+4. **Match and calibrate.** A match has at least two necessary facets and no negative; in a plain tag mix it has every facet that the request names. Compilations, best-of sets, long-runtime boxes and VR are negatives unless the request asks for them. Then test the query:
    - It finds the held-out pair unnamed, and at least one series and several one-offs.
    - A negative control, a series with the setting but not the arc, stays out.
    - You have opened and rated 20 new hits.

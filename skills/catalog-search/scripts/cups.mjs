@@ -5,7 +5,7 @@
 //   moved (a site answered with a page of another name: an alias, or somebody else), and for the flag also
 //   noted (a site puts a remark beside it, such as removed implants, or words it in a way that is not known).
 //   Only agree and single carry a final value.
-// Exit: 0 written, 1 written with rows missing (run fetch-resumable.mjs again first), 2 wrong call or input.
+// Exit: 0 written, 1 written with rows missing (run fetch-resumable.mjs again first), 2 wrong call or input, or a file that could not be written.
 import fs from "node:fs";
 import path from "node:path";
 import { isAnswer, isMoved, readRoster, readSite, stop } from "./shared.mjs";
@@ -59,7 +59,15 @@ const rows = uniq.map((name) => {
 
 const cell = (v) => (/[",\r\n]/.test(v) ? `"${v.replaceAll("\"", "\"\"")}"` : v);
 const csv = [Object.keys(rows[0]), ...rows.map(Object.values)].map((r) => r.map(cell).join(",")).join("\n");
-fs.writeFileSync(path.join(OUT, "cups.csv"), `${csv}\n`);
+/** Excel locks a file that it has open. That must not pass for exit 1, which says that rows are missing. */
+const write = (name, text) => {
+	try {
+		fs.writeFileSync(path.join(OUT, name), text);
+	} catch (e) {
+		stop(`${name} was not written, so close it if it is open: ${e.message}`);
+	}
+};
+write("cups.csv", `${csv}\n`);
 
 const tally = (key) =>
 	Object.entries(Object.groupBy(rows, (r) => r[key])).map(([k, v]) => `${k} ${v.length}`).join(", ");
@@ -104,7 +112,7 @@ ${list(rows.filter((r) => r.cup_status === "unknown" && r.boobs_status === "unkn
 
 ${lacking.map(([site, gone]) => `- ${site}: ${gone.join(", ")}`).join("\n") || "none"}
 `;
-fs.writeFileSync(path.join(OUT, "cups-report.md"), report);
+write("cups-report.md", report);
 console.log(summary);
 if (lacking.length) {
 	console.log("Rows are missing: run fetch-resumable.mjs again before you trust the report.");

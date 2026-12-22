@@ -28,7 +28,7 @@
 		"should_trigger": true
 	},
 	{
-		"query": "how do i search a store catalog for a type of release no tag names, like a plot twist in the second half, using seed titles",
+		"query": "how do i search FANZA for a type of release no tag names, like a plot twist in the second half, using seed titles",
 		"should_trigger": true
 	},
 	{
@@ -55,6 +55,7 @@
 		"query": "i have an IAFD roster from the 70s, which of their movies are the best ones, ranked, with a reason i can check",
 		"should_trigger": true
 	},
+	{ "query": "find english subtitles for PTS-499 and fix their timing for my copy", "should_trigger": false },
 	{ "query": "scrape the product catalog of a camera store and filter by sensor size", "should_trigger": false },
 	{
 		"query": "find similar songs to this playlist using musicbrainz tags and write a repeatable query",

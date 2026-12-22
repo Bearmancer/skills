@@ -23,7 +23,7 @@ const setting = (key, otherwise, least) => {
 		: stop(`${key}=${process.env[key]}: give a whole number from ${least}`);
 };
 const CONC = setting("CONC", 1, 1), DELAY = setting("DELAY", 1500, 0), LIMIT = setting("LIMIT", 0, 0);
-const TRIES = 10, MAX_WAIT = 120_000, GIVE_UP_AFTER = 3;
+const TRIES = 10, NETWORK_TRIES = 4, MAX_WAIT = 120_000, GIVE_UP_AFTER = 3;
 
 const textOf = (html) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ").trim();
 /** The first value of a bio row that fits `re`: a row is an element holding only the label, then one with the value. */
@@ -87,10 +87,11 @@ if (!cfg || !ROSTER || !OUT) stop("usage: bun fetch-resumable.mjs <freeones|babe
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let until = 0; // one site-wide pause that every worker keeps
+let halt = ""; // why the run ends before the roster does
 async function get(url) {
 	for (let i = 1, wait = 3000;; i++, wait = Math.min(wait * 2, MAX_WAIT)) {
 		if (until > Date.now()) await sleep(until - Date.now());
-		let why, retryAfter = 0;
+		let why, retryAfter = 0, tries = TRIES;
 		try {
 			const r = await fetch(url, {
 				headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) roster-research/1.0" },
@@ -99,15 +100,20 @@ async function get(url) {
 			if (r.ok) return { html: await r.text(), page: r.url || url };
 			if (r.status === 404) return { html: null, page: r.url || url };
 			why = String(r.status);
-			if (![429, 500, 502, 503, 504].includes(r.status)) i = TRIES;
+			if (![429, 500, 502, 503, 504].includes(r.status)) tries = 1;
 			retryAfter = Number(r.headers.get("retry-after")) * 1000 || 0;
+			if (retryAfter > MAX_WAIT) {
+				halt = `the site asks to wait ${Math.round(retryAfter / 60_000)} min: run this again after that`;
+				tries = 1;
+			}
 		} catch (e) {
 			why = String(e?.message ?? e);
+			tries = NETWORK_TRIES;
 		}
-		if (i >= TRIES) throw new Error(why);
+		if (i >= tries) throw new Error(why);
 		const pause = Math.min(Math.max(retryAfter, wait), MAX_WAIT);
 		until = Math.max(until, Date.now() + pause);
-		console.error(`  ${why}: waiting ${Math.round(pause / 1000)} s (try ${i} of ${TRIES})`);
+		console.error(`  ${why}: waiting ${Math.round(pause / 1000)} s (try ${i} of ${tries})`);
 	}
 }
 
@@ -148,7 +154,7 @@ const todo = LIMIT ? missing.slice(0, LIMIT) : missing;
 const failed = new Map();
 let next = 0, done = 0, inARow = 0;
 async function worker() {
-	while (next < todo.length && inARow < GIVE_UP_AFTER) {
+	while (next < todo.length && !halt) {
 		const name = todo[next++];
 		let said;
 		try {
@@ -160,7 +166,9 @@ async function worker() {
 			failed.set(name, String(e?.message ?? e));
 			rows.delete(name); // so that it moves to the end
 			rows.set(name, { name, url: cfg.url(name), ok: false, why: failed.get(name) });
-			inARow++;
+			if (++inARow >= GIVE_UP_AFTER) {
+				halt ||= `${inARow} failures in a row, so the site is not answering this route`;
+			}
 			said = `FAILED ${failed.get(name)}`;
 		}
 		console.error(`[${++done}/${todo.length}] ${name}: ${said}`);
@@ -169,10 +177,9 @@ async function worker() {
 	}
 }
 await Promise.all(Array.from({ length: Math.min(CONC, todo.length) }, worker));
-save();
-if (inARow >= GIVE_UP_AFTER) {
-	console.error(`stopped: ${inARow} failures in a row, so the site is not answering this route`);
-}
+// A run with nothing to fetch leaves the file alone, so its modified time is that of the last fetch.
+if (todo.length) save();
+if (halt) console.error(`stopped: ${halt}`);
 const have = names.filter(answered).map((n) => rows.get(n)), found = have.filter((r) => r.found);
 // Ten names with nothing are more likely a changed site than ten people without a page or a value.
 const changed = have.length >= 10 && !found.length
