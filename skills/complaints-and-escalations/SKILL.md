@@ -11,7 +11,7 @@ metadata:
 
 The user is one person with one set of papers against a company with a legal team. A complaint letter is the first dated exhibit the next forum reads: factual, complete, consistent with every later filing.
 
-Chat replies follow the active caveman mode. The letter, case files and everything on disk are plain formal prose.
+The letter, case files and everything on disk are plain formal prose.
 
 ## Rules
 
