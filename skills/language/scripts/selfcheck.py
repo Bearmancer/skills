@@ -82,7 +82,7 @@ def run(*argv, pages=None, moves=None, **sites):
 			raise answer
 		return httpx.Response(answer, text="<html>") if isinstance(answer, int) else httpx.Response(200, json=answer)
 
-	out, err, code = io.TextIOWrapper(io.BytesIO(), encoding="cp1252"), io.StringIO(), 0
+	out, err, code = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", newline="\n"), io.StringIO(), 0
 	client, argv_before = httpx.AsyncClient, sys.argv
 	httpx.AsyncClient = lambda **kwargs: client(transport=httpx.MockTransport(handler), **kwargs)
 	sys.argv = [str(SCRIPT), *argv]
