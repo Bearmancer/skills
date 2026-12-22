@@ -20,6 +20,8 @@ jobs:
             create: ${{ steps.match.outputs.create }}
             kotlin: ${{ steps.match.outputs.kotlin }}
             language: ${{ steps.match.outputs.language }}
+            lyrics: ${{ steps.match.outputs.lyrics }}
+            tests: ${{ steps.match.outputs.tests }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -50,9 +52,11 @@ jobs:
                   echo "rr=$(hit '^(skills/(research-rigorously|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "rotation=$(hit '^(skills/(web-mcp-routing|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "embed=$(hit '^(skills/embed-video-dl/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
-                  echo "create=$(hit '^(skills/github-create/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "create=$(hit '^(skills/github-create/(scripts/|references/method\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "kotlin=$(hit '^(skills/code-modernization/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "language=$(hit '^(skills/language/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "tests=$(hit '^(skills/fast-tests/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -176,11 +180,37 @@ jobs:
             - name: Run the full selfcheck
               run: uv run skills/language/scripts/selfcheck.py
 
+    lyric-romanizer:
+        name: lyric-romanizer selfcheck
+        needs: changes
+        if: needs.changes.outputs.lyrics == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Run the full selfcheck
+              run: uv run skills/lyric-romanizer/scripts/selfcheck.py
+
+    fast-tests:
+        name: fast-tests selfcheck
+        needs: changes
+        if: needs.changes.outputs.tests == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install pytest pytest-xdist
+            - name: Run the full selfcheck
+              run: uv run skills/fast-tests/scripts/selfcheck.py
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, github-create]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled
