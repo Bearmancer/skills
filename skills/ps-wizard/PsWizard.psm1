@@ -1,7 +1,10 @@
 #Requires -Version 7.0
 Set-StrictMode -Version Latest
+# A caller's preference never reaches a module: without this, a failed write only prints and the run goes on.
+$ErrorActionPreference = 'Stop'
 
 $script:Run = $null
+$script:Unattended = $false
 
 function Assert-RunStarted {
 	if (-not $script:Run) { throw 'Start-WizardRun must run first.' }
@@ -16,7 +19,7 @@ function Assert-RunStarted {
 #>
 function Write-WizardLog {
 	[CmdletBinding()]
-	param([Parameter(Mandatory)][string]$Message)
+	param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
 	$line = "[$((Get-Date).ToString('s'))] $Message"
 	Write-Verbose $line
 	if (-not $script:Run) { return }
@@ -71,16 +74,36 @@ function Clear-PendingInput {
 	while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
 }
 
+function Get-ProcessChain {
+	$id = $PID
+	$child = $null
+	while ($id) {
+		$proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+		# Windows reuses ids: a "parent" that started after its child is another process.
+		if (-not $proc -or ($child -and $proc.CreationDate -gt $child.CreationDate) -or $proc.ProcessId -eq $child?.ProcessId) { return }
+		$proc
+		$child = $proc
+		$id = $proc.ParentProcessId
+	}
+}
+
+function Hide-Secret([string]$Text) {
+	$Text -replace '(?<=://[^/\s:@]*:)[^/\s@]+(?=@)', '***' `
+		-replace '(?i)(?<=(^|\s)--?[\w-]*(key|token|secret|pass|password|credential)[=:\s]\s*)("[^"]*"|[^\s"]+)', '***' `
+		-replace '(?i)(?<=\bbearer\s+)[^\s"]+', '***'
+}
+
 <#
 .SYNOPSIS
     Returns the full environment record as text lines: the default for every long or unattended run.
 .DESCRIPTION
     Covers PowerShell and OS versions, user and elevation, PID and parent chain,
     cwd, execution policies, cultures, console encodings, loaded modules, PATH
-    one entry per line, every environment variable (value masked as *** when the
-    name matches KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH|COOKIE), and
-    fixed-drive free space. Start-WizardRun logs it; lane-worker.ps1 writes it
-    to env.log through this same function.
+    one entry per line, every environment variable, and fixed-drive free space.
+    Start-WizardRun logs it; any other script can write it to a log of its own.
+    Masking goes by shape: a variable whose name reads like a secret, a password
+    in a URL, a secret-named option on a command line. A secret in any other
+    form is recorded as it is.
 #>
 function Get-WizardEnvironmentRecord {
 	[CmdletBinding()]
@@ -97,14 +120,8 @@ function Get-WizardEnvironmentRecord {
 	$lines.Add('== User')
 	$lines.Add("User=$($identity.Name) Elevated=$elevated")
 	$lines.Add('== Process chain')
-	$id = $PID
-	$seen = @{}
-	while ($id -and -not $seen.ContainsKey($id)) {
-		$seen[$id] = $true
-		$proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
-		if (-not $proc) { $lines.Add("PID=$id (gone)"); break }
-		$lines.Add("PID=$($proc.ProcessId) Name=$($proc.Name) ParentPID=$($proc.ParentProcessId) CommandLine=$($proc.CommandLine)")
-		$id = $proc.ParentProcessId
+	foreach ($proc in Get-ProcessChain) {
+		$lines.Add("PID=$($proc.ProcessId) Name=$($proc.Name) ParentPID=$($proc.ParentProcessId) CommandLine=$(Hide-Secret $proc.CommandLine)")
 	}
 	$lines.Add('== Location')
 	$lines.Add("Cwd=$((Get-Location).ProviderPath)")
@@ -120,7 +137,7 @@ function Get-WizardEnvironmentRecord {
 	foreach ($entry in ($env:PATH -split ';')) { $lines.Add($entry) }
 	$lines.Add('== Environment variables')
 	foreach ($variable in Get-ChildItem Env: | Sort-Object Name) {
-		$value = $variable.Name -match 'KEY|TOKEN|SECRET|PASSWORD|PASS|CREDENTIAL|AUTH|COOKIE' ? '***' : $variable.Value
+		$value = $variable.Name -match 'KEY|TOKEN|SECRET|PASS|CREDENTIAL|AUTH|COOKIE|_PWD$|(^|_)PAT$' ? '***' : (Hide-Secret $variable.Value)
 		$lines.Add("$($variable.Name)=$value")
 	}
 	$lines.Add('== Fixed drives')
@@ -152,6 +169,7 @@ function Start-WizardRun {
 		[string]$ScriptPath = '',
 		[switch]$Unattended
 	)
+	$script:Unattended = [bool]$Unattended
 	if (-not $Unattended -and (Get-Process -Id $PID).SessionId -eq 0) {
 		throw "'$Title' needs a person, but this process runs in Windows session 0 (a service or background agent host), where nobody can see its window. Open it with ps-wizard\scripts\open-wizard.ps1 <wizard>; a wizard that never asks anything uses Start-WizardRun -Unattended."
 	}
@@ -177,14 +195,14 @@ function Start-WizardRun {
 		Installed   = [System.Collections.Generic.List[object]]::new()
 		Checks      = [System.Collections.Generic.List[object]]::new()
 		ConsoleMode = $null
-		Unattended  = [bool]$Unattended
 	}
 	[void](New-Item -ItemType Directory -Path $script:Run.Output -Force)
 	Start-Transcript -LiteralPath $script:Run.Transcript | Out-Null
 	Write-WizardLog "Started '$Title' ($Steps steps) as $([Environment]::UserName) on $((Get-Process -Id $PID).Path) $($PSVersionTable.PSVersion)."
 	Disable-ConsoleQuickEdit
 	Write-WizardLog '== Environment record begin'
-	foreach ($line in Get-WizardEnvironmentRecord) {
+	$record = try { Get-WizardEnvironmentRecord } catch { "Environment record failed: $($_.Exception.Message)" }
+	foreach ($line in $record) {
 		Write-WizardLog $line
 		Write-Host $line -ForegroundColor DarkGray
 	}
@@ -197,18 +215,16 @@ function Start-WizardRun {
     Ends a run: restores the console, stops the transcript, and keeps a window a
     person is watching open until ENTER. Call it in finally.
 .DESCRIPTION
-    A run started with -Unattended skips the hold. The closing hold applies only to an interactive console with a real keyboard
-    (someone double-clicked or ran the wizard in a terminal); when input or
-    output is redirected, as when the agent launches the run, it exits at once.
-    The run's log is created automatically by Start-WizardRun and its path is
-    printed in the summary.
+    The closing hold needs a console with a real keyboard. A run started with
+    -Unattended, one in session 0, and one with redirected input or output, as
+    when an agent launches it, end at once.
 #>
 function Stop-WizardRun {
 	[CmdletBinding(SupportsShouldProcess)]
 	param()
 	Restore-ConsoleQuickEdit
 	try { Stop-Transcript | Out-Null } catch { Write-Verbose "Transcript not running: $($_.Exception.Message)" }
-	if ($script:Run -and $script:Run.Unattended) { return }
+	if ($script:Unattended -or (Get-Process -Id $PID).SessionId -eq 0) { return }
 	if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
 		Clear-PendingInput
 		[void](Read-Host 'Press ENTER to close this window')
@@ -271,7 +287,8 @@ function Wait-HumanAction {
 .SYNOPSIS
     Asks a person to type a value that is not secret; ENTER keeps -Current.
 .DESCRIPTION
-    The value is returned, never printed or logged.
+    The value is returned and stays out of wizard.log, but the transcript records
+    what is typed: a secret goes through Read-SecretValue.
 #>
 function Read-PlainValue {
 	[CmdletBinding()]
@@ -306,6 +323,7 @@ function Read-SecretValue {
 		[Parameter(Mandatory)][string]$Name,
 		[switch]$AllowEmpty
 	)
+	Assert-RunStarted
 	Clear-PendingInput
 	$secure = Read-Host $Prompt -AsSecureString
 	if ($secure.Length -gt 0) {
@@ -320,6 +338,9 @@ function Read-SecretValue {
 <#
 .SYNOPSIS
     Reads the value currently stored for -Key, or $null when there is none.
+.DESCRIPTION
+    A read that fails throws, so it never passes for "no value". Environment
+    reads the User value first and then Machine, the order a new process sees.
 #>
 function Get-ExistingValue {
 	[CmdletBinding()]
@@ -328,14 +349,11 @@ function Get-ExistingValue {
 		[Parameter(Mandatory)][ValidateSet('Environment', 'Registry', 'File')][string]$Sink,
 		[string]$Path = ''
 	)
-	try {
-		switch ($Sink) {
-			'Environment' { return [Environment]::GetEnvironmentVariable($Key, 'Machine') ?? [Environment]::GetEnvironmentVariable($Key, 'User') }
-			'Registry' { return (Get-ItemProperty -LiteralPath $Path -Name $Key).$Key }
-			'File' { return (Get-Content -LiteralPath $Path | Where-Object { $_.StartsWith("$Key=") } | Select-Object -First 1)?.Substring($Key.Length + 1) }
-		}
-	}
-	catch { return $null }
+	if ($Sink -eq 'Environment') { return [Environment]::GetEnvironmentVariable($Key, 'User') ?? [Environment]::GetEnvironmentVariable($Key, 'Machine') }
+	if (-not (Test-Path -LiteralPath $Path)) { return $null }
+	if ($Sink -eq 'Registry') { return (Get-Item -LiteralPath $Path).GetValue($Key) }
+	$line = Get-Content -LiteralPath $Path | Where-Object { $_.StartsWith("$Key=", 'Ordinal') } | Select-Object -First 1
+	if ($null -ne $line) { $line.Substring($Key.Length + 1) }
 }
 
 <#
@@ -344,8 +362,8 @@ function Get-ExistingValue {
 .DESCRIPTION
     -Value may be a SecureString from Read-SecretValue: it is converted to text
     only for the write, and the value is never logged. Environment writes use
-    [Environment]::SetEnvironmentVariable (never setx). A File write replaces an
-    existing KEY= line or appends one.
+    [Environment]::SetEnvironmentVariable (never setx). A File write replaces the
+    KEY= line where it stands or appends one, and keeps the file's line endings.
 #>
 function Write-PersistedValue {
 	[CmdletBinding(SupportsShouldProcess)]
@@ -355,6 +373,7 @@ function Write-PersistedValue {
 		[Parameter(Mandatory)][ValidateSet('Environment', 'Registry', 'File')][string]$Sink,
 		[string]$Path = ''
 	)
+	Assert-RunStarted
 	if (-not $PSCmdlet.ShouldProcess($Key, "Write $Sink value")) { return }
 	$text = $Value -is [securestring] ? (ConvertFrom-SecureString $Value -AsPlainText) : [string]$Value
 	try {
@@ -362,9 +381,15 @@ function Write-PersistedValue {
 			'Environment' { [Environment]::SetEnvironmentVariable($Key, $text, 'User') }
 			'Registry' { Set-ItemProperty -LiteralPath $Path -Name $Key -Value $text }
 			'File' {
-				$lines = @((Test-Path -LiteralPath $Path) ? (Get-Content -LiteralPath $Path) : @()) |
-				Where-Object { -not $_.StartsWith("$Key=") }
-				Set-Content -LiteralPath $Path -Value (@($lines) + "$Key=$text")
+				$old = (Test-Path -LiteralPath $Path) ? [string](Get-Content -LiteralPath $Path -Raw) : ''
+				$newline = $old -match '(?<!\r)\n' ? "`n" : "`r`n"
+				$written = $false
+				$new = foreach ($line in $old ? ($old -replace '\r?\n$' -split '\r?\n') : @()) {
+					if (-not $line.StartsWith("$Key=", 'Ordinal')) { $line }
+					elseif (-not $written) { "$Key=$text"; $written = $true }
+				}
+				if (-not $written) { $new = @($new) + "$Key=$text" }
+				Set-Content -LiteralPath $Path -Value ((@($new) -join $newline) + $newline) -NoNewline
 			}
 		}
 	}
@@ -380,7 +405,8 @@ function Write-PersistedValue {
     Closing an app can lose unsaved work, so the run's caller decides before the
     run: pass -NoUnsavedWork for processes that hold no user data (updaters,
     tray agents), or -AllowUnsavedWorkLoss once the owner has agreed. Without
-    either, a running blocker stops the run.
+    either, a running blocker stops the run. So does a blocker that this wizard
+    itself runs under, since closing it would end the run halfway.
 #>
 function Close-BlockingProcess {
 	[CmdletBinding(SupportsShouldProcess)]
@@ -389,12 +415,17 @@ function Close-BlockingProcess {
 		[switch]$NoUnsavedWork,
 		[switch]$AllowUnsavedWorkLoss
 	)
-	$running = @(Get-Process | Where-Object { $_.ProcessName -in $ProcessName })
+	$running = @(Get-Process | Where-Object { $_.ProcessName -in ($ProcessName -replace '\.exe$') })
 	if (-not $running) { return }
+	$hosts = @(Get-ProcessChain | Where-Object { $_.ProcessId -in $running.Id })
+	if ($hosts) { throw "This wizard runs under $($hosts[0].Name) ($($hosts[0].ProcessId)), which it has to close. Start it with open-wizard.ps1 or from another terminal." }
 	$names = ($running | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
 	if (-not ($NoUnsavedWork -or $AllowUnsavedWorkLoss)) { throw "Close these apps first, or rerun with -AllowUnsavedWorkLoss: $names" }
 	foreach ($proc in $running) {
-		if ($PSCmdlet.ShouldProcess($proc.ProcessName, 'Stop-Process')) { Stop-Process -Id $proc.Id -Force }
+		if (-not $PSCmdlet.ShouldProcess($proc.ProcessName, 'Stop-Process')) { continue }
+		try { Stop-Process -InputObject $proc -Force }
+		catch { if (-not $proc.HasExited) { throw } }
+		if (-not $proc.WaitForExit(10000)) { throw "$($proc.ProcessName) ($($proc.Id)) did not close." }
 	}
 	Write-WizardLog "Closed: $names"
 }
@@ -405,7 +436,9 @@ function Close-BlockingProcess {
 .DESCRIPTION
     Back up only what a step writes. A missing source is reported and skipped.
     Registry keys (HKCU:\..., HKLM:\...) are exported with reg.exe to a .reg file;
-    file-system paths are copied. Any copy or export failure throws.
+    file-system paths are copied. Of two sources with the same name, the later
+    one goes into a numbered subfolder; wizard.log says where each went. Any copy
+    or export failure throws.
 #>
 function Invoke-QuickBackup {
 	[CmdletBinding()]
@@ -415,14 +448,20 @@ function Invoke-QuickBackup {
 	[void](New-Item -ItemType Directory -Path $script:Run.Backup -Force)
 	foreach ($source in $Path) {
 		if (-not (Test-Path -LiteralPath $source)) { Write-WizardStatus "Backup skipped, not found: $source" -Level Warn; continue }
-		$item = Get-Item -LiteralPath $source -ErrorAction Stop
+		$item = Get-Item -LiteralPath $source -Force
 		if ($item.PSProvider.Name -eq 'Registry') {
-			$file = Join-Path $script:Run.Backup (($item.Name -replace '[\\/:*?"<>|]', '_') + '.reg')
-			$result = Invoke-NativeProcess "$env:SystemRoot\System32\reg.exe" -ArgumentList 'export', $item.Name, $file, '/y' -TimeoutSeconds 120 -CaptureOutput
-			if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $file)) { throw "Backup failed for $source (reg.exe exit $($result.ExitCode))." }
+			$target = Join-Path $script:Run.Backup (($item.Name -replace '[\\/:*?"<>|]', '_') + '.reg')
+			$result = Invoke-NativeProcess "$env:SystemRoot\System32\reg.exe" -ArgumentList 'export', $item.Name, $target, '/y' -TimeoutSeconds 120 -CaptureOutput
+			if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $target)) { throw "Backup failed for $source (reg.exe exit $($result.ExitCode))." }
 		}
-		else { Copy-Item -LiteralPath $source -Destination $script:Run.Backup -Recurse -Force -ErrorAction Stop }
-		Write-WizardLog "Backed up: $source"
+		else {
+			$folder = $script:Run.Backup
+			for ($n = 2; Test-Path -LiteralPath (Join-Path $folder $item.Name); $n++) { $folder = Join-Path $script:Run.Backup $n }
+			[void](New-Item -ItemType Directory -Path $folder -Force)
+			$target = Join-Path $folder $item.Name
+			Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
+		}
+		Write-WizardLog "Backed up: $source -> $target"
 	}
 	$script:Run.Backup
 }
@@ -434,7 +473,9 @@ function Invoke-QuickBackup {
     Use instead of Start-Process -Wait, which has no timeout and does not set an
     exit code. Pass absolute paths: the child starts in -WorkingDirectory, or in
     the current folder when that is on the file system. Each argument is passed
-    separately, so spaces and quotes need no escaping.
+    separately, so spaces and quotes need no escaping, except for a .cmd or .bat,
+    which cmd parses again. When a program ends but a child it left running still
+    holds its output, Output has what arrived until then.
 #>
 function Invoke-NativeProcess {
 	[CmdletBinding()]
@@ -445,6 +486,7 @@ function Invoke-NativeProcess {
 		[switch]$CaptureOutput,
 		[string]$WorkingDirectory = ''
 	)
+	if ($FilePath -like '*.ps1') { throw "$FilePath is a script, not a program. Pass the program it starts (Get-Command <name>.exe), or pwsh.exe with -File." }
 	$psi = [Diagnostics.ProcessStartInfo]::new($FilePath)
 	$ArgumentList | ForEach-Object { $psi.ArgumentList.Add($_) }
 	$psi.UseShellExecute = $false
@@ -453,14 +495,15 @@ function Invoke-NativeProcess {
 	$psi.WorkingDirectory = $WorkingDirectory ? $WorkingDirectory : ($location.Provider.Name -eq 'FileSystem' ? $location.ProviderPath : '')
 	Write-WizardLog "Running: $FilePath (timeout $TimeoutSeconds s, in '$($psi.WorkingDirectory)')"
 	$proc = [Diagnostics.Process]::Start($psi)
-	$stdout = $CaptureOutput ? $proc.StandardOutput.ReadToEndAsync() : $null
+	$buffer = [IO.MemoryStream]::new()
+	$copy = $CaptureOutput ? $proc.StandardOutput.BaseStream.CopyToAsync($buffer) : $null
 	if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
 		$proc.Kill($true)
 		throw "$FilePath did not finish within $TimeoutSeconds s and was stopped."
 	}
-	$proc.WaitForExit()
 	Write-WizardLog "Finished: $FilePath (exit $($proc.ExitCode))"
-	[pscustomobject]@{ ExitCode = $proc.ExitCode; Output = $CaptureOutput ? $stdout.GetAwaiter().GetResult() : '' }
+	if ($copy -and -not $copy.Wait(3000)) { Write-WizardLog "A child of $FilePath still runs and holds its output; went on without it." }
+	[pscustomobject]@{ ExitCode = $proc.ExitCode; Output = $CaptureOutput ? $proc.StandardOutput.CurrentEncoding.GetString($buffer.ToArray()) : '' }
 }
 
 <#
@@ -499,8 +542,8 @@ function Disable-OptionalFeature {
 .SYNOPSIS
     Records software this run installed, so a failed run can uninstall it.
 .DESCRIPTION
-    Call it right after each install. When installing is the run's goal, a
-    failed goal check does not uninstall; only an error that stops the run does.
+    Call it right after each install. Only an error that stops the run uninstalls,
+    newest first; a failed goal check does not.
 #>
 function Register-InstalledSoftware {
 	[CmdletBinding()]
@@ -515,9 +558,10 @@ function Register-InstalledSoftware {
 
 function Uninstall-RunSoftware {
 	$hostPath = (Get-Process -Id $PID).Path
+	$script:Run.Installed.Reverse()
 	foreach ($item in $script:Run.Installed) {
 		try {
-			$result = Invoke-NativeProcess $hostPath -ArgumentList '-NoProfile', '-Command', "$($item.UninstallCommand)`nexit `$LASTEXITCODE"
+			$result = Invoke-NativeProcess $hostPath -ArgumentList '-NoProfile', '-Command', "`$ErrorActionPreference = 'Stop'`n$($item.UninstallCommand)`nexit `$LASTEXITCODE"
 			if ($result.ExitCode -notin 0, 1641, 3010) { throw "exit $($result.ExitCode)" }
 			Write-WizardLog "Uninstalled: $($item.Name)"
 		}
@@ -569,6 +613,14 @@ function Add-ManualFollowUp {
 	Write-WizardLog "Manual follow-up: $Item"
 }
 
+function Write-RunSummary {
+	if ($script:Run.Values.Count) { Write-WizardStatus "Values written: $($script:Run.Values.Keys -join ', ')" }
+	if ($script:Run.Secrets.Count) { Write-WizardStatus "Secrets entered (names only): $($script:Run.Secrets -join ', ')" }
+	foreach ($item in $script:Run.Manual) { Write-WizardStatus "Do by hand: $item" -Level Warn }
+	if ($script:Run.Backup) { Write-WizardStatus "Backup: $($script:Run.Backup)" }
+	Write-WizardStatus "Log: $($script:Run.Log)"
+}
+
 <#
 .SYNOPSIS
     Prints the summary and returns the exit code: 0 only when at least one check ran and all passed.
@@ -583,17 +635,13 @@ function Complete-WizardRun {
 	if ($ok) { Write-WizardStatus "$($script:Run.Title): done, all $($script:Run.Checks.Count) checks passed." -Level Ok }
 	elseif (-not $script:Run.Checks.Count) { Write-WizardStatus "$($script:Run.Title): finished, but no goal check ran; nothing is verified." -Level Fail }
 	else { Write-WizardStatus "$($script:Run.Title): $($failed.Count) of $($script:Run.Checks.Count) checks failed." -Level Fail }
-	if ($script:Run.Values.Count) { Write-WizardStatus "Values written: $($script:Run.Values.Keys -join ', ')" }
-	if ($script:Run.Secrets.Count) { Write-WizardStatus "Secrets stored (names only): $($script:Run.Secrets -join ', ')" }
-	foreach ($item in $script:Run.Manual) { Write-WizardStatus "Do by hand: $item" -Level Warn }
-	if ($script:Run.Backup) { Write-WizardStatus "Backup: $($script:Run.Backup)" }
-	Write-WizardStatus "Log: $($script:Run.Log)"
+	Write-RunSummary
 	$ok ? 0 : 1
 }
 
 <#
 .SYNOPSIS
-    Handles an error that stopped the run: logs it with its stack, uninstalls what the run installed, returns exit code 1.
+    Handles an error that stopped the run: logs it with its stack, uninstalls what the run installed, prints the summary, returns exit code 1.
 #>
 function Complete-WizardFailure {
 	[CmdletBinding()]
@@ -603,7 +651,7 @@ function Complete-WizardFailure {
 	Write-WizardStatus "Failed: $($ErrorRecord.Exception.Message)" -Level Fail
 	if ($script:Run) {
 		Uninstall-RunSoftware
-		Write-WizardStatus "Log: $($script:Run.Log)"
+		Write-RunSummary
 	}
 	1
 }

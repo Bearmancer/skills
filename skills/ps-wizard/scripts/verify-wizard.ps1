@@ -1,13 +1,10 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Verifies a ps-wizard file against the skill's bar.
+    Checks a wizard's text against every rule of the skill that text can show.
 .DESCRIPTION
-    One command for the checks a wizard author must not have to remember:
-    the file parses, the analyzer is clean, there are no comments, the
-    skeleton is intact, the step count matches, goal checks exist, and no
-    known failure pattern appears. Prints one PASS/FAIL line per check and
-    exits 1 when any check fails.
+    Prints one PASS, FAIL or SKIP line per check and exits 1 when any check
+    fails. It reads the wizard and never runs it.
 .PARAMETER Path
     The wizard to check.
 .EXAMPLE
@@ -51,13 +48,21 @@ Add-Result 'requires-pwsh7' ($text -match '#Requires\s+-Version\s+7') 'missing #
 Add-Result 'requires-admin' ($text -match '#Requires\s+-RunAsAdministrator') 'missing #Requires -RunAsAdministrator'
 Add-Result 'module-import' ($text -match 'Import-Module\s+[^\r\n]*PsWizard\.psm1') 'missing Import-Module of PsWizard.psm1'
 
+Add-Result 'skeleton:errors-stop' ($text -match "(?m)^\s*\`$ErrorActionPreference\s*=\s*'Stop'") 'missing $ErrorActionPreference = ''Stop'': a failed step would only print, and the next one would run'
+
 foreach ($call in 'Start-WizardRun', 'Complete-WizardRun', 'Complete-WizardFailure', 'Stop-WizardRun') {
 	Add-Result "skeleton:$call" ($text -match [regex]::Escape($call)) "no $call call"
 }
+$commands = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true))
+function Test-InTry($Node) {
+	for ($up = $Node.Parent; $up; $up = $up.Parent) { if ($up -is [System.Management.Automation.Language.TryStatementAst]) { return $true } }
+	$false
+}
+$outside = @($commands | Where-Object { $_.GetCommandName() -eq 'Start-WizardRun' -and -not (Test-InTry $_) })
+Add-Result 'skeleton:start-in-try' ($outside.Count -eq 0) 'Start-WizardRun stands outside the try, so its refusal closes the window unread'
 Add-Result 'skeleton:exit' ($text -match '(?m)^\s*exit\s+\$') 'no exit with the returned code'
 
-$paramBlocks = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.ParamBlockAst] -and $args[0].Parent -is [System.Management.Automation.Language.ScriptBlockAst] }, $true))
-Add-Result 'no-param-block' ($paramBlocks.Count -eq 0) 'a wizard exposes no parameters'
+Add-Result 'no-param-block' (-not $ast.ParamBlock) 'a wizard exposes no parameters'
 
 $steps = [regex]::Match($text, 'Start-WizardRun[^\r\n]*-Steps\s+(\d+)')
 $stepCalls = @([regex]::Matches($text, 'Invoke-WizardStep\s')).Count
@@ -74,18 +79,19 @@ $patterns = [ordered]@{
 	'SilentlyContinue'      = 'SilentlyContinue'
 	'Start-Process -Wait'   = 'Start-Process[^|\r\n]*-Wait'
 	'setx'                  = '\bsetx\b'
-	'Remove-Item wildcard'  = 'Remove-Item[^\r\n]*(-Include|-Filter|\\\*)'
+	'Remove-Item wildcard'  = 'Remove-Item[^\r\n|;]*(-Include|-Filter|\*)'
 	'extra suppression'     = 'SuppressMessageAttribute'
 	'negative state check'  = "-ne\s+'(Enabled|Disabled)'"
 	'powershell 5.1'        = '\bpowershell\.exe\b|-UseWindowsPowerShell'
 	'Confirm-Choice'        = '\bConfirm-Choice\b'
+	'Read-Host'             = '\bRead-Host\b'
 }
 foreach ($name in $patterns.Keys) {
 	$hitLines = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $patterns[$name]) { $i + 1 } })
 	Add-Result "pattern:$name" ($hitLines.Count -eq 0) ("line(s) " + ($hitLines -join ','))
 }
 
-$installCalls = @([regex]::Matches($text, '(?i)\b(winget\s+install|Install-Module|Install-Package|npm\s+i(nstall)?\s+-g|bun\s+(add|install)\s+-g)\b')).Count
+$installCalls = @([regex]::Matches($text, '(?i)\b(winget\s+install|Install-Module|Install-Package|npm\s+i(nstall)?\s+-g|bun\s+(add|install)\s+-g)\b|Invoke-NativeProcess[^\r\n]*[''"](install|/i|/package)[''"]')).Count
 $registerCalls = @([regex]::Matches($text, 'Register-InstalledSoftware\s')).Count
 if ($installCalls -gt 0) {
 	Add-Result 'installs-registered' ($registerCalls -ge $installCalls) "$installCalls install command(s), $registerCalls Register-InstalledSoftware call(s)"
@@ -119,18 +125,16 @@ Add-Result 'launch:no-bunx' ($bunxLaunches.Count -eq 0) ("a .bunx launcher at li
 Add-Result 'secret:not-echoed' ($secretEcho.Count -eq 0) ("a secret-named variable reaches output at line(s) " + ($secretEcho -join ','))
 
 $pathMap = @{}
-foreach ($line in $lines) {
-	$m = [regex]::Match($line, "\`$(\w+)\s*=\s*'([A-Za-z]:\\[^']*)'")
-	if ($m.Success) { $pathMap[$m.Groups[1].Value] = $m.Groups[2].Value }
+foreach ($node in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+	$value = $node.Right.Find({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $false)
+	if ($value -and $value.Extent.Text -eq $node.Right.Extent.Text) { $pathMap[$node.Left.Extent.Text] = $value.Value }
 }
-$required = @()
-foreach ($m in [regex]::Matches($text, 'Assert-WizardPrerequisite[^\r\n]*-Path\s+@\(([^)]*)\)')) {
-	foreach ($token in ($m.Groups[1].Value -split ',')) {
-		$t = $token.Trim()
-		if ($t -match "^'([A-Za-z]:\\[^']*)'$") { $required += $Matches[1] }
-		elseif ($t -match '^\$(?:script:)?(\w+)$' -and $pathMap.ContainsKey($Matches[1])) { $required += $pathMap[$Matches[1]] }
-	}
-}
+$required = @(foreach ($command in $commands | Where-Object { $_.GetCommandName() -eq 'Assert-WizardPrerequisite' }) {
+		foreach ($node in $command.FindAll({ $true }, $true)) {
+			if ($node -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $node.Value }
+			elseif ($node -is [System.Management.Automation.Language.VariableExpressionAst]) { $pathMap[$node.Extent.Text] }
+		}
+	}) | Where-Object { $_ -match '^[A-Za-z]:\\' }
 $missingPaths = @($required | Sort-Object -Unique | Where-Object { -not (Test-Path -LiteralPath $_) })
 Add-Result 'path:required-exist' ($missingPaths.Count -eq 0) ("missing literal path(s): " + ($missingPaths -join ' | '))
 Write-Output "INFO required literal paths checked: $(@($required | Sort-Object -Unique).Count)"
