@@ -85,7 +85,7 @@ A long job, or one that nobody watches after the UAC prompt, starts with `Start-
 
   That leaves you, SYSTEM and Administrators.
 
-- **Removing an Appx app of one user is a step for the owner:** `Wait-HumanAction` with `-Url ms-settings:appsfeatures`. Check it by the app's file or uninstall entry, not `Get-AppxPackage`, which fails in PowerShell from the Microsoft Store.
+- **Removing an Appx app of one user is a step for the owner:** `Wait-HumanAction` with `-Url ms-settings:appsfeatures`. Check it by the app's file or uninstall entry, not `Get-AppxPackage`, which some packaged versions of PowerShell cannot run.
 - **Scheduled tasks:** read [windows-task-scheduler.md](references/windows-task-scheduler.md) first.
 
 When a command fails or misquotes, use the `shell-gotchas` skill.
@@ -108,7 +108,7 @@ Each run has a folder of its own, `Desktop\ps-wizard\<name>\<time>\`, with `wiza
 | --- | --- |
 | A prompt was answered in the second it appeared | An ENTER typed earlier. The module discards those: report it as a bug. |
 | Output froze until Esc | A click started a QuickEdit selection. The module turns that off: report it as a bug. |
-| `Class not registered` from a DISM cmdlet | PowerShell from the Microsoft Store. Use `Get-OptionalFeatureState` and `Disable-OptionalFeature`. |
+| `Class not registered` from a DISM cmdlet | The packaged PowerShell, whose `$PSHOME` is under `WindowsApps`. Use `Get-OptionalFeatureState` and `Disable-OptionalFeature`. |
 | Folders that were removed are back | An uninstaller put them there. Search again after it. |
 | `... is not a valid application for this OS platform` | The path is not a program. Find the `.exe`. |
 

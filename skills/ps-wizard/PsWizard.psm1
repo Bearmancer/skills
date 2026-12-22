@@ -540,7 +540,8 @@ function Invoke-NativeProcess {
 .SYNOPSIS
     Returns a Windows optional feature's state ('Enabled', 'Disabled', ...) via dism.exe.
 .DESCRIPTION
-    The DISM cmdlets fail or hang in Store pwsh 7; dism.exe works from any host.
+    The DISM cmdlets fail in the packaged pwsh 7 (Microsoft Store, .msixbundle);
+    dism.exe works from any host.
     Throws when dism fails or prints no state, so a failed query is never read as
     "not installed".
 #>

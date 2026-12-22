@@ -143,7 +143,7 @@ try {
 		)) {
 		Assert-Case "the verifier fails $($case[0])" { $case[0] -in (Test-Verifier $skeleton.Replace($case[1], $case[2])) }
 	}
-	Assert-Case 'an install inside a project needs no registration' { 'installs-registered' -notin (Test-Verifier $skeleton.Replace($last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install'`nInvoke-NativeProcess `$uv -ArgumentList 'pip', 'install', 'x'")) }
+	Assert-Case 'an install inside a project, or another program''s /i, needs no registration' { 'installs-registered' -notin (Test-Verifier $skeleton.Replace($last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install'`nInvoke-NativeProcess `$uv -ArgumentList 'pip', 'install', 'x'`nInvoke-NativeProcess `$xcopy -ArgumentList 'C:\a', 'C:\b', '/i'")) }
 	$fake = Join-Path $work 'home'
 	$copies = '.claude\plugins\cache\bearmancer\bearmancer\9.9.9\skills', '.agents\skills' | ForEach-Object {
 		[void](New-Item -ItemType Directory -Path "$fake\$_\ps-wizard" -Force)
