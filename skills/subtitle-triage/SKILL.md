@@ -5,49 +5,81 @@ description: "Subtitles that are out of sync, wrong, missing or messy in a Sonar
 
 # Subtitle triage
 
-Answer with numbers: where the file came from, whether it fits _this_ video, the smallest correct repair. Write to the library only when the user asks for a change.
+Answer with numbers: which source wrote the file, whether it fits _this_ video, and the smallest repair that is right. Triage only reads: it writes to the library when the user asks for a change, and until then every download and extract goes to a temporary folder.
 
-Wiring (ports, apikeys, config paths, category chain): the `arr-api-reference` skill. Bazarr base URL and `auth.apikey` come from `C:\ProgramData\Bazarr\config\config.yaml`, sent as header `X-API-KEY`.
+The `arr-api-reference` skill holds how to reach the apps: addresses, keys, config files. Its `arr_scripts.py` gives Bazarr's address and key (`bazarr_base()`, `get_bazarr_api_key()`) and Sonarr's and Radarr's (`arr_base_and_headers()`).
 
 ## 1. Provenance: which source wrote this file
 
-- `C:\ProgramData\Bazarr\db\bazarr.db`, opened read-only (`sqlite3.connect("file:...?mode=ro", uri=True)`), table `table_history`: `action` (1 auto download, 2 manual, 3 upgrade, 5 sync), `provider`, `subs_id`, `subtitles_path`, `video_path`, `score/score_out_of`, `timestamp`, `upgradedFromId`.
-- The row whose `subtitles_path` equals the file on disk is the source. An `action 3` row supersedes the row its `upgradedFromId` points to: the older row is the previous sub, not a second copy.
-- Episode/season ids: `GET {sonarr}/api/v3/episode?seriesId=<id>&seasonNumber=<n>`, then `/api/v3/episodefile/<id>` (path, sceneName, `mediaInfo.runTime`, `videoFps`: Sonarr's own analysis, the cheapest source of duration and fps).
-- Bazarr side: `GET {bazarr}/api/episodes?seriesid[]=<sonarrSeriesId>` gives each episode's `subtitles[]` with the on-disk `path`, `file_size`, `hi` and the subtitle record `id`. The episode record itself has no Bazarr id: every other endpoint's `episodeid`/`id` is the **Sonarr** episode id.
-- Sidecar names come in two generations: with `single_language` on, new subs save as `<video>.srt` / `<video>.hi.srt`; older batches saved `<video>.en.srt` / `<video>.en.hi.srt`. Bazarr indexes both as English: test for **all** of them before calling a file unsubtitled, and never read `wanted` 0 as "the subtitles fit".
+**The file's own history** is in Bazarr's database, `db\bazarr.db` beside the `config` folder that `arr-api-reference` finds. Open it read-only, `sqlite3.connect("file:<path>?mode=ro", uri=True)`:
 
-## 2. Fit: measure against the video, not the cue list
+```sql
+SELECT id, timestamp, action, provider, subs_id, score, score_out_of, upgradedFromId, description, video_path
+FROM table_history WHERE subtitles_path = ? ORDER BY id DESC
+```
 
-The reference in sync with the picture is the file's **own embedded track**:
+The newest row that is no sync is the source. If that is a delete, something other than Bazarr wrote the file that is there now.
 
-- `ffprobe -v error -show_entries stream=index,codec_type:stream_tags=language,title -show_entries format=duration -of json <mkv>` lists subtitle stream indices.
-- `ffmpeg -v error -y -i <mkv> -vn -an -map 0:<idx> -c:s srt ref.srt` extracts one into a temp dir.
+| `action` | Means                                                                                                           |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| 0        | Deleted                                                                                                         |
+| 1, 2     | Downloaded by a search, or by hand                                                                              |
+| 3        | Upgraded: it replaced an older subtitle, and `upgradedFromId` is the first row of that chain, not a second copy |
+| 4, 6, 7  | Uploaded, translated, extracted from the video                                                                  |
+| 5        | Synced: the same subtitle with new times. `description` has the offset and the scale                            |
 
-No embedded track (the usual WEB-DL case): build the reference from the file's **own audio** instead - `-map 0:<idx>` for the stream whose `language=eng`, at 16 kHz mono, and transcribe it (`speech-to-text ref.wav`; 22 min takes ~2 min on CPU). Pick the track by its language tag, never by default: a Netflix `NF WEB-DL` here defaults to the Portuguese dub, and ASR of the wrong language silently scores every cue as a miss.
+No row means that Bazarr did not write the file, or that it stores the path as Sonarr or Radarr spells it, under a path mapping.
 
-Measure three ways; one alone lies:
+**The video:** `GET /episode?seriesId=<id>&seasonNumber=<n>`, then `GET /episodefile/<episodeFileId>`: `path`, `sceneName`, and in `mediaInfo` the `runTime` and `videoFps`. This is the cheapest source of both.
 
-- **Content anchors** (strongest): compare the times of the same line in the sub and the reference. For a translated reference, use language-invariant anchors (names such as "Bruce", numbers): a name's time is the same in every language.
-- **Interval-overlap cosine** at a scanned offset: merge the cue intervals of both, score overlap / sqrt(ref_dur*sub_dur), scan the offset. ~0.9 = same timeline; ~0.6-0.7 = different. With a 23.976/25 fps factor in play, also scan scale.
-- **Drift buckets**: median signed delta per 4-minute bucket. Flat = constant offset; growing ~4.3% per minute = fps mismatch (23.976 vs 25).
+**What Bazarr has indexed:** `GET /api/episodes?seriesid[]=<id>` gives each episode's `subtitles`, with `path`, `file_size` and `hi`. Every id that Bazarr takes or gives for an episode is **Sonarr's**; only a subtitle's own `id` is Bazarr's.
 
-Traps that produced wrong verdicts before:
+**Is there no subtitle at all?** Look for every name that Bazarr may have saved: `<video>.srt` and `<video>.hi.srt` with its `single_language` setting on, `<video>.en.srt` and `<video>.en.hi.srt` with it off. A library can hold both, and Bazarr takes each as English. An empty `wanted` list says only that a file exists, never that it fits.
 
-- **Nearest-cue deltas are worthless on dense subs.** With ~600 cues every ~2.4 s, any time is within ~1.5 s of a cue, so a sub 15 s late still looks "±400 ms"; only content anchors or the cosine settle it.
-- **The sub can belong to a different video altogether.** A 22-minute file subtitled only from 0:00 to 2:52, whose words are a trailer's, is not a sync failure: measure **coverage** (merged cue span / runtime) and **anchor ratio** (share of cues whose words appear in the reference near their own timestamp). Cosine at the best offset and nearest-cue deltas both hide it, and a 93.61% provider score bought exactly this file - because score compares release-name metadata, never content.
-- **A transcript is not ground truth.** Pairwise WER between engines measures disagreement, never accuracy: label it so, and claim a winner only against a reference. A consensus matcher accepted choral and noisy text as reference words, so score against an independently verified reference with unique labels.
-- `silencedetect` coverage is too blunt: audio here is ~88% non-silent, and time past the audio end scores as covered.
-- Frame checks settle on-screen text: `ffmpeg -v error -y -ss <t> -i <mkv> -frames:v 1 -vf scale=560:-1 f.png`, then view the image; that is how "the card at 3.0 s says 11:30 AM" is known, not assumed.
+**A film** goes the same way under other names:
 
-## 3. Repair: pick one, ask first
+| Episode                                                   | Film                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `table_history`, `table_blacklist`                        | `table_history_movie`, `table_blacklist_movie`                                         |
+| Sonarr's `/episode`, `/episodefile/<id>`                  | Radarr's `/movie`, `/moviefile/<id>`                                                   |
+| `/api/episodes`, `/api/providers/episodes`, `/api/series` | `/api/movies`, `/api/providers/movies`, `/api/movies`                                  |
+| `seriesid`, `episodeid`                                   | `radarrid` alone, Radarr's id                                                          |
+| `use_subsync_threshold`, `subsync_threshold`              | `use_subsync_movie_threshold`, `subsync_movie_threshold`                               |
+| `type=episode`                                            | `type=movie`: with the wrong one, Bazarr takes the episode of that number as the video |
 
-For repair (replace, trim, sync in place, upgrade-search protection, audio-checked installs), read `references/repair.md`.
+Done when each file in question has a source, or a note that it has none.
 
-## Discipline
+## 2. Fit: measure against the video
 
-- Fetch candidates into a temp dir only (gestdown `url`s are plain HTTP, no auth).
-- Before a library write: copy the file to the temp dir, record size and sha256, and report the exact restore command. Subtitle files are small, but they are still the user's data.
-- Report the fix with the numbers that prove it (anchors and cosine before/after), not with what was run.
-- Hold the verdict to a number line, not a feeling. A sub is GOOD only when all four pass: coverage >= 60% of runtime, interval-overlap cosine at offset 0 >= 0.85, anchor ratio >= 0.5 of cues, |median drift| <= 1.5 s. Fitted and broken files sit far apart on all four (0.916/0.789/0.2 s against 0.269/0.075/10% coverage), so the line can stay blunt - but check a file that lands between the populations by hand.
-- Run the triage twice. The second run must reach NO ACTION and write nothing; prove it with size, sha256 and mtime before and after, never with "no error was printed". Take both readings with **one clock**: .NET `LastWriteTimeUtc.Ticks` counts from 1601 and Python `st_mtime_ns` from 1970, so comparing the two flags identical files as changed.
+```
+uv run scripts/fit.py VIDEO SUB [SUB ...]
+```
+
+It compares each file with a reference that is in sync with the picture, prints four figures with their limits, and says GOOD or NOT GOOD. The top of the script says what each figure means and what the exit codes are; `--help` lists the options.
+
+- **The reference** is the video's own text track. When there is none, as in most WEB-DLs, the script writes the audio to a WAV file and stops. Transcribe that with the user's Speech-To-Text repo, `uv run speech_to_text.py transcribe WAV -l <language> -p <provider> -o <temp folder>`, in the language of the track that the script names; a local provider costs nothing. Then pass the `.srt` back with `--reference`.
+- **Check the track that it names.** It picks by language tag, because the default track can be a dub, and a transcript of the wrong language scores every line as a miss. Give `--stream` when a tag is missing or wrong.
+- **Read the drift figures along the file.** Flat is one constant offset. Growing by about 2.5 s a minute is 23.976 against 25 frames a second. A jump is another cut, such as an ad break, and no single offset repairs that. `-` is a stretch with no words to compare.
+- **Check by hand** when the four figures disagree by a little: files that fit and files that don't lie far apart, so one in between is unusual. A quiet film fails on coverage alone.
+- **A reference in another language proves less.** Only names and numbers can match there, and some match by chance, so read a few lines in each part of the file beside the reference before you call it GOOD.
+- **On-screen text** is settled by looking: `ffmpeg -v error -y -ss <seconds> -i VIDEO -frames:v 1 -vf scale=560:-1 frame.png`, then view the picture.
+
+These have each given a wrong verdict, so use none of them instead:
+
+- **The provider's score.** It compares release names, never content: a score over 93% has bought a trailer's subtitles for a full episode.
+- **The distance to the nearest cue.** In dense dialogue some cue is always near, so a file 15 s late still looks right to within half a second.
+- **`silencedetect`.** Nearly all of a show's audio is not silent, and time after the audio ends counts as covered.
+- **A transcript as the truth.** It is good enough to time lines, not to judge words. Error rates between two speech engines measure their disagreement, so label them that way. Name a better engine only against a reference that someone verified, line by line with a label of its own for each: a vote between engines has accepted choir and noise as words.
+
+Done when `fit.py` has given figures for each file in question, or the reason why it could not.
+
+## 3. Repair
+
+Say which repair you suggest, and ask. Then read [repair.md](references/repair.md) before the first write: it covers replacing, trimming, syncing in place, keeping Bazarr from undoing the repair, and having it check each new subtitle against the audio.
+
+## 4. Report
+
+- **Prove it** with the figures of `fit.py` before and after, not with what you ran.
+- **Triage a second time after a repair.** It must find nothing to do and write nothing. Show that with size, SHA-256 and modified time from before and after that run, all read with the same tool: .NET and Python count time from different years, so comparing one with the other flags every file as changed.
+
+After you change `scripts/fit.py`, run `uv run scripts/selfcheck.py` in full.

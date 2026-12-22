@@ -353,6 +353,7 @@ PY_HIT = {
 	"docstring": ['def f():\n\t"doc"', 'class A:\n\t"doc"'],
 	"sqlite3-with": ["import sqlite3\nwith sqlite3.connect(p) as c:\n\tc.execute(q)"],
 	"not-awaited": ["async def f(): ...\nasync def g():\n\tf()", "class A:\n\tasync def f(self): ...\n\tasync def g(self):\n\t\tself.f()"],
+	"unguarded-processes": ["from concurrent.futures import ProcessPoolExecutor\nwith ProcessPoolExecutor() as p:\n\tp.map(f, xs)", "import multiprocessing\ndef g():\n\tmultiprocessing.Pool()\ng()"],
 	"script-header": ["# /// script\n# ///"],
 	"B006": ["def f(a=[]): ..."],
 	"B023": ["fs = []\nfor i in range(3):\n\tfs.append(lambda: i)"],
@@ -420,6 +421,12 @@ def python_house_style_is_clean():
 def python_calls_that_only_look_unawaited_are_clean():
 	same(python("import asyncio\nasync def f(): ...\ndef g(): ...\nasync def h():\n\tawait f()\n\tg()\nasyncio.run(f())")[0], 0)
 	same(python("class A:\n\tasync def go(self): ...\nclass B:\n\tdef run(self):\n\t\tself.go()\ndef go(): ...\ngo()")[0], 0)
+
+
+@case
+def python_guarded_processes_are_clean():
+	pool = "from concurrent.futures import ProcessPoolExecutor\ndef g():\n\treturn ProcessPoolExecutor()\n"
+	same([python(pool)[0], python(pool + 'if __name__ == "__main__":\n\tg()\n')[0]], [0, 0])
 
 
 @case

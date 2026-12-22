@@ -32,6 +32,9 @@ def more(tree, text):
 			yield n.body[0].lineno, "docstring: delete it"
 		if isinstance(n, ast.With | ast.AsyncWith) and any(ast.unparse(i.context_expr).startswith("sqlite3.connect(") for i in n.items):
 			yield n.lineno, "sqlite3-with: it commits and leaves the connection open -> `with contextlib.closing(sqlite3.connect(p)) as c, c:`"
+	pools = [n.lineno for n in everywhere if isinstance(n, ast.Call) and re.search(r"(?:^|\.)(?:ProcessPoolExecutor|Pool|Process)$", ast.unparse(n.func))]
+	if pools and re.search(r"\bProcessPoolExecutor\b|\bmultiprocessing\b", text) and "__name__" not in text and any(isinstance(n, ast.Expr | ast.With | ast.For) and any(isinstance(c, ast.Call) for c in ast.walk(n)) for n in tree.body):
+		yield pools[0], "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them"
 	for m in re.finditer(r"^# /// script", text, re.MULTILINE):
 		yield text.count("\n", 0, m.start()) + 1, "script-header: PEP 723 -> `requirements.txt`"
 

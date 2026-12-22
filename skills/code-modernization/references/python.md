@@ -17,7 +17,7 @@ To move code up to a newer version, read the pages between the two for **Breaks*
 ## Leave out
 
 - Docstrings, banners, type annotations, `typing`, `__future__`, `@dataclass`, `TypedDict`, `Protocol`, type parameters, and type checker config.
-- `main()` and its `if __name__` guard in a one-shot script, an argument parser for one argument (`sys.argv`), `try`/`except` that only re-raises or prints, a default that nobody overrides.
+- `main()` and its `if __name__` guard in a one-shot script (keep the guard where it starts processes), an argument parser for one argument (`sys.argv`), `try`/`except` that only re-raises or prints, a default that nobody overrides.
 - `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, the `shutil` file operations and bare `open()`. Use `Path`; a guard on the host rejects the others.
 
 Below 3.14, `Path` has no `copy` or `move`. Copy with `dst.write_bytes(src.read_bytes())`, move with `src.replace(dst)` on one drive, and delete a tree from the bottom with `p.walk(top_down=False)` (on 3.11, `sorted(p.rglob("*"), reverse=True)`), `unlink()` and `rmdir()`.
@@ -87,15 +87,15 @@ Measure before you change code for speed: `timeit` for a line, `cProfile` for a 
 | Flatten, below 3.15                 | `chain.from_iterable(lists)`; `sum(lists, [])` copies again for each list                      |
 | Parse ISO dates                     | `fromisoformat`, not `strptime`                                                                |
 | Write JSON                          | `p.write_text(json.dumps(x), encoding="utf-8")`, not `json.dump`                               |
-| Copy JSON-like data                 | `json.loads(json.dumps(x))`, not `deepcopy`                                                    |
+| Copy data that came from JSON | `json.loads(json.dumps(x))`, not `deepcopy`; it turns number keys into text and tuples into lists |
 | Replace plain text                  | `s.replace(a, b)`, not `re.sub`                                                                |
 | Many SQLite rows                    | one `executemany` in one transaction                                                           |
 | Millions of small objects           | `__slots__`, for memory only                                                                   |
 | Waiting on the network or the disk  | threads or asyncio                                                                             |
-| CPU work                            | `ProcessPoolExecutor`; threads gain nothing                                                    |
+| CPU work | `ProcessPoolExecutor` under `if __name__ == "__main__":`, without which it dies; threads help only in C code such as `hashlib` |
 | Start-up                            | import a heavy module inside the function that needs it; from 3.15, `lazy import`              |
 
-Old tips that no longer gain anything: an alias for `xs.append`, a global copied to a local, a generator instead of a list inside `sum()` (it saves memory only), and `re.compile` outside a hot loop.
+Old tips that no longer gain anything: an alias for `xs.append`, a global copied to a local, a generator instead of a list inside `sum()` (it saves memory only), and `re.compile` for a pattern used now and then; one used in a hot loop still gains from being compiled once before it.
 
 ## Check
 
@@ -111,7 +111,7 @@ Old tips that no longer gain anything: an alias for `xs.append`, a global copied
 
 Done when the scan is clean, or each finding left has its reason in the report, and the run exits 0 with the output that was asked for.
 
-When you doubt that a version has something, `uv run` a probe script, or look in `https://docs.python.org/<version>/`. For code that has to run on a version older than the one you test with, `uv tool install ty` and `ty check --python-version <version> --ignore all --error missing-attribute <path>` find most library calls that it lacks, with false alarms on attributes set at run time.
+When you doubt that a version has something, `uv run` a probe script, or look in `https://docs.python.org/<version>/`. For code that has to run on a version older than the one you test with, `uv tool install ty` and `ty check --python-version <version> --ignore all --error missing-attribute --error missing-module-member <path>` find most library calls that it lacks, with false alarms on attributes set at run time.
 
 ## Review
 
