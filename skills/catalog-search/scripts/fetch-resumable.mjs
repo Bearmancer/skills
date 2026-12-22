@@ -35,6 +35,15 @@ function field(html, label, re) {
 	}
 	return null;
 }
+/** The real-or-fake flag, and whatever else its row says. A wording that is not known goes into the note, never away. */
+function flag(html, label) {
+	const text = field(html, label, /^.+$/)?.[0] ?? "";
+	if (/^(n\/a|unknown|-)?$/i.test(text)) return { boobs: null, boobsNote: null };
+	const known = text.match(/^(real\/natural|fake\/enhanced|real|natural|fake|enhanced)(?![\w/])(.*)$/i);
+	if (!known) return { boobs: null, boobsNote: text };
+	const rest = known[2].replace(/^[\s:,;–-]+/, "").replace(/^\((.*)\)$/, "$1").trim();
+	return { boobs: known[1].split("/")[0].toLowerCase(), boobsNote: rest || null };
+}
 const SITES = {
 	freeones: {
 		// The site is on WordPress: accents, dots and apostrophes go, and what is left is joined with hyphens.
@@ -48,7 +57,7 @@ const SITES = {
 		absent: () => false,
 		isBio: (title) => /\bbio\b/i.test(title),
 		parse: (html) => ({
-			boobs: field(html, "Boobs", /^(fake|natural)$/)?.[1] ?? null,
+			...flag(html, "Boobs"),
 			cup: field(html, "Cup", /^([A-Z]{1,4})$/)?.[1] ?? null,
 			bra: field(html, "Bra", /^(\d*[A-Z]+)$/)?.[1] ?? null,
 			bustCm: field(html, "Bust", /^([\d.]+) cm$/)?.[1] ?? null,
@@ -65,11 +74,8 @@ const SITES = {
 		absent: (title, page) => new URL(page).pathname.startsWith("/search/") || /search results/i.test(title),
 		isBio: (title, page) => new URL(page).pathname.startsWith("/babe/") && /babepedia/i.test(title),
 		parse: (html) => {
-			// Whatever follows the flag is a remark on it, in brackets or not.
-			const flag = field(html, "Boobs:", /^(Real|Natural|Fake|Enhanced)\b(?:\/\w+)?\W*(.*?)\W*$/i);
 			return {
-				boobs: flag?.[1].toLowerCase() ?? null,
-				boobsNote: flag?.[2] || null,
+				...flag(html, "Boobs:"),
 				bra: field(html, "Bra/cup size:", /^(\d*[A-Z]+)(?![\w/])/i)?.[1] ?? null,
 			};
 		},

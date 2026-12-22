@@ -7,7 +7,7 @@ Editorial signals stand in for quality, because IAFD has no user rating. The wei
 1. **Pool.** Take the IAFD person page of each roster performer, keep the rows from 1970 to 1979, and merge them by title id. Read the HTML and its `table.table`: markdown output does not tie a row to its title id reliably.
 2. **Read each title page,** `https://www.iafd.com/title.rme/id=<uuid>`. Skip a stub, which has neither minutes nor performers, and a loop of 10 minutes or less: loops carry no signal at all.
 3. **Score and sort,** highest first.
-4. **Test it.** Titles from the held-out list below that are in the pool must come out in the top tenth without being named.
+4. **Test it.** Without being named, each title of the held-out list below that is in the pool must outrank nine in ten of the pool's other titles.
 
 ## Score
 

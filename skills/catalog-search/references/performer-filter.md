@@ -4,7 +4,7 @@ The filter is fail-open: a work goes only on proof, and everything unknown is HO
 
 ## Verdicts
 
-A performer is `fake` or `natural` only when a source says so and none disagrees. The sources are `final_boobs` in `cups.csv` and, with a key, StashDB's `breast_type`. StashDB may settle a performer whom both sites leave `unknown`; it cannot settle a `conflict`, `noted` or `unfetched`, and where it contradicts `final_boobs` the performer is unknown. So is a performer with no record at all. Cup size, a title and a tag such as big-bust are never evidence.
+A performer is `fake` or `natural` only when a source says so and none disagrees. The sources are `final_boobs` in `cups.csv` and, with a key, StashDB's `breast_type`. StashDB may settle a performer whom both sites leave `unknown`; it cannot settle a `conflict`, `noted`, `moved` or `unfetched`, and where it contradicts `final_boobs` the performer is unknown. So is a performer with no record at all. Cup size, a title and a tag such as big-bust are never evidence.
 
 Take the mode from the request, and `scene_any` when it does not say. Name the mode in the report:
 
@@ -53,8 +53,8 @@ The two sites disagree on the flag for about 1 name in 20 and on the cup far mor
 
 1. Read the studio's title list on IAFD, then each title's cast and scene breakdown.
 2. Settle each performer's gender and drop the men. Write the rest as `roster.json`, an array of `{ "name": ... }`.
-3. From this skill's folder, run `bun scripts/fetch-resumable.mjs freeones <roster.json> <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing, and settle a warning that few names have a page or a flag before you go on: with one site gone quiet, the other's word stands unchecked. A name that has failed three times stays unknown: list it. Run one process per site's file at a time.
-4. Run `bun scripts/cups.mjs <roster.json> <outdir>`. It prints each input's row count and modified time: check that both are from this run. Read the conflicts and the notes in `cups-report.md`; they are the names worth settling by hand.
+3. From this skill's folder, run `bun scripts/fetch-resumable.mjs freeones <roster.json> <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing, and settle a warning that few names have a page or a flag before you go on: with one site gone quiet, the other's word stands unchecked. The warning needs ten names, so open one page by hand for a shorter roster. A name that has failed three times stays unknown: list it. Run one process per site's file at a time.
+4. Run `bun scripts/cups.mjs <roster.json> <outdir>`. It prints each input's row count and modified time: check that both are from this run. Read the conflicts, the notes and the names that landed on another name in `cups-report.md`: they are worth settling by hand. A page of another name counts for the roster's name only when that name is among the page's aliases; then take the values from that row's own columns and cite the page.
 5. With a StashDB key, look every name up there too and note where it fills an unknown or contradicts the sites.
 
 Done when every name has an answer or is listed as unknown, and no value was guessed.

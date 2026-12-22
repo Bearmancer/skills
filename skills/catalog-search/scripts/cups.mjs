@@ -1,13 +1,14 @@
 // Cross-checks <outdir>/freeones.json and babepedia.json (from fetch-resumable.mjs) for a roster.
 //   bun cups.mjs <roster.json> <outdir>     writes cups.csv and cups-report.md there
 // Status of a value: agree (both sites) | single (one site, and the other answered without it) | conflict (they differ) |
-//   unknown (neither has it) | unfetched (a site has not answered for this name, so it could still disagree), and for
-//   the flag also noted: Babepedia puts a remark beside it, such as removed implants, so it does not hold for every work.
+//   unknown (neither has it) | unfetched (a site has not answered for this name, so it could still disagree) |
+//   moved (a site answered with a page of another name: an alias, or somebody else), and for the flag also
+//   noted (a site puts a remark beside it, such as removed implants, or words it in a way that is not known).
 //   Only agree and single carry a final value.
 // Exit: 0 written, 1 written with rows missing (run fetch-resumable.mjs again first), 2 wrong call or input.
 import fs from "node:fs";
 import path from "node:path";
-import { isAnswer, readRoster, readSite, stop } from "./shared.mjs";
+import { isAnswer, isMoved, readRoster, readSite, stop } from "./shared.mjs";
 
 const [ROSTER, OUT] = process.argv.slice(2);
 if (!ROSTER || !OUT) stop("usage: bun cups.mjs <roster.json> <outdir>");
@@ -34,9 +35,9 @@ const judge = (a, b) => {
 const rows = uniq.map((name) => {
 	const f = freeones.get(name), b = babepedia.get(name);
 	const cups = [cupOf(f?.cup), cupOf(b?.bra)], flags = [flagOf(f?.boobs), flagOf(b?.boobs)];
-	const none = f && b ? null : ["unfetched", ""];
+	const none = !(f && b) ? ["unfetched", ""] : isMoved(f) || isMoved(b) ? ["moved", ""] : null;
 	const [cup_status, final_cup] = none ?? judge(...cups);
-	const [boobs_status, final_boobs] = none ?? (b.boobsNote ? ["noted", ""] : judge(...flags));
+	const [boobs_status, final_boobs] = none ?? (f.boobsNote || b.boobsNote ? ["noted", ""] : judge(...flags));
 	return {
 		name,
 		final_cup,
@@ -47,6 +48,7 @@ const rows = uniq.map((name) => {
 		boobs_status,
 		freeones_boobs: flags[0],
 		babepedia_boobs: flags[1],
+		freeones_note: f?.boobsNote ?? "",
 		babepedia_note: b?.boobsNote ?? "",
 		freeones_bra: f?.bra ?? "",
 		babepedia_bra: b?.bra ?? "",
@@ -73,7 +75,7 @@ Cup: ${tally("cup_status")}
 Real or fake: ${tally("boobs_status")}
 Not fetched: ${lacking.map(([site, gone]) => `${site} ${gone.length}`).join(", ") || "none"}
 
-Limits: neither site dates its flag, so a change over time shows only where Babepedia notes it. Band size is not compared. The sites often differ by one cup letter, so the cup is approximate and the flag is the stronger signal.
+Limits: neither site dates its flag, so a change over time shows only where one notes it. Band size is not compared. The sites often differ by one cup letter, so the cup is approximate and the flag is the stronger signal.
 `;
 const report = `${summary}
 ## Conflicts (FreeOnes/Babepedia)
@@ -82,7 +84,11 @@ ${list(rows.filter((r) => [r.cup_status, r.boobs_status].includes("conflict")), 
 
 ## Flag with a note
 
-${list(rows.filter((r) => r.boobs_status === "noted"), (r) => `${both(r)}, Babepedia: ${r.babepedia_note}`)}
+${list(rows.filter((r) => r.boobs_status === "noted"), (r) => `${both(r)}, note ${pair(r.freeones_note, r.babepedia_note)}`)}
+
+## Landed on another name
+
+${list(rows.filter((r) => r.boobs_status === "moved"), (r) => `${both(r)}, ${pair(r.freeones_url, r.babepedia_url)}`)}
 
 ## Unknown on both sites (cup and flag)
 

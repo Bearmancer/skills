@@ -123,6 +123,24 @@ test("freeones: the url form and the fields", () => {
 	]);
 });
 
+test("a flag in words that are not known becomes a note, never nothing", () => {
+	const cases = [
+		["Fake/Enhanced (?)", "fake", "?"],
+		["Fake/Real", null, "Fake/Real"],
+		["Formerly Fake/Enhanced", null, "Formerly Fake/Enhanced"],
+		["Natural", "natural", null],
+		["natural (until 2015)", "natural", "until 2015"],
+		["N/A", null, null],
+		["Unknown", null, null],
+	];
+	for (const [site, page, at] of [["freeones", freeones, FO("ann-lee")], ["babepedia", babepedia, BP("Ann_Lee")]]) {
+		for (const [text, boobs, note] of cases) {
+			const r = fetchAll(site, ["Ann Lee"], { [at]: [page("Ann Lee", ["Boobs", `<a>${text}</a>`])] });
+			same([r.rows[0].boobs, r.rows[0].boobsNote], [boobs, note], `${site} "${text}"`);
+		}
+	}
+});
+
 test("freeones: a script or a video title is no flag", () => {
 	const r = fetchAll("freeones", ["Ann Lee"], { [FO("ann-lee")]: [freeones("Ann Lee", ["Height", "160 cm"])] });
 	same([r.rows[0].boobs, r.rows[0].cup, r.rows[0].heightCm], [null, null, "160"]);
@@ -378,8 +396,8 @@ function cross(world, { roster = Object.keys(world), drop = {} } = {}) {
 		const rows = Object.entries(world).filter(([name]) => drop[site] !== name)
 			.map(([name, sides]) => ({
 				name,
-				url: "u",
-				page: `https://${site}/${name}`,
+				url: `https://${site}/${encodeURIComponent(name)}`,
+				page: `https://${site}/${encodeURIComponent(name)}`,
 				ok: true,
 				found: Boolean(sides[i]),
 				...sides[i],
@@ -424,6 +442,28 @@ test("cups: agree, single, conflict, unknown and noted", () => {
 	same(section(r.report, "Flag with a note").length, 2);
 	same(section(r.report, "Unknown on both"), ["- Unknown"]);
 	same(section(r.report, "Not fetched"), ["none"]);
+});
+
+test("cups: a page of another name is no proof, and other punctuation is the same name", () => {
+	const r = cross({
+		"Ann Lee": [{ boobs: "fake", cup: "D", page: "https://freeones/ann-leeds/bio/" }, null],
+		"A.J. Apple": [
+			{ boobs: "fake", url: "https://freeones/aj-apple/bio/", page: "https://freeones/aj-apple/bio" },
+			{ boobs: "fake", url: "https://babepedia/babe/A.J._Apple", page: "https://babepedia/babe/AJ_Apple" },
+		],
+		"Zoé Lee": [{ boobs: "fake", url: "https://freeones/zoe-lee", page: "https://freeones/zo%C3%A9-lee" }, null],
+	});
+	same(r.rows.map((x) => [x.cup_status, x.final_cup, x.boobs_status, x.final_boobs]), [
+		["moved", "", "moved", ""],
+		["unknown", "", "agree", "fake"],
+		["unknown", "", "single", "fake"],
+	]);
+	same(section(r.report, "Landed on another name").length, 1);
+});
+
+test("cups: a FreeOnes note holds the flag back too", () => {
+	const r = cross({ A: [{ boobs: null, boobsNote: "until 2015" }, { boobs: "fake" }] });
+	same([r.rows[0].boobs_status, r.rows[0].final_boobs, r.rows[0].freeones_note], ["noted", "", "until 2015"]);
 });
 
 test("cups: every letter of a cup counts on both sites, and a word is no cup", () => {

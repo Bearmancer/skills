@@ -23,13 +23,13 @@ Read [sources.md](references/sources.md) before the first fetch of any of them: 
 
 A site's own route in `sources.md` comes first. Where it names none, or it fails, the order is **tavily, exa, firecrawl, apify**, set by the owner. The `web-mcp-routing` skill says how to drive each tool and when a retry is allowed.
 
-Those tools suit about 20 pages. A roster of bios goes through `scripts/fetch-resumable.mjs`, whatever its length, and a longer run on another site starts with a new entry in its `SITES`.
+Those tools suit about 20 pages. A roster of bios goes through `scripts/fetch-resumable.mjs`, whatever its length.
 
 An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a count of zero only from a page that states it.
 
 ## Method: find by style
 
-1. **Split the seeds into facets.** Take 5 to 10 seeds and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). With no seeds, as in a plain tag mix, take them from the first intersection of step 3. Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
+1. **Split the seeds into facets.** Take 5 to 10 seeds and mark each facet _necessary_ (it survives another cast, year, title and language) or _incidental_ (wording, cast, era, format, one maker's house style). A plain tag mix has no seeds: go to step 3, and say in the report that no held-out pair could test the query. Seeds show intent and are no templates: a query that names a seed's title or code finds that seed and nothing else. Done when every query you plan uses necessary facets only, and two seeds are set aside unused as the _held-out_ pair.
 
 2. **Learn the layers:** maker, label, series, tag. A maker page also lists other labels' releases, so filter to the label. A code gives the release order across all genres, so it tells you the era and not the category. Done when a work page confirms each layer that you will filter on.
 
