@@ -3,29 +3,37 @@ name: github-create
 description: "Third-party GitHub repos: file an issue, PR or feature request, or triage your own open PRs, reviews and fork branches there. Needs a signed-in gh."
 ---
 
-Third-party repos only, two modes: **create** (file or adopt an issue, then a proven fix PR — `references/create-path.md`) and **housekeeping** (account-wide sweep of your open PRs, review requests and fork branches — Housekeeping mode below). Runs are unattended and maximal: every step runs in full; the stops are mechanical and fail closed (preflight, URL audit, loop limits). A post carries proof or is not filed: the reviewer checks every claim against source, diff or demo alone.
+# github-create
 
-With no user to ask, take the smaller reversible option (narrower scope, fewer claims) and record it under Decisions in the report. A thread that needs a maintainer decision stays `needs-triage` with the question in the comment.
+Two modes, both for third-party repos only and both unattended:
 
-Companions: `references/create-path.md` (create pipeline steps 0–13), `references/method.md` (method, delegation tiers, proof bar, closure table, corrections), `references/bodies.md` (issue and PR layouts, PR body craft, URL audit), `references/triage.md` (roles, outcomes, briefs and the unattended deltas), `references/ci-harvest.md` (one row of CI facts per repo doc), `references/sweep.md` (housekeeping census, triage table, executed-fix rebase pipeline, branch purge, re-census loop), `references/branch-hygiene.md` (fork branch purge criteria and deletion rules). `preflight <command>` and `rebase-gate <command>` mean `uv run` on `preflight.py` and `rebase-gate.py` in this skill's `scripts` folder; housekeeping adds `sweep.py`, `rebase.py`, `purge_branches.py` and `ci_status.py` there, also run with `uv run`.
+- **Create:** file or adopt an issue, then a proven fix PR. Read [create-path.md](references/create-path.md) in full before the run and follow its steps.
+- **Housekeeping:** a sweep, audit or clean-up of the account's own open PRs, review requests, issues and fork branches. Read [sweep.md](references/sweep.md) before any mutation and follow it.
 
-## Shape
+## Rules for both modes
 
-Symptom, no fix, or unclear → issue. Missing capability → feature issue, then the implementing PR. Fix for an existing bug, or root cause confirmed in the repo's own code with the fix building and testing green in the clone, and the repo takes PRs → issue first, then the fix PR (`Fixes #<n>` with the filed number). An existing thread on the same mechanism, or a CONTRIBUTING rule, can change that: `method.md` "Closure table".
+- **Proof or no post.** A reviewer can check every claim against source, diff or demo alone. A claim without proof is cut; a post without proof is not filed.
+- **Check before every post or edit:** [redact](references/method.md#redact) it, run the [URL audit](references/bodies.md#url-audit), then run `preflight check` on a body or `preflight check-comment` on a comment.
+- **Every step runs in full.** The stops (preflight, the URL audit, the loop limits) are mechanical and fail closed: a check that cannot answer counts as failed. When a stop fires, report the printed reason and do what that step says.
+- **With no user to ask,** create mode takes the smaller reversible option (narrower scope, fewer claims) and records it under Decisions; housekeeping decides by [its own rule](references/sweep.md#run-until-exhausted). A thread that needs a maintainer's decision stays `needs-triage`, with the question in the comment.
+- **Reviews and rebases on the account's own PRs** follow [the executed-fix gate](references/method.md#the-executed-fix-gate) in both modes. Read it before the first push, rebase or reply on one.
 
-## Create mode
+## Shape of a create run
 
-The create pipeline, steps 0-13 (existing-thread search, version gate and workspace, issue pipeline, PR pipeline, CI, re-audit, cleanup), lives in `references/create-path.md`; read it in full before any create-mode run. Each step ends on a checkable criterion.
+| What you have                                                                                                            | What you file                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| A symptom, no fix, or an unclear cause                                                                                   | An issue                                                                                      |
+| A missing capability                                                                                                     | A feature issue, then the PR that implements it                                               |
+| A fix for an existing bug, or a root cause confirmed in the repo's own code with the fix building and green in the clone | An issue, then the fix PR with `Fixes #<n>` and the filed number, provided the repo takes PRs |
 
-## Housekeeping mode (sweep of what already exists)
+An existing thread on the same mechanism, or a CONTRIBUTING rule, can change the shape: [closure table](references/method.md#closure-table).
 
-A sweep, audit or housekeeping ask over the account's own open PRs, review requests, issues and fork branches takes this path; protocol, invariants and ledger: `references/sweep.md` (read before any mutation). Non-negotiable gates:
+## Commands
 
-- **Executed fixes only.** An item counts as updated only when the fix really ran: repo build and test suite green locally in the clone, before/after evidence captured verbatim. A push, rebase or comment reply without an executed fix is not an update and is forbidden.
-- **Ship without asking.** On the account's own PRs, push needs no per-push yes: mark ready (not draft). Squash-merge only where `viewerPermission` is WRITE or above, once checks pass.
-- **A maintainer review request on our PR always produces new tests.** Each review point gets a test failing at the pre-fix head and passing after (red→green, `method.md` "Fix and test"); prose-only answers leave the point open.
-- **No rebase without an executed fix.** Rebasing onto latest upstream happens only inside the push that lands a fix; resolving merge conflicts counts as the fix only with the full local test gate run green before `--force-with-lease`. Bare freshness rebases do not exist.
-- **Issues link their PRs.** Whenever an existing issue and an existing PR cover the same mechanism, the issue body names the PR (`Linked PR #<n>` or the template field); edit with ownership/WRITE, else comment the link with the `triage.md` banner.
-- **Personal non-fork repos untouched; census comprehensive; run until exhausted** — census → act → re-census until a full pass holds zero actions; then the ledger and summary totals (`sweep.md`).
+- **Scripts:** a script name in these files means `uv run --no-project <skill dir>/scripts/<name>`, and `preflight` and `rebase-gate` are the `.py` files of those names. `--no-project` keeps uv from using a Python project it finds in the clone and writing `.venv` and `uv.lock` there. `--help` lists the flags. `preflight`'s `repodoc`, `contract` and `check` need `uv pip install ruamel.yaml` once.
+- **Shell:** run the commands in PowerShell 7.4 or later (`pwsh`). Older versions can drop a double quote inside an argument or re-encode `>` output, which corrupts a body.
+- **Text you pass as an argument** (a title, a note) goes in single quotes, with any `'` in it doubled, because PowerShell rewrites backticks and `$` inside double quotes.
 
-The report opens with the remaining-items count, then URLs, preflight result, Decisions taken, the Learnings recorded this run, and what waits on others.
+## Report
+
+Open with the number of items still open, then the URLs, the preflight result, the Decisions taken, the Learnings recorded in this run, any folder that the clean-up kept, and what waits on others.

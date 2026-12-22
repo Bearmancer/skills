@@ -1,7 +1,69 @@
-"""CI-check reads for preflight: a check failed only when its bucket is fail or cancel, never by raw state."""
+"""CI-check reads shared by the scripts: a check failed only when its bucket is fail or cancel, never by raw state."""
 
 import json
 import re
+import subprocess
+import sys
+
+BUCKETS = {
+	"SUCCESS": "pass",
+	"SKIPPED": "skipping",
+	"NEUTRAL": "skipping",
+	"ERROR": "fail",
+	"FAILURE": "fail",
+	"TIMED_OUT": "fail",
+	"ACTION_REQUIRED": "fail",
+	"STARTUP_FAILURE": "fail",
+	"CANCELLED": "cancel",
+}
+
+
+def check_state(check):
+	"""The one state of an entry of `statusCheckRollup`: a check run has a status and a conclusion, a commit status only a state."""
+	if check.get("state"):
+		return str(check["state"]).upper()
+	status = str(check.get("status") or "").upper()
+	return str(check.get("conclusion") or "").upper() if status == "COMPLETED" else status
+
+
+def bucket(check):
+	"""The bucket `gh pr checks` would print, with a startup failure as a failure; an unknown state is pending, never passed."""
+	return BUCKETS.get(check_state(check), "pending")
+
+
+def current_checks(slug, pr, rollup):
+	"""The rollup without the cancelled runs that a later run replaced.
+
+	`gh pr view` lists both. A cancelled run goes only when another check has its name and `gh pr checks`, which knows the
+	event behind each run, shows none of that name as cancelled. A failed run always stays: two jobs can share a name.
+	"""
+	names = [c.get("name") for c in rollup]
+	doubled = {n for n, c in zip(names, rollup, strict=True) if n and bucket(c) == "cancel" and names.count(n) > 1}
+	latest = gh_json(run_cmd, "pr", "checks", str(pr), "--repo", slug, "--json", "name,bucket") if doubled else None
+	if not latest:
+		return rollup
+	replaced = doubled & {c["name"] for c in latest} - {c["name"] for c in latest if c["bucket"] == "cancel"}
+	return [c for c in rollup if bucket(c) != "cancel" or c.get("name") not in replaced]
+
+
+def run_cmd(cmd, show_error=False):
+	"""A command's output, or None when it failed."""
+	try:
+		res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+	except OSError:
+		return None
+	if res.returncode != 0 and show_error:
+		print(res.stderr.strip()[:500], file=sys.stderr)
+	return res.stdout.strip() if res.returncode == 0 else None
+
+
+def current_user():
+	"""The signed-in login, read live. No fallback: a guess could pass a personal repo off as someone else's."""
+	user = run_cmd(["gh", "api", "user", "--jq", ".login"])
+	if not user:
+		print("ERROR: `gh api user` did not answer, so the account is unknown; stopping.", file=sys.stderr)
+		sys.exit(2)
+	return user
 
 
 def gh_json(run, *argv):

@@ -17,6 +17,7 @@ jobs:
             rr: ${{ steps.match.outputs.rr }}
             rotation: ${{ steps.match.outputs.rotation }}
             embed: ${{ steps.match.outputs.embed }}
+            create: ${{ steps.match.outputs.create }}
             kotlin: ${{ steps.match.outputs.kotlin }}
             language: ${{ steps.match.outputs.language }}
             lyrics: ${{ steps.match.outputs.lyrics }}
@@ -51,6 +52,7 @@ jobs:
                   echo "rr=$(hit '^(skills/(research-rigorously|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "rotation=$(hit '^(skills/(web-mcp-routing|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "embed=$(hit '^(skills/embed-video-dl/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "create=$(hit '^(skills/github-create/(scripts/|references/method\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "kotlin=$(hit '^(skills/code-modernization/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "language=$(hit '^(skills/language/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
@@ -150,6 +152,20 @@ jobs:
             - name: Run the full selfcheck
               run: uv run skills/code-modernization/scripts/selfcheck.py
 
+    github-create:
+        name: github-create selfcheck
+        needs: changes
+        if: needs.changes.outputs.create == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install ruamel.yaml
+            - name: Run the full selfcheck
+              run: uv run skills/github-create/scripts/selfcheck.py
+
     language:
         name: language selfcheck
         needs: changes
@@ -194,7 +210,7 @@ jobs:
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled
