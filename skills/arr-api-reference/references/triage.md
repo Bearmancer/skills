@@ -1,42 +1,33 @@
-# Triage: runbooks for a stack that is broken right now
+# Something is broken right now
 
-Read when an app is down, a queue is stuck, a health check is red or indexers fail. Normal wiring and config work does not need this file.
+## First, is the app serving?
 
-## Before calling any app's API
+Look at the listener, before any call to an API:
 
-Confirm the app is really serving first. A down app gives a misleading "connection refused", and a call made while it was down can leave a false "API key missing" entry in its own health log once it is back up: the log records a request that arrived with no key, not a config problem. Do not chase that entry.
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort <port> -ErrorAction Ignore | Select-Object LocalAddress, OwningProcess
+```
 
-**A stuck process looks running but serves nothing.** `Get-Process` showing the exe does not mean it listens. Sonarr/Radarr/Prowlarr's `SingleInstancePolicy` kills a fresh launch when another instance holds the lock, and that older instance can be a zombie (crashed past its HTTP listener, mutex still held). Symptom: the process exists, `Get-NetTCPConnection -State Listen -OwningProcess <pid>` returns nothing, `curl` gets connection refused. Fix: `Stop-Process -Id <pid> -Force`, relaunch.
+The port is in the app's config file ([device-fetch.md](device-fetch.md#where-each-value-lives)). Neither the service's state nor the list of processes answers this: all four services have read `STOPPED` while leftover processes still served, and a process can sit there without serving.
 
-**Trust the listener, not the service state.** Service Control Manager state and the process table can disagree (seen: all four services `STOPPED` while orphan Sonarr/Prowlarr processes still served the API). Check `Get-NetTCPConnection -State Listen` for the app's port (the device doc lists it).
-
-**SABnzbd duplicate-process outage.** Two `SABnzbd.exe` at once (one boot-time, one manual launch), neither listening on SAB's port, log tail days old. Fix: `Stop-Process` both, start one (`sc.exe start SABnzbd` when it runs as a service; otherwise launch the exe through `explorer.exe` so it keeps the interactive user's integrity level), verify a single PID listens on SAB's port before touching anything else. Client config in Sonarr needs no change afterwards: the outage was the process, not a setting.
+- **A process that serves nothing.** It runs, but `Get-NetTCPConnection -State Listen -OwningProcess <pid>` is empty and a call is refused. It also blocks a fresh start: Sonarr, Radarr and Prowlarr quit when another instance runs, even a dead one. `Stop-Process -Id <pid> -Force`, then start the app.
+- **Two `SABnzbd.exe`,** neither listening, with a log that ends days ago: one from boot, one by hand. Stop both and start one ([sabnzbd.md](sabnzbd.md#as-a-windows-service)). Check that one process listens before you touch anything else. Sonarr's settings need no change.
+- **"API key missing" in an app's health,** after it was down: a call that reached it without a key, not a wrong setting. Leave it.
 
 ## "All download clients are unavailable due to failures"
 
-This health error almost always means the client app is down, not misconfigured. In order:
+Nearly always the client is down, and its settings are fine.
 
-1. Confirm the listener (`Get-NetTCPConnection -State Listen` for SAB's port, or the qBittorrent port; ports in the device doc).
-2. Read the Sonarr log tail for the cause. SABnzbd down looks like `DownloadClientUnavailableException: Unable to connect to SABnzbd, No connection could be made because the target machine actively refused it.` under `DownloadMonitoringService|Unable to retrieve queue and history items from SABnzbd`.
-3. Fix the process (zombie section above).
-4. `POST /api/v3/downloadclient/testall`: expect `[{id, isValid: true, validationFailures: []}]`, then re-`GET /api/v3/health` and confirm the error is gone with no config edit.
+1. Look at the client's listener, as above, and start it if it is gone.
+2. For the cause, read the end of Sonarr's log. SABnzbd being down reads `DownloadClientUnavailableException: Unable to connect to SABnzbd` and "actively refused it".
+3. `POST /downloadclient/testall`, then `GET /health`: the error is gone, with no setting changed.
+4. Send off what was waiting: `downloadClientUnavailable` rows stay in the queue ([servarr.md](servarr.md#queue-and-imports)).
+5. Done when, about 90 seconds later, `sab_api(mode="queue")` shows jobs with `Downloading`.
 
-Stale queue entries with `status: downloadClientUnavailable` stay after the client recovers, because they reference grab-time state. `POST /api/v3/queue/grab` with `{ids}` answers 405; queue a search instead: `POST /api/v3/command {"name":"SeriesSearch","seriesId":<id>}` → `queued`, wait about 90 s, then group `GET /queue` by `status` and check SABnzbd `mode=queue` shows `Downloading` jobs.
+## Paused jobs
 
-**Paused jobs.** A Sonarr queue entry with `status: paused` mirrors the SABnzbd job, so resume it in SABnzbd: `mode=queue&name=resume&value=<nzo_id>&output=json&apikey=...` → `{"status":true}`, then re-query the queue for `Downloading`. Take each `nzo_id` from `mode=queue` (`.queue.slots[].nzo_id`). Several paused Sonarr entries for one release can map to one real SABnzbd job; the rest are stale references to an `nzo_id` lost in a restart and drop off on the next poll once the real job resumes.
+A Sonarr row with `status: paused` mirrors SABnzbd's job, so resume it there: `sab_api(mode="queue", name="resume", value="<nzo_id>")`, with the `nzo_id` from `mode=queue`. Several paused rows for one release can stand for one real job. The others point at jobs lost in a restart, and drop off after the real one resumes.
 
-## Cloudflare-gated indexer sites
+## Indexers
 
-Probe with `GET` only. Never login-POST a site that counts failed logins (RuTracker): dummy-credential probes feed its failed-login counter and worsen the lockout. A Cloudflare solve clears the bot gate only; a per-session login captcha is a second gate Prowlarr cannot pass (`RuTrackerSettings` has no captcha or cookie field, and indexer save/test runs a live login).
-
-## Indexers failing or missing after a sync
-
-Symptoms: Sonarr/Radarr health says "No indexers available with RSS sync enabled", an app has fewer indexers than Prowlarr offers, or the sync log shows `Validation failed`.
-
-1. Read the app's `*.debug.txt` for the `--` lines under `Validation failed` (the plain log omits them):
-   - `Unable to connect to indexer ... 429:TooManyRequests ... localhost:<prowlarr-port>/<id>/` is Prowlarr's backoff on indexer `<id>` (`GET /api/v1/indexerstatus`), not the site.
-   - `Name: Should be unique` means an app indexer with that name already exists outside Prowlarr's mapping.
-2. Run `POST /api/v1/indexer/test` per Prowlarr indexer to get each site's real answer. Bad keys, 403s and bans need the user's new credentials; disable those indexers rather than retrying.
-3. For each app indexer, read its `baseUrl`. One pointing at the other machine's Prowlarr (`http://<other-tailnet-ip>:<port>/...`) is outside sync and may be the only working copy: test it with a real search (`<baseUrl>api?t=tvsearch&apikey=<that Prowlarr's key>`) before deleting it. To bring it onto this machine, copy that Prowlarr's key for the indexer into the local Prowlarr (`api-reference.md`, masked secrets), sync, then delete the foreign entry.
-4. One indexer keeps vanishing from an app on every sync: mapping collision (`api-reference.md`). Delete that app indexer and sync again.
-5. Done when every app indexer points at the local Prowlarr, `POST /api/v3/indexer/testall` is all valid, and both apps' health is empty after one more sync.
+"No indexers available", a 429, or indexers that are missing after a sync: [indexers.md](indexers.md#indexers-missing-or-failing).

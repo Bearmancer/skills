@@ -1,239 +1,118 @@
-"""Add every .torrent in <dir> to a qBittorrent WebUI that is only reachable over ssh.
+"""Add every .torrent in a folder to a qBittorrent whose WebUI answers only on its own box, over SSH.
 
-usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]
+usage: uv run qbt_remote_add.py <ssh-alias> <folder> [webui-port=8080]
 
-paramiko only — the `ssh`/`scp`/`sftp`/`tar` command-line binaries are blocked host-wide by
-the `python-rules` guard, so the alias is resolved through `paramiko.SSHConfig`, files
-move over one `paramiko.SFTPClient` session, and the WebUI calls run in one remote bash.
-
-Same design as the shell script it replaced: one upload stream (not one upload per file),
-batches of 25 (one curl per batch), counts before and after. Staging is removed only when
-every batch returned 200. Re-adding a known hash is a silent no-op in qBittorrent, so no
-dedupe is needed here. The file list travels as positional args of the single remote
-command, so names with spaces, commas or semicolons stay intact.
-
-Needs: uv pip install paramiko
-Run:
-    uv run scripts/qbt_remote_add.py <alias> <dir> 8080
+The alias comes from ~/.ssh/config. The WebUI is reached through an SSH tunnel, so nothing is copied to the box and
+nothing runs there; its qBittorrent must let localhost in without a login. Torrents it already has are skipped.
+Host keys are strict: an unknown or changed key is refused. Needs: uv pip install requests paramiko
 """
 
-import io
 import os
-import shlex
+import socketserver
 import sys
+import threading
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-
 import paramiko
-
-REMOTE_DIR = "/tmp/qbt_add"
-BATCH_SIZE = 25
-
-USAGE = "usage: qbt_remote_add.py <ssh-host> <dir-with-.torrent-files> [webui-port=8080]\n  <ssh-host>                 alias from ~/.ssh/config\n  <dir-with-.torrent-files>  local folder holding the *.torrent files\n  [webui-port=8080]          qBittorrent WebUI port on the remote side\nrun: uv run <this file> <ssh-host> <dir> [port]"
-
-# Runs remotely in one bash, like the heredoc the shell version piped to `ssh "$host"
-# bash -s -- "$port"`. $3.. are the staged file paths.
-REMOTE_SCRIPT = r"""set -euo pipefail
-port=$1
-batch=$2
-shift 2
-api=localhost:$port/api/v2
-count() { curl -s "$api/torrents/info" | grep -o '"hash"' | wc -l; }
-before=$(count); failed=0
-number=1
-while [ "$#" -gt 0 ]; do
-  group=("${@:1:$batch}")
-  args=()
-  # inner quotes: curl splits unquoted -F values on "," and ";" (file names contain both)
-  for f in "${group[@]}"; do args+=(-F "torrents=@\"$f\""); done
-  code=$(curl -sS -m 60 -o /dev/null -w '%{http_code}' "${args[@]}" "$api/torrents/add") || code=000
-  [ "$code" = 200 ] || { echo "batch $number: HTTP $code"; failed=1; }
-  shift "${#group[@]}"
-  number=$((number + 1))
-done
-sleep 5
-echo "qBittorrent torrents: $before -> $(count)"
-[ "$failed" = 0 ] && rm -rf /tmp/qbt_add /tmp/qbt_add.batch.* || echo "kept /tmp/qbt_add for retry"
-exit "$failed"
-"""
-
-
-def fail(message):
-	print(f"qbt_remote_add: {message}", file=sys.stderr)
-	raise SystemExit(1)
-
-
-def expand(path):
-	return Path(os.path.expandvars(os.path.expanduser(path)))
-
-
-def resolve_host(alias):
-	"""Resolve an alias from ~/.ssh/config the way the ssh CLI would (Includes followed)."""
-	cfg = paramiko.SSHConfig()
-	cfg_path = Path.home() / ".ssh" / "config"
-	if cfg_path.is_file():
-		with cfg_path.open("r", encoding="utf-8", errors="replace") as handle:
-			cfg.parse(handle)
-	entry = cfg.lookup(alias)
-	if entry.get("proxycommand"):
-		fail(f"host {alias!r} uses ProxyCommand {entry['proxycommand']!r}, which paramiko cannot run (the ssh CLI is blocked). Give the host a direct Hostname in ~/.ssh/config.")
-	return {
-		"alias": alias,
-		"hostname": entry.get("hostname") or alias,
-		"username": entry.get("user") or os.environ.get("USERNAME") or os.environ.get("USER"),
-		"port": int(entry.get("port") or 22),
-		"identity": [expand(p) for p in entry.get("identityfile") or []],
-	}
-
-
-def key_candidates(spec):
-	"""identityfile from the config first, then ~/.ssh/id_* (never the .pub halves)."""
-	candidates = [path for path in spec["identity"] if path.is_file()]
-	for path in sorted((Path.home() / ".ssh").glob("id_*")):
-		if path.suffix != ".pub" and path not in candidates:
-			candidates.append(path)
-	return candidates
-
-
-def load_key(path):
-	"""Return a paramiko PKey, or None if this file is not a key we can read."""
-	for name in ("Ed25519Key", "RSAKey", "ECDSAKey", "DSSKey"):
-		key_class = getattr(paramiko, name, None)
-		if key_class is None:
-			continue
-		try:
-			return key_class.from_private_key_file(str(path))
-		except paramiko.PasswordRequiredException:
-			fail(f"key {path} is passphrase-protected and paramiko cannot prompt (the ssh CLI is blocked): use an unencrypted key.")
-		except (paramiko.SSHException, ValueError, OSError):
-			continue
-	return None
-
-
-def is_host_key_error(message):
-	lowered = message.lower()
-	return "host key" in lowered or "unknown host key list" in lowered or "mismatch" in lowered
+from arr_scripts import add_qbt_torrents
 
 
 def connect(alias):
-	spec = resolve_host(alias)
+	"""An SSH connection to `alias`, by the hostname, user, port and key that ~/.ssh/config gives it."""
+	ssh = Path.home() / ".ssh"
+	config = paramiko.SSHConfig()
+	if (ssh / "config").is_file():
+		config = paramiko.SSHConfig.from_text((ssh / "config").read_text(encoding="utf-8", errors="replace"))
+	entry = config.lookup(alias)
+	for option in ("proxycommand", "proxyjump"):
+		if entry.get(option, "none") != "none":
+			raise RuntimeError(f"{alias} is reached through {option} {entry[option]!r}, which this script does not do; give it a direct Hostname")
+	host, port = entry["hostname"], int(entry.get("port", 22))
 	client = paramiko.SSHClient()
-	# RejectPolicy + load_host_keys: strict checking, fail closed, never auto-add.
 	client.set_missing_host_key_policy(paramiko.RejectPolicy())
-	known = Path.home() / ".ssh" / "known_hosts"
-	if not known.is_file():
-		fail(f"no host key database at {known}, so an unknown host key for {spec['hostname']} is refused")
-	client.load_host_keys(str(known))
-	if client.get_host_keys().lookup(spec["hostname"]) is None:
-		fail(f"no host key for {spec['hostname']} in {known}: strict checking, refusing to auto-add. A human must trust it in a real terminal: `paramiko-run {spec['alias']} --trust`")
-
-	keys = key_candidates(spec)
-	if not keys:
-		fail(f"no private key for {alias}: identityfile {spec['identity']} and ~/.ssh/id_* are empty")
-
-	errors = []
+	if (ssh / "known_hosts").is_file():
+		client.load_host_keys(str(ssh / "known_hosts"))
+	named = [Path(os.path.expandvars(os.path.expanduser(p))) for p in entry.get("identityfile", ())]
+	keys = [p for p in dict.fromkeys(named + sorted(ssh.glob("id_*"))) if p.is_file() and p.suffix != ".pub"]
+	user = entry.get("user") or os.environ.get("USERNAME") or os.environ.get("USER")
+	failures = []
 	for path in keys:
-		key = load_key(path)
-		if key is None:
-			errors.append(f"  {path}: not a readable private key")
+		try:
+			key = paramiko.PKey.from_path(path)
+		except Exception as error:  # paramiko raises a dozen kinds here, and the next key may do
+			failures.append(f"{path}: {error or 'has a passphrase, which nobody can type here'}")
 			continue
 		try:
-			client.connect(
-				hostname=spec["hostname"],
-				port=spec["port"],
-				username=spec["username"],
-				pkey=key,
-				password=None,
-				look_for_keys=False,
-				allow_agent=False,
-				timeout=20,
-				banner_timeout=20,
-				auth_timeout=20,
-			)
+			client.connect(host, port=port, username=user, pkey=key, look_for_keys=False, allow_agent=False, timeout=20, banner_timeout=20, auth_timeout=20)
+			return client
 		except paramiko.BadHostKeyException as error:
-			fail(f"host key mismatch for {spec['hostname']}: {error}")
+			raise RuntimeError(f"the host key of {alias} has CHANGED: {error}. Find out why before anyone trusts the new one") from None
+		except paramiko.AuthenticationException:
+			failures.append(f"{path}: refused for user {user}")
 		except paramiko.SSHException as error:
-			if is_host_key_error(str(error)):
-				fail(f"{spec['hostname']}: {error}")
-			errors.append(f"  {path} -> {spec['hostname']}:{spec['port']}: {error}")
-			continue
+			hint = f". A person checks its fingerprint and trusts it in a real terminal: paramiko-run {alias} --trust" if "known_hosts" in str(error) else ""
+			raise RuntimeError(f"{alias}: {error}{hint}") from None
 		except OSError as error:
-			# transport-level (unreachable, refused) — no other key can help
-			fail(f"{spec['hostname']}:{spec['port']}: {type(error).__name__}: {error}")
-		print(f"connected {spec['username']}@{spec['hostname']}:{spec['port']} (key {path})")
-		return client
-	fail(f"could not authenticate to {alias} ({spec['username']}@{spec['hostname']}:{spec['port']}) with any key:\n" + "\n".join(errors))
+			raise RuntimeError(f"{host}:{port}: {error}") from None
+	raise RuntimeError("\n  ".join([f"no key works for {alias}", *(failures or ["none in ~/.ssh"])]))
 
 
-def exec_plain(client, command):
-	"""Run a quiet setup command; fail with its stderr if it errors."""
-	_, stdout, stderr = client.exec_command(command)
-	if stdout.channel.recv_exit_status() != 0:
-		detail = stderr.read().decode("utf-8", "replace").strip()
-		fail(f"remote {command!r} failed" + (f": {detail}" if detail else ""))
-
-
-def upload(client, files):
-	"""One SFTP session for the whole set — the shell version used one tar stream."""
-	exec_plain(
-		client,
-		f"rm -rf {shlex.quote(REMOTE_DIR)} && mkdir -p {shlex.quote(REMOTE_DIR)}",
-	)
-	sftp = client.open_sftp()
+def pump(source, target):
+	"""Copy until `source` ends, then tell `target` that no more comes."""
 	try:
-		for index, local in enumerate(files, start=1):
-			sftp.put(str(local), f"{REMOTE_DIR}/{local.name}")
-			if index % 50 == 0 or index == len(files):
-				print(f"uploaded {index}/{len(files)} files")
-	finally:
-		sftp.close()
+		while data := source.recv(65536):
+			target.sendall(data)
+	except OSError:
+		pass
+	try:
+		target.shutdown(1)
+	except (OSError, EOFError):
+		pass
 
 
-def add_torrents(client, files, port):
-	"""Stream the remote's own output through as it arrives, keep its exit code."""
-	command = f"bash -s -- {shlex.quote(str(port))} {BATCH_SIZE} " + " ".join(shlex.quote(f"{REMOTE_DIR}/{path.name}") for path in files) + f"\n{REMOTE_SCRIPT}"
-	_, stdout, stderr = client.exec_command(command)
-	out = io.TextIOWrapper(stdout, encoding="utf-8", errors="replace")
-	err = io.TextIOWrapper(stderr, encoding="utf-8", errors="replace")
-	for line in out:
-		sys.stdout.buffer.write(line.encode("utf-8", "replace"))
-		sys.stdout.buffer.flush()
-	remaining = err.read()
-	status = stdout.channel.recv_exit_status()
-	if remaining:
-		sys.stderr.buffer.write(remaining.encode("utf-8", "replace"))
-		sys.stderr.buffer.flush()
-	print(f"added {len(files)} files in {-(-len(files) // BATCH_SIZE)} batches: exit {status}")
-	return status
+def tunnel(client, port):
+	"""A server on a free local port that passes each connection on to `localhost:<port>` of the SSH box."""
+
+	class Handler(socketserver.BaseRequestHandler):
+		def handle(self):
+			try:
+				channel = client.get_transport().open_channel("direct-tcpip", ("127.0.0.1", port), self.client_address, timeout=20)
+			except paramiko.SSHException as error:
+				print(f"the SSH box did not open {port}: {error}", file=sys.stderr)
+				return
+			with channel:
+				up = threading.Thread(target=pump, args=(self.request, channel), daemon=True)
+				up.start()
+				pump(channel, self.request)
+				up.join(5)
+
+	server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+	server.daemon_threads = True
+	threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+	return server
 
 
 def main(argv):
-	if any(arg in ("-h", "--help") for arg in argv):
-		print(USAGE)
-		return 0
-	if len(argv) < 2:
-		print(USAGE, file=sys.stderr)
-		print("qbt_remote_add: <ssh-host> and <dir-with-.torrent-files> are both required", file=sys.stderr)
-		return 2
-
-	alias = argv[0]
-	stage = expand(argv[1])
-	port = int(argv[2]) if len(argv) > 2 else 8080
-
-	if not stage.is_dir():
-		fail(f"not a directory: {stage}")
-	files = sorted(stage.glob("*.torrent"), key=lambda path: path.name)
+	if any(arg in ("-h", "--help") for arg in argv) or len(argv) not in (2, 3):
+		print(__doc__, file=sys.stdout if argv and argv[0] in ("-h", "--help") else sys.stderr)
+		return 0 if argv and argv[0] in ("-h", "--help") else 2
+	alias, folder, port = argv[0], Path(os.path.expandvars(os.path.expanduser(argv[1]))), int((argv[2:] or [8080])[0])
+	files = sorted(folder.glob("*.torrent"))
 	if not files:
-		fail(f"no .torrent files in {stage}")
-
-	client = connect(alias)
+		print(f"no .torrent files in {folder}", file=sys.stderr)
+		return 1
 	try:
-		upload(client, files)
-		return add_torrents(client, files, port)
-	finally:
-		client.close()
+		with connect(alias) as client, tunnel(client, port) as server:
+			# qBittorrent refuses a Host header whose port is not its own.
+			added, skipped, count = add_qbt_torrents(files, base=f"http://127.0.0.1:{server.server_address[1]}", headers={"Host": f"localhost:{port}"})
+			server.shutdown()
+	except (RuntimeError, ValueError) as error:
+		print(f"qbt_remote_add: {error}", file=sys.stderr)
+		return 1
+	print(f"added {added}, skipped {skipped} it already had; qBittorrent on {alias} now holds {count}")
+	return 0
 
 
 if __name__ == "__main__":
-	raise SystemExit(main(sys.argv[1:]))
+	sys.exit(main(sys.argv[1:]))

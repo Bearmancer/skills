@@ -1,3 +1,11 @@
+"""Back up Sonarr, Radarr, Prowlarr, SABnzbd and qBittorrent to Google Drive: uv run backup_arr_stack.py
+
+Each app makes its own backup, except qBittorrent, which has none: its config folder is zipped. The five zips land in
+`My Drive\\Computer\\Configs`, on whichever drive letter holds that folder; it must exist already. One app that fails does
+not stop the others. Prints each zip written, then each failure, and exits 1 if there was one.
+Needs: uv pip install requests
+"""
+
 import os
 import shutil
 import subprocess
@@ -7,112 +15,115 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-import requests
-
 sys.dont_write_bytecode = True
-from arr_scripts import APPDATA, PROGRAMDATA, arr_base_and_headers, sab_api
+from arr_scripts import APPDATA, PROGRAMDATA, arr_base_and_headers, sab_api, send
 
-DRIVE_FS_DIR = Path(os.environ["ProgramFiles"]) / "Google" / "Drive File Stream"
-CONFIGS_SUBPATH = Path("My Drive") / "Computer" / "Configs"
+CONFIGS = Path("My Drive") / "Computer" / "Configs"
+DRIVE_WAIT = 30
+BACKUP_WAIT = 120
 
 
 def find_configs_dir():
-	"""`<letter>:\\My Drive\\Computer\\Configs` on whichever letter holds it.
-
-	Streamed Drive shows up as its own letter only while GoogleDriveFS runs; mirrored Drive
-	(a local disk folder, such as G:\\My Drive) is always present but uploads only while it runs.
-	"""
-	for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
-		candidate = Path(f"{letter}:\\") / CONFIGS_SUBPATH
-		if candidate.exists():
-			return candidate
-	return None
+	"""Google Drive's Configs folder, or None. A streamed Drive has its letter only while Drive runs."""
+	return next((folder for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ" if (folder := Path(f"{letter}:\\") / CONFIGS).is_dir()), None)
 
 
 def drive_running():
-	out = subprocess.run(
-		["tasklist", "/FI", "IMAGENAME eq GoogleDriveFS.exe", "/NH"],
-		capture_output=True,
-		text=True,
-	).stdout
-	return "GoogleDriveFS.exe" in out
+	listing = subprocess.run(["tasklist", "/FI", "IMAGENAME eq GoogleDriveFS.exe", "/NH"], check=False, capture_output=True, text=True).stdout
+	return "GoogleDriveFS.exe" in listing
 
 
 def start_drive():
-	# Each Drive update installs a new version folder; launch the newest.
-	exes = sorted(
-		DRIVE_FS_DIR.glob("*/GoogleDriveFS.exe"),
-		key=lambda p: tuple(int(x) for x in p.parent.name.split(".") if x.isdigit()),
-	)
+	"""Start the newest installed Drive: each update adds a version folder."""
+	folder = Path(os.environ["ProgramFiles"]) / "Google" / "Drive File Stream"
+	exes = sorted(folder.glob("*/GoogleDriveFS.exe"), key=lambda p: tuple(int(x) for x in p.parent.name.split(".") if x.isdigit()))
 	if not exes:
-		raise FileNotFoundError(f"No GoogleDriveFS.exe under {DRIVE_FS_DIR}")
+		raise FileNotFoundError(f"no GoogleDriveFS.exe under {folder}")
 	subprocess.Popen([str(exes[-1])])
 
 
-def backup_arr_stack():
+def configs_dir():
+	"""The Configs folder, with Drive running so that what lands there uploads."""
 	if not drive_running():
 		start_drive()
-	configs = find_configs_dir()
-	if configs is None:
-		for _ in range(30):
-			time.sleep(1)
-			configs = find_configs_dir()
-			if configs:
-				break
-	if configs is None:
-		raise FileNotFoundError(f"No drive letter has {CONFIGS_SUBPATH}; not creating it")
+	for _ in range(DRIVE_WAIT):
+		if folder := find_configs_dir():
+			return folder
+		time.sleep(1)
+	raise FileNotFoundError(f"no drive letter has {CONFIGS}: sign in to Google Drive, or create the folder by hand")
 
-	date = datetime.now().strftime("%Y-%m-%d")
 
-	apps = ["Sonarr", "Radarr", "Prowlarr"]
-	for app in apps:
-		base, headers = arr_base_and_headers(app)
-		triggered_at = time.time()
-		resp = requests.post(f"{base}/command", headers=headers, json={"name": "Backup"}, timeout=10)
-		resp.raise_for_status()
-		command_id = resp.json()["id"]
+def arr_backup(app):
+	"""Have Sonarr, Radarr or Prowlarr make a backup, and return its zip."""
+	base, headers = arr_base_and_headers(app)
+	folder = PROGRAMDATA / app / (send("GET", f"{base}/config/host", headers=headers).json().get("backupFolder") or "Backups") / "manual"
+	before = set(folder.glob("*.zip"))
+	command = send("POST", f"{base}/command", headers=headers, json={"name": "Backup"}).json()["id"]
+	for _ in range(BACKUP_WAIT):
+		status = send("GET", f"{base}/command/{command}", headers=headers).json().get("status")
+		if status not in ("queued", "started"):
+			break
+		time.sleep(1)
+	if status != "completed":
+		raise RuntimeError(f"its backup ended as {status!r}")
+	made = set(folder.glob("*.zip")) - before
+	if not made:
+		raise FileNotFoundError(f"it says the backup is done, but there is no new zip in {folder}")
+	return max(made, key=lambda p: p.stat().st_mtime)
 
-		status = None
-		for _ in range(30):
-			time.sleep(1)
-			status_resp = requests.get(f"{base}/command/{command_id}", headers=headers, timeout=10)
-			status_resp.raise_for_status()
-			status = status_resp.json().get("status")
-			if status == "completed":
-				break
-		else:
-			raise TimeoutError(f"{app} backup command {command_id} did not complete within 30s (last status: {status})")
 
-		backups_dir = PROGRAMDATA / app / "Backups" / "manual"
-		zips = sorted(backups_dir.glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)
-		if not zips:
-			raise FileNotFoundError(f"{app} backup command reported completed but no zip found in {backups_dir}")
-		newest = zips[0]
-		if newest.stat().st_mtime < triggered_at:
-			raise RuntimeError(f"{app} backup command reported completed but newest zip {newest} predates the backup trigger time — refusing to copy a stale backup")
-		shutil.copy2(newest, configs / f"{app} - {date}.zip")
+def sab_backup():
+	made = sab_api(mode="config", name="create_backup", timeout=60)["value"]
+	if not made["result"]:
+		raise RuntimeError("it could not write its backup; look in its log")
+	return Path(made["message"])
 
-	sab_resp = sab_api(mode="config", name="create_backup")
-	sab_backup_path = Path(sab_resp["value"]["message"])
-	shutil.copy2(sab_backup_path, configs / f"SABnzbd - {date}.zip")
 
-	qbt_dir = APPDATA / "qBittorrent"
-	qbt_zip = configs / f"qBittorrent - {date}.zip"
-	with zipfile.ZipFile(qbt_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-		for item in qbt_dir.iterdir():
-			if item.name == "lockfile":
-				continue
-			for f in [item] if item.is_file() else item.rglob("*"):
-				if f.is_file():
-					zf.write(f, f.relative_to(qbt_dir))
+def qbt_backup(target):
+	folder = APPDATA / "qBittorrent"
+	if not folder.is_dir():
+		raise FileNotFoundError(f"no {folder}")
+	with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zf:
+		for f in folder.rglob("*"):
+			if f.is_file() and f.name != "lockfile":
+				zf.write(f, f.relative_to(folder))
 
-	return sorted(configs.glob(f"* - {date}.zip"))
+
+def backup_arr_stack():
+	"""Returns ([zips written], {app: what went wrong})."""
+	configs = configs_dir()
+	now = datetime.now()
+
+	def target(app):
+		"""`<app> - <date>.zip`, with the time added on a later run that day: the earlier one may be the good one."""
+		day = configs / f"{app} - {now:%Y-%m-%d}.zip"
+		return configs / f"{app} - {now:%Y-%m-%d %H%M%S}.zip" if day.exists() else day
+
+	written, failed = [], {}
+	for app in ("Sonarr", "Radarr", "Prowlarr", "SABnzbd", "qBittorrent"):
+		zip_ = target(app)
+		try:
+			if app == "qBittorrent":
+				qbt_backup(zip_)
+			else:
+				shutil.copy2(sab_backup() if app == "SABnzbd" else arr_backup(app), zip_)
+			with zipfile.ZipFile(zip_) as zf:
+				if not zf.namelist() or zf.testzip():
+					raise RuntimeError("the zip is empty or damaged")
+			written.append(zip_)
+		except Exception as error:  # one app's failure must not cost the others their backup
+			failed[app] = f"{type(error).__name__}: {error}"
+			zip_.unlink(missing_ok=True)
+	return written, failed
 
 
 def main():
-	for f in backup_arr_stack():
-		print(f)
+	written, failed = backup_arr_stack()
+	print(*written, sep="\n")
+	for app, why in failed.items():
+		print(f"FAILED {app}: {why}", file=sys.stderr)
+	return 1 if failed else 0
 
 
 if __name__ == "__main__":
-	main()
+	sys.exit(main())
