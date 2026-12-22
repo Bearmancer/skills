@@ -5,34 +5,37 @@ description: "PowerShell wizard (.ps1) for steps only a human can take: an eleva
 
 # PS-Wizard
 
-A wizard is one `.ps1` under pwsh 7 for a procedure needing admin rights or a human action. A job with neither is a plain script: the smallest `.ps1`, run on real-sized input, linted. Shell commands failing or quoting wrong: see `shell-gotchas` first.
+A **wizard** is one PowerShell 7 script for a procedure that needs admin rights or a person. When a step is one that you cannot take yourself, hand over a wizard that takes the owner through it, not a list of instructions. A job that needs neither is a plain script: the smallest one that does it, linted and run on real-sized input.
 
-Deliver it unasked: any step you cannot do yourself (elevation, a human click or physical action, a human go-ahead before an irreversible live run) becomes a wizard, never a list of manual instructions in chat.
+A wizard runs from start to finish and stops only for what a person alone can give: a secret, a typed value, a hands-on step, the go-ahead for something that cannot be undone. It has no pauses for pacing, and every other decision is settled with the owner before the run, with the question tool.
 
-Wizards run start to finish with no pacing pauses, whoever starts them. The only stops are human-only input: a secret, a typed value, or a hands-on step; an interactive run also ends with one ENTER to close the window (`Stop-WizardRun`; skipped when input or output is redirected, as in agent launches). Settle decisions before the run via the question tool, never mid-run.
+## Build one
 
-A long or detached run (a lane launcher, a job nobody watches after UAC) starts with `Start-WizardRun -Unattended`: `Stop-WizardRun` then skips the closing ENTER hold, so no key press follows the UAC prompt. Such a wizard must also end itself when the job stalls (a stall limit with a process-tree kill, exit code 124), never wait on a hung child.
-
-Logging is maximal by default. `Start-WizardRun` writes an environment record to `wizard.log` and the transcript: `$PSVersionTable`, OS build, user and elevation, PID and parent chain, cwd, execution policies, cultures, console encodings, loaded modules, PATH one entry per line, every environment variable (value `***` when the name matches KEY, TOKEN, SECRET, PASSWORD, PASS, CREDENTIAL, AUTH or COOKIE), and fixed-drive free space. `Get-WizardEnvironmentRecord` returns the same lines for any other script (a detached worker writes them to its own `env.log`); do not copy it.
+1. **Scope it.** Read what the machine already has: installed programs, registry, environment, configs, scheduled tasks, and any folder that a tool keeps private. Show the owner the stages in order, and for each value it captures, where it is stored and whether it is secret. Done when the owner has confirmed that list.
+2. **Map each step a person takes:** the exact page, the exact action, where the result goes. Take it from the vendor's docs or the live page, and ask when neither shows it. Done when no step rests on a guess.
+3. **Write it** from the [skeleton](#skeleton), with the [module's functions](#module) and the [rules](#rules-that-no-check-catches). Edit the existing wizard of a procedure instead of adding a second one. A repeatable setup lives in the repo it sets up, as `scripts\<name>-setup.ps1`; a one-off as `Desktop\ps-wizard\<name>\<name>.ps1`.
+4. **Check it.** Fix every FAIL of `pwsh -NoProfile -File scripts/verify-wizard.ps1 -Path <wizard>`. It only reads the text, so also run what you safely can in a shell of its own: a command that changes nothing on the real, full-sized input, one that writes on a copy. Done when each stage has run that way, or is on the list you give the owner of what has not. Then run `pwsh -NoProfile -File scripts/selfcheck.ps1 -Installed` from an elevated shell: it proves the module that the wizard will import on this PC, with a made-up secret typed into a real window.
+5. **[Open it](#open-it-and-read-the-result)** and read its log.
 
 ## Skeleton
 
-Every wizard is exactly this shape, steps filled in; no comments, no `param()` block.
+Keep this shape and fill in the steps, in dependency order:
 
 ```powershell
 #Requires -Version 7.0
 #Requires -RunAsAdministrator
+$ErrorActionPreference = 'Stop'
 Import-Module (Get-Item (@('.agents\skills', '.claude\skills', '.claude\plugins\synced\*\bearmancer\skills', '.claude\plugins\cache\bearmancer\bearmancer\*\skills') | ForEach-Object { "$HOME\$_\ps-wizard\PsWizard.psm1" }) -ErrorAction Ignore | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Force
 
-$code = Start-WizardRun -Title '<procedure>' -Steps <n>
+$code = 1
 try {
-    Assert-WizardPrerequisite -Path @('<paths the job needs>')
+    Start-WizardRun -Title '<procedure>' -Steps 3
+    Assert-WizardPrerequisite -Path @('<a path the job needs>')
     Invoke-WizardStep 'Back up'
-    Invoke-QuickBackup -Path @('<only the sinks a step writes>')
+    Invoke-QuickBackup -Path @('<only what a step writes>')
     Invoke-WizardStep '<step>'
-    # ... one Invoke-WizardStep per step, dependency order ...
     Invoke-WizardStep 'Verify'
-    Test-WizardGoal '<goal>' { <prove the goal state; last output exactly $true> }
+    Test-WizardGoal '<goal>' { (Get-ExistingValue -Key '<key>' -Sink Environment) -eq '<value>' }
     $code = Complete-WizardRun
 }
 catch { $code = Complete-WizardFailure $_ }
@@ -40,64 +43,79 @@ finally { Stop-WizardRun }
 exit $code
 ```
 
-## Toolbox (PsWizard.psm1)
+The import takes the newest installed module, because a saved wizard outlives the plugin version it was written with.
 
-Never read the module into context; use `Get-Help <function> -Full` for details.
+## Module
 
-- Run: `Start-WizardRun` (`-Unattended` skips the closing hold), `Get-WizardEnvironmentRecord`, `Invoke-WizardStep`, `Stop-WizardRun`, `Complete-WizardRun` (exit code), `Complete-WizardFailure` (logs, uninstalls registered installs, exit 1)
-- Output: `Write-WizardStatus -Level Info|Step|Ok|Warn|Fail` (screen + log), `Write-WizardLog` (log only)
-- Human-only: `Read-SecretValue` (hidden, returns SecureString), `Read-PlainValue` (ENTER keeps current), `Wait-HumanAction -Url` (hands-on step)
-- Values: `Get-ExistingValue`, `Write-PersistedValue -Sink Environment|Registry|File` (accepts SecureString; logs names only)
-- Work: `Invoke-QuickBackup`, `Invoke-NativeProcess` (timeout + exit code; absolute paths), `Close-BlockingProcess` (`-NoUnsavedWork` or prior-consent `-AllowUnsavedWorkLoss`), `Get-OptionalFeatureState` / `Disable-OptionalFeature` (dism.exe), `Register-InstalledSoftware`
-- Checks: `Assert-WizardPrerequisite`, `Test-WizardGoal`, `Add-ManualFollowUp`
+List what `PsWizard.psm1` offers, then read `Get-Help <function> -Full` for each one you use. Neither needs the module's code in your context.
 
-Module maintenance:
+```powershell
+pwsh -NoProfile -Command "Import-Module '<this folder>\PsWizard.psm1'; Get-Command -Module PsWizard | Get-Help | Format-Table Name, Synopsis -Wrap"
+```
 
-- Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1` (unlisted is private) and keep its `.SYNOPSIS`; the module uses tab indentation.
-- `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
-- Wizards and `test-launch.ps1` import the newest installed `PsWizard.psm1`, not this folder: a plain skill install, or the `bearmancer` plugin's folder under `$HOME\.claude\plugins`. Why: a saved wizard outlives the install, and the plugin's folder changes with each version. Update the installed copy first or the smoke test runs old code.
-- When this file adds a regex-catchable wizard rule, add the check to `scripts/verify-wizard.ps1` (`$patterns` table or a named check). Wizards stay comment-free; the module keeps help blocks.
-- Never log or print a secret value; `test-launch.ps1` fails when it reaches `wizard.log`, `transcript.log` or PSReadLine history.
+`Start-WizardRun` logs a full record of the environment. Any other script, such as a detached worker, gets the same lines from `Get-WizardEnvironmentRecord` for a log of its own.
 
-## Native targets and private state
+A long job, or one that nobody watches after the UAC prompt, starts with `Start-WizardRun -Unattended`: it holds no window open at the end, may run in session 0, and must ask nothing. It has to end by itself. Give every program it runs a `-TimeoutSeconds` that fits, and a job that can stall a limit on the time without progress: past it, stop the whole process tree and exit with 124.
 
-`Get-Command <tool>` resolves a `.ps1` shim before the real `.exe` when both are on PATH, and `Invoke-NativeProcess` cannot start a `.ps1` ("not a valid application for this OS platform"). Resolve the executable explicitly with `Get-Command <tool>.exe`, assert that path, and exercise the exact resolution and first native call in a scratch pwsh before delivery; the verifier checks shape, not startup.
+## Rules that no check catches
 
-A tool keeping private state may refuse to write because its directory's ACL admits another principal. Read the error, inspect with `icacls`, fix only that directory: disable inheritance, grant the current user, SYSTEM and Administrators, then reset the children (`icacls "<dir>\*" /reset /T`). Never add `(OI)(CI)` grants with `/T`: `icacls` drops the flags on files and can leave them with an empty DACL. The Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example; `MuseSandboxUsers` and orphan SIDs fail its check.
+- **Before the first step that cannot be undone**, print exactly what it will change and stop: `Wait-HumanAction '<what happens next>' -Prompt 'Press ENTER to go ahead, or close this window to cancel'`.
+- **Resolve a program to its full path**, `(Get-Command <name>.exe).Source`, or its `.cmd` where it has no `.exe`. The bare name can find a `.ps1` shim first. Make that exact call once in a shell of its own before you deliver, since the verifier never starts anything, and have the wizard test the `ExitCode` that comes back.
+- **Register an install only when** the program was absent before the run and the install ended well. A rollback uninstalls what is registered.
+- **Read a config before you write it**, and take from it whatever the machine already declares, such as a source or a path, instead of writing your own into the wizard.
+- **A wizard that closes an app, or rewrites or deletes its config,** must not run under that app: name it in `Assert-WizardPrerequisite -NotUnder`.
+- **Uninstall before you delete leftovers**, then run the same search again: uninstallers and package managers put folders back.
+- **Delete exact paths from a list the wizard prints first.** A path that is missing now may be on an offline drive, so it is no reason to remove its `PATH` entry or shortcut.
+- **Run a downloaded installer only after** `Get-AuthenticodeSignature` says `Valid` with the expected signer, or its SHA-256 matches one published somewhere else than the download.
+- **Test secret handling with a made-up value of the same shape.** A backup of the place where a secret is stored holds the old secret: tell the owner to delete it once the new one works.
+- **Ask for a restart only when** the install or removal reported that it needs one.
+- **Change `PATH` in the User's own list**, read without expanding it: `(Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')`. Write it back with `Set-ItemProperty HKCU:\Environment Path <new list> -Type ExpandString`; programs see it after the next sign-in. `Get-ExistingValue` can return the Machine list instead, and writing that back copies it into the User's.
+- **Reserve a port only while it is free.** On a port in use, `netsh int ipv4 add excludedportrange` exits 1 with "being used by another process". Look first: `Get-NetTCPConnection -LocalPort <port>`.
+- **A tool that says its folder is not private** found another account in the folder's access list; the Bailian CLI's `~/.bailian` and `~/.bailian/oauth` are one example, where `MuseSandboxUsers` or an account that no longer exists is enough. Read the error, look with `icacls <dir>`, and change that folder only: give it a new list, then reset what is in it. `icacls` refuses the whole change when a listed account no longer exists, and with `/grant ...(OI)(CI)F /T` it leaves the files with an empty list that nobody can read.
 
-## Authoring
+  ```powershell
+  $acl = [Security.AccessControl.DirectorySecurity]::new()
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($sid in [Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544') {
+      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]$sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+  }
+  Set-Acl -LiteralPath <dir> -AclObject $acl
+  icacls "<dir>\*" /reset /T
+  ```
 
-1. Scope: read the machine first (installed programs, registry, env vars, configs, tasks, and any private-state directory the tool guards). Show the owner the ordered stages and each captured value's sink and secrecy; confirm before writing.
-2. Map each stage's journey: exact URL, exact action, where the value lands. Never invent UI steps; check docs or ask.
-3. Fill the skeleton: one backup of exactly the sinks written; register every install right after it. A failed goal check does not uninstall; only a thrown error does.
-4. Verify: `pwsh -File scripts/verify-wizard.ps1 -Path <wizard>`, fixing every FAIL. Then smoke with `pwsh -File scripts/test-launch.ps1` from an elevated shell: it launches a generated wizard with `pwsh -File` (not the `.ps1` open verb), types a synthetic secret at the hidden prompt, and asserts completion plus the #348 no-trace checks (value absent from `wizard.log`, `transcript.log`, PSReadLine history; present only in the sink). Then exercise each non-elevated, non-human stage command in a scratch pwsh on real-sized input; trace the rest statically and say which ran for real.
+  That leaves you, SYSTEM and Administrators.
 
-Judgement rules the verifier cannot check:
+- **Removing an Appx app of one user is a step for the owner:** `Wait-HumanAction` with `-Url ms-settings:appsfeatures`. Check it by the app's file or uninstall entry, not `Get-AppxPackage`, which some packaged versions of PowerShell cannot run.
+- **Scheduled tasks:** read [windows-task-scheduler.md](references/windows-task-scheduler.md) first.
 
-- Refuse to start when an ancestor process is an app the wizard closes or whose config it deletes (walk `Win32_Process.ParentProcessId`; anchor names with `(\.exe)?$`).
-- Per-user Appx removal is a human gate (`ms-settings:appsfeatures`); the Appx module does not load in pwsh 7. Verify by file or uninstall entry, never `Get-AppxPackage`.
-- Uninstall before deleting leftovers, then rescan with the same discovery function; package managers recreate folders.
-- Delete exact known paths only, never globs; print the resolved list first. A missing target is not grounds to prune a PATH entry or shortcut (offline share).
-- Run a downloaded installer only after a Valid Authenticode signature from the expected signer, or a SHA-256 published apart from the download.
-- Read existing config before writing it; never hardcode a source the machine already declares.
-- Run the analyzer; never use an automatic variable (`$profile`, `$host`, `$input`, `$args`, `$pid`, `$error`) as a loop variable (the analyzer rejects it).
-- Mark a reboot only when a disable/install reports it. Scheduled tasks: read `references/windows-task-scheduler.md` first.
-- Never add a port exclusion (`netsh int ipv4 add excludedportrange`) on a port a process already holds. Why: it exits 1 with "being used by another process" (Bazarr held the port). Probe the port first.
-- Never verify secret handling with a real secret; use a synthetic value of the same shape.
+When a command fails or misquotes, use the `shell-gotchas` skill.
 
-## Run and diagnose
+## Open it and read the result
 
-Open every wizard a person must see with `pwsh -NoProfile -File scripts/open-wizard.ps1 <wizard>` from an elevated shell, by agent or owner. It shows the window on the logged-on user's desktop from any Windows session and exits 0 only after the window reported itself visible there. Never use a bare `Start-Process`: it opens the window in the caller's session, and a background agent host runs in session 0, so the launch reports success while the owner sees nothing and a prompt waits forever. `Start-WizardRun` refuses session 0 unless the run is `-Unattended`, the opt-out for a wizard that asks nothing. `scripts/test-visible-launch.ps1` reproduces the failure from session 0 and must pass after any change to either. Read the run's `wizard.log` for the result. Double-click runs it only where `.ps1` is associated with the PowerShell open verb; check `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ps1\UserChoice`. Where it is an editor (VS Code), double-click opens the file: run `pwsh -NoProfile -ExecutionPolicy Bypass -File <wizard>` from an elevated terminal, or ship a launcher. A wizard with `#Requires -RunAsAdministrator` needs an elevated terminal when run by hand; a non-elevated run shows the refusal in the kept-open window. No run folder on the Desktop means the run died before step 1; read the error in the window. Artifacts: `Desktop\ps-wizard\<name>\<stamp>\` — `wizard.log`, `transcript.log`, `backup\`, `output\`. When `wizard.log` stops early, the failure is in the transcript.
+From an elevated shell:
 
-| Symptom                                               | Cause                                                                                                     |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Gate passed in the same second it opened              | Buffered ENTER (module clears the queue; report if seen)                                                  |
-| Output frozen until Esc                               | QuickEdit click (module disables it; report if seen)                                                      |
-| `Class not registered` on a DISM cmdlet               | Use the module's dism.exe helpers                                                                         |
-| Paths "removed" but present at verification           | Uninstall recreated them; rescan                                                                          |
-| Double-click opens the editor                         | `.ps1` UserChoice is an editor (e.g. `VSCodeInsiders.ps1`); use `pwsh -File`                              |
-| `... is not a valid application for this OS platform` | `Invoke-NativeProcess` got a `.ps1` shim; resolve the `.exe`                                              |
-| Smoke keys never reach the wizard                     | `AppActivate` fails for elevated consoles; use `ShowWindow` + `SetForegroundWindow` on `MainWindowHandle` |
-| Tool reports its state directory is not private       | Its ACL admits another principal; fix that directory only                                                 |
+```powershell
+pwsh -NoProfile -File scripts/open-wizard.ps1 <wizard>
+```
 
-One wizard per procedure: edit the existing file, never a `-v2` or dated copy. Repeatable setup lives at `scripts\<name>-setup.ps1` in the owning repo (committed); ephemeral at `Desktop\ps-wizard\<name>\<name>.ps1`.
+It shows the window on the owner's desktop and exits 0 only once the window is visible there. A bare `Start-Process` opens it in the caller's session, and a background agent host runs in session 0, where nobody can see it. `Start-WizardRun` refuses session 0 for that reason, unless the run is `-Unattended`.
+
+Without an elevated shell, give the owner one command for an elevated terminal: `pwsh -NoProfile -ExecutionPolicy Bypass -File "<wizard>"`. Where the owner wants to double-click, ship a launcher that starts that command elevated (`Start-Process pwsh -Verb RunAs`): a double-click on the `.ps1` itself opens an editor unless `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.ps1\UserChoice` names PowerShell.
+
+Each run has a folder of its own, `Desktop\ps-wizard\<name>\<time>\`, with `wizard.log`, `transcript.log`, `backup\` and `output\`. Read `wizard.log`, and the transcript where the log stops early. No folder means that it ended before its first step: `open-wizard.ps1` prints the last lines of its window. Done when the log says that all checks passed, or you have told the owner which one failed.
+
+| Symptom                                               | Cause                                                                                                                          |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A prompt was answered in the second it appeared       | An ENTER typed earlier. The module discards those: report it as a bug.                                                         |
+| Output froze until Esc                                | A click started a QuickEdit selection. The module turns that off: report it as a bug.                                          |
+| `Class not registered` from a DISM cmdlet             | The packaged PowerShell, whose `$PSHOME` is under `WindowsApps`. Use `Get-OptionalFeatureState` and `Disable-OptionalFeature`. |
+| Folders that were removed are back                    | An uninstaller put them there. Search again after it.                                                                          |
+| `... is not a valid application for this OS platform` | The path is not a program. Find the `.exe`.                                                                                    |
+
+## Change this skill
+
+- Run `scripts/selfcheck.ps1` from an elevated shell on a logged-on desktop after any change to the skeleton, the module or a script.
+- A new module function goes on the `Export-ModuleMember` list at the end of the file and has a `.SYNOPSIS`; one that is not listed is private, and nothing says so. A wizard has no comments, while the module keeps its help.
+- `Write-WizardLog` must never throw, because the failure handler reports through it.
+- No secret's value is ever logged or printed.
+- A new rule that a wizard's text can show goes into `scripts/verify-wizard.ps1` instead of this file, with a case in the selfcheck that fails on it.
