@@ -1,11 +1,3 @@
-cd "$RUNNER_TEMP/s7"
-k() { pwsh -NoProfile -c '@(Get-CimInstance Win32_Process -Filter "Name=''python.exe''" | ? CommandLine -match "#kid").Count'; }
-echo "--- timeout child"
-timeout 3 python par.py
-echo "rc $?"
-k
-sleep 24
-echo "--- bun child"
-echo 'const p=Bun.spawn(["python","par.py"],{timeout:3000});await p.exited;console.log(p.signalCode)' >t.ts
-bun t.ts
-k
+K="$GITHUB_WORKSPACE/.probe/k.ps1"; cd "$RUNNER_TEMP"; pwsh -NoProfile -File "$K"
+echo "--- timeout child"; timeout 3 python par.py 15; echo "rc $?"; pwsh -NoProfile -File "$K"
+echo "--- bun child"; echo 'const p=Bun.spawn(["python","par.py","15"],{timeout:3000});await p.exited;console.log(p.signalCode)' > t.ts; bun t.ts; pwsh -NoProfile -File "$K"
