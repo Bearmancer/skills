@@ -1,109 +1,71 @@
-# Romanization schemes (ASCII only, no diacritics)
+# Romanization
 
-Goal: someone who reads only English letters should be able to sing the line close to how it
-sounds. So romanize **what is sung**, not letter by letter, and express every sound distinction
-with ordinary letters (doubling, digraphs, one capital-letter convention) instead of accents.
+Write **what is sung**, so that someone who reads only English letters can sing along. Every sound is spelled in plain ASCII letters, by doubling, digraphs and, in some languages, capitals. Where a section leaves a choice open, make it once per song.
 
-Contents: Hindustani (Urdu / Hindi) · Punjabi and other Indic · Persian · Arabic · Japanese ·
-Korean · Mandarin · Russian · Everything else
+## Hindustani (Urdu, Hindi)
 
-Keep one top-level section per language and the contents line above in step with the sections: `SKILL.md` tells the reader to open only the matching section. In the Hindustani scheme capitals mean retroflex only, so a new rule must not reuse a capital for another meaning.
+One scheme for both scripts, so a song reads the same from either.
 
----
+| Vowel                 | Write | As in               |
+| --------------------- | ----- | ------------------- |
+| short a (अ)           | a     | kal, dard           |
+| long aa (आ, ا)        | aa    | pyaar, raat         |
+| short i (इ)           | i     | dil, kisi           |
+| long ee (ई, ی)        | ee    | teer, meer, neend   |
+| short u (उ)           | u     | tum, kuchh          |
+| long oo (ऊ, و)        | oo    | hoon, sooraj        |
+| e (ए, ے)              | e     | tere, kehna         |
+| ai (ऐ)                | ai    | hai, main           |
+| o (ओ, و)              | o     | roz, mohabbat       |
+| au (औ)                | au    | aur, kaun           |
 
-## Hindustani (Urdu script, Devanagari)
+Double a vowel only where it is sung clearly long; a long vowel sung short or unstressed stays single (akela, kisi).
 
-The scheme is shared by Urdu and Hindi so that the same song looks the same in either script.
+- **Nasal vowels** take a trailing `n`: hoon, kahaan, nahin, aankhon. `main` is "I" (मैं, میں) and `mein` is "in" (में, میں).
+- **Retroflex sounds are capitals**: T Th D Dh R Rh (ट ठ ड ढ ड़ ढ़; ٹ ٹھ ڈ ڈھ ڑ ڑھ), as in peeTh, Daali, baRa, dhaRkan. Dental t th d dh stay lowercase. A capital inside a line means nothing else, so names are lowercase too (ram, dilli); only the first letter of the line is raised.
+- **Aspirates** are the plain letters and h: kh gh chh jh th dh ph bh, as in kuchh and phool. Plain च, چ is `ch`.
+- **Persian and Arabic letters**: sh (ش, श ष), z (ز ذ ض ظ, ज़), f (ف, फ़), q (ق, क़), kh (خ, ख़), gh (غ, ग़). Ain and hamza are not written; their vowel is: ishq, aalam, maani.
+- **و and व** follow the script in front of you: و is `w` (waqt, wafa), व is `v` (vaqt, vaada). This is the one place where the two scripts differ.
+- **Noon ghunna and anusvara** are `n` or `m`, by the next sound: kangan, manzil, sambhaal.
+- **Drop the schwas that are not sung**: kamal, not kamala; samjhaa, not samajhaa.
+- **Compounds**: izafat is `-e-` (shab-e-firaaq, dil-e-naadaan) and the joining و is `-o-` (naam-o-nishaan). Hyphenate only these and compounds sung as one word.
 
-**Vowels**
+## Punjabi, Bengali, Marathi, Gujarati, Tamil and other Indic languages
 
-| Sound          | Write | Example           |
-| -------------- | ----- | ----------------- |
-| short a (अ)    | a     | dil, kal          |
-| long aa (आ, ا) | aa    | pyaar, raat       |
-| short i        | i     | dil, kisi         |
-| long ee (ई, ی) | ee    | teer, meer, neend |
-| short u        | u     | tum, kuchh        |
-| long oo (ऊ, و) | oo    | hoon, sooraj      |
-| e (ए, ے)       | e     | tere, kehna       |
-| ai (ऐ)         | ai    | hai, main (I)     |
-| o (ओ)          | o     | roz, mohabbat     |
-| au (औ)         | au    | aur, kaun         |
+The Hindustani scheme, with these changes:
 
-Rule of thumb for long vowels: double them (`aa`, `ee`, `oo`) when the sung vowel is clearly
-long; keep single letters for short or unstressed ones. Be consistent within a song.
-
-**Nasal vowels**: add a trailing `n` — hoon, kahaan, yahaan, nahin, aankhon. Keep the
-spoken pair apart: `main` = मैं/میں "I", `mein` = में/میں "in".
-
-**Consonants**
-
-- Aspirates are letter + h: kh gh ch jh th dh ph bh (and retroflex Th Dh below).
-- **Retroflex sounds use capital letters**: T Th D Dh R Rh (ट ठ ड ढ ड़ ढ़; ٹ ڈ ڑ).
-  Dental t d stay lowercase. Example: baRa, ghaR, dhaDkan, peeTh.
-- Because a capital letter always means "retroflex", write the rest of each word in lowercase,
-  proper names included (ram, dilli). The first letter of a line is capitalised, as the sheet
-  format in SKILL.md requires.
-- sh (ش ष), z (ز ذ ض ظ ज़), j (ج ज), f (ف फ़), q (ق क़), kh/gh also for خ/غ (ख़/ग़).
-- ع (ain) and ء (hamza) are not written; just keep the vowel: ishq, aalam, maani.
-- ں (noon ghunna) and anusvara: trailing/medial `n` or `m` by place — kangan, sambhaal, manzil.
-- w vs v follows the source script: و -> `w` (waqt, wafa), व -> `v` (vaqt, vaada).
-- Aim for sung schwa deletion: kamal, not kamala; samjhaa, not samajhaa.
-
-**Compounds**: izafat -> `-e-` (shab-e-firaaq, dil-e-naadaan); conjunction و -> `-o-`
-(naam-o-nishaan). Hyphenate only these, plus real compounds that sing as one word.
-
----
-
-## Punjabi and other Indic scripts (Gurmukhi, Shahmukhi, Bengali, Marathi, Gujarati...)
-
-Use the Hindustani scheme above. Tamil: ழ -> `zh`, ற -> `R`, ள -> `L`, ண -> `N`,
-ன -> `n`. Bengali and similar: write the sung vowel (the inherent "o" sound is `o`, not `a`).
-Tone and length contrasts that have no letter-based equivalent are left out.
+- Bengali and its like: the vowel as sung, so the inherent vowel is `o`, not `a`.
+- Tamil: `zh` for ழ, `R` for ற, `L` for ள, `N` for ண, `n` for ன.
+- Tone, and length that no letter here can show, are left out.
 
 ## Persian
 
-aa (آ ا), i or ee (long ی), u or oo (long و), a/e/o for short vowels. v for و as a consonant,
-ch چ, zh ژ, kh خ, gh ق and غ, sh ش, s (ث ص س), z (ذ ض ظ ز), t (ط ت), h (ح ه), ع and ء dropped.
+aa (آ ا), i or ee (long ی), u or oo (long و), and a, e, o for the short vowels. و as a consonant is `v`. ch (چ), zh (ژ), kh (خ), gh (both ق and غ), sh (ش), s (ث ص س), z (ذ ض ظ ز), t (ط ت), h (ح ه). Ain and hamza are not written.
 
 ## Arabic
 
-aa ee oo for long vowels. Keep the Arabic distinctions that English letters can show:
-th (ث), dh (ذ), kh (خ), gh (غ), sh (ش), q (ق), h for both ح and ه. Emphatic consonants
-(ص ض ط ظ) are written as plain s d t z. ع and ء are dropped. Sun-letter assimilation is
-written as sung (ash-shams, not al-shams). Dialect: follow the singer's pronunciation, not
-Modern Standard Arabic.
+aa, ee, oo for the long vowels. th (ث), dh (ذ), kh (خ), gh (غ), sh (ش), q (ق), h (both ح and ه), and plain s, d, t, z for ص ض ط ظ. Ain and hamza are not written. The article assimilates as it is sung (ash-shams, not al-shams). Follow the singer's dialect, not Modern Standard Arabic.
 
 ## Japanese
 
-Hepburn without macrons: long vowels are doubled (ō -> `oo`, ū -> `uu`, ā -> `aa`;
-`ei` stays `ei`). Particles as pronounced: は -> `wa`, へ -> `e`, を -> `o`.
+Hepburn, with long vowels doubled in place of macrons: `aa`, `uu`, `oo`; `ei` stays `ei`. Particles as pronounced: は is `wa`, へ is `e`, を is `o`.
 
 ## Korean
 
-Revised Romanization (already ASCII) following pronunciation, including liaison and sound
-changes: eo, eu, ae, oe, ss, kk. No hyphens inside words.
+Revised Romanization by pronunciation, with liaison and sound changes, and no hyphen inside a word.
 
 ## Mandarin
 
-Pinyin with no tone marks or numbers. Write ü as `yu` after n/l (nyu, lyu); after j/q/x the
-plain `u` already means /y/ (ju, qu, xu).
+Pinyin with no tone marks or numbers. ü is `yu` after n and l (nyu, lyu), and plain `u` after j, q and x.
 
 ## Russian
 
-zh, kh, ts, ch, sh, shch, yu, ya, yo, y for ы and й, e for э; soft and hard signs dropped.
+zh, kh, ts, ch, sh, shch, yu, ya; `yo` for ё, `y` for both ы and й, `e` for э. The soft and hard signs are left out.
 
-## Everything else
+## Any other script
 
-Use the standard simplified, diacritic-free system for that language (Hebrew academic-simple,
-Thai RTGS, Greek ELOT-simple, Turkish and similar Latin-script languages are left as written).
-Pick conventions a non-speaker can read aloud, and keep them consistent through the song.
+The standard simplified system without diacritics: RTGS for Thai, simple academic for Hebrew, simple ELOT for Greek. Choose what a non-speaker can read aloud.
 
----
+## Already in Latin script
 
-## Lyrics already in Latin script
-
-Leave them as written. Do not respell Roman-Urdu or other informal spellings. The only change:
-if the text uses scholarly diacritics (macrons, dots under letters such as ā ī ū ṭ ḍ ṣ), convert
-those to this scheme so the output is diacritic-free. Native orthographic accents of Latin-script
-languages (Spanish, French, Turkish...) are spelling, not transliteration, and stay.
+Leave the line as written, informal Roman Urdu included. Accents that belong to a language's own spelling (Spanish, French, Turkish) stay. Only a scholar's transliteration marks (ā ī ū ṭ ḍ ṣ) go: respell those by the scheme above for that language.

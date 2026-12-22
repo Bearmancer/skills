@@ -19,6 +19,7 @@ jobs:
             embed: ${{ steps.match.outputs.embed }}
             kotlin: ${{ steps.match.outputs.kotlin }}
             language: ${{ steps.match.outputs.language }}
+            lyrics: ${{ steps.match.outputs.lyrics }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -51,6 +52,7 @@ jobs:
                   echo "embed=$(hit '^(skills/embed-video-dl/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "kotlin=$(hit '^(skills/code-modernization/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "language=$(hit '^(skills/language/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -160,11 +162,23 @@ jobs:
             - name: Run the full selfcheck
               run: uv run skills/language/scripts/selfcheck.py
 
+    lyric-romanizer:
+        name: lyric-romanizer selfcheck
+        needs: changes
+        if: needs.changes.outputs.lyrics == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Run the full selfcheck
+              run: uv run skills/lyric-romanizer/scripts/selfcheck.py
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled
