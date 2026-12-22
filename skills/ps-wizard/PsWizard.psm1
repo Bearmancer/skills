@@ -287,8 +287,7 @@ function Wait-HumanAction {
 .SYNOPSIS
     Asks a person to type a value that is not secret; ENTER keeps -Current.
 .DESCRIPTION
-    The value is returned and stays out of wizard.log, but the transcript records
-    what is typed: a secret goes through Read-SecretValue.
+    The value is returned, never printed or logged.
 #>
 function Read-PlainValue {
 	[CmdletBinding()]

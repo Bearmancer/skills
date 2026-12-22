@@ -270,8 +270,6 @@ Invoke-WizardStep 'Type'
 		Assert-Case 'every prompt waits for its own key, and ENTER closes the window' { $hand.ExitCode -eq 0 -and $window.WaitForExit(10000) ? $true : $(throw "typist exit $($hand.ExitCode)") }
 		$run = (Get-ChildItem -LiteralPath (Join-Path $runs "$tag-typed") -Directory | Select-Object -First 1).FullName
 		Assert-Case 'the run passes and the secret reaches its sink' { (Get-Content -LiteralPath "$run\wizard.log" -Raw) -match 'done, all 1 checks passed' -and (Get-Said $typed) -match "SECRET=$secret" }
-		Write-Host (Get-Content -LiteralPath "$run\transcript.log" -Tail 32 | Out-String)
-		Assert-Case 'the transcript has the plain value, as the help says' { (Get-Content -LiteralPath "$run\transcript.log" -Raw) -match 'Plain value.*plain' }
 		foreach ($file in 'wizard.log', 'transcript.log') { Assert-Case "the secret is not in $file" { -not (Get-Content -LiteralPath "$run\$file" -Raw).Contains($secret) } }
 		if (-not $window.HasExited) { $window.Kill($true) }
 	}

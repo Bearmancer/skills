@@ -22,6 +22,7 @@ jobs:
             language: ${{ steps.match.outputs.language }}
             lyrics: ${{ steps.match.outputs.lyrics }}
             tests: ${{ steps.match.outputs.tests }}
+            wizard: ${{ steps.match.outputs.wizard }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -57,6 +58,7 @@ jobs:
                   echo "language=$(hit '^(skills/language/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "tests=$(hit '^(skills/fast-tests/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "wizard=$(hit '^(skills/ps-wizard/(scripts/|PsWizard\.psm1$|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -206,11 +208,22 @@ jobs:
             - name: Run the full selfcheck
               run: uv run skills/fast-tests/scripts/selfcheck.py
 
+    ps-wizard:
+        name: ps-wizard selfcheck
+        needs: changes
+        if: needs.changes.outputs.wizard == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - name: Run the full selfcheck
+              run: pwsh -NoProfile -File skills/ps-wizard/scripts/selfcheck.ps1
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled

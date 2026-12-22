@@ -4,6 +4,10 @@ on:
         branches: ["docs/ps-wizard-rewrite"]
 jobs:
     selfcheck:
+        strategy:
+            fail-fast: false
+            matrix:
+                n: [1, 2, 3, 4]
         runs-on: windows-latest
         timeout-minutes: 10
         steps:
@@ -11,19 +15,3 @@ jobs:
             - name: selfcheck
               shell: pwsh
               run: ./skills/ps-wizard/scripts/selfcheck.ps1
-    probe:
-        runs-on: windows-latest
-        timeout-minutes: 15
-        steps:
-            - uses: actions/checkout@v7
-            - name: probes
-              shell: pwsh
-              run: |
-                  foreach ($f in Get-ChildItem .probe -Filter *.ps1 | Sort-Object Name) {
-                    Write-Host "######## $($f.Name)"
-                    $p = Start-Process pwsh -ArgumentList '-NoProfile','-File',"`"$($f.FullName)`"" -PassThru -NoNewWindow
-                    $null = $p.Handle
-                    if (-not $p.WaitForExit(240000)) { taskkill /PID $p.Id /T /F; Write-Host 'PROBE TIMEOUT' }
-                    Write-Host "-- exit $($p.ExitCode)"
-                  }
-                  exit 0
