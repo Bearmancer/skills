@@ -17,6 +17,15 @@ export function readRows(file) {
 	return Array.isArray(rows) ? rows : stop(`${file}: this is no JSON array`);
 }
 
+/** The rows of a <site>.json that fetch-resumable.mjs wrote. A file in another shape is left alone. */
+export function readSite(file) {
+	const rows = readRows(file);
+	if (rows.some((r) => !(r?.name && "ok" in r))) {
+		stop(`${file}: a row lacks name or ok, so something else wrote it: use another folder`);
+	}
+	return rows;
+}
+
 /** The names of a roster file, an array of { name }, trimmed and in order. Repeats stay in. */
 export function readRoster(file) {
 	const names = readRows(file).map((r) => (typeof r?.name === "string" ? r.name.trim() : ""));

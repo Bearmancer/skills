@@ -143,13 +143,14 @@ test("babepedia: the url form, an alias, a note and the search page", () => {
 		],
 		[BP("De_Lite")]: [babepedia("De Lite", ["Bra/cup size", "B"], ["Boobs", "Real/Natural"])],
 		[BP("Unsized")]: [babepedia("Unsized", ["Bra/cup size", "N/A"])],
+		[BP("Was_Fake")]: [babepedia("Was Fake", ["Boobs", "<a>Fake/Enhanced</a> (Removed implants)"])],
 		[BP("No_Body")]: [{
 			html:
 				"<title>Babepedia - Search results for 'No Body'</title><span class=\"label\">Boobs:</span> <span class=\"value\">Real</span>",
 			page: "https://www.babepedia.com/search/No%20Body",
 		}],
 	};
-	const r = fetchAll("babepedia", ["A.J. Applegate", "Lisa Ann", "de Lite", "No Body", "Unsized"], world);
+	const r = fetchAll("babepedia", ["A.J. Applegate", "Lisa Ann", "de Lite", "No Body", "Unsized", "Was Fake"], world);
 	same(r.code, 0);
 	same(r.rows.map((x) => [x.found, x.boobs, x.boobsNote ?? null, x.bra]), [
 		[true, "fake", null, "34C"],
@@ -157,6 +158,7 @@ test("babepedia: the url form, an alias, a note and the search page", () => {
 		[true, "real", null, "B"],
 		[false, null, null, null],
 		[true, null, null, null],
+		[true, "fake", "Removed implants", null],
 	]);
 	same(r.rows[0].page, BP("AJ_Applegate"));
 });
@@ -261,6 +263,16 @@ test("rows are saved on the way, not only at the end", () => {
 	const names = [..."ABCDEFGHIJKL"].map((c) => `${c} X`), world = { "*": [freeones("Any", ["Boobs", "fake"])] };
 	const r = fetchAll("freeones", names, { ...world, [FO("l-x")]: [{ crash: true }] });
 	same([r.code, r.rows.length], [9, 10]);
+});
+
+test("a site file in another shape is left alone", () => {
+	for (const text of ["[{\"title\":\"x\"},{\"title\":\"y\"}]", "[null]"]) {
+		const dir = folder(), file = path.join(dir, "deep", "out", "freeones.json");
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, text);
+		const r = fetchAll("freeones", ["A A"], { "*": [freeones("Any")] }, { dir });
+		same([r.code, r.asked.length, fs.readFileSync(file, "utf8")], [2, 0, text]);
+	}
 });
 
 test("LIMIT, and a count of what is left", () => {
@@ -394,7 +406,7 @@ test("cups: every letter of a cup counts on both sites, and a word is no cup", (
 		Triple: [{ cup: "DDD" }, { bra: "38DDD" }],
 		Four: [{ cup: "DDDD" }, { bra: "38DDDD" }],
 		Bare: [{ cup: "N" }, { bra: "n" }],
-		Word: [{ cup: null }, { bra: "Boobs" }],
+		Word: [{ cup: null }, { bra: "None" }],
 		Band: [{ cup: null }, { bra: "34" }],
 	});
 	same(r.rows.map((x) => [x.cup_status, x.final_cup]), [["agree", "DDD"], ["agree", "DDDD"], ["agree", "N"], [
