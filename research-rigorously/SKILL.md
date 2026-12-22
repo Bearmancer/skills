@@ -3,7 +3,7 @@ name: research-rigorously
 description: "Research published to a site, every claim ledgered and cited: fact-checks, board-game rules, classical-music picks, sourced answers, courses. Also the URL audit for any URL you emit."
 ---
 
-A Python driver runs every research job as a fixed pipeline of phases over a claim ledger, and you answer its AI steps. The design record is [`references/design.md`](references/design.md): numbered ADRs, cited by number below; read it before changing code. Agent-internal text (ask replies, notes, briefs) is light caveman-style: terse and compressed.
+A Python driver runs every research job as a fixed pipeline of phases over a claim ledger, and you answer its AI steps. The design record is [`references/design.md`](references/design.md): numbered ADRs, cited by number below; read it before changing code. Agent-internal text (ask replies, notes, briefs) is terse.
 
 ## The command
 
