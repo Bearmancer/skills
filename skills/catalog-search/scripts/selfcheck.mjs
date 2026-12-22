@@ -280,7 +280,9 @@ test("no network, or a long wait that the site asks for, ends the run early", ()
 test("CONC pages at once, and never more", () => {
 	const world = { "*": [freeones("Any")] }, dir = folder();
 	const r = fetchAll("freeones", ["A A", "B B", "C C"], world, { dir, env: { CONC: "2" } });
-	const steps = fs.readFileSync(path.join(dir, "log.txt"), "utf8").trim().split("\n").map((l) => "url" in JSON.parse(l));
+	const steps = fs.readFileSync(path.join(dir, "log.txt"), "utf8").trim().split("\n").map((l) =>
+		"url" in JSON.parse(l)
+	);
 	same([r.code, steps.slice(0, 3)], [0, [true, true, false]]);
 });
 

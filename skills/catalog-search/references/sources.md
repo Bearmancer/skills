@@ -4,24 +4,24 @@ What a site answered before is a lead: sites move, so open one page before you r
 
 ## Facets: where each one is a tag
 
-| Facet                 | JAVBus genre                                       | AVBASE tag                                                | As text                                    |
-| --------------------- | -------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
-| Lesbian               | `1d` レズ, `4a` レズキス                           | レズ                                                      |                                            |
-| Mature woman          | `13` 熟女; by decade `hz`, `i7`, `i3`, `ie`        | 熟女                                                      |                                            |
-| Glasses               | `8` めがね, `hv` メガネ                            | メガネ; 眼鏡 is no tag                                    | メガネ, 眼鏡                               |
-| Married woman         | `29` 人妻                                          | not checked                                               | 人妻                                       |
-| NTR, either direction | `4r` 寝取り・寝取られ, `is`; affair `3g` 不倫      | 寝取り・寝取られ・NTR; its child 寝取られ is nearly empty |                                            |
-| Reverse NTR           | none: read the direction off the title             | none                                                      | 逆NTR, 逆寝取り, 逆寝取られ                |
-| Reversed roles        | `63` and `ev` 逆レイプ, `37` 逆ナン, `fx` 逆ナンパ | not checked                                               |                                            |
-| Seduction             | `1e` ナンパ, `g0` 誘惑                             | not checked                                               |                                            |
-| Aunt                  | `es` 叔母さん                                      | none                                                      | 叔母, おばさん                             |
-| Stepmother, mother    | `4l` 義母; `1k` お母さん, `hk` 母親                | not checked                                               | 義母                                       |
-| Incest, adults        | `20` 近親相姦, `ji`                                | not checked                                               |                                            |
-| Enhanced              | none in the registry                               | none: 豊胸 is no tag                                      | go by the performer: `performer-filter.md` |
-| Massage salon         | `44` エステ, `ia` エステ・マッサージ, `45`         | エステ・マッサージ, マッサージ・リフレ                    | エステ                                     |
-| Blindfold, hypnosis   | `ic` 目隠し, `4b` 催眠・洗脳                       | not checked                                               | rarely in titles                           |
-| Reluctance, surprise  | none                                               | none: tags stop at the setting                            | phrases such as 最初は抵抗                 |
-| Negatives | compilation `2`, `6i`, `h2`, `jh`; long runtime `43`, `6n`; VR `7x`, `i8`, `e0`, `jb` | not checked | 総集編, ベスト |
+| Facet                 | JAVBus genre                                                                          | AVBASE tag                                                | As text                                    |
+| --------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| Lesbian               | `1d` レズ, `4a` レズキス                                                              | レズ                                                      |                                            |
+| Mature woman          | `13` 熟女; by decade `hz`, `i7`, `i3`, `ie`                                           | 熟女                                                      |                                            |
+| Glasses               | `8` めがね, `hv` メガネ                                                               | メガネ; 眼鏡 is no tag                                    | メガネ, 眼鏡                               |
+| Married woman         | `29` 人妻                                                                             | not checked                                               | 人妻                                       |
+| NTR, either direction | `4r` 寝取り・寝取られ, `is`; affair `3g` 不倫                                         | 寝取り・寝取られ・NTR; its child 寝取られ is nearly empty |                                            |
+| Reverse NTR           | none: read the direction off the title                                                | none                                                      | 逆NTR, 逆寝取り, 逆寝取られ                |
+| Reversed roles        | `63` and `ev` 逆レイプ, `37` 逆ナン, `fx` 逆ナンパ                                    | not checked                                               |                                            |
+| Seduction             | `1e` ナンパ, `g0` 誘惑                                                                | not checked                                               |                                            |
+| Aunt                  | `es` 叔母さん                                                                         | none                                                      | 叔母, おばさん                             |
+| Stepmother, mother    | `4l` 義母; `1k` お母さん, `hk` 母親                                                   | not checked                                               | 義母                                       |
+| Incest, adults        | `20` 近親相姦, `ji`                                                                   | not checked                                               |                                            |
+| Enhanced              | none in the registry                                                                  | none: 豊胸 is no tag                                      | go by the performer: `performer-filter.md` |
+| Massage salon         | `44` エステ, `ia` エステ・マッサージ, `45`                                            | エステ・マッサージ, マッサージ・リフレ                    | エステ                                     |
+| Blindfold, hypnosis   | `ic` 目隠し, `4b` 催眠・洗脳                                                          | not checked                                               | rarely in titles                           |
+| Reluctance, surprise  | none                                                                                  | none: tags stop at the setting                            | phrases such as 最初は抵抗                 |
+| Negatives             | compilation `2`, `6i`, `h2`, `jh`; long runtime `43`, `6n`; VR `7x`, `i8`, `e0`, `jb` | not checked                                               | 総集編, ベスト                             |
 
 For any other facet, grep [javbus-genres.tsv](javbus-genres.tsv) by label. It has the columns id, section, Japanese label and Traditional Chinese label. The site shows it only behind its gate, so this copy saves a session.
 
