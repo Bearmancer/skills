@@ -1,6 +1,6 @@
 ---
 name: code-modernization
-description: "Write, review, refactor, fix or migrate Kotlin and Python: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, requirements.txt. Shortest code, current APIs, CPython 3.13."
+description: "Write, review, refactor, fix or migrate Kotlin and Python: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, requirements.txt. Shortest code, current APIs, speed, anti-patterns."
 ---
 
 # Code modernization, shortest
@@ -9,7 +9,7 @@ Write the **shortest current form**: the fewest lines and tokens that are correc
 
 ## 1. Pick the playbook
 
-Go by the file extensions in play, else by the request. Read the playbook in full before you write or review, and both for a task that touches both. When nothing matches, ask which language in one line.
+Go by the file extensions in play, else by the request. Read the playbook in full before you write or review, and both for a task that touches both. Python's features sit on a page for each version: read up to the project's and stop. When nothing matches, ask which language in one line.
 
 | Signal                                                                         | Playbook                                                                              |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
