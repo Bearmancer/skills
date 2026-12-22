@@ -24,6 +24,7 @@ jobs:
             tests: ${{ steps.match.outputs.tests }}
             wizard: ${{ steps.match.outputs.wizard }}
             form: ${{ steps.match.outputs.form }}
+            arr: ${{ steps.match.outputs.arr }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -61,6 +62,7 @@ jobs:
                   echo "tests=$(hit '^(skills/fast-tests/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "wizard=$(hit '^(skills/ps-wizard/(scripts/|PsWizard\.psm1$|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "form=$(hit '^(skills/decision-form/(scripts/|assets/|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "arr=$(hit '^(skills/arr-api-reference/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -236,11 +238,26 @@ jobs:
             - name: Run the full selfcheck
               run: uv run skills/decision-form/scripts/selfcheck.py
 
+    arr-api-reference:
+        name: arr-api-reference selfcheck
+        needs: changes
+        if: needs.changes.outputs.arr == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install requests paramiko
+            - name: Run the full selfcheck
+              run: uv run skills/arr-api-reference/scripts/selfcheck.py
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard, decision-form]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard, decision-form, arr-api-reference]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled
