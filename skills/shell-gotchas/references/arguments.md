@@ -20,7 +20,7 @@ print(sys.argv[1:])
 | Windows PowerShell 5.1 | an `.exe`          | Inner `"` stripped (`.name+"\|"` arrives as `.name+\|`), and `''` dropped.                                                               |
 | Git Bash               | an `.exe`          | Quotes intact, but an argument that starts with `/` is [rewritten](git-bash.md#paths) as a path.                                         |
 | Any of them            | a `.cmd` or `.bat` | `cmd` parses the line again: `&`, `\|` and `^` act wherever they stand outside double quotes, and inner `"` are lost or end the quoting. |
-| PowerShell             | Git's `bash.exe`   | A lone `'` is lost and `*` expands, unless the argument has a space in it.                                                               |
+| PowerShell | Git's `bash.exe` | In an argument without a space, `'` opens a quote that swallows what follows, and `*` expands. |
 
 ## Fixes
 
