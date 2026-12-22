@@ -369,8 +369,8 @@ function Get-ExistingValue {
 .SYNOPSIS
     Writes one value to a User env var, a registry value, or a KEY=VALUE line in a file.
 .DESCRIPTION
-    A Registry write keeps the type of -Value: a number becomes a DWORD, text a
-    string. -Value may be a SecureString from Read-SecretValue: it is converted to text
+    A Registry write stores a number as a DWORD ([int]) or QWORD ([long]); text
+    keeps the type that the value already has, or becomes a string. -Value may be a SecureString from Read-SecretValue: it is converted to text
     only for the write, and the value is never logged. Environment writes use
     [Environment]::SetEnvironmentVariable (never setx). A File write replaces the
     KEY= line where it stands or appends one, and keeps the file's line endings
@@ -390,7 +390,10 @@ function Write-PersistedValue {
 	try {
 		switch ($Sink) {
 			'Environment' { [Environment]::SetEnvironmentVariable($Key, $text, 'User') }
-			'Registry' { Set-ItemProperty -LiteralPath $Path -Name $Key -Value ($Value -is [securestring] ? $text : $Value) }
+			'Registry' {
+				$type = $Value -is [int] ? @{ Type = 'DWord' } : $Value -is [long] ? @{ Type = 'QWord' } : @{}
+				Set-ItemProperty -LiteralPath $Path -Name $Key -Value ($Value -is [securestring] ? $text : $Value) @type
+			}
 			'File' {
 				$file = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
 				$encoding = [Text.UTF8Encoding]::new($false, $true)
@@ -575,13 +578,18 @@ function Register-InstalledSoftware {
 }
 
 # PowerShell waits for a program without a console, such as msiexec, and reads its exit code, only when its output goes on to Out-Default.
+# A command whose output another part of the command uses is left as it is.
 function Add-Wait([string]$Command) {
 	$ast = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$null)
 	$statements = $ast.FindAll({
 			$node = $args[0]
-			$node -is [System.Management.Automation.Language.PipelineAst] -and -not $node.Background -and
-			$node.PipelineElements[-1] -is [System.Management.Automation.Language.CommandAst] -and
-			$node.Parent.GetType().Name -in 'NamedBlockAst', 'StatementBlockAst', 'PipelineChainAst'
+			if ($node -isnot [System.Management.Automation.Language.PipelineAst] -or $node.Background) { return $false }
+			if ($node.PipelineElements[-1] -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+			if ($node.Parent.GetType().Name -notin 'NamedBlockAst', 'StatementBlockAst', 'PipelineChainAst') { return $false }
+			for ($up = $node.Parent; $up.Parent; $up = $up.Parent) {
+				if ($up.GetType().Name -notmatch '^(NamedBlock|StatementBlock|PipelineChain|IfStatement|TryStatement|CatchClause|(ForEach|For|While|DoWhile|DoUntil|Switch)Statement)Ast$') { return $false }
+			}
+			$true
 		}, $true)
 	foreach ($end in $statements | ForEach-Object { $_.Extent.EndOffset } | Sort-Object -Descending) { $Command = $Command.Insert($end, ' | Out-Default') }
 	$Command

@@ -191,11 +191,17 @@ try {
 	Assert-Case 'a number goes into the registry as a number' {
 		$key = "HKCU:\Software\$tag"
 		[void](New-Item -Path $key)
+		Set-ItemProperty -LiteralPath $key -Name Old -Value '0'
+		Set-ItemProperty -LiteralPath $key -Name Expand -Value '%TEMP%' -Type ExpandString
 		try {
+			Write-PersistedValue -Key Old -Value 1 -Sink Registry -Path $key
+			Write-PersistedValue -Key Long -Value 1L -Sink Registry -Path $key
+			Write-PersistedValue -Key Expand -Value '%TMP%' -Sink Registry -Path $key
 			Write-PersistedValue -Key N -Value 1 -Sink Registry -Path $key
 			Write-PersistedValue -Key '(default)' -Value 'whole key' -Sink Registry -Path $key
 			Write-PersistedValue -Key T -Value '1' -Sink Registry -Path $key
-			(Get-Item -LiteralPath $key).GetValueKind('N') -eq 'DWord' -and (Get-ExistingValue -Key '(default)' -Sink Registry -Path $key) -eq 'whole key' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
+			$kinds = 'N', 'Old', 'Long', 'Expand' | ForEach-Object { (Get-Item -LiteralPath $key).GetValueKind($_) }
+			"$kinds" -eq 'DWord DWord QWord ExpandString' -and (Get-ExistingValue -Key '(default)' -Sink Registry -Path $key) -eq 'whole key' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
 		}
 		finally { Remove-Item -LiteralPath $key }
 	}
@@ -265,10 +271,13 @@ try {
 		Register-InstalledSoftware -Name WindowedExit -UninstallCommand 'msiexec.exe /x "{00000000-0000-0000-0000-000000000001}" /qn; exit $LASTEXITCODE'
 		Register-InstalledSoftware -Name InBlock -UninstallCommand 'if ($true) { msiexec.exe /x "{00000000-0000-0000-0000-000000000001}" /qn }  # note'
 		Register-InstalledSoftware -Name Plain -UninstallCommand 'cmd.exe /c exit 5; exit $LASTEXITCODE'
+		[void](New-Item -ItemType Directory -Path "$work\left\one", "$work\left\two" -Force)
+		$left = "$work\left".Replace("'", "''")
+		Register-InstalledSoftware -Name Nested -UninstallCommand "Remove-Item -LiteralPath `"`$(Join-Path '$left' one)`"; Get-ChildItem -LiteralPath '$left' | Where-Object { Test-Path -LiteralPath `$_.FullName } | Remove-Item"
 		Register-InstalledSoftware -Name Last -UninstallCommand "Add-Content -LiteralPath '$($work.Replace("'", "''"))\order.txt' 'last'"
 		$code = try { throw 'boom' } catch { Complete-WizardFailure $_ 6>$null }
 		$text = Get-Content -LiteralPath $log -Raw
-		$code -eq 1 -and "$(Get-Content -LiteralPath "$work\order.txt")" -eq 'last first' -and $text -match 'Do by hand: Uninstall Broken' -and $text -match 'Do by hand: Uninstall Windowed \(exit 1605\)' -and $text -match 'Do by hand: Uninstall WindowedExit \(exit 1605\)' -and
+		$code -eq 1 -and -not (Get-ChildItem -LiteralPath "$work\left") -and "$(Get-Content -LiteralPath "$work\order.txt")" -eq 'last first' -and $text -match 'Do by hand: Uninstall Broken' -and $text -match 'Do by hand: Uninstall Windowed \(exit 1605\)' -and $text -match 'Do by hand: Uninstall WindowedExit \(exit 1605\)' -and
 		$text -match 'Do by hand: Uninstall InBlock \(exit 1605\)' -and $text -match 'Do by hand: Uninstall Plain \(exit 5\)' -and $text -match 'INFO: Backup: '
 	}
 	Stop-WizardRun
