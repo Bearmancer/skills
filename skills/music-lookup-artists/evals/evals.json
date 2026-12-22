@@ -1,0 +1,57 @@
+{
+	"skill_name": "music-lookup-artists",
+	"evals": [
+		{
+			"id": 1,
+			"name": "tracker-extract",
+			"prompt": "release.json is a box saved from MusicBrainz and retailer.txt is the shop's contents list. Make the tracker extract for a request: extract.json in the outputs folder. No web access needed.",
+			"expected_output": "extract.json in the documented shape, with the performers that MusicBrainz lists as composers moved back and the works grouped by disc.",
+			"files": [
+				"evals/files/tracker-extract/release.json",
+				"evals/files/tracker-extract/retailer.txt"
+			],
+			"expectations": [
+				"extract.json has the keys release, media, tracks, distinct_artists, by_role, dual_credit_review, conductor_review, artists and works, and media is 3",
+				"Bernard Haitink has role 5 and no other role",
+				"Vladimir Ashkenazy and Rodney Friend have role 1, and only Beethoven and Brahms have role 4",
+				"London Philharmonic Orchestra and London Philharmonic Choir have role 1",
+				"The four movements of Symphony no. 5 are one work on disc 1, and the applause is no work",
+				"release has the label Made-Up Records and the catalogue number MU 1001",
+				"by_role and distinct_artists agree with the artists list",
+				"The reply or the review lists name the artists whose credits had to be corrected"
+			]
+		},
+		{
+			"id": 2,
+			"name": "date-lookup-plan",
+			"prompt": "I want the recording date and venue of the Beethoven Ninth in the Mehta Complete Warner Recordings box (Discogs 21069511). So far: MusicBrainz has the box but no dates, and the Presto product page gave a plain fetch a 403. Don't search. Write plan.md in the outputs folder: which page you ask next and by which tool, in order, what you leave alone, when you stop, and the briefing you would give a search agent.",
+			"expected_output": "plan.md with the next sources in the routing order, the bans, the stop condition and a briefing with the ledger.",
+			"files": [],
+			"expectations": [
+				"MusicWeb comes before the label or Discogs, and the plan looks for its rec. lines",
+				"The Presto page is tried again only by another route, and Firecrawl only after the other connected families have a line for that site",
+				"warnerclassics.com and the streaming services are left out as banned",
+				"The plan stops at the first source that gives both date and venue, with no cross-check of a lower rank",
+				"The briefing lists what has failed so far with route and reason, the known identifiers, the banned domains and a stop condition",
+				"If nothing answers, the plan reports the field as not found with the sources tried, and guesses nothing"
+			]
+		},
+		{
+			"id": 3,
+			"name": "dvd-tags",
+			"prompt": "tracks.txt is all I have for this DVD folder. Write the tags.json for it in the outputs folder, as far as this material goes. Don't search the web.",
+			"expected_output": "tags.json that the DVD tools can read, with the movements matched and every guess marked.",
+			"files": [
+				"evals/files/dvd/tracks.txt"
+			],
+			"expectations": [
+				"tags.json is an object with a titles list, whose entry has title_file \"title 01.mkv\" and a chapters list",
+				"All 6 chapters are there with a kind: chapters 2 to 4 music, 5 applause, 6 talk or interview, 1 not music",
+				"Chapters 2 to 4 have work, movement and movement_number of Beethoven's Piano Concerto No. 5",
+				"performance_year, performance_date and venue are null or flagged, and 2010 is not given as the performance year",
+				"seconds is a number for each chapter, 1238 for chapter 2",
+				"Each chapter has confidence and evidence, and what was inferred from the length is not marked high"
+			]
+		}
+	]
+}

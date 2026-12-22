@@ -5,7 +5,7 @@
 Music streaming services are banned on every music task: never a source, mention, fetch, citation, quote or link.
 
 - Full ban (services, label sites, discard rule, YouTube exception): skill `music-lookup-artists`, file `references/exclusions.md`, the single home.
-- Domains, pass as `excludeDomains` (or tool equivalent) on every search: `spotify.com`, `music.apple.com`, `classical.music.apple.com`, `music.amazon.*`, `music.youtube.com`, `tidal.com`, `deezer.com`, `qobuz.com`, `idagio.com`, `naxosmusiclibrary.com`, `soundcloud.com`, `pandora.com`. (Copy of the exclusions.md domain list, kept because scripts/domains.py parses this line: update both together.)
+- Domains, pass as `excludeDomains` (or tool equivalent) on every search: `spotify.com`, `music.apple.com`, `classical.music.apple.com`, `music.amazon.*`, `music.youtube.com`, `tidal.com`, `deezer.com`, `qobuz.com`, `idagio.com`, `naxosmusiclibrary.com`, `ml.naxos.jp`, `soundcloud.com`, `pandora.com`. (Copy of the exclusions.md domain list, kept because scripts/domains.py parses this line: update both together.)
 - Result lands on one anyway: discard unread.
 - Output names a recording by conductor / orchestra / label only (the `Recording:` line). No listen pointers, no "available on X", no streaming track totals. Fact whose only witness is streaming: `[unverified — dropped]`.
 - YouTube (`youtube.com`, `youtu.be`) outside ban: listen pointer only, never fact or timing source.
