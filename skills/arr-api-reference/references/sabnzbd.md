@@ -4,7 +4,7 @@
 
 | To                                 | Parameters                                                                                                                              |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Read settings                      | `mode=get_config&section=misc` or `categories`                                                                                          |
+| Read settings                      | `mode=get_config&section=misc`, which holds the API key too, or `categories`                                                                                          |
 | Change a setting                   | `mode=set_config&section=misc&keyword=<name>&value=<value>`                                                                             |
 | Make a category, change its folder | `mode=set_config&section=categories&keyword=<name>&dir=<folder>`                                                                        |
 | Delete a category                  | `mode=del_config&section=categories&keyword=<name>`                                                                                     |

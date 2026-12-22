@@ -15,7 +15,7 @@ Header `X-Api-Key`. Base `http://<host>:<port>/api/v3`, and `/api/v1` for Prowla
 ## Writing
 
 - **A 400 says why:** `[{propertyName, errorMessage, attemptedValue}]`. "Path already configured as a root folder" means that it is there, so look instead of trying again.
-- **Secrets come back as `********`** from every `GET`. Sent back like that they stay as they were, so a `GET`, a change and a `PUT` are safe; copying an item to another PC is not, because the mask goes with it. The clear values are in the app's SQLite database, as JSON in the item's `Settings`: copy the database with its `-wal`, read the copy read-only, put the key into the target, and delete the copy, which holds every secret.
+- **Secrets come back as `********`** in the items: clients, indexers, applications, notifications. `/config/host` shows the app's own `apiKey` in clear, and in some versions the hash of the password. Sent back like that they stay as they were, so a `GET`, a change and a `PUT` are safe; copying an item to another PC is not, because the mask goes with it. The clear values are in the app's SQLite database, as JSON in the item's `Settings`: copy the database with its `-wal`, read the copy read-only, put the key into the target, and delete the copy, which holds every secret.
 - **`apiKey` has no `value` in a schema template.** Add it to the field.
 - **A field can appear twice** in an item that was fetched and sent back, with two different values. `merge_arr_fields` keeps the last of each name.
 - **A `GET` right after a restart can be empty** though the database has the row. Wait about 5 seconds and look again.
@@ -27,7 +27,7 @@ Header `X-Api-Key`. Base `http://<host>:<port>/api/v3`, and `/api/v1` for Prowla
 
 - **`allowedHosts`:** names, split by commas; `*.<domain>` takes every name under it. The app always takes loopback and the PC's own Windows name besides. An empty list takes any name, and is allowed only while a login is required. A change counts from the next start of the app: `/health` clears at once, but until then the old list still applies. Then call the app by its Tailscale name, to prove that nobody is locked out.
 - **Letting the tailnet in without a login:** `authenticationRequired: disabledForLocalAddresses` counts Tailscale's IPv6 as local, but not its IPv4, whose clients still get the login page. Either set `trustCgnatIpAddresses` to true beside it, where `GET /config/host` shows that field, or drop the login altogether: stop the app, set `<AuthenticationMethod>External</AuthenticationMethod>` in `config.xml`, start it. The firewall is then the only gate on the web page. The API wants its key either way.
-- **Username:** stored in lowercase whatever you send. To change it alone, `PUT` the object back with `password` as `GET` gave it.
+- **Username:** stored in lowercase whatever you send. To change it alone, `PUT` the object back with `password` as `GET` gave it: the mask or the hash keeps the old password, and anything else becomes the new one.
 
 ## Download clients
 

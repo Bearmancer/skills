@@ -2,7 +2,7 @@
 
 Run these on the PC itself, in PowerShell 7. Take only the rows your task needs, and keep what you find in the session: it goes into no file here.
 
-Print no secret: nothing from `~\.secrets`, no `ApiKey`, `api_key`, `auth` block, `Tokens_2` row or `password`. The commands below leave those out.
+Print no secret: nothing from `~\.secrets`, no `ApiKey`, `api_key`, `auth` block, `Tokens_2` row or `password`. The PowerShell below leaves those out. **An API answer does not:** a whole settings object can hold the app's key, a password or its hash, so take the fields you need inside the process and print only those.
 
 ## Where each value lives
 
@@ -54,9 +54,9 @@ Logs: `logs` beside the file for Sonarr, Radarr, Prowlarr and SABnzbd, `log` bes
 | Value                                            | Call                                                                                                   |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | Library folders                                  | Sonarr, Radarr: `GET /rootfolder`                                                                      |
-| Download folders and each category's             | `sab_api(mode="get_config", section="categories")`; qBittorrent: `/app/preferences`, `/torrents/categories` |
+| Download folders and each category's             | `sab_api(mode="get_config", section="categories")`; qBittorrent: `save_path` and `temp_path` from `/app/preferences`, and `/torrents/categories` |
 | Emby's libraries                                 | `GET /Library/VirtualFolders`                                                                          |
-| Login, `allowedHosts`, bind                      | Sonarr, Radarr, Prowlarr: `GET /config/host`                                                           |
+| Login, `allowedHosts`, bind                      | Sonarr, Radarr, Prowlarr: `authenticationMethod`, `authenticationRequired`, `username`, `allowedHosts`, `bindAddress`, `port` from `GET /config/host`; qBittorrent: `web_ui_username` and the `bypass_*` fields of `/app/preferences`                                                         |
 | Version                                          | `GET /system/status`; `sab_api(mode="version")`; qBittorrent: `/app/version`                           |
 | Indexers, and which Prowlarr each app gets them from | Prowlarr: `GET /indexer` (`enable`, `protocol`, `appProfileId`); Sonarr, Radarr: `GET /indexer` (`baseUrl`) |
 

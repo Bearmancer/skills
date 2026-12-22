@@ -239,7 +239,7 @@ def sabnzbd(categories=("*", "tv", "movies"), backup_works=True):
 
 	def answer(method, path, query, headers, body):
 		if query.get("apikey") != KEYS["SABnzbd"]:
-			return 403, "API Key Incorrect"
+			return 403, f"API Key Incorrect: {query.get('apikey')}"
 		match query.get("mode"), query.get("name"):
 			case "get_config", _:
 				return 200, {"config": {"categories": [{"name": k, "dir": v} for k, v in state.items()]}}

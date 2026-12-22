@@ -33,7 +33,8 @@ def send(method, url, **kwargs):
 	except requests.RequestException as error:
 		raise RuntimeError(f"{where}: {type(error).__name__}: is the app running and listening there?") from None
 	if not resp.ok:
-		raise RuntimeError(f"{where}: HTTP {resp.status_code} {resp.text[:500]}")
+		said = re.sub(r"\b[0-9a-fA-F]{32}\b", "***", resp.text[:500])  # a refusal can quote the key it was sent
+		raise RuntimeError(f"{where}: HTTP {resp.status_code} {said}")
 	return resp
 
 
