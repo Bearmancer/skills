@@ -18,7 +18,7 @@ Repeat census, act, census again until one full pass finds zero actions. An acti
 3. **Look before changing.** Any PR or issue that needs code evaluated, rebased or changed is first checked against the upstream default branch's HEAD ([step 2](#2-workspace-per-repo)).
 4. **[The executed-fix gate](method.md#the-executed-fix-gate)** decides what counts as an update: no push, rebase or reply on one of the account's own PRs without a fix that passed it, except the comment that closes a superseded PR. An item that fails it stays in the ledger as not done.
 5. **Ship without asking, within limits.** A push to the account's own PRs needs no yes; mark a draft ready. Squash-merge one of them only where `viewerPermission` is WRITE or above, `reviewDecision` is `APPROVED`, the checks pass, and one approving review is both on the head commit (`gh pr view <n> --repo <owner>/<repo> --json headRefOid,reviewDecision,reviews`, where each review names its commit) and from an account with write access (`gh api repos/<owner>/<repo>/collaborators/<login>/permission --jq .permission`), because an approval can outlive a later push. Merge with `gh pr merge <n> --repo <owner>/<repo> --squash --match-head-commit <headRefOid>` and never `--admin`. An empty `reviewDecision` is no approval.
-6. **One isolated branch per item,** in a temporary [workspace](method.md#workspace).
+6. **One isolated branch and worktree per item,** in a temporary [workspace](method.md#workspace).
 7. **Clean teardown.** Delete each workspace on completion with the [guarded delete](method.md#delete-the-run-directory). One that holds unpushed commits or a dirty tree is resolved first: commit, rebase and push, all under invariant 4. If three attempts fail, or it holds an unposted draft, keep it, and list its path and the reason as `BLOCKED`.
 
 ## 1. Census
@@ -34,15 +34,15 @@ _Done when:_ the census is in hand, invariant 1 has kept or excluded each repo, 
 ## 2. Workspace per repo
 
 1. Once per housekeeping run, before any clone: `preflight latest`. Any non-zero exit ends the whole run; report each `STALE:` line with its `repair:` command.
-2. For each repo that needs work, make a [workspace](method.md#workspace), with one change before its `codegraph init -y` line: when `(git ls-files).Count` is over 150000, skip the index; otherwise set `$env:CODEGRAPH_PARSE_WORKERS = 2`, which limits its memory use on a large repo.
+2. Make a [workspace](method.md#workspace) for the repos that need work: `workspace open` and `workspace index` take several and work on them side by side. Take up to three repos at a time through step 3, with pushes and posts one at a time.
 3. Ask the index three things before any edit: has upstream already absorbed or refactored the mechanism, what are its callers and blast radius, and do the tests and fixtures match the current contract?
 
-_Done when:_ `preflight latest` exited 0 once in this run, and each repo has a fresh clone with the index built or skipped for size, and kept out of the diff.
+_Done when:_ `preflight latest` exited 0 once in this run, and each repo has a fresh clone with its index, or a `NO INDEX` line that the report will repeat.
 
 ## 3. Triage each of the account's open PRs
 
 - **Needs update:** an unanswered maintainer review, failing CI on new code, or a merge conflict with the base.
-  1. `git remote add fork <fork-url>`, `git fetch fork <branch>`, `git switch -c fix-<n> fork/<branch>`. A local name of its own avoids a clash when the PR comes from a branch named like the default one.
+  1. In `$d/repo`: `git remote add fork <fork-url>` and `git fetch fork <branch>`. Then `workspace tree $d pr-<n> --branch fix-<n> --from fork/<branch>`, and work in `$d/pr-<n>`. A local name of its own avoids a clash when the PR comes from a branch named like the default one. `$d/repo` stays the base that the gate compares with.
   2. Make the fix under [the executed-fix gate](method.md#the-executed-fix-gate). Resolve conflicts so that the approved intent survives, and rerun any generator the repo requires.
   3. Finish the rebase, the code, any regenerated assets and the test pass before you push, with [the lease](method.md#the-executed-fix-gate).
   4. Post one resolution comment with the new SHA, the maintainer's points it addresses, and the local test command with its result. Post no interim updates.
@@ -85,5 +85,5 @@ These do the mechanical work; use them instead of writing a new one in chat.
 
 - **`sweep.py`:** the census. It stops at GitHub's search ceiling of 1000 results and warns when it hits it. A read that fails, of a list or of one PR, is a warning in the report and a non-zero exit.
 - **`purge_branches.py`:** [the purge](branch-hygiene.md).
-- **`rebase.py <owner>/<repo> <pr>`:** clones to a scratch directory, indexes the base and rebases the PR's branch. It never pushes: it prints the workspace's path, where you run the tests and the rebase gate, and the push command with the lease. Exit 3 means conflicts: resolve them in that workspace and finish the rebase before anything else. Exit 1 means that a step failed or nothing was left to rebase, and the workspace is gone. Delete the workspace with the [guarded delete](method.md#delete-the-run-directory).
+- **`rebase.py <owner>/<repo> <pr>`:** clones to a scratch directory and rebases the PR's branch. On conflicts it also indexes the base, in a worktree of its own. It never pushes: it prints the workspace's path, where you run the tests and the rebase gate, and the push command with the lease. Exit 3 means conflicts: resolve them in that workspace and finish the rebase before anything else. Exit 1 means that a step failed or nothing was left to rebase, and the workspace is gone. Delete the workspace with the [guarded delete](method.md#delete-the-run-directory).
 - **`ci_status.py <owner>/<repo> <pr>`:** a PR's failed and pending checks, external commit statuses included. It exits 0 whatever they say, so read its output.
