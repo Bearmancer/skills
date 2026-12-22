@@ -4,15 +4,15 @@ A route listed here as failing was measured on that site: it already counts as a
 
 ## MusicBrainz
 
-| Command | Prints |
-| --- | --- |
-| `toolbox audio lookup --barcode <n>`, `--catno <n>` or `--search "<lucene>"` | Releases that match, at most 100: title, artist, date, barcode, catalogue number, MBID |
-| `toolbox audio search "<lucene>"` | The same matches with their number of tracks, which helps to pick an edition |
-| `toolbox audio lookup --mbid <id or link>` | One release as Toolbox tags it: by track, the composer, conductor, orchestra, soloists, venue, date and work |
-| `toolbox audio lookup --work <mbid or title> [--artist <text>]` | The recordings of a work, its movements included, whose artist credit holds that text |
-| `toolbox audio lookup --batch <file>` | One release query a line; hits go to `<file>.jsonl`, and a rerun skips the lines already there |
-| `uv run scripts/mb_release.py <id, link or lucene>...` | The sessions of each recording: begin, end, place, and the relation that dates them |
-| `uv run scripts/mb_release.py --json <file> <id or link>` | The whole release, with artist types, ids and every credit |
+| Command                                                                      | Prints                                                                                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `toolbox audio lookup --barcode <n>`, `--catno <n>` or `--search "<lucene>"` | Releases that match, at most 100: title, artist, date, barcode, catalogue number, MBID                       |
+| `toolbox audio search "<lucene>"`                                            | The same matches with their number of tracks, which helps to pick an edition                                 |
+| `toolbox audio lookup --mbid <id or link>`                                   | One release as Toolbox tags it: by track, the composer, conductor, orchestra, soloists, venue, date and work |
+| `toolbox audio lookup --work <mbid or title> [--artist <text>]`              | The recordings of a work, its movements included, whose artist credit holds that text                        |
+| `toolbox audio lookup --batch <file>`                                        | One release query a line; hits go to `<file>.jsonl`, and a rerun skips the lines already there               |
+| `uv run scripts/mb_release.py <id, link or lucene>...`                       | The sessions of each recording: begin, end, place, and the relation that dates them                          |
+| `uv run scripts/mb_release.py --json <file> <id or link>`                    | The whole release, with artist types, ids and every credit                                                   |
 
 In Windows PowerShell 5.1 write each quote inside a query as `\"`, or the query falls apart: `--search 'artist:\"Georg Solti\" AND release:\"Symphony no. 5\"'`. PowerShell 7 takes the plain quotes, and so does a `--batch` file.
 
@@ -63,17 +63,17 @@ Tavily extract, ZenRows scrape, then Firecrawl; a plain fetch gets 403. In the c
 
 ## Retailers and reviews
 
-| Site | Gives | Route and traps |
-| --- | --- | --- |
-| MusicWeb International | `rec.` lines with date and venue for each work; contents pages of boxes, under `/classrev/<year>/<Mon>/` | The snippet often has the line. Then a plain fetch in text mode, or Firecrawl: Tavily extract returns menus only, and old pages fail over https |
-| Presto (`prestomusic.com/classical/products/<id>--<slug>`) | `Recorded:` and `Recording Venue:` for each work, label, number, contents; new boxes first | The snippet often has the lines. The page refuses a plain fetch; Firecrawl reads it. A search that finds nothing shows the shop's front page. Its `og:image` address is base64 JSON: set `width` to 800 for a larger cover |
-| Europadisc (`europadisc.co.uk/classical/<id>/<slug>.htm`) | Contents by disc | Refuses a plain fetch, however often: go on in the owner's order |
-| Horizons (`horizonsmusic.co.uk/products/<slug>`) | Contents by disc, `CD n` with timings | A shop for every genre: a search that finds nothing returns unrelated products |
-| Clicmusique | `Recording :` and `Location :` lines | |
-| classite.com | Performers, venue and date for each work; archive boxes | |
-| abruckner.com | Every Bruckner recording | ZenRows scrape; Tavily extract returns menus only |
-| Gramophone | Reviews | The site refuses every fetch. Its old issues are on archive.org as scanned text, which Firecrawl's library searches: provider `archive-org`, `search_text`, then `get_text` with the query. The text has reading errors |
-| jpc.de | | Refuses every fetch: go to the next source |
+| Site                                                       | Gives                                                                                                    | Route and traps                                                                                                                                                                                                            |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MusicWeb International                                     | `rec.` lines with date and venue for each work; contents pages of boxes, under `/classrev/<year>/<Mon>/` | The snippet often has the line. Then a plain fetch in text mode, or Firecrawl: Tavily extract returns menus only, and old pages fail over https                                                                            |
+| Presto (`prestomusic.com/classical/products/<id>--<slug>`) | `Recorded:` and `Recording Venue:` for each work, label, number, contents; new boxes first               | The snippet often has the lines. The page refuses a plain fetch; Firecrawl reads it. A search that finds nothing shows the shop's front page. Its `og:image` address is base64 JSON: set `width` to 800 for a larger cover |
+| Europadisc (`europadisc.co.uk/classical/<id>/<slug>.htm`)  | Contents by disc                                                                                         | Refuses a plain fetch, however often: go on in the owner's order                                                                                                                                                           |
+| Horizons (`horizonsmusic.co.uk/products/<slug>`)           | Contents by disc, `CD n` with timings                                                                    | A shop for every genre: a search that finds nothing returns unrelated products                                                                                                                                             |
+| Clicmusique                                                | `Recording :` and `Location :` lines                                                                     |                                                                                                                                                                                                                            |
+| classite.com                                               | Performers, venue and date for each work; archive boxes                                                  |                                                                                                                                                                                                                            |
+| abruckner.com                                              | Every Bruckner recording                                                                                 | ZenRows scrape; Tavily extract returns menus only                                                                                                                                                                          |
+| Gramophone                                                 | Reviews                                                                                                  | The site refuses every fetch. Its old issues are on archive.org as scanned text, which Firecrawl's library searches: provider `archive-org`, `search_text`, then `get_text` with the query. The text has reading errors    |
+| jpc.de                                                     |                                                                                                          | Refuses every fetch: go to the next source                                                                                                                                                                                 |
 
 Firecrawl's library also has Discogs (`discogs-com`: search, release with roles and notes) and early cylinders (`cylinders-library-ucsb-edu`). It is Firecrawl, so it comes last, and it bills each read.
 

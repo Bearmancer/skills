@@ -11,25 +11,25 @@ A box is long. Work through the file with a short script, not by eye.
 
 **From MusicBrainz**, for each distinct artist by id, the first row that fits:
 
-| Credited | Role |
-| --- | --- |
-| On a track, as composer | 4 Composer. When also a performer, add to `dual_credit_review` |
-| On recordings both as conductor and as player or singer, by the relations; or with a disambiguation that has `conductor` among other things | 1 Main, and add to `conductor_review` |
-| On recordings, with a `conductor` relation or a disambiguation that ends in `conductor` without `and`, `&`, `,` or `/` | 5 Conductor |
-| On recordings, anyone else | 1 Main |
+| Credited                                                                                                                                    | Role                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| On a track, as composer                                                                                                                     | 4 Composer. When also a performer, add to `dual_credit_review` |
+| On recordings both as conductor and as player or singer, by the relations; or with a disambiguation that has `conductor` among other things | 1 Main, and add to `conductor_review`                          |
+| On recordings, with a `conductor` relation or a disambiguation that ends in `conductor` without `and`, `&`, `,` or `/`                      | 5 Conductor                                                    |
+| On recordings, anyone else                                                                                                                  | 1 Main                                                         |
 
 Leave out `[no artist]`, `[unknown]`, `[traditional]` and `[anonymous]`, and a track with no composer that is `applause`, `intro` or `introduction`.
 
 **From Discogs or AllMusic**, by the words of the role, the first that fits:
 
-| Role or name | Is |
-| --- | --- |
-| Composer, composed by | Composer |
+| Role or name                                                                                                                                                                                      | Is                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Composer, composed by                                                                                                                                                                             | Composer          |
 | Chorus master, arranger, orchestrator, producer, engineer, remaster, transfer, editor, archivist, design, photography, notes, text, writer, interview, coordination, music director or supervisor | Nobody: leave out |
-| Conductor | Conductor |
-| Orchestra, choir, chorus, ensemble; or a name that reads like one | Ensemble |
-| Soloist, performer, an instrument, a voice | Soloist |
-| Anything else | Nobody: leave out |
+| Conductor                                                                                                                                                                                         | Conductor         |
+| Orchestra, choir, chorus, ensemble; or a name that reads like one                                                                                                                                 | Ensemble          |
+| Soloist, performer, an instrument, a voice                                                                                                                                                        | Soloist           |
+| Anything else                                                                                                                                                                                     | Nobody: leave out |
 
 A Discogs track without a composer credit takes the track's main artist, else the release's only composer, else the heading above it. `CD n-t`, `Disc n-t` and `n-t` give the disc; an index track stands for its sub-tracks.
 
@@ -52,7 +52,14 @@ A Discogs track without a composer credit takes the track's main artist, else th
 	"by_role": { "1": 30, "4": 8, "5": 2 },
 	"dual_credit_review": ["Name"],
 	"conductor_review": ["Name"],
-	"artists": [{ "name": "…", "role": 1, "type": "Person, Orchestra, … or null", "id": "MusicBrainz or Discogs id, else the name" }],
+	"artists": [
+		{
+			"name": "…",
+			"role": 1,
+			"type": "Person, Orchestra, … or null",
+			"id": "MusicBrainz or Discogs id, else the name"
+		}
+	],
 	"works": [{ "cd": 1, "mb_title": "the disc's title, or null", "works": [{ "composer": "…", "work": "…" }] }]
 }
 ```
