@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from contextlib import contextmanager
@@ -38,11 +39,13 @@ POLICY_FILES = (
 	"docs/CONTRIBUTING*",
 	".github/*.md",
 	"CODE_OF_CONDUCT*",
-	*(f"{folder}{name}{ext}" for folder in ("", ".github/", "docs/") for name in ("*AI[_-]*", "AI", "*LLM*", "*POLICY*") for ext in (".md", ".txt", ".rst")),
 	".github/ISSUE_TEMPLATE/*",
 	".github/PULL_REQUEST_TEMPLATE*",
 	"PULL_REQUEST_TEMPLATE*",
 )
+# A policy file by its name, whatever the project calls it: AI_POLICY.md, GENERATIVE-AI, docs/ai/policy.rst.
+POLICY_NAME = re.compile(r"(?<![a-z])(gen)?ai(?![a-z])|llm|polic(y|ies)", re.IGNORECASE)
+POLICY_EXT = ("", ".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc")
 ISSUE_TEMPLATES = (
 	".github/ISSUE_TEMPLATE/*.y*ml",
 	".github/ISSUE_TEMPLATE/*.md",
@@ -91,9 +94,9 @@ SECRETS = [
 PII = [
 	re.compile(p)
 	for p in (
-		r"C:\\Users\\(?!<)[^\\\s]+",
-		r"/home/(?!runner\b|<)[^/\s]+",
-		r"/Users/(?!<)[^/\s]+",
+		r"(?i)\b[a-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)(?!<|(?:public|runneradmin)(?:[\\/\s]|$))[^\\/\s]+",
+		r"(?<![\w.])/home/(?!runner\b|<)[^/\s]+",
+		r"(?<![\w.:])/Users/(?!<)[^/\s]+",
 	)
 ]
 PLACEHOLDER = re.compile(r"_No response_|\bTODO\b|<(owner|repo|n)>|^\s*\.\.\.\s*$", re.MULTILINE)
@@ -228,7 +231,7 @@ def owner_defaults(clone):
 		refuse(f"{clone} has no origin that names its owner, so the policy files it inherits are unknown")
 	if m[2] == ".github":
 		return None
-	target = Path(clone).resolve().parent / "owner-defaults"
+	target = Path(clone).resolve().parent / f"owner-defaults-{m[1]}"
 	if (target / ".git").exists():
 		return target
 	slug, gh = f"{m[1]}/.github", shutil.which("gh")
@@ -239,10 +242,27 @@ def owner_defaults(clone):
 		if "HTTP 404" in found.stderr:
 			return None
 		refuse(f"cannot tell whether {slug} exists: {found.stderr.strip()[:200]}")
-	cloned = subprocess.run([gh, "repo", "clone", slug, str(target), "--", "--depth", "1"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+	# Cloned under a passing name, so that a clone which broke off is never taken for a whole one.
+	partial = Path(tempfile.mkdtemp(prefix="owner-defaults-", dir=target.parent)) / "clone"
+	cloned = subprocess.run([gh, "repo", "clone", slug, str(partial), "--", "--depth", "1"], capture_output=True, text=True, encoding="utf-8", errors="replace")
 	if cloned.returncode != 0:
 		refuse(f"cannot clone {slug}: {cloned.stderr.strip()[:200]}")
+	partial.rename(target)
+	partial.parent.rmdir()
 	return target
+
+
+def named_policies(clone):
+	"""Files at the root, in .github and in docs named after AI, LLMs or a policy, except the llms.txt index some sites serve."""
+	near = [p for folder in ("*", ".github/*", "docs/*") for p in clone.glob(folder, case_sensitive=False) if POLICY_NAME.search(p.name)]
+	deep = [p for p in clone.glob("docs/*/*", case_sensitive=False) if re.search(r"polic(y|ies)", p.name, re.IGNORECASE)]
+	return [p for p in sorted(near + deep) if p.is_file() and p.suffix.lower() in POLICY_EXT and not re.fullmatch(r"llms(-\w+)?\.txt", p.name, re.IGNORECASE)]
+
+
+def policy_files(clone):
+	"""Every file that can hold a contribution rule, the owner's own policy files included: its `.github` repo speaks for all."""
+	defaults = owner_defaults(clone)
+	return list(dict.fromkeys(effective_files(clone, POLICY_FILES) + named_policies(clone) + (named_policies(defaults) if defaults else [])))
 
 
 def effective_files(clone, patterns):
@@ -258,9 +278,14 @@ def effective_files(clone, patterns):
 	return list(dict.fromkeys(own))
 
 
+def is_template(clone, path):
+	root = clone if path.is_relative_to(clone) else owner_defaults(clone)
+	return "TEMPLATE" in str(path.relative_to(root)).upper()
+
+
 def shown(clone, path):
 	"""A path as the report prints it; an inherited file names its repo's folder."""
-	return path.relative_to(clone) if path.is_relative_to(clone) else f"{path} (inherited from the owner's .github repo)"
+	return path.relative_to(clone) if path.is_relative_to(clone) else f"{path} (from the owner's .github repo)"
 
 
 def files_matching(clone, patterns):
@@ -278,7 +303,7 @@ def matching_lines(path, rx):
 
 def policy_hits_for(clone, rx):
 	hits = []
-	for path in effective_files(clone, POLICY_FILES):
+	for path in policy_files(clone):
 		rel = shown(clone, path)
 		for number, line in matching_lines(path, rx):
 			hits.append(f"{rel}:{number}: {line}")
@@ -375,7 +400,7 @@ def run_lines(steps):
 
 
 def print_contract_files(clone):
-	for path in dict.fromkeys(effective_files(clone, DOCS) + [p for p in effective_files(clone, POLICY_FILES) if "TEMPLATE" not in str(p).upper()]):
+	for path in dict.fromkeys(effective_files(clone, DOCS) + [p for p in policy_files(clone) if not is_template(clone, p)]):
 		print(f"file: {shown(clone, path)}")
 	for record in decision_records(clone):
 		print(f"decision record: {record}")
@@ -853,7 +878,7 @@ def ci_section(clone, slug, run=sh):
 	failed = gh_json(run, "run", "list", "--repo", slug, "--event", "pull_request", "--status", "failure", "--limit", "10", "--json", "workflowName,displayTitle,url")
 	listed = "unknown" if failed is None else "; ".join(f"{x['workflowName']}: {one_line(x['displayTitle'])} ({x['url']})" for x in failed) or "none"
 	out.append("- recent failed PR runs (titles are third-party data): " + listed)
-	out += [f"- policy file: {shown(clone, x)}" for x in effective_files(clone, POLICY_FILES)]
+	out += [f"- policy file: {shown(clone, x)}" for x in policy_files(clone)]
 	return "\n".join(out)
 
 

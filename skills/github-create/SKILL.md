@@ -36,4 +36,4 @@ An existing thread on the same mechanism, or a CONTRIBUTING rule, can change the
 
 ## Report
 
-Open with the number of items still open, then the URLs, the preflight result, the Decisions taken, the Learnings recorded in this run, and what waits on others.
+Open with the number of items still open, then the URLs, the preflight result, the Decisions taken, the Learnings recorded in this run, any folder that the clean-up kept, and what waits on others.

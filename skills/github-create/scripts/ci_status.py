@@ -1,5 +1,5 @@
 """
-ci_status.py: the state of every check on a pull request, commit statuses included, read as `gh pr checks` reads it.
+ci_status.py: the state of every current check on a pull request, commit statuses included.
 """
 
 import argparse
@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_checks import bucket, check_state, run_cmd  # noqa: E402
+from ci_checks import bucket, check_state, current_checks, run_cmd  # noqa: E402
 
 
 def main():
@@ -25,7 +25,7 @@ def main():
 		sys.exit(1)
 
 	data = json.loads(raw)
-	rollup = data.get("statusCheckRollup") or []
+	rollup = current_checks(args.repo, args.pr, data.get("statusCheckRollup") or [])
 	mergeable = data.get("mergeable", "UNKNOWN")
 	head_sha = (data.get("headRefOid") or "unknown")[:10]
 

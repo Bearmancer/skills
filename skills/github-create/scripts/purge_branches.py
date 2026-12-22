@@ -12,8 +12,8 @@ compare or failed worktree scan (outside --dry-run) aborts or preserves; never g
 Exit 0 means that every delete it tried went through.
 
 Compares run as batched GraphQL alias queries (50 branches per query) with a
-per-branch REST fallback, so thousand-branch mirrors cost dozens of calls, not
-thousands.
+per-branch REST fallback, so branches that stay cost few calls. A branch about to
+go is checked for open PRs and compared once more right before its delete.
 """
 
 import argparse
@@ -77,12 +77,14 @@ def repo_of(url):
 
 
 def held_branch(worktree):
-	"""The branch a detached worktree is in the middle of rebasing, or None."""
-	for state in ("rebase-merge", "rebase-apply"):
-		path = run_cmd(["git", "-C", worktree, "rev-parse", "--path-format=absolute", "--git-path", f"{state}/head-name"])
-		if path and Path(path).is_file():
+	"""The branch a detached worktree is in the middle of rebasing or bisecting, "" for none, None when git failed."""
+	for state in ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"):
+		path = run_cmd(["git", "-C", worktree, "rev-parse", "--path-format=absolute", "--git-path", state])
+		if not path:
+			return None
+		if Path(path).is_file():
 			return Path(path).read_text(encoding="utf-8").strip().removeprefix("refs/heads/")
-	return None
+	return ""
 
 
 def get_worktree_branches():
@@ -110,13 +112,16 @@ def get_worktree_branches():
 			print(f"WARNING: git could not read {c}", file=sys.stderr)
 			scan_ok = False
 			continue
-		repos = {repo_of(line.split()[1]) for line in remotes.splitlines()} - {None}
+		repos = {repo_of(line.split()[1]) for line in remotes.splitlines() if len(line.split()) > 1} - {None}
 		names = {line.split()[0]: line.split() for line in tracked.splitlines() if line}
 		worktree = None
 		for line in wt.splitlines():
 			if line.startswith("worktree "):
 				worktree = line.removeprefix("worktree ")
-			branch = line.removeprefix("branch refs/heads/") if line.startswith("branch refs/heads/") else held_branch(worktree) if line == "detached" else None
+			branch = line.removeprefix("branch refs/heads/") if line.startswith("branch refs/heads/") else held_branch(worktree) if line == "detached" else ""
+			if branch is None and Path(worktree).exists():
+				print(f"WARNING: git could not read {worktree}", file=sys.stderr)
+				scan_ok = False
 			if branch:
 				refs = names.get(f"refs/heads/{branch}", []) + [branch]
 				pairs |= {(repo, ref.removeprefix("refs/heads/")) for repo in repos for ref in refs}
@@ -336,6 +341,13 @@ def main():
 				preserve(b, "Open pull request by someone")
 				continue
 
+			# Time has passed since the batch: a push in between must not go with the branch.
+			if not args.dry_run:
+				now = rest_compare(upstream_full, upstream_default, head_owner, b)
+				if now is None or now[1] > 0:
+					preserve(b, "New commits since the first compare" if now else "Comparison check inconclusive")
+					continue
+
 			if "MERGED" in states:
 				delete_reason = "PR was MERGED upstream"
 			elif "CLOSED" in states:
@@ -361,6 +373,8 @@ def main():
 		print(f"Deletes that failed: {len(failed)}")
 	if not worktree_scan_ok:
 		print("WARNING: local worktree scan incomplete; candidates need a manual B4 check.")
+	if unsure := sum(any(word in p["reason"] for word in ("inconclusive", "unknown")) for p in preserved):
+		print(f"WARNING: {unsure} branches kept only because a check could not answer; --verbose names them.")
 	if args.verbose:
 		for p in preserved:
 			print(f"  - Preserved: {p['fork']}:{p['branch']} ({p['reason']})")

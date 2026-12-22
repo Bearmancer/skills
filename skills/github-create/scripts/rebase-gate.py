@@ -9,7 +9,7 @@ def read(path):
 
 
 def git(repo, *argv):
-	cmd = ["git", "-C", str(repo), *argv]
+	cmd = ["git", "-C", str(repo), "-c", "core.quotePath=false", *argv]
 	return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
 
 

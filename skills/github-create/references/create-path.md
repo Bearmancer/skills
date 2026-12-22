@@ -19,7 +19,7 @@ Any working `gh` does here; the latest-release rule starts at step 1.
 
 **The run ends here** when an open issue or PR on the same mechanism is sound, meaning not [thin](method.md#existing-thread). Report its link, its state and any open fix. Nothing is cloned, indexed, forked, posted or commented: a comment on that thread is a separate request from the user.
 
-One exception: the request itself names that thread and asks for work on it, such as a fix for issue #n. Then it is the target, and the run goes on.
+One exception: the request itself names that thread and asks for work on it, such as a fix for issue #n. Then it is the target, and the run goes on, unless another author's sound open PR already covers the mechanism: the run ends on that PR.
 
 With no covering thread, a thin one, one that the request names, or only closed matches that the [closure table](method.md#closure-table) says to refile, go on.
 
@@ -71,7 +71,7 @@ _Done when:_ a minimal repro goes red (for a feature, its observed failure is ca
    Add `--disclosure '<text>'` for the class `disclose`, and `--template <name>` when the repo has several.
 3. Run the [URL audit](bodies.md#url-audit).
 
-Exit 1 lists violations: fix them and check again. The same violation three rounds running: file nothing and report it. Exit 3 is a refusal (AI policy, blank issues disabled, no template chosen): file nothing and report the printed rule.
+Exit 1 lists violations: fix them and check again. The same violation three rounds running: file nothing and report it. Exit 3 is a refusal (AI policy, blank issues disabled, no template chosen, or a policy file that cannot be read): file nothing and report the printed reason.
 
 _Done when:_ the check exits 0 and every URL passes.
 
@@ -110,7 +110,7 @@ _Done when:_ the cause is confirmed, the regression test is red on base and gree
 
 ### 9. PR contract and draft
 
-1. `preflight contract "$d/repo" pr`, then read every file it lists in full, the PR template included. An AI rule that you first meet here changes the class from [step 2](#2-repo-doc-and-issue-contract), and `forbidden` still files nothing.
+1. `preflight contract "$d/repo" pr`, then read every file it lists in full, the PR template included. An AI rule that you first meet here changes the class from [step 2](#2-repo-doc-and-issue-contract), and `forbidden` files no PR: edit the issue filed in this run to `PR status: blocked by` that rule, and report it.
 2. Draft `$d/pr.md` on that template, else on the [PR](bodies.md#pr) layout. It carries `Fixes #<n>` with step 6's number (`Related #<n>` when the issue is not fully fixed), the before and after, and the base SHA.
 
 _Done when:_ the draft has all of these.
@@ -168,6 +168,6 @@ _Done when:_ zero mismatches.
 
 ### 13. Clean up
 
-[Delete the run directory](method.md#delete-the-run-directory) on every exit path, refusals and a stopped issue pipeline included. That block keeps a folder that holds the only copy of a commit. The fork or remote branch stays on GitHub, because the PR lives there.
+[Delete the run directory](method.md#delete-the-run-directory) on every exit path, refusals and a stopped issue pipeline included. That block keeps a folder that holds work found nowhere else. The fork or remote branch stays on GitHub, because the PR lives there.
 
-_Done when:_ the run directory is gone, or the report lists its path as `BLOCKED` with the commits it holds.
+_Done when:_ the run directory is gone, or the report lists its path as `BLOCKED` with what it holds.

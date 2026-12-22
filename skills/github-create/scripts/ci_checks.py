@@ -31,6 +31,19 @@ def bucket(check):
 	return BUCKETS.get(check_state(check), "pending")
 
 
+def current_checks(slug, pr, rollup):
+	"""The rollup without the runs that a later run replaced.
+
+	`gh pr view` lists both and does not say which event started a run, so where a name comes up twice, ask `gh pr checks`,
+	which knows. When it cannot answer, the old runs stay: a check may then read as failed, never as passed.
+	"""
+	keys = [(c.get("name"), c.get("workflowName"), c.get("context")) for c in rollup]
+	if len(set(keys)) == len(keys):
+		return rollup
+	latest = gh_json(run_cmd, "pr", "checks", str(pr), "--repo", slug, "--json", "name,state,link")
+	return [{"name": c["name"], "state": c["state"], "detailsUrl": c["link"]} for c in latest] if latest else rollup
+
+
 def run_cmd(cmd, show_error=False):
 	"""A command's output, or None when it failed."""
 	try:

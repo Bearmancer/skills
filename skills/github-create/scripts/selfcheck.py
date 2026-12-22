@@ -175,9 +175,9 @@ def rebase_never_pushes(box):
 def rebase_keeps_a_clean_result_and_prints_a_lease_on_the_old_commit(box):
 	fork, sha = pull_request(box)
 	res = box.run("rebase.py", "own/app", 7)
-	expect(res.code == 0 and f"--force-with-lease=fix:{sha} fork HEAD:refs/heads/fix" in res.out, res)
+	expect(res.code == 0 and f"--force-with-lease=fix:{sha} fork rebase-7:refs/heads/fix" in res.out, res)
 	work = workspaces(box)[0] / "repo"
-	box.git(work, "push", "-q", f"--force-with-lease=fix:{sha}", "fork", "HEAD:refs/heads/fix")
+	box.git(work, "push", "-q", f"--force-with-lease=fix:{sha}", "fork", "rebase-7:refs/heads/fix")
 	assert box.git(fork, "rev-parse", "fix") == box.git(work, "rev-parse", "HEAD") != sha
 
 
@@ -217,6 +217,37 @@ def rebase_conflict_is_no_success(box):
 
 
 @case
+def rebase_push_command_cannot_drop_commits_in_the_middle_of_a_conflict(box):
+	fork, _ = pull_request(box, conflict=True)
+	box.git(fork, "switch", "-q", "fix")
+	sha = box.commit(fork, "later.txt", "second commit\n")
+	box.rules[0]["out"] = box.rules[0]["out"].replace(json.loads(box.rules[0]["out"])["headRefOid"], sha)
+	box.git(fork, "switch", "-q", "--detach")
+	res = box.run("rebase.py", "own/app", 7)
+	push = re.search(r"git (push .*)", res.out)
+	expect(res.code == 3 and push, res)
+	box.git(workspaces(box)[0] / "repo", *push[1].split(), ok=False)
+	assert "later.txt" in box.git(fork, "ls-tree", "--name-only", "fix"), "the push dropped a commit"
+
+
+@case
+def rebase_reports_a_stop_that_is_no_conflict(box):
+	pull_request(box)
+	with open(box.config, "a", encoding="utf-8") as f:
+		f.write("[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = no-such-program\n")
+	res = box.run("rebase.py", "own/app", 7)
+	expect(res.code == 1 and "CONFLICT" not in res.out and "rebasing failed" in res.err, res)
+
+
+@case
+def rebase_says_when_the_work_is_already_upstream(box):
+	pull_request(box)
+	box.commit(box.root / "up" / "own" / "app.git", "pr.txt", "pr work\n")
+	res = box.run("rebase.py", "own/app", 7)
+	expect(res.code == 1 and "already in main" in res.err, res)
+
+
+@case
 def rebase_goes_on_without_an_index_and_says_so(box):
 	pull_request(box)
 	box.rules = [r for r in box.rules if "codegraph" not in r["match"]]
@@ -227,18 +258,21 @@ def rebase_goes_on_without_an_index_and_says_so(box):
 # ---- purge_branches.py
 
 
-def fork_with(box, *branches, ahead=0, prs=(), count="0"):
-	"""One fork, me/app of own/app, with these branches besides main."""
-	fork = {"nameWithOwner": "me/app", "name": "app", "parent": {"name": "app", "owner": {"login": "own"}}, "defaultBranchRef": {"name": "main"}}
+def fork_with(box, *branches, ahead=0, prs=(), count="0", batch=None, parent=True, more=False):
+	"""One fork, me/app of own/app, with these branches besides main. `batch` is the GraphQL compare's answer for the first."""
+	fork = {"nameWithOwner": "me/app", "name": "app", "parent": {"name": "app", "owner": {"login": "own"}} if parent else None, "defaultBranchRef": {"name": "main"}}
 	box.gh(r"^gh api user", "me")
 	box.gh(r"^gh repo list --fork", [fork])
 	nodes = [{"headRefName": ref, "state": state, "headRepository": {"nameWithOwner": repo} if repo else None} for ref, state, repo in prs]
-	box.gh(r"^gh api graphql .*viewer", {"data": {"viewer": {"pullRequests": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}})
+	box.gh(r"^gh api graphql .*viewer", {"data": {"viewer": {"pullRequests": {"pageInfo": {"hasNextPage": more, "endCursor": None}, "nodes": nodes}}}})
 	box.gh(r"^gh api repos/own/app --jq", "main")
 	box.gh(r"^gh api repos/me/app/branches", "\n".join(("main", *branches)))
-	box.gh(r"^gh api graphql .*compare", rc=1)
-	box.gh(r"^gh api repos/own/app/compare", {"status": "ahead" if ahead else "behind", "ahead_by": ahead})
-	box.gh(r"^gh api -X GET repos/\S+/pulls", count)
+	if batch is None:
+		box.gh(r"^gh api graphql .*compare", rc=1)
+	else:
+		box.gh(r'^gh api graphql .*owner: "own", name: "app".*heads/main.*compare\(headRef: "me:', {"data": {"repository": {"c0": {"compare": {"status": "AHEAD" if batch else "BEHIND", "aheadBy": batch}}}}})
+	box.gh(r"^gh api repos/own/app/compare/main\.\.\.me:", {"status": "ahead" if ahead else "behind", "ahead_by": ahead})
+	box.gh(r"^gh api -X GET repos/\S+/pulls -f state=open", count)
 	box.gh(r"^gh api -X DELETE")
 
 
@@ -258,6 +292,109 @@ def purge_keeps_a_branch_with_commits_of_its_own(box):
 	fork_with(box, "squashed", ahead=2, prs=[("squashed", "MERGED", "me/app")])
 	res = box.run("purge_branches.py")
 	expect(deleted(res) == [] and res.code == 0, res)
+
+
+@case
+def purge_believes_the_batch_compare(box):
+	fork_with(box, "squashed", batch=2, prs=[("squashed", "MERGED", "me/app")])
+	res = box.run("purge_branches.py", "--verbose")
+	expect(deleted(res) == [] and "ahead by 2" in res.out, res)
+
+
+@case
+def purge_deletes_on_a_batch_compare_that_the_second_look_confirms(box):
+	fork_with(box, "done", batch=0)
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == ["done"], res)
+
+
+@case
+def purge_keeps_a_branch_pushed_to_after_the_batch_compare(box):
+	fork_with(box, "done", batch=0, ahead=1)
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [], res)
+
+
+@case
+def purge_keeps_a_branch_it_cannot_compare(box):
+	fork_with(box, "done")
+	box.rules = [r for r in box.rules if "own/app/compare" not in r["match"]]
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [] and "could not answer" in res.out, res)
+
+
+@case
+def purge_keeps_everything_when_the_upstream_is_unknown(box):
+	fork_with(box, "done", parent=False)
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [], res)
+
+
+@case
+def purge_keeps_default_branches(box):
+	fork_with(box, "master", "dev")
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [] and res.code == 0, res)
+
+
+@case
+def purge_stops_on_an_incomplete_pr_census(box):
+	fork_with(box, "done", more=True)
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [] and res.code == 2, res)
+
+
+@case
+def purge_stops_when_a_branch_list_fails(box):
+	fork_with(box, "done")
+	box.rules = [r for r in box.rules if "me/app/branches" not in r["match"]]
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [] and res.code == 2, res)
+
+
+@case
+def purge_stops_when_git_cannot_list_worktrees(box):
+	for probe in ("worktree list", "rev-parse .*rebase-merge"):
+		box.rules = []
+		shutil.rmtree(box.cwd / "app", ignore_errors=True)
+		if (box.cwd / "app").exists():
+			(box.cwd / "app").rename(box.root / "used")
+		repo = checked_out(box)
+		box.git(repo, "switch", "-q", "--detach")
+		box.gh(rf"^git .*{probe}", rc=128, err="fatal")
+		res = box.run("purge_branches.py")
+		expect(deleted(res) == [] and res.code == 2, res)
+
+
+@case
+def purge_keeps_a_branch_checked_out_under_the_dev_folder(box):
+	(box.home / "Dev").mkdir()
+	box.cwd, away = box.home / "Dev", box.cwd
+	checked_out(box)
+	box.cwd = away
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [], res)
+
+
+@case
+def purge_keeps_a_branch_in_the_middle_of_a_bisect(box):
+	repo = checked_out(box)
+	first = box.git(repo, "rev-parse", "HEAD")
+	for n in range(4):
+		box.commit(repo, "sub/a.txt", f"{n}\n")
+	box.git(repo, "bisect", "start", "HEAD", first)
+	res = box.run("purge_branches.py")
+	expect(deleted(res) == [], res)
+
+
+@case
+def purge_looks_for_open_prs_in_all_three_places(box):
+	for query in (r"repos/own/app/pulls -f state=open -f head=me:shared", r"repos/me/app/pulls -f state=open -f head=me:shared", r"repos/me/app/pulls -f state=open -f base=shared"):
+		box.rules = []
+		box.gh(rf"^gh api -X GET {query}", "1")
+		fork_with(box, "shared")
+		res = box.run("purge_branches.py")
+		expect(deleted(res) == [], res)
 
 
 @case
@@ -425,10 +562,41 @@ def sweep_counts_only_passed_checks_as_passed(box):
 		{"name": "cancelled", "status": "COMPLETED", "conclusion": "CANCELLED"},
 		{"name": "waiting", "status": "WAITING", "conclusion": ""},
 		{"context": "slow", "state": "PENDING"},
+		{"name": "late", "status": "COMPLETED", "conclusion": "TIMED_OUT"},
+		{"name": "asks", "status": "COMPLETED", "conclusion": "ACTION_REQUIRED"},
 	)
 	res = box.run("sweep.py", "--json")
 	pr = json.loads(res.out)["prs"][0]
-	expect((pr["ci_total"], pr["ci_failures"], pr["ci_in_progress"]) == (5, 2, 2), res)
+	expect((pr["ci_total"], pr["ci_failures"], pr["ci_in_progress"]) == (7, 4, 2), res)
+
+
+CANCELLED = GREEN | {"conclusion": "CANCELLED"}
+
+
+@case
+def a_replaced_run_does_not_count(box):
+	box.gh(r"^gh pr checks", [{"name": "build", "state": "SUCCESS", "link": ""}])
+	census(box, CANCELLED, GREEN)
+	res = box.run("sweep.py", "--json")
+	pr = json.loads(res.out)["prs"][0]
+	expect((pr["ci_total"], pr["ci_failures"]) == (1, 0), res)
+	box.rules = box.rules[:1]
+	res = status(box, CANCELLED, GREEN)
+	expect("GREEN" in res.out, res)
+
+
+@case
+def a_replaced_run_still_counts_when_gh_cannot_say(box):
+	res = status(box, CANCELLED, GREEN)
+	expect("GREEN" not in res.out, res)
+
+
+@case
+def sweep_reports_a_failed_issue_census(box):
+	census(box, GREEN)
+	box.rules = [r for r in box.rules if "search issues" not in r["match"]]
+	res = box.run("sweep.py", "--json")
+	expect(res.code == 1, res)
 
 
 @case
@@ -512,14 +680,21 @@ def comment_check_finds_a_token(box):
 
 @case
 def comment_check_finds_a_home_path(box):
-	res = comment(box, r"log at C:\Users\someone\app.log")
-	expect(res.code == 1, res)
+	for text in (r"C:\Users\someone\app.log", r"C:\\Users\\someone\\app.log", r"d:\users\someone", "C:/Users/someone", "/home/someone/x", "file:///home/someone", "/Users/someone/x"):
+		res = comment(box, f"log at {text} here")
+		expect(res.code == 1, (text, res))
 
 
-def clone_of(box, defaults=None, answer=None, **files):
+@case
+def comment_check_passes_a_path_that_names_nobody(box):
+	res = comment(box, r"see https://example.com/home/docs, C:\Users\<user>\x, C:\Users\Public\x and /home/runner/work")
+	expect(res.code == 0, res)
+
+
+def clone_of(box, defaults=None, answer=None, folder="repo", **files):
 	"""A clone of own/app; `defaults` is what own/.github holds, `answer` replaces GitHub's word on whether it exists."""
 	d = box.root / "run"
-	repo = box.repo(d / "repo", **files)
+	repo = box.repo(d / folder, **files)
 	box.git(repo, "remote", "add", "origin", "https://github.com/own/app.git")
 	if defaults:
 		box.gh(r"^gh api repos/own/\.github", "own/.github")
@@ -543,10 +718,41 @@ def contract_finds_a_policy_file_of_its_own(box):
 
 
 @case
+def contract_finds_a_policy_file_whatever_its_name(box):
+	names = ("GENERATIVE_AI.md", "AI Usage.md", "AI.adoc", "AI_POLICY", "docs/ai/policy.md", ".github/LLM-USE.markdown")
+	repo, _ = clone_of(box, **dict.fromkeys(names, "Ask first.\n"), **{"llms.txt": "x\n", "MAINTAINERS.md": "x\n"})
+	res = box.run("preflight.py", "contract", repo, "issue")
+	listed = {line.removeprefix("file: ").replace("\\", "/") for line in res.out.splitlines() if line.startswith("file: ")}
+	expect(set(names) <= listed and not {"llms.txt", "MAINTAINERS.md"} & listed, res)
+
+
+@case
+def contract_lists_policy_files_in_a_folder_named_like_a_template(box):
+	repo, _ = clone_of(box, folder="astro-template", **{"AI_POLICY.md": "Ask first.\n"})
+	res = box.run("preflight.py", "contract", repo, "issue")
+	expect("file: AI_POLICY.md" in res.out, res)
+
+
+@case
+def contract_finds_a_policy_file_in_the_owners_defaults(box):
+	repo, body = clone_of(box, defaults={"AI_POLICY.md": "AI-generated issues are banned.\n"})
+	res = check_issue(box, repo, body)
+	expect(res.code == 1 and "AI policy lines exist" in res.out, res)
+
+
+@case
+def a_broken_clone_of_the_owners_defaults_is_not_reused(box):
+	repo, body = clone_of(box, answer={"out": "own/.github"})
+	for _ in range(2):
+		res = check_issue(box, repo, body)
+		expect(res.code == 3, res)
+
+
+@case
 def contract_finds_an_inherited_policy(box):
 	repo, body = clone_of(box, defaults={"CONTRIBUTING.md": "We do not accept AI-generated issues.\n"})
 	res = box.run("preflight.py", "contract", repo, "issue")
-	expect("inherited" in res.out and "AI-generated issues" in res.out, res)
+	expect("owner's .github repo" in res.out and "AI-generated issues" in res.out, res)
 	res = check_issue(box, repo, body)
 	expect(res.code == 1 and "AI policy lines exist" in res.out, res)
 
@@ -605,9 +811,9 @@ def contract_prints_any_text(box):
 	expect(res.code == 0 and "\N{ROCKET}" in res.out, res)
 
 
-def verdict(tmp, item):
+def verdict(tmp, number, item):
 	name, fn = item
-	root = tmp / name[:40]
+	root = tmp / f"{number} {name[:30]}"
 	root.mkdir()
 	try:
 		fn(Box(root))
@@ -622,7 +828,7 @@ def main():
 	chosen = [c for c in CASES if "".join(sys.argv[1:2]) in c[0]]
 	failed = []
 	with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
-		for (name, _), why in zip(chosen, pool.map(lambda c: verdict(tmp, c), chosen), strict=True):
+		for (name, _), why in zip(chosen, pool.map(lambda c: verdict(tmp, *c), enumerate(chosen)), strict=True):
 			print(f"FAIL {name}: {why}" if why else f"PASS {name}")
 			if why:
 				failed.append(name)
@@ -631,8 +837,11 @@ def main():
 		os.chmod(name, stat.S_IWRITE)
 		func(name)
 
-	shutil.rmtree(tmp, onexc=writable)
 	print(json.dumps({"passed": len(chosen) - len(failed), "failed": failed}))
+	try:
+		shutil.rmtree(tmp, onexc=writable)
+	except OSError as e:
+		print(f"left behind: {tmp} ({e})")
 	raise SystemExit(bool(failed) or not chosen)
 
 

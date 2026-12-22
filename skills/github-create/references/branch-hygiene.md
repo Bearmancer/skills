@@ -17,7 +17,7 @@ Compare every candidate first. A merged or closed PR alone proves nothing: a squ
 Any one of these keeps a branch, whatever the list above says:
 
 1. it is a default branch: the fork's, the upstream's, or any named `main`, `master` or `dev`;
-2. anyone has an open PR from it or onto it, because deleting the branch closes that PR;
+2. anyone has an open PR from it or onto it, because deleting a PR's branch closes the PR;
 3. it has unique commits (`ahead_by > 0`);
 4. it is checked out in a local worktree (`git worktree list`);
 5. a check could not answer: the PR's head repo or the upstream is unknown, or the compare or the search for open PRs is inconclusive.

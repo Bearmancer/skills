@@ -23,7 +23,7 @@ The repo's own labels decide the real strings. When it has no matching label, re
 Record one of `confirmed (path:line@SHA)`, `failed`, or `insufficient detail` (a sign of `needs-info`).
 
 - **Bug:** reproduce it from the reporter's steps.
-- **PR:** check out its branch and run its tests or commands.
+- **PR:** check out its branch and run its tests or commands: `git fetch origin refs/pull/<n>/head:refs/remotes/origin/pr-<n>`, then `git switch --detach origin/pr-<n>`. Under that name the clean-up knows that GitHub has the commits.
 - **Already there:** search the codebase by concept for an existing implementation. When the behaviour exists, the outcome is `wontfix`, pointing to where it lives.
 - **Already rejected:** when the repo keeps an `.out-of-scope/` folder, read it and match by concept ("night theme" matches a dark-mode record).
 

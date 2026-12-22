@@ -15,7 +15,7 @@ import sys
 from collections import defaultdict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_checks import bucket, current_user, run_cmd  # noqa: E402
+from ci_checks import bucket, current_checks, current_user, run_cmd  # noqa: E402
 
 CENSUS_LIMIT = 1000
 
@@ -60,7 +60,7 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
 		item["mergeable"] = d.get("mergeable")
 		item["reviewDecision"] = d.get("reviewDecision")
 		item["headRefName"] = d.get("headRefName")
-		rollup = d.get("statusCheckRollup") or []
+		rollup = current_checks(repo, num, d.get("statusCheckRollup") or [])
 		failed = [c.get("name") or c.get("context") for c in rollup if bucket(c) in ("fail", "cancel")]
 		item["ci_total"] = len(rollup)
 		item["ci_failures"] = len(failed)

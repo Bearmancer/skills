@@ -19,18 +19,22 @@ A failed clone stops the block there, so nothing is written to the folder you ca
 
 ### Delete the run directory
 
-Commit whatever you mean to keep, leave the tree, then delete it by its explicit path, never by a wildcard:
+Commit whatever you mean to keep and discard the rest, leave the tree, then delete it by its explicit path, never by a wildcard:
 
 ```powershell
 Set-Location $HOME
-$unpushed = if (Test-Path "$d/repo/.git") { git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' } }
+$left = if (Test-Path "$d/repo/.git") {
+  git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' }
+  git -C "$d/repo" status --porcelain; if ($LASTEXITCODE) { 'git status failed' }
+  git -C "$d/repo" stash list
+}
 if ([IO.Path]::GetFileName("$d") -cnotlike 'gh-*') { Write-Error "refusing to delete '$d'" }
-elseif ($unpushed) { Write-Error "kept '$d', commits not on GitHub: $unpushed" }
+elseif ($left) { Write-Error "kept '$d', it holds work that is not on GitHub: $($left -join '; ')" }
 else { Remove-Item -LiteralPath $d -Recurse -Force }
 Test-Path -LiteralPath $d
 ```
 
-The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line must print `False`. A folder kept for its commits is the only copy of them: push them if the run allows it, else list its path as `BLOCKED`.
+The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`, and push nothing only to empty it.
 
 ### Long commands
 
@@ -75,7 +79,7 @@ Record each candidate as `path:line@SHA`, then open the file and quote the line 
 
 - **Edit rights:** `gh issue edit` or `gh pr edit` with `--body-file`. Labels need TRIAGE or above, even on your own thread.
 - **TRIAGE:** can label, assign and close, but only comments on another author's body.
-- **No edit rights:** comment; do not edit. A comment needs no role, except on a locked thread, where it needs WRITE.
+- **No edit rights:** comment; do not edit. A comment needs no role. Where GitHub refuses it, as on a locked thread or under an interaction limit, report that and try no other way.
 - **Your own PR branch:** push commits; after a rebase, with [the lease](#the-executed-fix-gate).
 - **Another author's PR:** comment the missing evidence; never push to its branch.
 
@@ -87,7 +91,7 @@ Decide with the closure table, then record the verdict (new, comment, update #n 
 
 ### Closure table
 
-In create mode, [step 0](create-path.md#0-existing-thread-first) ends the run on a sound open thread before this table is read. The rows for sound threads apply to one that the request itself names, to one found after step 0, and to housekeeping.
+In create mode, [step 0](create-path.md#0-existing-thread-first) ends the run on a sound open thread before this table is read. The rows for sound threads apply to one that the request itself names, to one that only the repo's files or clone point to later, and to housekeeping.
 
 Pull the state and the timeline first:
 
@@ -96,21 +100,27 @@ gh issue view <n> --repo <owner>/<repo> --json state,stateReason
 gh api --paginate "repos/<owner>/<repo>/issues/<n>/timeline" --jq '.[] | [.event, .actor.login, .created_at] | @tsv' | Select-String '^(closed|cross-referenced|marked_as_duplicate)\t'
 ```
 
+For an issue closed as `DUPLICATE`, ask which one it duplicates, because a close from the menu leaves no comment:
+
+```powershell
+gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){duplicateOf{url}}}}' -f o=<owner> -f r=<repo> -F n=<n> --jq .data.repository.issue.duplicateOf.url
+```
+
 A `not_planned` that a bot applied is the stale default, not a rejection: read who closed it in the timeline, never the label.
 
-| Thread                                                                                | Action                                                                                                                             |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Open issue, same mechanism, sound                                                     | Adopt it; comment only with new evidence; no duplicate                                                                             |
-| Open PR, same mechanism, sound                                                        | Comment new evidence or update that PR; ends the issue pipeline; no duplicate                                                      |
-| Open issue or PR, same mechanism, thin                                                | Update its body and title in place, and push the missing commits if the branch is yours; no duplicate                              |
-| Open PR by another author, thin                                                       | Comment the missing evidence, or open a competing PR only with a materially stronger case                                          |
-| Open issue, no PR, fix confirmed                                                      | File the PR and link it; update the issue only if the fix direction is missing                                                     |
-| Closed `not_planned` by `github-actions[bot]`                                         | Stale close: new post citing the old number                                                                                        |
-| Closed as a duplicate (`stateReason` is `DUPLICATE`)                                  | Judge the thread that its "Duplicate of #<n>" comment names; none named: read the row on a close by a human                        |
-| Closed `completed`, or a merged PR, and it still reproduces                           | Regression: new post citing the old issue and PR                                                                                   |
-| Closed `not_planned` or unmerged by a human, or a matching record in `.out-of-scope/` | Refile only with a materially stronger case: new impact, new mechanism, narrower diff, working PR, fresh repro on the current base |
-| CONTRIBUTING says issue-only or proposals-only                                        | Issue only; say why                                                                                                                |
-| CONTRIBUTING says PR-only                                                             | Skip the issue, file the PR, record the exception                                                                                  |
+| Thread                                                                                            | Action                                                                                                                             |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Open issue, same mechanism, sound                                                                 | Adopt it; comment only with new evidence; no duplicate                                                                             |
+| Open PR, same mechanism, sound                                                                    | Comment new evidence or update that PR; ends the issue pipeline; no duplicate                                                      |
+| Open issue or PR, same mechanism, thin                                                            | Update its body and title in place, and push the missing commits if the branch is yours; no duplicate                              |
+| Open PR by another author, thin                                                                   | Comment the missing evidence, or open a competing PR only with a materially stronger case                                          |
+| Open issue, no PR, fix confirmed                                                                  | File the PR and link it; update the issue only if the fix direction is missing                                                     |
+| Closed as a duplicate: `stateReason` is `DUPLICATE`, or a "Duplicate of #<n>" comment closes a PR | Judge the thread that it duplicates; when none is named, read the row on a close by a human                                        |
+| Closed `not_planned` by `github-actions[bot]`                                                     | Stale close: new post citing the old number                                                                                        |
+| Closed `completed`, or a merged PR, and it still reproduces                                       | Regression: new post citing the old issue and PR                                                                                   |
+| Closed `not_planned` or unmerged by a human, or a matching record in `.out-of-scope/`             | Refile only with a materially stronger case: new impact, new mechanism, narrower diff, working PR, fresh repro on the current base |
+| CONTRIBUTING says issue-only or proposals-only                                                    | Issue only; say why                                                                                                                |
+| CONTRIBUTING says PR-only                                                                         | Skip the issue, file the PR, record the exception                                                                                  |
 
 [Permission](#permission) decides between an edit and a comment in every row.
 
@@ -143,11 +153,11 @@ The issue pipeline uses steps 1 and 2 to make the repro credible. The PR pipelin
 
 This gate covers every change to one of the account's own open PRs, in both modes.
 
-- **An update is an executed fix.** The build and the repo's full test suite ran green in the clone, with the before and after captured verbatim. Where the base commit fails tests of its own, run the suite there too: the update passes only when every test that fails with it also fails on base, by name, and the comment lists them. A push, a rebase or a reply without that is forbidden and does not count as an update.
-- **One review point, one new test.** Each point of a maintainer's review gets a test that is red at the pre-fix head and green after, run and captured before any push. A point that no test can observe (wording, a name, a comment, docs) gets the change itself with the repo's own checks green, and the resolution comment says why it has no test. A point answered in prose alone stays open.
-- **Rebase only to land a fix.** A rebase onto the latest upstream happens only inside the push that lands an executed fix, and only where the fix needs it to land; a rebase for freshness alone does not exist. Resolving a merge conflict counts as the fix only when the full local test gate runs green before the push. Retest after the rebase, run `rebase-gate check-rebase <clone> <base ref> --allow <file>` with one `--allow` per file the PR changes, then push with the lease below.
-- **The lease names a commit.** `git push --force-with-lease=<branch>:<sha> <remote> HEAD:refs/heads/<branch>`, where the SHA is the PR's `headRefOid` from when you fetched the branch. Without the SHA, any fetch since then lets the push overwrite commits you never saw. Never use a bare `--force`.
-- **Look again before you push or comment.** When the PR's head or its comments have changed since you read them, a person or another run is working on it: start the item again from the new state.
+- **An update is an executed fix.** The build and the repo's full test suite ran green in the clone, with the before and after captured verbatim. Where the base commit fails tests of its own, run the suite there too. The update passes only when the suite runs to its end both times and every test that fails with the update also fails on base, by name; the resolution comment lists them. A push, a rebase or a reply without that is forbidden and does not count as an update.
+- **One review point, one new test.** Each point of a maintainer's review gets a test that is red at the pre-fix head and green after, run and captured before any push. A point that no test can observe (wording, a code comment, docs, the name of something private) gets the change itself with the repo's own checks green, and the resolution comment says why it has no test. A point answered in prose alone stays open.
+- **Rebase only to land a fix.** A rebase onto the latest upstream happens only inside the push that lands an executed fix, and only where the fix needs it to land; a rebase for freshness alone does not exist. Resolving a merge conflict counts as the fix only when the update passes the first rule here before the push. Retest after the rebase, run `rebase-gate check-rebase <clone> <base ref> --allow <file>` with one `--allow` per file the PR changes, then push with the lease below.
+- **The lease names a commit.** `git push --force-with-lease=<branch>:<sha> <remote> HEAD:refs/heads/<branch>`, where the SHA is the branch as you fetched it, read with `git rev-parse <remote>/<branch>` right after the fetch. Without the SHA, any fetch since then lets the push overwrite commits you never saw. Never use a bare `--force`.
+- **Look again before you push or comment.** When the PR has a commit or a comment that is new since you read it, and neither this run nor a bot made it, a person or another run is working on it: start the item again from the new state.
 
 ## Redact
 
