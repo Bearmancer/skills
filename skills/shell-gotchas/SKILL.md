@@ -1,40 +1,44 @@
 ---
 name: shell-gotchas
-description: "Windows shell commands that fail, hang or misquote in PowerShell, pwsh, git-bash or Bun.$."
+description: "Windows shell traps: a command that fails, hangs, misquotes, loses an argument or exits with the wrong code in PowerShell, Git Bash or Bun.$. Read it before debugging a shell error, and before writing a command with nested quotes."
 ---
 
-Shell foot-guns verified in this environment. Check here before debugging a shell error from scratch.
+# Shell gotchas
 
-Adding entries: only with observed evidence (error text or result) and its fix beside it. `[This shell tool only]` marks the agent shell tool's own parsing layer; keep it so the entry is not read as general PowerShell or bash behavior. Never weaken the first working-patterns entry: a gotcha is not permission to stop processes or change machine state.
+A command crosses several **layers** before its program starts: the agent host, which may refuse or change it, then the shell's parser, then the passing of arguments, and often a `.cmd` shim. Most failures here happen in a layer, and the program never saw what you typed.
 
-## Shell working patterns
+## A gotcha is not permission
 
-- **A gotcha is not permission.** Entries record failure modes, not authorisation. Before a command that stops another process, deletes or reconfigures a service, uninstalls a global package, or writes machine or User environment state, name the exact target and effect and get the owner's yes in that turn; probe read-only first.
-- **Measure the input before diagnosing the command.** When a command fails or produces near-nothing on a file, measure the file (byte size, record/packet/frame counts, one full read) before theorizing about flags, codecs, or permissions: a hollow input fails every correct command the same way.
-- **Stop your own background job by PID file.** A launcher started from the shell writes its PID plus its start time to a file; the stop path reads only that file, refuses the current shell's own `$PID`, and re-checks PID + start time + full command line immediately before `Stop-Process` (a stale PID may have been reused). Fallback only when no PID file exists: PID + start time + full command line, all three rechecked immediately before signalling. Never stop by name or command-line pattern: it matches the shell running the kill and unrelated processes sharing the substring.
-- **Judge a finished command by its artifact.** When a tool's exit code and its output disagree (a screenshot written with a non-zero exit, a file produced with an error line), check the artifact's presence, size, and timestamp before rerunning; rerunning a succeeded step is how duplicates happen.
-- **Long commands: run in the background.** The shell tool captures output and reports the exit, so never poll in the foreground (no `sleep N && cat <output>`). Anything long or of unknown duration gets an explicit timeout (`Start-Process -PassThru` + `WaitForExit(ms)`, see PowerShell section) or a stoppable spawn (`Bun.spawn`): an un-timed hang blocks everything queued behind it. Process listing is for proving a stop, not for status.
-- **Find the hardlink owners before deleting a uv environment** (a `uv tool` folder or an old `.venv`). Admin-owned files refuse deletion; never force through a denial — elevation is a human step.
-- **After an interrupted shell, stop the parent, then its children.** An interrupted run left a Python script and its `ffmpeg` child running. Stop the parent first, then the children, and read the process list before relaunching.
-- **Check `git status` in every worktree before a bulk revert.** `git checkout -- .` run across five worktrees without a per-worktree dirty check destroyed uncommitted work. List edit targets with `git ls-files` and never recurse into `.slim\worktrees`.
-- **`Test-Path` a repo or worktree before `git -C <path>`.** A path assumed from an earlier turn may be gone (a merge removed the lane; a repo vanished between turns). Re-derive lanes after a restart and report an unexplained deletion as an incident.
-- **Partition drive-wide scans and make them resumable.** A full-drive scan outran the 600 s tool timeout and kept running in the background.
-- **Estimate a job's runtime from a full run, not a short probe;** a probe underestimates it.
-- **Re-read live state before a global task.** Another lane may have resumed work after the brief was written; a global task would overwrite that lane's output.
-- **Run heavy I/O jobs in the order the plan sets;** concurrent launches load the drive.
+An entry explains a failure; it authorises nothing. Before a command that stops another process, deletes or reconfigures a service, uninstalls a global package, or writes machine or User environment state, name the exact target and effect and get the owner's yes in that turn. Probe read-only first. A refused delete is an answer too: elevation is a human step, which the `ps-wizard` skill prepares.
 
-## Section index
+## When a command fails
 
-Each per-tool section moved verbatim to `ref/`. Read the file whose symptom words match your error before debugging from scratch.
+1. **Capture** the whole error, the exit code and the shell. In PowerShell that includes `$PSVersionTable.PSVersion`, since 5.1 and 7 differ in much of what follows.
+2. **Judge it by its result.** When the exit code and the output disagree, check that the file or change exists, with its size and time, before you rerun. Rerunning a step that worked is how duplicates happen.
+3. **Measure the input** when a command on a file gives nothing or almost nothing: its size, its line or record count, one full read. An empty input fails every correct command the same way.
+4. **Match the symptom** in the table below and read that file.
+5. **Find the layer** when nothing matches: run the [argument probe](references/arguments.md#see-what-arrives) in the program's place. If the arguments arrive intact, the error is the program's own: read its `--help`, then use the `rigorous-debugging` skill.
 
-- `ref/powershell.md` (PowerShell): PowerShell and pwsh: Cannot overwrite variable, string interpolation, $LASTEXITCODE, ParserError, native exe arguments dropped, ErrorAction, Start-Process, here-string, NativeCommandError, MSIX/Store pwsh, PATH.
-- `ref/git-bash.md` (Bash tool (git-bash on Windows)): git-bash and the Bash tool: cwd reset, rg/grep denied by guard, MSYS path mangling, trailing backslash, unexpected EOF, schtasks flags, pipeline blocked, fd, py_compile.
-- `ref/process-blocks.md` (Process and shell blocks): Process and shell blocks: pgrep/pkill missing, guard-blocked commands and safe forms, binary read refused, UnicodeEncodeError.
-- `ref/bun.md` (Bun eval kernel (Bun.$)): Bun eval kernel Bun.$: cwd is home, array as one argument, lost backslashes, kernel restart, $ in String.replace.
-- `ref/json.md` (JSON tools): JSON tools: BOM/UTF-16, jq/jaq, trailing commas, az --query, ConvertTo-Json depth, quotes in --jq, heredoc backslashes.
-- `ref/gh.md` (gh CLI): gh CLI: auth prompt hang, sub-issues, gh api flags, --json fields, event listen hints, --state all rejected.
-- `ref/dotnet.md` (.NET CLI): .NET CLI: JsonSerializerIsReflectionDisabled, NU1102 restore failure.
+Done when the original command gives the right result, not when a variant of it does.
 
-## Reference
+| Symptom                                                                                                                                              | Read                                       |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Quotes vanish, an argument splits or goes missing, `&` or `\|` runs as a command, `unexpected token` from a filter                                   | [arguments.md](references/arguments.md)    |
+| `ParserError`, an empty variable, a `catch` that never runs, a wrong `$LASTEXITCODE`, `NativeCommandError`, a cmdlet that lies                       | [powershell.md](references/powershell.md)  |
+| A flag turns into `C:/Program Files/Git/...`, `unexpected EOF`, a missing Unix tool, a `.bat` that misbehaves only from Git Bash                     | [git-bash.md](references/git-bash.md)      |
+| A hang, a timeout, a port or file still held, a job to stop, a prompt that answers itself                                                            | [processes.md](references/processes.md)    |
+| JSON that will not parse, a BOM, lost depth, a stray `\r`                                                                                            | [json.md](references/json.md)              |
+| `Bun.$` splits, drops or refuses something, or runs in the wrong folder                                                                              | [bun.md](references/bun.md)                |
+| `gh` answers 404 or rejects a flag; `git`, `rg`, Python or .NET prints an error that misleads                                                        | [tools.md](references/tools.md)            |
 
-- Quoting matrix (`ref/quoting-matrix.md`): scope limit — it measures a payload held in a VARIABLE passed as one argument to a helper; it does not model this shell tool's parsing of the typed command line (PowerShell and JSON-tools entries above). Add matrix rows for new payload×runtime pairs; record inline-parsing failures in the sections above, not here.
+## Before you write one
+
+- **Put code in a file.** A program, a filter with quotes in it, a JSON body or a commit message goes into a file that you write with the file tools, then run or pass: `uv run x.py`, `pwsh -File x.ps1`, `jq -f filter.jq`, `gh api --input body.json`, `curl -d @body.json`, `git commit -F msg.txt`. Inline, every layer parses it first, and the error names the shell command, not your code.
+- **Name the folder in every call.** The working directory can reset between calls: use absolute paths or `git -C <dir>`. Check that a path from an earlier turn still exists.
+- **Give it a deadline** when you do not know how long it runs: [processes.md](references/processes.md#deadlines).
+- **Check `git status` in every worktree before a bulk revert.** `git checkout -- .` destroys uncommitted work without asking.
+- **When the host refuses a command, nothing ran**, the stages before the refused word included. Read which word it refused, put that part another way, and run the other stages in calls of their own.
+
+## Adding an entry
+
+Only from evidence: the error text or the result, with the fix that worked beside it, in the file whose symptom fits. Name the shell version when the behaviour depends on it. **Seen once** marks an entry nobody has reproduced: confirm it before you build on it.
