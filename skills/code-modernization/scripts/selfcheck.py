@@ -353,7 +353,7 @@ PY_HIT = {
 	"docstring": ['def f():\n\t"doc"', 'class A:\n\t"doc"'],
 	"sqlite3-with": ["import sqlite3\nwith sqlite3.connect(p) as c:\n\tc.execute(q)"],
 	"not-awaited": ["async def f(): ...\nasync def g():\n\tf()", "class A:\n\tasync def f(self): ...\n\tasync def g(self):\n\t\tself.f()"],
-	"unguarded-processes": ["from concurrent.futures import ProcessPoolExecutor\nwith ProcessPoolExecutor() as p:\n\tp.map(f, xs)", "import multiprocessing\ndef g():\n\tmultiprocessing.Pool()\ng()"],
+	"unguarded-processes": ["from concurrent.futures import ProcessPoolExecutor\nwith ProcessPoolExecutor() as p:\n\tp.map(f, xs)", "import multiprocessing as mp\ndef g():\n\tmp.Pool()\ndef h():\n\tg()\nh()", "import logging\nfrom concurrent import futures\nlog = logging.getLogger(__name__)\nwith futures.ProcessPoolExecutor() as p:\n\tp.map(f, xs)"],
 	"script-header": ["# /// script\n# ///"],
 	"B006": ["def f(a=[]): ..."],
 	"B023": ["fs = []\nfor i in range(3):\n\tfs.append(lambda: i)"],
@@ -426,7 +426,18 @@ def python_calls_that_only_look_unawaited_are_clean():
 @case
 def python_guarded_processes_are_clean():
 	pool = "from concurrent.futures import ProcessPoolExecutor\ndef g():\n\treturn ProcessPoolExecutor()\n"
-	same([python(pool)[0], python(pool + 'if __name__ == "__main__":\n\tg()\n')[0]], [0, 0])
+	rest = ['if __name__ == "__main__":\n\tg()\n', "print(1)\n", "import multiprocessing, psutil\nprint(multiprocessing.cpu_count(), psutil.Process())\n", "from multiprocessing.dummy import Pool\nwith Pool() as p:\n\tprint(p)\n"]
+	same([python(pool + x)[0] for x in rest], [0] * 4)
+
+
+@case
+def python_a_decorated_coroutine_may_run_itself():
+	same(python("from cli import run\n@run\nasync def main(): ...\nmain()\nclass A:\n\t@run\n\tasync def f(self): ...\n\tdef g(self):\n\t\tself.f()")[0], 0)
+
+
+@case
+def python_windowed_scripts_are_checked():
+	assert "a.pyw:1: B006" in python("def f(a=[]): ...", name="a.pyw")[1]
 
 
 @case

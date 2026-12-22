@@ -1,5 +1,6 @@
 # The ruff rules that check_python.py runs. `preview` lets the few preview rules named in `select` run, and no others.
 preview = true
+extend-include = ["*.pyw"]
 
 [lint]
 explicit-preview-rules = true

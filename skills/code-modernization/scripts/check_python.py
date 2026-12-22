@@ -14,16 +14,37 @@ from pathlib import Path
 import argparse, ast, json, re, subprocess, sys, warnings
 
 FUNCTIONS = ast.FunctionDef | ast.AsyncFunctionDef
+PROCESSES = {"concurrent.futures": {"ProcessPoolExecutor"}, "multiprocessing": {"Pool", "Process"}}
+
+
+def calls(node):
+	return {ast.unparse(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}
+
+
+def starters(everywhere):
+	names = set()
+	for n in everywhere:
+		if isinstance(n, ast.Import):
+			names |= {f"{a.asname or a.name}.{x}" for a in n.names if a.name in PROCESSES for x in PROCESSES[a.name]}
+		if isinstance(n, ast.ImportFrom) and n.module == "concurrent":
+			names |= {f"{a.asname or a.name}.ProcessPoolExecutor" for a in n.names}
+		if isinstance(n, ast.ImportFrom) and n.module in PROCESSES:
+			names |= {a.asname or a.name for a in n.names if a.name in PROCESSES[n.module]}
+	functions = [n for n in everywhere if isinstance(n, FUNCTIONS)] if names else []
+	while more_names := {f.name for f in functions if calls(f) & names} - names:
+		names |= more_names
+	return names
 
 
 def more(tree, text):
 	everywhere = list(ast.walk(tree))
 	classes = [n for n in everywhere if isinstance(n, ast.ClassDef)]
 	methods = {f for c in classes for f in c.body}
-	coroutines = {n.name for n in everywhere if isinstance(n, ast.AsyncFunctionDef) and n not in methods} - {n.name for n in everywhere if isinstance(n, ast.FunctionDef) and n not in methods}
-	for scope, prefix, names in [(tree, "", coroutines), *((c, "self.", {f.name for f in c.body if isinstance(f, ast.AsyncFunctionDef)}) for c in classes)]:
+	coroutines = {n.name for n in everywhere if isinstance(n, ast.AsyncFunctionDef) and n not in methods and not n.decorator_list} - {n.name for n in everywhere if isinstance(n, ast.FunctionDef) and n not in methods}
+	for scope, prefix, names in [(tree, "", coroutines), *((c, "self.", {f.name for f in c.body if isinstance(f, ast.AsyncFunctionDef) and not f.decorator_list}) for c in classes)]:
+		wanted = {prefix + name for name in names}
 		for n in ast.walk(scope):
-			if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and (call := ast.unparse(n.value.func)) in {prefix + name for name in names}:
+			if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and (call := ast.unparse(n.value.func)) in wanted:
 				yield n.lineno, f"not-awaited: `{call}` never runs -> `await {call}(..)`"
 	for n in everywhere:
 		if isinstance(n, ast.AnnAssign) or isinstance(n, ast.arg) and n.annotation or isinstance(n, FUNCTIONS) and n.returns:
@@ -32,9 +53,10 @@ def more(tree, text):
 			yield n.body[0].lineno, "docstring: delete it"
 		if isinstance(n, ast.With | ast.AsyncWith) and any(ast.unparse(i.context_expr).startswith("sqlite3.connect(") for i in n.items):
 			yield n.lineno, "sqlite3-with: it commits and leaves the connection open -> `with contextlib.closing(sqlite3.connect(p)) as c, c:`"
-	pools = [n.lineno for n in everywhere if isinstance(n, ast.Call) and re.search(r"(?:^|\.)(?:ProcessPoolExecutor|Pool|Process)$", ast.unparse(n.func))]
-	if pools and re.search(r"\bProcessPoolExecutor\b|\bmultiprocessing\b", text) and "__name__" not in text and any(isinstance(n, ast.Expr | ast.With | ast.For) and any(isinstance(c, ast.Call) for c in ast.walk(n)) for n in tree.body):
-		yield pools[0], "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them"
+	pools = starters(everywhere)
+	for n in tree.body:
+		if not isinstance(n, FUNCTIONS | ast.ClassDef) and not (isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)) and calls(n) & pools:
+			yield n.lineno, "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them"
 	for m in re.finditer(r"^# /// script", text, re.MULTILINE):
 		yield text.count("\n", 0, m.start()) + 1, "script-header: PEP 723 -> `requirements.txt`"
 
@@ -72,7 +94,7 @@ if missing := [p for p in args.paths if not Path(p).exists()]:
 listed = ruff("--show-files")
 if listed.returncode:
 	ap.error(listed.stderr.strip())
-files = [f for line in listed.stdout.splitlines() if (f := Path(line)).suffix in {".py", ".pyi", ".ipynb"}]
+files = [f for line in listed.stdout.splitlines() if (f := Path(line)).suffix in {".py", ".pyi", ".pyw", ".ipynb"}]
 if not files:
 	ap.error("no Python file in the given paths")
 
