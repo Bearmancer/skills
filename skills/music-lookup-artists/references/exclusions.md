@@ -1,33 +1,31 @@
-# Exclusions
+# Banned sites
 
-A result on a banned site is discarded unread: never fetched, cited or linked. Move to the next rank in `routing.md`. Pass the banned domains as exclude-domains on every search MCP call, and name them in every delegation briefing.
+A result on a banned site is discarded unread: never fetched, cited, quoted or linked. Pass the domains below as excluded domains on every search, and check each hit's domain yourself, because a search tool can return them anyway.
 
-## Streaming services (ban)
+## Streaming services
 
-Music streaming services are not a source, not a mention, on any music task.
+No music streaming service is a source or a mention, on any music task: those below and any other.
 
-- Services: Spotify, Apple Music, Apple Classical, Amazon Music, YouTube Music, Tidal, Deezer, Qobuz, Idagio, Primephonic, Naxos Music Library, SoundCloud, Pandora, any other streaming platform.
-- Domains, excluded on every search: `spotify.com`, `music.apple.com`, `classical.music.apple.com`, `music.amazon.*`, `music.youtube.com`, `tidal.com`, `deezer.com`, `qobuz.com`, `idagio.com`, `naxosmusiclibrary.com`, `soundcloud.com`, `pandora.com`.
-- Result lands on one anyway: discard unread. Never fetch, cite, quote, link.
-- Output: no listen pointers, no "available on X", no streaming track totals. A fact whose only witness is streaming is reported as unverified and dropped.
-- YouTube (`youtube.com`, `youtu.be`) is outside the ban: a listen pointer only, never a fact or timing source.
+- Domains, excluded on every search: `spotify.com`, `music.apple.com`, `classical.music.apple.com`, `music.amazon.*`, `music.youtube.com`, `tidal.com`, `deezer.com`, `qobuz.com`, `idagio.com`, `naxosmusiclibrary.com`, `ml.naxos.jp`, `soundcloud.com`, `pandora.com`.
+- The answer has no listening tip, no "available on" and no track total of theirs. A fact that only a streaming page shows is reported as unverified, and dropped.
+- YouTube (`youtube.com`, `youtu.be`) is outside the ban: a place to listen, never a source for a fact or a timing. So is medici.tv, whose section lists `routing.md` uses for concert video.
 
-## Label sites (owner ruling 2026-11-20, chosen per label)
+## Label sites
 
-The ban covers the label's own catalogue, storefront and news pages. A retailer, review or database page that only names the label is fine.
+The owner chose these label by label. The ban covers the label's own catalogue, shop and news pages. A retailer, review or database page that only names the label is fine.
 
-| Label                  | Domains                                                                                                           |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Decca                  | `deccaclassics.com`, `store.deccaclassics.com`, `decca.com`                                                       |
-| Deutsche Grammophon    | `deutschegrammophon.com`, `store.deutschegrammophon.com`                                                          |
-| Philips / Mercury      | the UMG pages that carry these imprints (under `deccaclassics.com`, `deutschegrammophon.com`, `universalmusic.*`) |
-| Eloquence              | `eloquenceclassics.com`                                                                                           |
-| Sony Classical         | `sonyclassical.com`, `sonyclassical.de`                                                                           |
-| Warner Classics        | `warnerclassics.com`                                                                                              |
-| Harmonia Mundi / Alpha | `harmoniamundi.com`, `alpha-classics.com`, `outhere-music.com`                                                    |
+| Label                                                  | Domains                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------ |
+| Decca                                                  | `deccaclassics.com`, `store.deccaclassics.com`, `decca.com`        |
+| Deutsche Grammophon                                    | `deutschegrammophon.com`, `store.deutschegrammophon.com`           |
+| Philips, Mercury, Universal's own pages in any country | the two rows above, `universalmusic.*` and `universal-music.co.jp` |
+| Eloquence                                              | `eloquenceclassics.com`                                            |
+| Sony Classical                                         | `sonyclassical.com`, `sonyclassical.de`                            |
+| Warner Classics                                        | `warnerclassics.com`                                               |
+| Harmonia Mundi, Alpha                                  | `harmoniamundi.com`, `alpha-classics.com`, `outhere-music.com`     |
 
-Allowed as a low-rank source when they carry the field: Naxos (including `naxos.com/individuallabel` pages for distributed labels), Orfeo, Hänssler/Profil, CPO/Capriccio, Hyperion, Chandos, BIS, Arthaus/Unitel/C Major, RCA, Columbia, Erato/Teldec, EMI, Nonesuch.
+Allowed, at the rank that `routing.md` gives a label: Naxos and the labels it distributes, Orfeo, Hänssler and Profil, CPO, Capriccio, Hyperion, Chandos, BIS, Arthaus, Unitel, C Major, RCA, Columbia, Erato, Teldec, EMI, Nonesuch. The ban goes by domain: an allowed label's page on a banned domain stays banned.
 
-## Other hosts
+## Amazon and The Guardian
 
-Amazon and The Guardian are outside routine lookups. When the owner names one of their URLs, fetch that one URL for that one lookup. The ban holds afterwards.
+Outside routine lookups. When the user names one of their addresses, fetch that one address for that one lookup.

@@ -63,12 +63,12 @@ Any other tracker: say these notes do not cover it.
 
 Sources, their order, bans and per-site traps live in `music-lookup-artists/references/` (`routing.md`,
 `exclusions.md`, `sites.md`); a blocked or empty source → next rank, say which
-failed, and carry the failure ledger into every search-MCP delegation (`mcp-playbook.md`).
+failed, and carry the failure ledger into every hand-off to an agent (`SKILL.md` there).
 Renaming those files breaks the links here. Artist rows and the per-disc work list come
 from its tracker extract — schema and build rules in `music-lookup-artists/references/extract.md`
 (`scripts/format_contents.py` reads `works[].cd` and `works[].works[].composer/work`: change both together):
 
-Run `music-lookup-artists` branch 3, tracker extract (release pick, roles, Discogs fallback,
+Run the tracker extract of `music-lookup-artists` (release pick, roles, Discogs fallback,
 `dual_credit_review` / `conductor_review`), then write `extract.json`. Before filling, Latinize native-script artist names (Елена Образцова → Elena
 Obraztsova). The blog's label and catalogue can be short forms - "Memories" was really **Memories
 Excellence**, "ME 1031" really **ME1031-36**.

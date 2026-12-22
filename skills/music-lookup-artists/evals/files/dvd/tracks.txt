@@ -1,0 +1,13 @@
+Folder: a made-up concert DVD
+File: title 01.mkv
+
+ch  length
+1   0:41   orchestra tunes, titles over the hall
+2   9:32
+3   12:21
+4   7:55
+5   11:28
+6   0:55   applause
+7   6:05   conductor talks to the camera
+
+Back cover: Dvořák, Symphony No. 9 "From the New World". Conductor: Jana Vzorová. Orchestr města Příklad. Label Vzor, VZ 1001. (P) 2010

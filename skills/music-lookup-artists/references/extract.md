@@ -1,99 +1,99 @@
-# Extract: tracker JSON, artist classification, cast sheet
+# Cast sheet and tracker extract
 
-The contracts the old script layer enforced, now built by hand from the fetched credits. `file-tracker-request` consumes the tracker JSON unchanged (`format_contents.py` reads `works[].cd` and `works[].works[].composer/work`).
+Both come from one release's credits. Choose the release with [routing.md](routing.md), then save it:
 
-## Tracker-extract JSON schema
+- **MusicBrainz:** `uv run scripts/mb_release.py --json release.json <id>`. In that file, the tracks (`media[].tracks[]`, and `pregap` and `data-tracks` where a disc has them) have the _composer_ in the track's `artist-credit` and the _performers_ in `recording.artist-credit`; each credit has `name`, as credited, and `artist` with `id`, `type` and `disambiguation`. A recording's `relations` say who conducted, sang or played.
+- **Discogs,** when MusicBrainz has no entry: the release page. The main artists are performers.
+
+A box is long. Work through the file with a short script, not by eye.
+
+## Whose role is it
+
+**From MusicBrainz**, for each distinct artist by id, the first row that fits:
+
+| Credited                                                                                                                                            | Role                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| On a track, as composer                                                                                                                             | 4 Composer. When also a performer, add to `dual_credit_review` |
+| On recordings, by their relations as conductor and also as player or singer                                                                         | 1 Main, and add to `conductor_review`                          |
+| On recordings, with a `conductor` relation, or with a disambiguation that ends in `conductor` and has no `and`, `&`, `,` or `/` ("Dutch conductor") | 5 Conductor                                                    |
+| On recordings, with a disambiguation that has `conductor` in any other way ("pianist, conductor")                                                   | 1 Main, and add to `conductor_review`                          |
+| On recordings, anyone else                                                                                                                          | 1 Main                                                         |
+
+Leave out `[no artist]`, `[unknown]`, `[traditional]` and `[anonymous]`, and a track with no composer that is `applause`, `intro` or `introduction`.
+
+**From Discogs or AllMusic**, by the words of the role, the first that fits:
+
+| Role or name                                                                                                                                                                                      | Is                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Composer, composed by                                                                                                                                                                             | Composer          |
+| Chorus master, arranger, orchestrator, producer, engineer, remaster, transfer, editor, archivist, design, photography, notes, text, writer, interview, coordination, music director or supervisor | Nobody: leave out |
+| Conductor                                                                                                                                                                                         | Conductor         |
+| Orchestra, choir, chorus, ensemble; or a name that reads like one                                                                                                                                 | Ensemble          |
+| Soloist, performer, an instrument, a voice                                                                                                                                                        | Soloist           |
+| Anything else                                                                                                                                                                                     | Nobody: leave out |
+
+A Discogs track without a composer credit takes the track's main artist, else the release's only composer, else the heading above it. `CD n-t`, `Disc n-t` and `n-t` give the disc; an index track stands for its sub-tracks.
+
+**Settle both review lists before you hand anything over**, and leave the names in them, so that whoever uses the extract sees what was corrected. The databases make composers of performers:
+
+- The set's conductor who also has composer credits stays Conductor, once a retailer's contents list confirms the works. Lorin Maazel did co-write twelve Serge Lama songs in the Cleveland box, and is Conductor there too.
+- An orchestra, or a soloist with no work of their own in the box, goes to Main.
+- When the soloists also conduct (Ashkenazy, Perlman, Zukerman), name the box's conductors yourself: the disambiguation can't tell.
+
+## Tracker extract
+
+`file-tracker-request` reads this JSON. In Claude Code write it to `extract.json`; in a chat, put it in the reply.
 
 ```json
 {
-	"release": {
-		"id": "...",
-		"title": "...",
-		"artist": "...",
-		"date": "...",
-		"barcode": "...",
-		"label": "...",
-		"catalogue": "..."
-	},
+	"release": { "id": "…", "title": "…", "artist": "…", "date": "…", "barcode": "…", "label": "…", "catalogue": "…" },
 	"media": 14,
 	"tracks": 152,
 	"distinct_artists": 40,
 	"by_role": { "1": 30, "4": 8, "5": 2 },
 	"dual_credit_review": ["Name"],
 	"conductor_review": ["Name"],
-	"artists": [{ "name": "...", "role": 1, "type": "Person|Orchestra|...|null", "id": "mbid-or-name" }],
-	"works": [{ "cd": 1, "mb_title": "disc title or null", "works": [{ "composer": "...", "work": "..." }] }]
+	"artists": [
+		{
+			"name": "…",
+			"role": 1,
+			"type": "Person, Orchestra, … or null",
+			"id": "MusicBrainz or Discogs id, else the name"
+		}
+	],
+	"works": [{ "cd": 1, "mb_title": "the disc's title, or null", "works": [{ "composer": "…", "work": "…" }] }]
 }
 ```
 
-- Roles: **1 Main** (orchestras, choirs, soloists), **4 Composer**, **5 Conductor**.
-- `artists` sorted by (role, name lowercased); `by_role` counts the rows; `media`/`tracks` are totals.
-- `dual_credit_review`: names credited as both composer and performer/conductor. `conductor_review`: Main-row persons whose disambiguation says conductor. Resolve both before filling a request (`sites.md`, MusicBrainz).
-- Discogs rows carry `type: null` and `mb_title: null`; `id` is the Discogs artist id or the name.
+- `media` and `tracks` count the whole release. `release` takes the first label and its number, the first release date, and the artist credit with its joining words.
+- `artists` is sorted by role, then name. An ensemble or a soloist has role 1.
+- `works[].composer` is the composer after that settling, never the raw credit: a violinist credited beside Beethoven is dropped.
+- `works` groups the tracks: from a title, cut the last `: …` as long as what follows starts with a letter or a movement number (`Symphony No. 5: I. Allegro` gives `Symphony No. 5`), and cut noise like `(–12 dB)`. Neighbouring tracks with the same composer and work are one entry; a track alone keeps its full title.
+- From Discogs, `type` and `mb_title` are null.
 
-## Building it from MusicBrainz
-
-Fetch `/release/<mbid>?inc=recordings+artist-credits+labels` (`sites.md`).
-
-1. Walk each medium's tracks. Skip tracks whose composer credit is `[no artist]` and titles `applause` / `intro` / `introduction`.
-2. Track-level artist-credit → composer role; recording-level artist-credit → performer role. Track title falls back to `recording.title` when omitted.
-3. Classify each distinct artist (key: MB artist id, else name):
-   - composer role present → **4**; if also performer → add to `dual_credit_review`.
-   - else, name in the explicit conductor list (when soloists also conduct: Ashkenazy, Perlman, Zukerman) → **5**; with no explicit list, a disambiguation ending in "conductor" with no and/&/,// → **5**.
-   - else → **1**; if performer role and disambiguation contains "conductor" → add to `conductor_review`.
-4. Works per disc: merge consecutive tracks with the same composer and the same stripped work title into one work (Work grouping below). `cd` = medium position.
-5. Facts: first label-info's label name and catalog-number; first release-event date; barcode; release artist credit joined with its join phrases.
-
-## Building it from Discogs (scraped page)
-
-1. Main artists → performer. Credits with "Compos…" roles → composer; "Conduct…" → conductor; instrument/performer roles and ensemble names → performer. Skip production roles (Cast sheet classification below).
-2. Tracklist position `CD n-t` / `Disc n-t` / `n-t` gives the disc number (default 1). Index tracks expand to their sub-tracks; headings name the disc section.
-3. Per-track composer: track-level "Composed By" credits; else the track's main artists; else the release's sole composer; else the section heading.
-4. Classification and dual-credit flags as above (conductor role present → 5 unless also composer).
-5. Facts: first label's name/catno; `released` date; first Barcode identifier; main artists joined.
-
-## Work grouping
-
-- Strip movement suffixes: `Symphony No. 5: I. Allegro` → `Symphony No. 5`. Repeatedly drop the last `: <tail>` when the tail starts with a letter or a numbered movement (`1. `, `I.`); also strip rip noise like `(–12 dB)`.
-- Consecutive tracks with identical (composer, stripped work) merge into one work entry; a single-track group keeps its full stripped title.
+Done when the counts agree with the lists, both review lists are settled, and the composers agree with a retailer's contents list.
 
 ## Cast sheet
 
-Three groups: **Composers, Orchestras, Soloists**.
-
-From MusicBrainz:
-
-- Composers: track-level credit persons (skip junk names and ensemble types).
-- Orchestras: recording-level credits whose artist type is Orchestra / Choir / Ensemble / Chorus.
-- Soloists: recording-level Person credits whose surname matches no lead or composer surname; plus release-credit persons who are neither composer nor conductor (a release-credit person who is neither composed nor conducted performed on it). Surname = last word after dropping particles (de, van, von, der, den, di, da, du, le, la, el, al).
-- Junk names skipped: `[no artist]`, `[unknown]`, `[traditional]`, `[anonymous]`.
-
-From Discogs / AllMusic free-text roles, classify each credit line:
-
-- role contains composer/composed → Composers.
-- role matches producer, engineer, photography, design, notes, writer, text, interview, funding, remaster, transferring, editor, archivist, coordination, music director/supervisor → **drop**.
-- role says orchestra/choir/chorus/ensemble, or the name looks like an ensemble (orchestra, philharmonic, sinfonia, choir, chorus, chamber ensemble, …) → Orchestras.
-- role contains conductor → **drop** (the conductor is not a cast-sheet group).
-- performer/solo/instrument role, or an instrument/voice role (piano, violin, soprano, tenor, …) → Soloists.
-- anything else → drop.
-
-Name cleaning: NFKC-normalize; strip disambiguation tails like `(2)`, `(pianist)`, `(…-musician)`; collapse whitespace. Use the credited name (Discogs ANV) when present.
-
-Sheet format:
-
 ```
-# <release title verbatim, errors included>
+# <release title as the source prints it, errors included>
 
-Source: <MusicBrainz|Discogs|AllMusic> — <release URL>
+Source: <MusicBrainz, Discogs or AllMusic> — <release address>
 
 Composers
-<one bare name per line, alphabetized, deduplicated>
+<one bare name a line, in alphabetical order, each once>
 
 Orchestras
-...
+…
 
 Soloists
-...
+…
 ```
 
-Empty group reads `(none found)`. Never a role suffix after a name. In Claude Code the sheet goes to `%USERPROFILE%\Desktop\md-library\<site>\<slug>.md` (slug: title lowercased, non-alphanumerics to `-`, cut at 60 chars); in chat, output it in the reply. Never hand-edit: fix the extraction and regenerate from the source. Sources disagree by design — Discogs under-credits, AllMusic omits composers, MusicBrainz carries the booklet data — so each source gets its own sheet and the second source is reconciled, not merged silently.
+- **Composers:** persons credited as composer. **Orchestras:** every orchestra, choir, chorus and ensemble. **Soloists:** the persons who perform, without the conductors and the composers (an untidy entry credits the composer on the recording too), plus a person in the release's own credit who neither composed nor conducted. A conductor has no group here, but stands among the soloists for a credit as a player (Bernstein at the piano).
+- A name stands alone: `Byron Janis`, never `Byron Janis piano`. Use the name as credited, without tails like `(2)` or `(pianist)`. An empty group reads `(none found)`.
+- One sheet for each source, never a mix. Here the stop rule gives way, since no source is complete: Discogs under-credits, AllMusic leaves composers out, MusicBrainz has the booklet's credits. Read a second source and name what differs.
+- Never edit a sheet by hand (owner's rule). Correct how you read the source, and make the sheet again.
+- In Claude Code write `$env:USERPROFILE\Desktop\md-library\<source>\<slug>.md`, where `<source>` is `musicbrainz`, `discogs` or `allmusic`, and the slug is the title in lower case with every other character as `-`, cut at 60. In a chat, put the sheet in the reply.
+
+Done when every name traces to a credit line, every performer credit is on the sheet or left out by a rule above, and a second source has been compared.

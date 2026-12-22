@@ -1,0 +1,813 @@
+{
+	"id": "0f0f0f0f-0000-4000-8000-000000000001",
+	"title": "The London Box (made up)",
+	"date": "2020-03-06",
+	"barcode": "0000000000017",
+	"country": "XW",
+	"artist-credit": [
+		{
+			"name": "Bernard Haitink",
+			"joinphrase": " & ",
+			"artist": {
+				"id": "0abc0000-0000-0000-0000-000000000003",
+				"name": "Bernard Haitink",
+				"sort-name": "Bernard Haitink",
+				"type": "Person",
+				"disambiguation": "Dutch conductor"
+			}
+		},
+		{
+			"name": "London Philharmonic Orchestra",
+			"joinphrase": "",
+			"artist": {
+				"id": "0abc0000-0000-0000-0000-000000000004",
+				"name": "London Philharmonic Orchestra",
+				"sort-name": "London Philharmonic Orchestra",
+				"type": "Orchestra",
+				"disambiguation": ""
+			}
+		}
+	],
+	"label-info": [
+		{
+			"catalog-number": "MU 1001",
+			"label": {
+				"name": "Made-Up Records"
+			}
+		},
+		{
+			"catalog-number": "MU 1001X",
+			"label": {
+				"name": "Other Imprint"
+			}
+		}
+	],
+	"media": [
+		{
+			"position": 1,
+			"title": "Beethoven",
+			"format": "CD",
+			"tracks": [
+				{
+					"id": "0def0000-0000-0000-0000-000000000009",
+					"position": 1,
+					"title": "Symphony no. 5 in C minor, op. 67: I. Allegro con brio",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-00000000000a",
+						"title": "Symphony no. 5 in C minor, op. 67: I. Allegro con brio",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-00000000000b",
+					"position": 2,
+					"title": "Symphony no. 5 in C minor, op. 67: II. Andante con moto",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-00000000000c",
+						"title": "Symphony no. 5 in C minor, op. 67: II. Andante con moto",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-00000000000d",
+					"position": 3,
+					"title": "Symphony no. 5 in C minor, op. 67: III. Allegro",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-00000000000e",
+						"title": "Symphony no. 5 in C minor, op. 67: III. Allegro",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-00000000000f",
+					"position": 4,
+					"title": "Symphony no. 5 in C minor, op. 67: IV. Allegro",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000010",
+						"title": "Symphony no. 5 in C minor, op. 67: IV. Allegro",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-000000000011",
+					"position": 5,
+					"title": "applause",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "[no artist]",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000008",
+								"name": "[no artist]",
+								"sort-name": "[no artist]",
+								"type": null,
+								"disambiguation": ""
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000012",
+						"title": "applause",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-000000000013",
+					"position": 6,
+					"title": "Fidelio, op. 72: Overture",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000014",
+						"title": "Fidelio, op. 72: Overture",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				}
+			]
+		},
+		{
+			"position": 2,
+			"title": "",
+			"format": "CD",
+			"tracks": [
+				{
+					"id": "0def0000-0000-0000-0000-000000000015",
+					"position": 1,
+					"title": "Piano Concerto no. 1 in D minor, op. 15: I. Maestoso",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Johannes Brahms",
+							"joinphrase": ", ",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000002",
+								"name": "Johannes Brahms",
+								"sort-name": "Johannes Brahms",
+								"type": "Person",
+								"disambiguation": "German composer, pianist and conductor"
+							}
+						},
+						{
+							"name": "Vladimir Ashkenazy",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000005",
+								"name": "Vladimir Ashkenazy",
+								"sort-name": "Vladimir Ashkenazy",
+								"type": "Person",
+								"disambiguation": "pianist, conductor"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000016",
+						"title": "Piano Concerto no. 1 in D minor, op. 15: I. Maestoso",
+						"artist-credit": [
+							{
+								"name": "Vladimir Ashkenazy",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000005",
+									"name": "Vladimir Ashkenazy",
+									"sort-name": "Vladimir Ashkenazy",
+									"type": "Person",
+									"disambiguation": "pianist, conductor"
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-000000000017",
+					"position": 2,
+					"title": "Piano Concerto no. 1 in D minor, op. 15: II. Adagio",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Johannes Brahms",
+							"joinphrase": ", ",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000002",
+								"name": "Johannes Brahms",
+								"sort-name": "Johannes Brahms",
+								"type": "Person",
+								"disambiguation": "German composer, pianist and conductor"
+							}
+						},
+						{
+							"name": "Vladimir Ashkenazy",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000005",
+								"name": "Vladimir Ashkenazy",
+								"sort-name": "Vladimir Ashkenazy",
+								"type": "Person",
+								"disambiguation": "pianist, conductor"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000018",
+						"title": "Piano Concerto no. 1 in D minor, op. 15: II. Adagio",
+						"artist-credit": [
+							{
+								"name": "Vladimir Ashkenazy",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000005",
+									"name": "Vladimir Ashkenazy",
+									"sort-name": "Vladimir Ashkenazy",
+									"type": "Person",
+									"disambiguation": "pianist, conductor"
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-000000000019",
+					"position": 3,
+					"title": "Piano Concerto no. 1 in D minor, op. 15: III. Rondo",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Johannes Brahms",
+							"joinphrase": ", ",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000002",
+								"name": "Johannes Brahms",
+								"sort-name": "Johannes Brahms",
+								"type": "Person",
+								"disambiguation": "German composer, pianist and conductor"
+							}
+						},
+						{
+							"name": "Vladimir Ashkenazy",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000005",
+								"name": "Vladimir Ashkenazy",
+								"sort-name": "Vladimir Ashkenazy",
+								"type": "Person",
+								"disambiguation": "pianist, conductor"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-00000000001a",
+						"title": "Piano Concerto no. 1 in D minor, op. 15: III. Rondo",
+						"artist-credit": [
+							{
+								"name": "Vladimir Ashkenazy",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000005",
+									"name": "Vladimir Ashkenazy",
+									"sort-name": "Vladimir Ashkenazy",
+									"type": "Person",
+									"disambiguation": "pianist, conductor"
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				}
+			]
+		},
+		{
+			"position": 3,
+			"title": "",
+			"format": "CD",
+			"tracks": [
+				{
+					"id": "0def0000-0000-0000-0000-00000000001b",
+					"position": 1,
+					"title": "Violin Concerto in D major, op. 61: I. Allegro ma non troppo",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": ", ",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						},
+						{
+							"name": "Rodney Friend",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000006",
+								"name": "Rodney Friend",
+								"sort-name": "Rodney Friend",
+								"type": "Person",
+								"disambiguation": "violinist"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-00000000001c",
+						"title": "Violin Concerto in D major, op. 61: I. Allegro ma non troppo",
+						"artist-credit": [
+							{
+								"name": "Rodney Friend",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000006",
+									"name": "Rodney Friend",
+									"sort-name": "Rodney Friend",
+									"type": "Person",
+									"disambiguation": "violinist"
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-00000000001d",
+					"position": 2,
+					"title": "Violin Concerto in D major, op. 61: II. Larghetto",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-00000000001e",
+						"title": "Violin Concerto in D major, op. 61: II. Larghetto",
+						"artist-credit": [
+							{
+								"name": "Rodney Friend",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000006",
+									"name": "Rodney Friend",
+									"sort-name": "Rodney Friend",
+									"type": "Person",
+									"disambiguation": "violinist"
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-00000000001f",
+					"position": 3,
+					"title": "Violin Concerto in D major, op. 61: III. Rondo",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Ludwig van Beethoven",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000001",
+								"name": "Ludwig van Beethoven",
+								"sort-name": "Ludwig van Beethoven",
+								"type": "Person",
+								"disambiguation": "German composer"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000020",
+						"title": "Violin Concerto in D major, op. 61: III. Rondo",
+						"artist-credit": [
+							{
+								"name": "Rodney Friend",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000006",
+									"name": "Rodney Friend",
+									"sort-name": "Rodney Friend",
+									"type": "Person",
+									"disambiguation": "violinist"
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				},
+				{
+					"id": "0def0000-0000-0000-0000-000000000021",
+					"position": 4,
+					"title": "Nänie, op. 82",
+					"length": 300000,
+					"artist-credit": [
+						{
+							"name": "Johannes Brahms",
+							"joinphrase": ", ",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000002",
+								"name": "Johannes Brahms",
+								"sort-name": "Johannes Brahms",
+								"type": "Person",
+								"disambiguation": "German composer, pianist and conductor"
+							}
+						},
+						{
+							"name": "Bernard Haitink",
+							"joinphrase": "",
+							"artist": {
+								"id": "0abc0000-0000-0000-0000-000000000003",
+								"name": "Bernard Haitink",
+								"sort-name": "Bernard Haitink",
+								"type": "Person",
+								"disambiguation": "Dutch conductor"
+							}
+						}
+					],
+					"recording": {
+						"id": "0fee0000-0000-0000-0000-000000000022",
+						"title": "Nänie, op. 82",
+						"artist-credit": [
+							{
+								"name": "London Philharmonic Choir",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000007",
+									"name": "London Philharmonic Choir",
+									"sort-name": "London Philharmonic Choir",
+									"type": "Choir",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "London Philharmonic Orchestra",
+								"joinphrase": ", ",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000004",
+									"name": "London Philharmonic Orchestra",
+									"sort-name": "London Philharmonic Orchestra",
+									"type": "Orchestra",
+									"disambiguation": ""
+								}
+							},
+							{
+								"name": "Bernard Haitink",
+								"joinphrase": "",
+								"artist": {
+									"id": "0abc0000-0000-0000-0000-000000000003",
+									"name": "Bernard Haitink",
+									"sort-name": "Bernard Haitink",
+									"type": "Person",
+									"disambiguation": "Dutch conductor"
+								}
+							}
+						],
+						"relations": []
+					}
+				}
+			]
+		}
+	]
+}

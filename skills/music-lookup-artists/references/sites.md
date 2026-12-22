@@ -1,129 +1,94 @@
-# Sites: facts, page patterns, traps
+# Sites: routes and traps
 
-## MusicBrainz (open API — no credentials)
+A route listed here as failing was measured on that site: it already counts as a failed route. A site refuses by its own choice and can change it, so a route that works again is news for this file.
 
-Every MusicBrainz lookup goes through `toolbox audio lookup` (the `audio-tagging` skill): it paces, caches and retries, and always prints JSON. No hand-built API fetches.
+## MusicBrainz
 
-- Release by id or URL (tag mapping): `toolbox audio lookup --mbid <id>`.
-- Identify a release: `--barcode <n>`, `--catno <n>` or `--search "<lucene>"`.
-- Bulk sweep (more than ~3 queries): one lucene release query per line in a file, `toolbox audio lookup --batch <file>`; hits append to `<file>.jsonl`, finished rows are skipped.
-- One work across every performer: `toolbox audio lookup --work <mbid|title> [--artist <text>]` lists the work's recordings, parts included, filtered by artist credit. Titles often omit the work name (a Bruckner 9 session is titled by movement alone), so pass the work, not a recording-title fragment.
-- Bruckner 9 trap: a title `Symphony no. 9 in D minor` also matches Beethoven's Ninth (both D minor). Attribute through the release's work credit, never the recording or movement title.
-- `--refresh` refetches instead of using the cache.
-- Cover: `https://coverartarchive.org/release/<mbid>` (404 for many new releases).
+| Command                                                                      | Prints                                                                                                       |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `toolbox audio lookup --barcode <n>`, `--catno <n>` or `--search "<lucene>"` | Releases that match, at most 100: title, artist, date, barcode, catalogue number, MBID                       |
+| `toolbox audio search "<lucene>"`                                            | The same matches with their number of tracks, which helps to pick an edition                                 |
+| `toolbox audio lookup --mbid <id or link>`                                   | One release as Toolbox tags it: by track, the composer, conductor, orchestra, soloists, venue, date and work |
+| `toolbox audio lookup --work <mbid or title> [--artist <text>]`              | The recordings of a work, its movements included, whose artist credit holds that text                        |
+| `toolbox audio lookup --batch <file>`                                        | One release query a line; hits go to `<file>.jsonl`, and a rerun skips the lines already there               |
+| `uv run scripts/mb_release.py <id, link or lucene>...`                       | The sessions of each recording: begin, end, place, and the relation that dates them                          |
+| `uv run scripts/mb_release.py --json <file> <id or link>`                    | The whole release, with artist types, ids and every credit                                                   |
 
-- Lucene: `barcode:`, `catno:`, `release:` (title only, no wildcards), `artist:`. A disc titled `Symphony no. 5` is missed by `release:Mahler` — search `artist:"<conductor>" AND release:"<work title>"`. Quote handling varies by fetch tool; when a quoted query gets mangled, send the query string as a file or a request body, not through a shell.
-- JSON shape: `media[].tracks[]`; a track's `title` is omitted when it equals the recording title (106 of 152 tracks on the Végh box) — fall back to `recording.title`. Artist credits are arrays of `{name, artist, joinphrase}`; the credited name is `name` (it can differ from `artist.name`).
-- Release convention: the track-level artist-credit is the composer; recording-level credits mix soloists and ensembles (split by artist type). A second conductor credited only on some discs can leak into Soloists — review Soloists against the release page.
-- Dual credit: MB co-credited Maazel as composer on twelve Serge Lama chansons (the Cleveland CBS box), which moved him out of the Conductor row. When the set's named conductor picks up a composer credit on a subset, keep him as Conductor once the subset is verified against retailer contents. Flag such names in `dual_credit_review` / `conductor_review` (`extract.md`). Pass an explicit conductor when soloists also conduct (Ashkenazy, Perlman, Zukerman).
-- Dual-credit misfiles recur, so check every time. On the Haitink LPO extract MB put Haitink himself, the London Philharmonic, the Philharmonia, Rodney Friend and Ashkenazy into Composer: Haitink belongs in Conductor, the rest in Main. On the Bernstein Harvard Lectures it put Bernstein in Composer; he is the lecturer/conductor and belongs in Conductor.
-- Several MB editions of one box: pick the one a retailer corroborates. The RSO Berlin set has two 14-disc entries, and only barcode ELQ4844904 matches Presto. Record which edition you used.
-- Recording relations: relation dates are `begin`/`end`, never `begin-date`. `recording-level-rels` is a 400 on the recording resource — it belongs on the release GET. Dated `recorded at` example: Kleiber DG `fc7085ae-721c-4d39-a124-8a07a9c924da` (1974-03..04, Musikverein). Huge boxes (240/330-CD) embed recordings without relations; page the recording browse instead.
-- No MB row (archival and radio boxes often have none): run several query variants and record their counts, so that "no MB row" is a measured claim. Then build rows from Discogs and retailer contents. Orchestra house-label live boxes (RCO Live, BPO, LPO, Berlin Classics archival series) are often MB-absent: `label:"RCO Live" AND artist:"<conductor>"` returned 1 non-relevant release and the 15-CD Harnoncourt RCO Live box 0 — for those, go straight to Discogs.
-- MB track-level composer credits contain real errors. Cross-check composers against a retailer contents listing before posting.
-- MB search through a plain web-fetch tool returns 503. Use `toolbox audio lookup`; when that stays blocked, read the human page `musicbrainz.org/release/<mbid>` through Firecrawl or Tavily extract.
+In Windows PowerShell 5.1 write each quote inside a query as `\"`, or the query falls apart: `--search 'artist:\"Georg Solti\" AND release:\"Symphony no. 5\"'`. PowerShell 7 takes the plain quotes, and so does a `--batch` file.
 
-Library boxes (partial copies on disk; release MBIDs for the `audio-tagging` skill):
+A plain fetch of the MusicBrainz API gets a 503, which says nothing about the release. Toolbox keeps answers for a week; `--refresh` asks again. More than about three queries go through `--batch`, never through a row of page fetches.
 
-| Box                                   | Release MBID                         |
-| ------------------------------------- | ------------------------------------ |
-| Karajan - Complete EMI Recordings v.1 | b92d6fd5-c9d9-427d-9c97-02a03a1ea384 |
-| Karajan DG Split                      | 4a31ba40-a2d1-4491-b7b3-3bc4abaaca3d |
-| Solti Complete Chicago Recordings     | 4f4e5b1f-29e0-4407-b95b-67d834820ba9 |
-| Solti in Europe (2023)                | 648443f1-5ee6-4f92-b218-53cbd11a6a45 |
-| Solti London (2021)                   | f01d0418-f03c-4c86-b4af-20fd33dbd920 |
-| Mehta Complete Columbia (1965-2015)   | 1a2cbaf9-59d7-43e0-8a09-ee4c20bd2bc9 |
+**What `--mbid` leaves out**
 
-## Discogs (one token, box notes only)
+- Every disc that is no CD or SACD: an LP, DVD or download comes back with no rows. Read it with `mb_release.py`.
+- The catalogue number, barcode and release date: take them from `mb_release.py`, or from the search that found the release.
+- The exact dates: it writes a session of March and April 1974 as `1974`. `mb_release.py` keeps both ends.
+- Names as credited: it gives sort names, `Solti, Georg`.
 
-- Find the release: Exa or Tavily search scoped to `discogs.com` (`<artist> <title> <label> <catalogue>`), or a barcode/catno query. Read the returned titles before calling a hit or a miss: search never reports "no results" — an unmatched query returns fuzzy rows (a Végh box query returned Händel and DJ Smallcock).
-- **Bare catalogue number** (an ask that is only a number): one quoted-number Exa search (`"88985495052" box`) is the fast path — mirrors print the Discogs release id (musicbase.net `og:image` path `/i/r/<2-digit-splits>/<id>.jpg`, and the `i.discogs.com` image URL embed `R-<id>`), then one zenrows scrape of `release/<id>` returns the full tracklist and credits. A label prefix is not an identity: 88985 hits drag in other Sony boxes; read titles before believing. A `toolbox audio lookup --catno`/`--barcode` that prints no release is a measured "no MB row" — record it and move to Discogs, do not re-run variants.
-- Read the release `https://www.discogs.com/release/<id>` — ladder, stop at the first rung that holds the content:
+**What `--work` leaves out:** `Venue` is empty for every recording, instrumental and vocal soloists are missing from `Performers`, and `SessionBegin` is empty where only the place or a soloist is dated. Take all three from the release, with `mb_release.py`.
 
-1. **zenrows `scrape`**: full tracklist + Notes with per-concert dates (proven on five RCO Live boxes, one call each). Parse the returned markdown as the raw string, not a JSON dump (escaping breaks regexes over it). zenrows `extract` is domain-gated ("domain_not_prepared") — not a Discogs route.
-2. **Tavily extract, `advanced`**: metadata only — title, artists, label/catno, release date; no tracklist. Enough for identification, not for contents.
-3. **Exa content search** on the release id or exact title: snippet-level.
-4. **Firecrawl scrape — last resort**: full tracklist + credits; retry once on a cold shell.
-   Plain/built-in fetch is measured dead ("Failed to fetch url"), as is Tavily basic extract.
+A work that its composer revised can have an entry for each version, as Bruckner's symphonies do: give `--work` the title, which takes in every entry that matches, or each version's MBID.
 
-- Page anatomy: title and main artists; tracklist with per-track credits; a Credits section listing every credited name with free-text roles; label, catalogue, barcode, country, release date; `og:image` cover.
-- Credits are free-text roles ("Conductor", "Composed By", "Piano", "Orchestra"). Main artists carry no role, so ensembles are detected by name. Classification rules: `extract.md`.
-- Discogs under-credits box sets: the Bernstein Live box lists 12 of 19 soloists. Use it as the tracklist spine and the per-disc split, not as complete credits.
-- Brand-new boxes are often missing from Discogs search. Use Presto as the fallback for an absent row only.
-- Box recording dates come from the release's `notes` field, which transcribes the booklet: `CD 12 44:27` then `Recording: <place>, January 27, 1979 [1-15]; September 25, 1978 [16]`. Blocks can cover several discs (`CD 90 29:36 | 91 69:39`); brackets list the tracks a date covers. API route: `GET api.discogs.com/releases/<id>` with the `DISCOGS_TOKEN` environment variable (anonymous gets 401); the web page is the fallback and needs a real browser. The MusicBrainz release date for a box is the compilation year, never the recording date.
-- Discogs has no recording dates beyond release notes / `Recorded At` credits.
-- Proven box releases (`discogs.com/release/<id>`):
-- Mehta: Complete Warner 21069511; NYP/IPO/VPO/BPO 14177922
-- Klemperer: Warner Remastered 27439110
-- Ormandy: RCA Minneapolis 24369059; Columbia Legacy 19270408; Columbia Stereo 1964-83 33440513 and 1958-63 29420596
-- Salonen: Complete Sony 13662886
-- van Beinum: Decca/Philips 27459036
-- Mitropoulos: RCA/Columbia 23211068
-- Bruno Walter: Columbia 15554753
-- Previn: Warner HMV/Teldec 20817913; RCA/Columbia 13658873
-- OPS rejects Discogs image URLs server-side. Rehost them.
+**Searching.** The fields are `barcode:`, `catno:` (spaces and case don't matter), `release:` (the title alone), `artist:` and `label:`. A disc titled `Symphony no. 5` is missed by `release:Mahler`, so search `artist:"<conductor>" AND release:"<work>"`. A session is often titled by its movement alone: for every recording of a work, use `--work`, never a title.
+
+**Traps**
+
+- `Symphony no. 9 in D minor` is Bruckner's and Beethoven's. Attribute by the work or the composer credit.
+- A release credits the _composer_ on the track, and the performers on the recording. Soloists and ensembles share that credit: tell them apart by artist type. A second conductor of a few discs can land among the soloists.
+- Performers turn up as composers. On one Haitink box MusicBrainz made composers of Haitink, two orchestras and two soloists; on Bernstein's Harvard lectures, of Bernstein. Check composers against a retailer's contents list. The rules are in [extract.md](extract.md).
+- One box can have several entries. Take the one whose barcode a retailer confirms, and say which. [boxes.md](boxes.md) holds the choices already made.
+- A box's release date is the year it was compiled, never a recording date.
+- Radio and archive boxes, and the orchestras' own labels (RCO Live, Berliner Philharmoniker, LPO, Berlin Classics' archive series), are often absent. Try the barcode, the catalogue number and the title, report that as "no MusicBrainz entry", and go to Discogs.
+
+Cover: `https://coverartarchive.org/release/<mbid>` lists the images, and answers 404 when there are none.
+
+## Discogs
+
+**Find the release:** a search scoped to `discogs.com` with artist, title, label and catalogue number. Discogs' own search always returns rows, close or not: read the titles before you call one a hit. A bare catalogue number goes in quotes with the word `box`, through Exa: a mirror site's image address often holds the release id (`R-<id>`). A label prefix proves nothing, since one prefix spans many boxes. A hit on `newreleases.discogs.com` can be another edition under another id.
+
+**Read `https://www.discogs.com/release/<id>`:**
+
+1. ZenRows scrape: the track list, the credits and the notes. Read its markdown as text; escaped as JSON, it breaks patterns.
+2. Tavily extract, `advanced`: title, artists, label, number and date alone.
+3. Exa by id or exact title: a snippet.
+4. Firecrawl scrape: everything. Try once more when a shell comes back.
+
+A plain fetch, Tavily `basic` and ZenRows `extract` fail there.
+
+**Box dates** are in the `notes`, copied from the booklet: `CD 12 44:27`, then `Recording: <place>, January 27, 1979 [1-15]; September 25, 1978 [16]`. The brackets are tracks, and one block can cover several discs. The API call that `SKILL.md` allows returns `notes` whole; it refuses a call without the token. Discogs has no other recording dates but `Recorded At` credits.
+
+**Credits** are free text roles, and a main artist has none, so tell an ensemble by its name. Boxes are under-credited: use Discogs for the track list and the split by disc, not as the full cast.
 
 ## AllMusic
 
-- AllMusic has no API and blocks plain fetchers (403). Ladder: Tavily extract, then zenrows `scrape`; Firecrawl render is the last resort.
-- The Credits tab HTML is in the page: each row is an artist anchor plus a credit-role span. Multi-role credits are comma-stacked ("Interviewee, Piano"), so judge every part.
-- AllMusic never lists composers, so fill Composers from the tracklist or another source. "Director" (conductor) rows are dropped, so a conductor who plays (Bernstein at the piano) lands in Soloists correctly.
+Tavily extract, ZenRows scrape, then Firecrawl; a plain fetch gets 403. In the credits tab each row is a name and its roles, separated by commas: judge each role. It lists no composers.
 
 ## Retailers and reviews
 
-- **MusicWeb International**: reviews carry per-work `rec.` lines (date and venue). Box contents pages live under `/classrev/<year>/<Mon>/`, for example `classrev/2020/Nov/Barbirolli-box-9029538608-contents.htm`. These are old http pages whose direct SSL fetch fails, and Tavily extract returns only navigation there — use an http-tolerant fetch (built-in fetch text mode) or Firecrawl scrape. Example: HC16001 (Fey London Symphonies) gives "Symphony No. 102 rec. May 2012 Gesellschaftshaus Pfaffengrund".
-- **Presto Classical** (`prestomusic.com`, formerly prestoclassical.co.uk; product pages `prestomusic.com/classical/products/<id>--<slug>`): catalogue number, release date and per-disc tracklist, with the earliest listing for new boxes. A product page's per-work metadata carries `Recorded: YYYY-MM-DD` and `Recording Venue:`, the quickest date and venue answer. Plain fetch gets a 403 Cloudflare challenge: read the `Recorded:` lines from the search snippet, or render through Firecrawl (scrape proven: full page with Label and Catalogue number lines). `og:image` is a 200 px CloudFront thumbnail whose path is base64 JSON (`{"bucket":"presto-cover-images","key":"<id>.1.jpg","edits":{"resize":{"width":200}}}`). Re-encode it with `width: 800`, then rehost. The search falls back to the section front page when a query misses, so a page full of products is not a search result.
-- **Europadisc** (`europadisc.co.uk/classical/<id>/<Slug>.htm`): full per-disc contents. It is often behind a Cloudflare challenge (403), and retrying does not help, so move on.
-- **Horizons Music** (`horizonsmusic.co.uk/products/<slug>`): lists every disc as `CD n <timing>`, followed by composer and work. A missed search returns hundreds of unrelated products.
-- **Clicmusique**: gives the recording year and venue in a `Recording :` / `Location :` line.
-- **classite.com**: performers, venues and recording dates per work, for archival boxes.
-- **abruckner.com** (Bruckner discography): zenrows `scrape` reads it; Tavily `extract` returns menus only.
-- jpc answers 451 to fetches, and Gramophone sits behind Cloudflare.
-- Strip `#:~:text=` fragments, `srsltid` tracking parameters (Firecrawl search results carry them) and truncated slugs from URLs; the id alone resolves.
-- Discogs search hits can land on `newreleases.discogs.com` with a different release id for another edition (Mehta box: 131294 CD vs 21069511 box). Match the edition to the files before citing.
+| Site                                                                                                                                     | Gives                                                                                                    | Route and traps                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MusicWeb International (`musicwebinternational.com`; its archive, with the older reviews and box contents, `musicweb-international.com`) | `rec.` lines with date and venue for each work; contents pages of boxes, under `/classrev/<year>/<Mon>/` | The snippet often has the line. Then a plain fetch in text mode, or Firecrawl: Tavily extract returns menus only, and old pages fail over https                                                                            |
+| Presto (`prestomusic.com/classical/products/<id>--<slug>`)                                                                               | `Recorded:` and `Recording Venue:` for each work, label, number, contents; new boxes first               | The snippet often has the lines. The page refuses a plain fetch; Firecrawl reads it. A search that finds nothing shows the shop's front page. Its `og:image` address is base64 JSON: set `width` to 800 for a larger cover |
+| Europadisc (`europadisc.co.uk/classical/<id>/<slug>.htm`)                                                                                | Contents by disc                                                                                         | Refuses a plain fetch, however often: go on in the owner's order                                                                                                                                                           |
+| Horizons (`horizonsmusic.co.uk/products/<slug>`)                                                                                         | Contents by disc, `CD n` with timings                                                                    | A shop for every genre: a search that finds nothing returns unrelated products                                                                                                                                             |
+| Clicmusique                                                                                                                              | `Recording :` and `Location :` lines                                                                     |                                                                                                                                                                                                                            |
+| classite.com                                                                                                                             | Performers, venue and date for each work; archive boxes                                                  |                                                                                                                                                                                                                            |
+| abruckner.com                                                                                                                            | Every Bruckner recording                                                                                 | ZenRows scrape; Tavily extract returns menus only                                                                                                                                                                          |
+| Gramophone                                                                                                                               | Reviews                                                                                                  | The site refuses every fetch. Its old issues are on archive.org as scanned text, which Firecrawl's library searches: provider `archive-org`, `search_text`, then `get_text` with the query. The text has reading errors    |
+| jpc.de                                                                                                                                   |                                                                                                          | Refuses every fetch: go to the next source                                                                                                                                                                                 |
 
-## Allowed label catalogues
+Firecrawl's library also has Discogs (`discogs-com`: search, release with roles and notes) and early cylinders (`cylinders-library-ucsb-edu`). It is Firecrawl, so it comes last, and it bills each read.
 
-- Naxos publishes distributed labels' catalogues at `naxos.com/individuallabel?labelid=<code>` (Orfeo: `OFO`). Tavily extract reads it cleanly.
-- `orfeomusic.de/CatalogueDetail/?id=<cat>` is JS-only. The same rendered fetch returned zero catalogue links once and all 6 links later. Retry before calling it empty.
-- `haensslerprofil.de/shop/...` gives the full tracklist with timings per release.
+## Labels' own pages
 
-## Blog posts and other leads
+- Naxos lists a distributed label at `naxos.com/individuallabel?labelid=<code>`, Orfeo as `OFO`. Tavily extract reads it.
+- `orfeomusic.de/CatalogueDetail/?id=<number>` is drawn by script, and comes back empty at times: Firecrawl, and once more before you call it empty.
+- `haensslerprofil.de/shop/` has the full track list with timings.
 
-- A blog post's `Label :` line can be wrong. The Järvi Cincinnati Telarc box shows Decca on the blog but was issued on New Classical Adventure. Take the label from MB or a retailer.
-- Forum posts (TalkClassical, Reddit) are leads only. Back every value with a database, retailer or catalogue citation.
-- WorldCat is JS-rendered and sits behind a sign-in wall. Leave OCLC blank rather than guess.
+## Leads, never sources
 
-## Japanese sources (owner ruling 2026-12-05)
+- A blog's `Label :` line can be wrong. Take the label from a database or a retailer.
+- A forum post (TalkClassical, Reddit) needs a database, retailer or catalogue behind each value.
+- WorldCat needs a sign-in: leave the OCLC number out rather than guess it.
 
-Scavenged live for Mehta/Schubert D. 944. The MCP-call column is the proven route — every row carries one, never empty.
-
-| Site                                                                              | Answers                                                                                    | MCP call                                          | Notes                                                                                                                                                                                                                                                                                    |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| cadenza-cd.com                                                                    | Japanese-agent catalogue numbers (HEL-…, ORFEOR-…) + full tracklists for Helicon/Orfeo/IPO | plain fetch                                       | warns Orfeo titles re-pressed as CD-R since 2021                                                                                                                                                                                                                                         |
-| hmv.co.jp                                                                         | Japanese release dates, prices, distributors (King International)                          | Tavily `extract`                                  | Shift-JIS mojibake but readable; article pages clean, product pages need it (Exa CRAWL_EMPTY_CONTENT)                                                                                                                                                                                    |
-| diskunion.net                                                                     | used inventory, artist pages                                                               | open 2026-12-19 (measured route purged)           | 30 s timed out, 60 s succeeded on the purged route; retest plain fetch at 60 s, then rung 2                                                                                                                                                                                              |
-| musicnews.lflc.jp                                                                 | Record Geijutsu poll archive (negative witness: 名盤 rankings)                             | open 2026-12-19 (measured route purged)           | 30 s timed out, 60 s succeeded on the purged route; retest plain fetch at 60 s, then rung 2                                                                                                                                                                                              |
-| hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp, den-gyu.biz | used-market witnesses with press/country/catalogue detail                                  | cheapest fetch (plain)                            | static pages                                                                                                                                                                                                                                                                             |
-| auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp                | marketplace witnesses (JP pressing existence)                                              | open 2026-12-19 (measured route purged)           | listing pages return chrome; counts live in the meta description                                                                                                                                                                                                                         |
-| ml.naxos.jp                                                                       | Japanese Naxos library album index                                                         | open 2026-12-05 (403 across fetch-class routes)   | browser + Firecrawl untried (Fibery #394)                                                                                                                                                                                                                                                |
-| lddb.com                                                                          | LaserDisc Database                                                                         | open 2026-12-05 (Anubis ×2, robots, Tavily error) | browse quick-search "Mehta Schubert" ran once (premature per ruling): page loads in a real browser, "No direct match found" (tokenized "Meh ta"); Advanced-Search conductor field + Firecrawl deferred (Fibery #394). Browse is absolute last — after Firecrawl, only when FC is blocked |
-| tower.jp                                                                          | retailer                                                                                   | open 2026-12-05 (503 ×2)                          | browser + Firecrawl untried (Fibery #394)                                                                                                                                                                                                                                                |
-| billboard-japan.com                                                               | artist pages                                                                               | zenrows `scrape`                                  | a fetch route returns an empty shell                                                                                                                                                                                                                                                     |
-| kingrecords.co.jp, columbia.co.jp, Opus Kura, Exton/Fontec/Cryston/ALM            | Japanese labels                                                                            | Tavily `search` with `include_domains`            | measured zero: no Mehta Schubert D. 944 on any of them                                                                                                                                                                                                                                   |
-
-Katakana kit: ズービン・メータ; シューベルト交響曲第9番「ザ・グレート」 / 大交響曲 ハ長調 D944; numbering trap: 第7番 and 第8番 also denote D. 944; イスラエル・フィル = IPO; ウィーン・フィル = VPO; デッカ = Decca; ロンドン = London.
-
-### Japanese label roster (owner ruling 2026-12-05: assimilated; sweep all of these on every Japanese pass)
-
-Proven on the 2026-12-05 Mehta/Schubert run (carriers and distributors):
-
-| Label / agent                                   | Verified evidence                                                                                                                  |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Helicon Classics (JP agent Cadenza, HEL-029xxx) | 02-9614 / 02-9631 carriers, full tracklists                                                                                        |
-| King Records / King International               | pressing + distribution: London SLA-1254 (Japan 1980, obi); Helicon JP distribution 2010; K38C… = King LP line (K38C70029 witness) |
-| Toshiba-EMI                                     | CE33-5165 (1986 library card; conductor field unconfirmed)                                                                         |
-| London/Decca Japan flow                         | SLA-… (LP), L25C-… (CD era), import flow 482 1836 / 478 4505 / 478 45027 via HMV JP and ml.naxos.jp                                |
-| Orfeo JP agent (Cadenza, ORFEOR-…)              | ORFEOR-566012                                                                                                                      |
-
-Roster to sweep by default (verify a label's imprint/prefix before citing it — never invent a catalogue prefix): King Records; Nippon Columbia (Denon); Toshiba-EMI; Sony Music Japan; Universal Music Japan (domain banned — witness through retailers); Pony Canyon; Victor Entertainment (JVC); Warner Music Japan; BMG Japan (historical); Nippon Grammophon / PolyGram Japan (historical); Naxos Japan; Exton / Octavia Records; Cryston; Fontec; ALM Records; Camerata Tokyo; Opus Kura; Meister Music; Altus; Triton; Apollon; Extreme (reissues); Seven Seas (historical).
+Cut tracking off an address you cite (`#:~:text=`, `srsltid`): the id alone resolves.
