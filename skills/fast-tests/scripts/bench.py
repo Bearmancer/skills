@@ -135,9 +135,7 @@ def top_commands(row, n):
 def report(name, data, slow):
 	phases = data["phases"]
 	((_, suite),) = by(lambda p: "", phases) or [("", new_row())]
-	print(
-		f"\nThe tables come from the {name}. Seconds are setup, call and teardown; child and sleep are the part spent waiting for child processes and in time.sleep; the rest is in-process work, or a wait that is not seen (asyncio, a lock, a pipe). A shared fixture counts for the first test that uses it. Test ids start from {data['rootdir']}."
-	)
+	print(f"\nThe tables come from the {name}. Seconds are setup, call and teardown; child and sleep are the part spent waiting for child processes and in time.sleep; the rest is in-process work, or a wait that is not seen (asyncio, a lock, a pipe). A shared fixture counts for the first test that uses it. Test ids start from {data['rootdir']}.")
 	table("files", "file", by(lambda p: p["test"].partition("::")[0], phases))
 	if suite[1]:
 		print("\n== commands ==\n seconds  spawns  command")
