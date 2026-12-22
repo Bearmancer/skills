@@ -7,12 +7,12 @@ description: "Look up a recording or release: dates, venue, credits, MBID or Dis
 
 **A lookup ends at the first source that answers it.** A page that gives the date and the venue from the booklet is the answer: MusicBrainz has nothing to add to it.
 
-| Task                                                                                          | Follow                                        |
-| --------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| One fact: date and venue, credits, label, catalogue number, edition, track list, cover        | [routing.md](references/routing.md)           |
-| Every recording of a work, or all that an artist recorded                                     | [sweeps.md](references/sweeps.md)             |
-| Cast sheet (composers, orchestras, soloists), or the tracker extract that `file-tracker-request` reads | [extract.md](references/extract.md)           |
-| Chapter data of a concert DVD                                                                 | [dvd-tags-json.md](references/dvd-tags-json.md) |
+| Task                                                                                                   | Follow                                          |
+| ------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| One fact: date and venue, credits, label, catalogue number, edition, track list, cover                 | [routing.md](references/routing.md)             |
+| Every recording of a work, or all that an artist recorded                                              | [sweeps.md](references/sweeps.md)               |
+| Cast sheet (composers, orchestras, soloists), or the tracker extract that `file-tracker-request` reads | [extract.md](references/extract.md)             |
+| Chapter data of a concert DVD                                                                          | [dvd-tags-json.md](references/dvd-tags-json.md) |
 
 Before the first search of any of them, read [exclusions.md](references/exclusions.md): the banned sites. Before the first query of a site, read its part of [sites.md](references/sites.md): the route that works there, and its traps.
 

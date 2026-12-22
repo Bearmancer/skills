@@ -18,17 +18,17 @@ The sites in `sites.md` are the floor, never the boundary (owner's rule). A swee
 
 Search in Japanese: the artist and the work in katakana, and the numbers that Japanese and German catalogues use. Schubert's D. 944 is `第7番`, `第8番` or `第9番` there, `ザ・グレート` by name. A Japanese catalogue number is first-rank evidence that a carrier exists. Universal's Japanese pages are banned like its others, so its issues come from the shops.
 
-| Site | Gives | Route |
-| --- | --- | --- |
-| cadenza-cd.com | Japanese import numbers (`HEL-`, `ORFEOR-`), full track lists for Helicon and Orfeo | Plain fetch |
-| hmv.co.jp | Japanese release dates and distributors | Tavily extract; the text comes garbled but readable. Exa returns nothing for product pages |
-| hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp | Used records, with pressing, country and number | Plain fetch |
-| billboard-japan.com | Artist pages | ZenRows scrape; a plain fetch returns a shell |
-| diskunion.net | Used stock, artist pages | Slow: allow a minute |
-| auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp | That a Japanese pressing exists | The listing is drawn by script; the count is in the page's meta description |
-| lddb.com | LaserDiscs and VHD | A bot check stops ZenRows, Exa, Tavily and a plain fetch: Firecrawl |
-| tower.jp | Shop | Refuses a plain fetch: take the next route |
-| Label pages: King Records, Nippon Columbia, Opus Kura, Exton, Fontec, Cryston, ALM | Their own catalogue | Tavily search scoped to the site |
+| Site                                                                               | Gives                                                                               | Route                                                                                      |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| cadenza-cd.com                                                                     | Japanese import numbers (`HEL-`, `ORFEOR-`), full track lists for Helicon and Orfeo | Plain fetch                                                                                |
+| hmv.co.jp                                                                          | Japanese release dates and distributors                                             | Tavily extract; the text comes garbled but readable. Exa returns nothing for product pages |
+| hifido.co.jp, lpshop-b-platte.com, eterna-trading.jp, recordsound.jp               | Used records, with pressing, country and number                                     | Plain fetch                                                                                |
+| billboard-japan.com                                                                | Artist pages                                                                        | ZenRows scrape; a plain fetch returns a shell                                              |
+| diskunion.net                                                                      | Used stock, artist pages                                                            | Slow: allow a minute                                                                       |
+| auctions.yahoo.co.jp, jp.mercari.com, paypayfleamarket.yahoo.co.jp                 | That a Japanese pressing exists                                                     | The listing is drawn by script; the count is in the page's meta description                |
+| lddb.com                                                                           | LaserDiscs and VHD                                                                  | A bot check stops ZenRows, Exa, Tavily and a plain fetch: Firecrawl                        |
+| tower.jp                                                                           | Shop                                                                                | Refuses a plain fetch: take the next route                                                 |
+| Label pages: King Records, Nippon Columbia, Opus Kura, Exton, Fontec, Cryston, ALM | Their own catalogue                                                                 | Tavily search scoped to the site                                                           |
 
 **Labels to sweep on every Japanese pass** (owner's rule): King Records and King International; Nippon Columbia (Denon); Toshiba-EMI; Sony Music Japan; Universal Music Japan; Pony Canyon; Victor Entertainment (JVC); Warner Music Japan; BMG Japan; Nippon Grammophon and PolyGram Japan; Naxos Japan; Exton and Octavia Records; Cryston; Fontec; ALM Records; Camerata Tokyo; Opus Kura; Meister Music; Altus; Triton; Apollon; Extreme; Seven Seas; Helicon and Orfeo through Cadenza.
 

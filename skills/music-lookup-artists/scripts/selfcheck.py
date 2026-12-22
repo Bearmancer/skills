@@ -41,9 +41,7 @@ def at(begin, end="", place="Kingsway Hall", kind="recorded at"):
 
 def release(*discs, mbid=MBID, title="Box", labels=(("Decca", "485 1717"),)):
 	"""Each disc is a list of (recording name, relations)."""
-	media = [
-		{"position": d, "format": "CD", "tracks": [{"position": t, "title": name, "recording": {"id": name, "title": name, "relations": relations}} for t, (name, relations) in enumerate(disc, 1)]} for d, disc in enumerate(discs, 1)
-	]
+	media = [{"position": d, "format": "CD", "tracks": [{"position": t, "title": name, "recording": {"id": name, "title": name, "relations": relations}} for t, (name, relations) in enumerate(disc, 1)]} for d, disc in enumerate(discs, 1)]
 	return {"id": mbid, "title": title, "date": "2021-10-29", "label-info": [{"label": {"name": name} if name else None, "catalog-number": number} for name, number in labels], "media": media}
 
 
