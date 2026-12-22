@@ -282,6 +282,26 @@ test("ten names with no page, or no value, point at a changed site, on every run
 	}
 });
 
+test("few pages, or few flags, get a warning and still exit 0", () => {
+	const names = [..."ABCDEFGHIJKL"].map((c) => `${c} X`), url = (n) => FO(`${n[0].toLowerCase()}-x`);
+	const world = (page, count) => Object.fromEntries(names.slice(0, count).map((n) => [url(n), [page]]));
+	const full = freeones("Any", ["Boobs", "fake"], ["Bra", "34C"]), noFlag = freeones("Any", ["Bra", "34C"]);
+	for (
+		const [pages, clue] of [
+			[world(full, 5), "few names have a page"],
+			[{ ...world(noFlag, 12), ...world(full, 5) }, "few names have a real-or-fake flag"],
+			[world(full, 6), ""],
+		]
+	) {
+		const r = fetchAll("freeones", names, pages);
+		same(
+			[r.code, r.summary.missing, r.err.includes("few names"), r.err.includes(clue)],
+			[0, 0, clue !== "", true],
+			clue,
+		);
+	}
+});
+
 test("a wrong call or roster says so and writes nothing", () => {
 	const dir = folder();
 	const file = (name, text) => (fs.writeFileSync(path.join(dir, name), text), path.join(dir, name));

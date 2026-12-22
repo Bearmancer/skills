@@ -39,7 +39,7 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
    - A trope is setting, surprise, reluctance and pacing, and tags carry only the setting. Query the _rarest_ clause plus the setting, and read the rest off titles and blurbs: each common clause you add costs recall.
    - A clause that scores zero as text is still open. Look for it in a genre-tagged or scene-level source, and call the switch an inference until that source confirms it.
 
-   Unknown vocabulary comes from the region itself: split 100 of its titles into words, keep the modifiers in at least 60% of them, add the adjectives of its reviews, and translate the clause list into the catalog's language.
+   Unknown vocabulary comes from the region itself: split 100 of its titles into words, keep the modifiers in at least 60% of them, add the adjectives of its reviews, and translate the clause list into the catalog's language. Done when every necessary facet has a tag id, a text query, or a named source still to try.
 
 4. **Match and calibrate.** A match has at least two necessary facets and no negative. Compilations, best-of sets, long-runtime boxes and VR are always negatives. Then test the query:
    - It finds the held-out pair unnamed, and at least one series and several one-offs.
@@ -48,7 +48,7 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
 
    All hits from one maker means too narrow; hits that share only the setting mean too broad. A match from a single credit database is a _candidate_, never "found", until you have also searched a release-date source for the last six months: those databases lag, so a newer work that fits can be missing from them. Done when all three tests hold, or the report says which does not.
 
-5. **Crawl** from each match one hop at a time: series, label, maker, personnel. Those are the strong edges; tags and co-cast are weak and come last. A series with one entry is a one-off: keep its title pattern, not the series.
+5. **Crawl** from each match one hop at a time: series, label, maker, personnel. Those are the strong edges; tags and co-cast are weak and come last. A series with one entry is a one-off: keep its title pattern, not the series. Done when a full round over the strong edges adds no match, or the report names the edges not walked.
 
 6. **Save a style card,** so that the search can be run again: intent; necessary, optional and negative facets; vocabulary with synonyms and translations; edges; sources with their exact queries; precision, recall and discovery queries; exemplars; held-out seeds; calibration date.
 

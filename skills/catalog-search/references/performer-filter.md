@@ -51,7 +51,7 @@ The two sites disagree on the flag for about 1 name in 20, and on the cup far mo
 
 1. Read the studio's title list on IAFD, then each title's cast and scene breakdown.
 2. Settle each performer's gender and drop the men. Write the rest as `roster.json`, an array of `{ "name": ... }`.
-3. Run `bun scripts/fetch-resumable.mjs freeones roster.json <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing. A name that still fails on the third run stays unknown: list it. Run one process per site's file at a time.
+3. Run `bun scripts/fetch-resumable.mjs freeones roster.json <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing, and settle a warning that few names have a page or a flag before you go on: with one site gone quiet, the other's word stands unchecked. A name that still fails on the third run stays unknown: list it. Run one process per site's file at a time.
 4. Run `bun scripts/cups.mjs roster.json <outdir>`. It prints each input's row count and modified time: check that both are from this run. Read the conflicts and the notes in `cups-report.md`; they are the names worth settling by hand.
 
 Done when every name has an answer or is listed as unknown, and no value was guessed.
