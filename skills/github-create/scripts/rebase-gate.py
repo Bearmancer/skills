@@ -9,8 +9,8 @@ def read(path):
 
 
 def git(repo, *argv):
-	cmd = ["git", "-C", str(repo), *argv]
-	return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+	cmd = ["git", "-C", str(repo), "-c", "core.quotePath=false", *argv]
+	return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
 
 
 def check_rebase(args):
@@ -67,6 +67,7 @@ def build_parser():
 
 def main():
 	args = build_parser().parse_args()
+	sys.stdout.reconfigure(encoding="utf-8")
 	if args.cmd == "check-rebase":
 		check_rebase(args)
 	else:
