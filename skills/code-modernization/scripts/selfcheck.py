@@ -454,6 +454,18 @@ def python_reports_a_file_it_cannot_read_and_goes_on():
 
 
 @case
+def python_notebooks_need_no_process_guard():
+	cell = {"cell_type": "code", "metadata": {}, "outputs": [], "execution_count": None, "source": "from concurrent.futures import ProcessPoolExecutor\nwith ProcessPoolExecutor() as p:\n\tprint(p)"}
+	same(python(json.dumps({"cells": [cell], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}), name="a.ipynb")[0], 0)
+
+
+@case
+def python_encoding_is_left_out_from_3_15():
+	text = "from pathlib import Path\nprint(Path('a').read_text())"
+	same([python(text, "--target", v)[0] for v in ("3.14", "3.15")], [1, 0])
+
+
+@case
 def python_with_warnings_as_errors_still_reads_the_file():
 	_, out, _ = scan({"a.py": 'def f(a: int):\n\treturn "\\d"'}, "{}", script=PYTHON, env={"PYTHONWARNINGS": "error"})
 	assert ": annotation: " in out, out

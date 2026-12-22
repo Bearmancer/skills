@@ -36,7 +36,7 @@ def starters(everywhere):
 	return names
 
 
-def more(tree, text):
+def more(tree, text, cell):
 	everywhere = list(ast.walk(tree))
 	classes = [n for n in everywhere if isinstance(n, ast.ClassDef)]
 	methods = {f for c in classes for f in c.body}
@@ -53,7 +53,7 @@ def more(tree, text):
 			yield n.body[0].lineno, "docstring: delete it"
 		if isinstance(n, ast.With | ast.AsyncWith) and any(ast.unparse(i.context_expr).startswith("sqlite3.connect(") for i in n.items):
 			yield n.lineno, "sqlite3-with: it commits and leaves the connection open -> `with contextlib.closing(sqlite3.connect(p)) as c, c:`"
-	pools = starters(everywhere)
+	pools = set() if cell else starters(everywhere)
 	for n in tree.body:
 		if not isinstance(n, FUNCTIONS | ast.ClassDef) and not (isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)) and calls(n) & pools:
 			yield n.lineno, "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them"
@@ -77,7 +77,7 @@ def short(path):
 
 def ruff(*flags):
 	try:
-		return subprocess.run(["ruff", "check", "--no-cache", "--config", RULES, "--config", f'target-version = "py{args.target.replace(".", "")}"', *flags, "--", *args.paths], capture_output=True, encoding="utf-8", check=False)
+		return subprocess.run(["ruff", "check", "--no-cache", "--config", RULES, "--config", f'target-version = "py{args.target.replace(".", "")}"', *utf8, *flags, "--", *args.paths], capture_output=True, encoding="utf-8", check=False)
 	except FileNotFoundError:
 		ap.error("ruff is not installed: `uv tool install ruff`")
 
@@ -87,6 +87,9 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("paths", nargs="+")
 ap.add_argument("--target", default="3.13")
 args = ap.parse_args()
+if not re.fullmatch(r"3\.\d+", args.target):
+	ap.error(f"not a Python version like 3.13: {args.target}")
+utf8 = ["--extend-ignore", "PLW1514"] if int(args.target[2:]) >= 15 else []
 sys.stdout.reconfigure(encoding="utf-8")
 
 if missing := [p for p in args.paths if not Path(p).exists()]:
@@ -116,7 +119,7 @@ for f in files:
 		except SyntaxError:
 			unread.append(f"{short(f)}{cell and ' '}{cell.rstrip(':')}")
 			continue
-		found += [f"{short(f)}:{cell}{line}: {message}" for line, message in sorted(set(more(tree, text)))]
+		found += [f"{short(f)}:{cell}{line}: {message}" for line, message in sorted(set(more(tree, text, cell)))]
 print(*found, sep="\n", end="\n" if found else "")
 if unread:
 	print(f"ruff only, as this Python cannot parse them: {', '.join(unread)}")
