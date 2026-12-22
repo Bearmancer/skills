@@ -1,6 +1,7 @@
 ﻿# throwaway: runs under pwsh 7 and Windows PowerShell 5.1
 $ErrorActionPreference = 'Continue'
-$W = Join-Path $env:RUNNER_TEMP ("w" + $PSVersionTable.PSVersion.Major); New-Item -ItemType Directory -Force $W | Out-Null; Set-Location $W
+$W = Join-Path $env:RUNNER_TEMP ("w" + $PSVersionTable.PSVersion.Major); New-Item -ItemType Directory -Force $W |
+	Out-Null; Set-Location $W
 "### PS $($PSVersionTable.PSVersion) native-passing=$PSNativeCommandArgumentPassing useEAP=$PSNativeCommandUseErrorActionPreference"
 $enc = New-Object System.Text.UTF8Encoding $false
 [IO.File]::WriteAllText("$W\argv.py", "import sys`nprint(len(sys.argv)-1, sys.argv[1:])`n", $enc)

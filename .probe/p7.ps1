@@ -9,7 +9,8 @@ P 'service quoting' {
 	(Get-CimInstance Win32_Service -Filter "Name='zzprobe'").PathName
 	Start-Service zzprobe
 	try { Set-CimInstance -InputObject (Get-CimInstance Win32_Service -Filter "Name='zzprobe'") -Property @{PathName = 'C:\x.exe' } -ErrorAction Stop; 'set ok' } catch { "ERR $($_.Exception.Message)" }
-	$r = Get-CimInstance Win32_Service -Filter "Name='zzprobe'" | Invoke-CimMethod -MethodName Change -Arguments @{PathName = '"C:\Program Files\x.exe" -a' }; "Change ret $($r.ReturnValue)"
+	$r = Get-CimInstance Win32_Service -Filter "Name='zzprobe'" |
+		Invoke-CimMethod -MethodName Change -Arguments @{PathName = '"C:\Program Files\x.exe" -a' }; "Change ret $($r.ReturnValue)"
 	(Get-CimInstance Win32_Service -Filter "Name='zzprobe'").PathName
 	sc.exe config zzprobe binPath= '"C:\Program Files\y.exe" -b'
 	(Get-CimInstance Win32_Service -Filter "Name='zzprobe'").PathName
@@ -29,11 +30,13 @@ P 'gh' {
 	"-- jq spaces"; gh api repos/Bearmancer/skills --jq '{a: .name, b: .id}'
 	"-- jq quotes"; gh api repos/Bearmancer/skills --jq '.name+"|"+.default_branch'
 	"-- state all"; gh search issues --repo Bearmancer/skills --state all
-	"-- pr view hints"; gh pr view 221 -R Bearmancer/skills --json title,mergeable
+	"-- pr view hints"; gh pr view 221 -R Bearmancer/skills --json title, mergeable
 	"-- pr view plain"; gh pr view 221 -R Bearmancer/skills | Select-Object -First 15
 	"-- bad field"; gh pr view 221 -R Bearmancer/skills --json isOpen; $LASTEXITCODE
 	"-- id"; gh pr view 221 -R Bearmancer/skills --json id
-	"-- help sub-issue"; gh issue edit --help | Select-String 'sub|parent'; gh issue create --help | Select-String 'sub|parent'
+	"-- help sub-issue"; gh issue edit --help |
+		Select-String 'sub|parent'; gh issue create --help |
+		Select-String 'sub|parent'
 }
 P 'gh ps5' { '$o = gh api repos/Bearmancer/skills --jq ''.name+"|"+.default_branch'' 2>&1; "$o"; $o = gh api repos/Bearmancer/skills --jq ''{a: .name, b: .id}'' 2>&1; "$o"; $o = gh api ''search/issues?q=repo:Bearmancer/skills&per_page=1'' --jq .total_count 2>&1; "$o"' | Set-Content g5.ps1; powershell -NoProfile -ExecutionPolicy Bypass -File g5.ps1 }
 P 'gh no auth' { $t = $env:GH_TOKEN; $env:GH_TOKEN = ''; $env:GITHUB_TOKEN = ''; $env:GH_CONFIG_DIR = "$env:RUNNER_TEMP\ghempty"; $sw = [Diagnostics.Stopwatch]::StartNew(); cmd /c 'gh pr list -R cli/cli < nul'; "exit $LASTEXITCODE in $($sw.ElapsedMilliseconds) ms"; $env:GH_TOKEN = $t }
@@ -41,8 +44,12 @@ P 'az' { az version --query '"azure-cli"' -o tsv; az version --query 'keys(@)[?@
 P 'dotnet' {
 	dotnet --version
 	New-Item -ItemType Directory -Force dn | Out-Null; Set-Location dn
-	'using System.Text.Json; Console.WriteLine(JsonSerializer.Serialize(new { a = 1 }));' | Set-Content a.cs; dotnet run a.cs | Select-Object -Last 6
-	"#:property JsonSerializerIsReflectionEnabledByDefault=true`nusing System.Text.Json; Console.WriteLine(JsonSerializer.Serialize(new { a = 1 }));" | Set-Content b.cs; dotnet run b.cs | Select-Object -Last 6
+	'using System.Text.Json; Console.WriteLine(JsonSerializer.Serialize(new { a = 1 }));' |
+		Set-Content a.cs; dotnet run a.cs |
+		Select-Object -Last 6
+	"#:property JsonSerializerIsReflectionEnabledByDefault=true`nusing System.Text.Json; Console.WriteLine(JsonSerializer.Serialize(new { a = 1 }));" |
+		Set-Content b.cs; dotnet run b.cs |
+		Select-Object -Last 6
 	dotnet restore --help | Select-String 'cache'
 	Set-Location ..
 }
