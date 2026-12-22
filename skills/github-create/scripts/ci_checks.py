@@ -46,15 +46,15 @@ def current_checks(slug, pr, rollup):
 	return [c for c in rollup if bucket(c) != "cancel" or c.get("name") not in replaced]
 
 
-def run_cmd(cmd, show_error=False):
-	"""A command's output, or None when it failed."""
+def run_cmd(cmd, show_error=False, partial=False):
+	"""A command's output, or None when it failed; `partial` also returns what a failed command printed."""
 	try:
 		res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
 	except OSError:
 		return None
 	if res.returncode != 0 and show_error:
 		print(res.stderr.strip()[:500], file=sys.stderr)
-	return res.stdout.strip() if res.returncode == 0 else None
+	return res.stdout.strip() if res.returncode == 0 or partial else None
 
 
 def current_user():

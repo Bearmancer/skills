@@ -7,13 +7,29 @@ An existing-thread search, one shared setup, then two pipelines in order.
 
 `$d` is the run directory from [Workspace](method.md#workspace). It holds the clone, the body files and the notes. When your shell keeps no variables between calls, write its path out.
 
+**Several issues in one run** share what is the same for all of them:
+
+- **Per repo:** steps 1, 2 and 13, and the fork and its remote in step 7, are done once. `workspace` takes several repos in one call and works on them side by side.
+- **Per issue:** steps 0 and 3 to 12, with files of their own. Where a repo has more than one issue, `workspace tree $d <name>` gives each a worktree with its own branch and index: read `"$d/<name>"` for `"$d/repo"` in every step, and put `<name>-` in front of its draft and ledger files. `$d/repo` then stays the untouched base.
+- **Up to three repos at once,** each with subagents of its own for the gathering, building and testing. Everything the main loop judges, and every search, push and post, stays one at a time.
+- A stop ends its own issue, and a stop in step 2 ends that repo. Only `preflight latest` ends the whole run.
+
 ## Search and setup
 
 ### 0. Existing thread first
 
 1. **Name the target repo.** When the request names none (a bare issue number, or a product whose upstream and the user's own forks are all in reach), run `gh search issues --author <user> --sort updated`, open the top hits, and check author and subject against the request. Still ambiguous: ask with the question tool; never hunt through repos.
 2. **Search its issues and PRs by concept** in three phrasings (symptom, mechanism, capability): `gh search issues --repo <owner>/<repo> --include-prs --limit 100 <words>`. Pass the words unquoted, because `gh` searches a quoted phrase as an exact match. Leave `--state` out, because the default covers open and closed.
-3. **Open every candidate thread in full,** comments included ([Read in full](method.md#read-in-full-primary-sources-only)).
+3. **Search once more with alternative words.** A thread has to hold every word of a phrasing, so a duplicate in other words stays hidden. Keep one or two words that any report would use, and give the rest as alternatives:
+
+   ```powershell
+   foreach ($kind in 'issue', 'pr') {
+     gh api -X GET search/issues -f "q=repo:<owner>/<repo> is:$kind terminal (freezes OR hangs OR unresponsive)" -F advanced_search=true -F per_page=100 --jq '.items[] | [.number, .state, .title] | @tsv'
+   }
+   ```
+
+   A search takes at most five `AND`, `OR` and `NOT`. Run all searches one after another: GitHub blocks an account that sends many at once. An error is no answer: wait a minute and repeat that search.
+4. **Open every candidate thread in full,** comments included ([Read in full](method.md#read-in-full-primary-sources-only)).
 
 Any working `gh` does here; the latest-release rule starts at step 1.
 
@@ -28,9 +44,9 @@ _Done when:_ the target repo is named, the searches are listed, and either the r
 ### 1. Version gate and workspace
 
 1. Run `preflight latest`. Any non-zero exit ends the whole run, with no clone and no post: report each printed `STALE:` line with its `repair:` command.
-2. Make the [workspace](method.md#workspace). When `codegraph init` fails, stop and report.
+2. `workspace open <owner>/<repo>` makes the [workspace](method.md#workspace) with only the files that can hold a rule. When it fails, stop and report.
 
-_Done when:_ `latest` exited 0, the clone is at the default branch's HEAD, the index answers and the SHA is noted.
+_Done when:_ `latest` exited 0 and the run directory's path is noted.
 
 ## Issue pipeline
 
@@ -40,8 +56,9 @@ _Done when:_ `latest` exited 0, the clone is at the default branch's HEAD, the i
 2. PR-only repo: put `pr` for `issue` in the next item.
 3. `preflight contract "$d/repo" issue`, then read every file it lists in full, the template or form included, and fetch any AI or contribution policy it links.
 4. Classify the AI policy: `none` (no file you read has such a rule, and the contract printed no AI lines), `allowed`, `disclose` (note the exact text) or `forbidden` (bans AI-written or autonomous contributions). Forbidden: file nothing and report the quoted rule.
+5. `workspace index $d`, as a [long command](method.md#long-commands), fetches the rest of the clone and indexes it. Read no code before it. On a `MOVED:` line, run item 3 again. On `NO INDEX`, go on as [Codegraph](method.md#codegraph) says. When it fails, stop and report.
 
-_Done when:_ each listed file is read, and the template's headings and fields, the title rule, the sign-off rule and the AI policy are known.
+_Done when:_ each listed file is read; the template's headings and fields, the title rule, the sign-off rule and the AI policy are known; and the SHA that `index` printed is noted.
 
 ### 3. Triage and verdict
 
@@ -61,11 +78,11 @@ _Done when:_ a minimal repro goes red (for a feature, its observed failure is ca
 
 ### 5. Draft and check the issue
 
-1. Draft `$d/issue.md` on the repo's template or form, else on the [Issue](bodies.md#issue) or [Feature issue](bodies.md#feature-issue) layout.
+1. Draft `$d/issue.md` on the repo's template or form, else on the [Issue](bodies.md#issue) or [Feature issue](bodies.md#feature-issue) layout, and write the [ledger](bodies.md#counterfactual-ledger) to `$d/ledgers/issue.md`.
 2. Check it:
 
    ```powershell
-   preflight check "$d/repo" issue --body "$d/issue.md" --title '<title>' --ai-policy <class>
+   preflight check "$d/repo" issue --body "$d/issue.md" --ledger "$d/ledgers/issue.md" --title '<title>' --ai-policy <class>
    ```
 
    Add `--disclosure '<text>'` for the class `disclose`, and `--template <name>` when the repo has several.
@@ -99,19 +116,22 @@ Read `gh repo view <owner>/<repo> --json viewerPermission`.
 
 Name the branch as CONTRIBUTING says, else `fix/<mechanism>`. Push to a feature branch only, never the base.
 
+In a `tree`, the branch is already there: rename it with `git branch -m` when CONTRIBUTING wants another name.
+
 _Done when:_ the remote for the push exists and the branch is at the default branch's HEAD.
 
 ### 8. Confirm the cause and fix it
 
 1. Run all of [Root cause](method.md#root-cause), then [Fix and test](method.md#fix-and-test).
 2. **Live test.** Build and run the repo's real entry point (CLI, server, plugin host, app) in the clone against step 4's reproduction, on base and with the fix, and capture both outputs verbatim. They are the PR's before and after. A fix that passes only its unit test is unproven.
+3. Run [the repo's own CI](method.md#the-repos-own-ci) as far as it runs here.
 
-_Done when:_ the cause is confirmed, the regression test is red on base and green with the fix, the live run shows the symptom on base and not with the fix, the repo's checks pass, and the self-review is recorded.
+_Done when:_ the cause is confirmed, the regression test is red on base and green with the fix, the live run shows the symptom on base and not with the fix, the repo's checks pass, every job that `local_ci` ran passes or fails on base too, and the self-review is recorded.
 
 ### 9. PR contract and draft
 
 1. `preflight contract "$d/repo" pr`, then read every file it lists in full, the PR template included. An AI rule that you first meet here changes the class from [step 2](#2-repo-doc-and-issue-contract), and `forbidden` files no PR and posts nothing more: report the rule, with the link of any issue this run filed.
-2. Draft `$d/pr.md` on that template, else on the [PR](bodies.md#pr) layout. It carries `Fixes #<n>` with step 6's number (`Related #<n>` when the issue is not fully fixed), the before and after, and the base SHA.
+2. Bring the [ledger](bodies.md#counterfactual-ledger) up to date as `$d/ledgers/pr.md`, then draft `$d/pr.md` on that template, else on the [PR](bodies.md#pr) layout. The draft carries `Fixes #<n>` with step 6's number (`Related #<n>` when the issue is not fully fixed), the before and after, and the base SHA.
 
 _Done when:_ the draft has all of these.
 
@@ -127,7 +147,7 @@ _Done when:_ the draft has all of these.
 2. Check the body, with the flags and exit codes of [step 5](#5-draft-and-check-the-issue), then run the [URL audit](bodies.md#url-audit):
 
    ```powershell
-   preflight check "$d/repo" pr --body "$d/pr.md" --title '<title>' --ai-policy <class> --base origin/HEAD
+   preflight check "$d/repo" pr --body "$d/pr.md" --ledger "$d/ledgers/pr.md" --title '<title>' --ai-policy <class> --base origin/HEAD
    ```
 3. `git push -u <remote> <branch>`, where the remote is `fork` or, with WRITE, `origin`.
 4. `gh pr create --repo <owner>/<repo> --base <default> --head <head> --title '<title>' --body-file "$d/pr.md"`. The head is `<fork user>:<branch>` or, with WRITE, the bare `<branch>`, because `gh` does not accept an organization there.
@@ -168,6 +188,6 @@ _Done when:_ zero mismatches.
 
 ### 13. Clean up
 
-[Delete the run directory](method.md#delete-the-run-directory) on every exit path, refusals and a stopped issue pipeline included. That block keeps a folder that holds an unposted draft or other work found nowhere else. The fork or remote branch stays on GitHub, because the PR lives there.
+[Delete the run directory](method.md#delete-the-run-directory) on every exit path, refusals and a stopped issue pipeline included. `workspace close` keeps a folder that holds an unposted draft or other work found nowhere else. The fork or remote branch stays on GitHub, because the PR lives there.
 
 _Done when:_ the run directory is gone, or the report lists its path as `BLOCKED` with what it holds.

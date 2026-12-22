@@ -25,6 +25,65 @@ def is_personal_repo(name_with_owner, current_user, forks_set):
 	return owner.lower() == current_user.lower() and name_with_owner.lower() not in forks_set
 
 
+# The fields of `gh pr view --json mergeable,reviewDecision,headRefName,statusCheckRollup`, for many PRs in one request.
+PR_FIELDS = """mergeable reviewDecision headRefName commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) {
+	pageInfo { hasNextPage }
+	nodes { ... on CheckRun { name status conclusion checkSuite { workflowRun { workflow { name } } } } ... on StatusContext { context state } }
+} } } } }"""
+TOGETHER = 25
+
+
+def from_graph(pr):
+	"""One PR of the batch in the shape `gh pr view` prints, or None when it has more checks than one page holds."""
+	commit = pr["commits"]["nodes"][0]["commit"]
+	contexts = (commit.get("statusCheckRollup") or {}).get("contexts") or {"pageInfo": {"hasNextPage": False}, "nodes": []}
+	if contexts["pageInfo"]["hasNextPage"]:
+		return None
+	rollup = []
+	for check in contexts["nodes"]:
+		check = dict(check)
+		run = (check.pop("checkSuite", None) or {}).get("workflowRun") or {}
+		if "context" not in check:
+			check["workflowName"] = (run.get("workflow") or {}).get("name", "")
+		rollup.append(check)
+	return {"mergeable": pr["mergeable"], "reviewDecision": pr["reviewDecision"] or "", "headRefName": pr["headRefName"], "statusCheckRollup": rollup}
+
+
+def read_together(prs):
+	"""(repo, number) -> details, for every PR that a batch answered. Whatever is missing here is read alone."""
+	found = {}
+	for start in range(0, len(prs), TOGETHER):
+		batch = prs[start : start + TOGETHER]
+		parts = []
+		for i, (repo, num) in enumerate(batch):
+			owner, name = repo.split("/")
+			parts.append(f'p{i}: repository(owner: "{owner}", name: "{name}") {{ pullRequest(number: {num}) {{ {PR_FIELDS} }} }}')
+		# One unreadable PR makes `gh` exit 1, yet the answer still holds all the others.
+		raw = run_cmd(["gh", "api", "graphql", "-f", "query={ " + " ".join(parts) + " }"], partial=True)
+		try:
+			answer = json.loads(raw or "")
+			data = answer.get("data") or {}
+			# A field that could not be read is null in the data and named here: that PR is read alone, never as "no checks".
+			broken = {error["path"][0] for error in answer.get("errors") or []}
+		except (ValueError, AttributeError, KeyError, IndexError, TypeError):
+			continue
+		for i, pr in enumerate(batch):
+			if f"p{i}" in broken:
+				continue
+			try:
+				found[pr] = from_graph(data[f"p{i}"]["pullRequest"])
+			except (KeyError, IndexError, TypeError):
+				pass
+	return found
+
+
+def read_alone(repo, num):
+	try:
+		return json.loads(run_cmd(["gh", "pr", "view", str(num), "--repo", repo, "--json", "mergeable,reviewDecision,statusCheckRollup,headRefName"]) or "")
+	except ValueError:
+		return None
+
+
 def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
 	raw = run_cmd(["gh", "search", "prs", "--author", "@me", "--limit", str(CENSUS_LIMIT), "--json", "repository,number,title,state,url,createdAt,updatedAt,closedAt"])
 	if not raw:
@@ -45,15 +104,13 @@ def sweep_prs(current_user, forks_set, warnings, failures, fetch_details=True):
 	if not fetch_details:
 		return third_party
 
-	for item in third_party:
-		if item.get("state", "").lower() != "open":
-			continue
+	still_open = [item for item in third_party if item.get("state", "").lower() == "open"]
+	details = read_together([(item["repository"]["nameWithOwner"], item["number"]) for item in still_open])
+	for item in still_open:
 		repo = item["repository"]["nameWithOwner"]
 		num = item["number"]
-		detail_raw = run_cmd(["gh", "pr", "view", str(num), "--repo", repo, "--json", "mergeable,reviewDecision,statusCheckRollup,headRefName"])
-		try:
-			d = json.loads(detail_raw or "")
-		except ValueError:
+		d = details.get((repo, num)) or read_alone(repo, num)
+		if d is None:
 			warnings.append(f"Could not read {repo}#{num}; its checks, reviews and mergeability are unknown.")
 			failures.append(f"{repo}#{num}")
 			continue
