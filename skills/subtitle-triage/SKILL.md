@@ -20,13 +20,13 @@ FROM table_history WHERE subtitles_path = ? ORDER BY id DESC
 
 The newest row that is no sync is the source. If that is a delete, something other than Bazarr wrote the file that is there now.
 
-| `action` | Means                                                                                                          |
-| -------- | -------------------------------------------------------------------------------------------------------------- |
-| 0        | Deleted                                                                                                        |
-| 1, 2     | Downloaded by a search, or by hand                                                                             |
+| `action` | Means                                                                                                           |
+| -------- | --------------------------------------------------------------------------------------------------------------- |
+| 0        | Deleted                                                                                                         |
+| 1, 2     | Downloaded by a search, or by hand                                                                              |
 | 3        | Upgraded: it replaced an older subtitle, and `upgradedFromId` is the first row of that chain, not a second copy |
-| 4, 6, 7  | Uploaded, translated, extracted from the video                                                                 |
-| 5        | Synced: the same subtitle with new times. `description` has the offset and the scale                           |
+| 4, 6, 7  | Uploaded, translated, extracted from the video                                                                  |
+| 5        | Synced: the same subtitle with new times. `description` has the offset and the scale                            |
 
 No row means that Bazarr did not write the file, or that it stores the path as Sonarr or Radarr spells it, under a path mapping.
 
@@ -38,14 +38,14 @@ No row means that Bazarr did not write the file, or that it stores the path as S
 
 **A film** goes the same way under other names:
 
-| Episode                                     | Film                                     |
-| ------------------------------------------- | ---------------------------------------- |
-| `table_history`, `table_blacklist`          | `table_history_movie`, `table_blacklist_movie` |
-| Sonarr's `/episode`, `/episodefile/<id>`    | Radarr's `/movie`, `/moviefile/<id>`     |
-| `/api/episodes`, `/api/providers/episodes`, `/api/series` | `/api/movies`, `/api/providers/movies`, `/api/movies` |
-| `seriesid`, `episodeid`                     | `radarrid` alone, Radarr's id            |
-| `use_subsync_threshold`, `subsync_threshold` | `use_subsync_movie_threshold`, `subsync_movie_threshold` |
-| `type=episode`                              | `type=movie`: with the wrong one, Bazarr takes the episode of that number as the video |
+| Episode                                                   | Film                                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `table_history`, `table_blacklist`                        | `table_history_movie`, `table_blacklist_movie`                                         |
+| Sonarr's `/episode`, `/episodefile/<id>`                  | Radarr's `/movie`, `/moviefile/<id>`                                                   |
+| `/api/episodes`, `/api/providers/episodes`, `/api/series` | `/api/movies`, `/api/providers/movies`, `/api/movies`                                  |
+| `seriesid`, `episodeid`                                   | `radarrid` alone, Radarr's id                                                          |
+| `use_subsync_threshold`, `subsync_threshold`              | `use_subsync_movie_threshold`, `subsync_movie_threshold`                               |
+| `type=episode`                                            | `type=movie`: with the wrong one, Bazarr takes the episode of that number as the video |
 
 Done when each file in question has a source, or a note that it has none.
 

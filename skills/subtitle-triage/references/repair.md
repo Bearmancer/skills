@@ -60,11 +60,11 @@ Bazarr's upgrade search replaces a repair with any candidate that scores one poi
 
 A standing change to Bazarr's settings, so suggest it first. How to post settings is in `arr-api-reference`:
 
-| Setting                                                  | Value                                                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `subsync.use_subsync`                                    | `true`                                                                                                                    |
-| `subsync.subsync_threshold`, `subsync_movie_threshold`   | `100`, so that no score skips the check                                                                                   |
-| `subsync.no_fix_framerate`                               | `false`                                                                                                                   |
-| `subsync.quality_min_score`                              | `0.5`. An older version stores that as text and answers 406; there, send `@float 0.5`                                     |
+| Setting                                                | Value                                                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `subsync.use_subsync`                                  | `true`                                                                                |
+| `subsync.subsync_threshold`, `subsync_movie_threshold` | `100`, so that no score skips the check                                               |
+| `subsync.no_fix_framerate`                             | `false`                                                                               |
+| `subsync.quality_min_score`                            | `0.5`. An older version stores that as text and answers 406; there, send `@float 0.5` |
 
 It detects, and does not stop, a bad file: a rejected sync is only logged, and the file is already saved.
