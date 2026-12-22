@@ -1,11 +1,11 @@
 ---
 name: ps-wizard
-description: "Build short .ps1 wizards on PsWizard for steps only a human can take: installs, elevation, clicks, go-aheads."
+description: "PowerShell wizard (.ps1) for steps only a human can take: an elevated install, a click, a typed secret, a go-ahead before an irreversible run. Offer it unasked in place of manual instructions. Needs the PC."
 ---
 
 # PS-Wizard
 
-A wizard is one `.ps1` under pwsh 7 for a procedure needing admin rights or a human action. A job with neither is a plain script: the smallest `.ps1`, run on real-sized input, linted. Shell commands failing or quoting wrong: see `shell-gotchas` first. Cmdlet syntax and quoting: consult `powershell-expert`.
+A wizard is one `.ps1` under pwsh 7 for a procedure needing admin rights or a human action. A job with neither is a plain script: the smallest `.ps1`, run on real-sized input, linted. Shell commands failing or quoting wrong: see `shell-gotchas` first.
 
 Deliver it unasked: any step you cannot do yourself (elevation, a human click or physical action, a human go-ahead before an irreversible live run) becomes a wizard, never a list of manual instructions in chat.
 
@@ -22,7 +22,7 @@ Every wizard is exactly this shape, steps filled in; no comments, no `param()` b
 ```powershell
 #Requires -Version 7.0
 #Requires -RunAsAdministrator
-Import-Module (@("$HOME\.agents\skills", "$HOME\.claude\skills") | ForEach-Object { "$_\ps-wizard\PsWizard.psm1" } | Where-Object { Test-Path $_ } | Select-Object -First 1) -Force
+Import-Module (Get-Item (@('.agents\skills', '.claude\skills', '.claude\plugins\synced\*\bearmancer\skills', '.claude\plugins\cache\bearmancer\bearmancer\*\skills') | ForEach-Object { "$HOME\$_\ps-wizard\PsWizard.psm1" }) -ErrorAction Ignore | Sort-Object LastWriteTime | Select-Object -Last 1).FullName -Force
 
 $code = Start-WizardRun -Title '<procedure>' -Steps <n>
 try {
@@ -55,7 +55,7 @@ Module maintenance:
 
 - Add every new module function to the `Export-ModuleMember` list at the end of `PsWizard.psm1` (unlisted is private) and keep its `.SYNOPSIS`; the module uses tab indentation.
 - `Write-WizardLog` must never throw: `Complete-WizardFailure` logs through it, and a logging error would hide the real one.
-- Wizards and `test-launch.ps1` import the module from the installed copy (`$HOME\.agents\skills\ps-wizard`, else `$HOME\.claude\skills\ps-wizard`), not this folder. Why: `bunx skills` installed under `.claude\skills` only on one PC. Refresh the installed copy first or the smoke test runs old code.
+- Wizards and `test-launch.ps1` import the newest installed `PsWizard.psm1`, not this folder: a plain skill install, or the `bearmancer` plugin's folder under `$HOME\.claude\plugins`. Why: a saved wizard outlives the install, and the plugin's folder changes with each version. Update the installed copy first or the smoke test runs old code.
 - When this file adds a regex-catchable wizard rule, add the check to `scripts/verify-wizard.ps1` (`$patterns` table or a named check). Wizards stay comment-free; the module keeps help blocks.
 - Never log or print a secret value; `test-launch.ps1` fails when it reaches `wizard.log`, `transcript.log` or PSReadLine history.
 

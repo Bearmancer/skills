@@ -1,6 +1,6 @@
 ---
 name: code-modernization
-description: "Kotlin and Python code: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, requirements.txt. Write, review, refactor, fix, migrate; shortest code, current APIs, CPython 3.13."
+description: "Write, review, refactor, fix or migrate Kotlin and Python: .kt, .kts, Compose, KMP, Gradle, .py, notebooks, pytest, uv, requirements.txt. Shortest code, current APIs, CPython 3.13."
 ---
 
 # Code modernization, shortest

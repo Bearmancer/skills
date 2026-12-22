@@ -1,6 +1,6 @@
 ---
 name: catalog-search
-description: "Find catalog works, series, studios or performers (AVBASE, JAVBus, FANZA, IAFD, FreeOnes, Babepedia, StashDB) by style, trope, tag intersection or roster rule; look up one performer's facts and split a filmography by studio, genre tag or scene type."
+description: "Find works, series, studios or performers on AVBASE, JAVBus, FANZA, IAFD, FreeOnes, Babepedia or StashDB by style, trope, tag mix or roster rule; gather one performer's facts; split a filmography by studio, genre or scene type."
 ---
 
 # catalog-search

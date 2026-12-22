@@ -1,6 +1,6 @@
 # CI harvest
 
-One row per repo doc in `repos/`, counted from its `CI/CD contract` block and Learnings. The docs are the source; regenerate a row after `preflight.py repodoc` refreshes its doc. A dash means the doc has no CI block (PR-only fork).
+One row per repo doc shipped in the skill's `repos/`, counted from its `CI/CD contract` block and Learnings. The docs are the source; regenerate a row when its shipped doc changes. The live doc that `preflight.py repodoc` refreshes can be newer. A dash means the doc has no CI block (PR-only fork).
 
 | Repo                                                              | PR workflows | Jobs | Default branch | Recent failed PR runs listed | Learnings |
 | ----------------------------------------------------------------- | ------------ | ---- | -------------- | ---------------------------- | --------- |

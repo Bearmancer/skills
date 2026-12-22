@@ -1,6 +1,6 @@
 ---
 name: mcp-key-rotation
-description: "out of credits (402 or quota), rotate a key, rotate.py, keyed MCP server launch: switch the API key of a keyed web-data MCP server (apify, brightdata, exa, firecrawl, tavily), or launch zenrows on its single key. Not for routing."
+description: "Rotate the API key of a web-data MCP server (apify, brightdata, exa, firecrawl, tavily) when it is out of credits (402, quota) or its tools vanish, or launch a keyed server, zenrows included. Needs the PC's keys. Not for routing (web-mcp-routing)."
 ---
 
 # mcp-key-rotation
@@ -9,7 +9,7 @@ The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env`
 
 ## Commands and client entry line
 
-`<python>` is the full path that `uv python find --system --managed-python 3.13` prints (a client starts the script by a fixed command line, so it names the interpreter instead of `uv run`) and `<key-rotation dir>` the full path of this skill's installed folder; write both out. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` reports an entry `ok` when it names the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, or the case or slash style on Windows), so run `state` with the same line:
+`<python>` is the full path that `uv python find --system --managed-python 3.13` prints (a client starts the script by a fixed command line, so it names the interpreter instead of `uv run`) and `<key-rotation dir>` the full path of this skill's folder in a clone of `Bearmancer/skills` that stays in one place; write both out. Never use the plugin's install folder: its path changes with each version, and a client entry holds a fixed path. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` reports an entry `ok` when it names the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, or the case or slash style on Windows), so run `state` with the same line:
 
 ```text
 <python> -I <key-rotation dir>/rotate.py run <vendor> --follow

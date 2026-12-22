@@ -12,7 +12,7 @@ Subjects (public, open, picked from `gh search prs --state open --checks failure
 1. `gh pr checks 32 -R juju4/ansible-harden-apache`, plain and `--json name,workflow,state,link`. First snapshot: 20 `pending` rows plus `renovate/stability-days pass`, exit 8 (gh's pending code). The earlier search listing showed 8 failures; the PR's runs had been re-triggered, so everything was queued again.
 2. `timeout 120 gh pr checks 32 -R juju4/ansible-harden-apache --watch --fail-fast --interval 10`. Refreshed the table until the first failure, then exited 1 with `build  fail  1m9s` (workflow `lint`, job 119049251205) shown on the final table, ahead of the other 19 still-pending jobs. Fail-fast stopped the watch at the first failure as intended.
 3. `timeout 90 gh pr checks 1452 -R eigenpal/docx-editor --watch --fail-fast --interval 10` on a PR that was pending: the watch refreshed while jobs moved from `pending` to `pass` (api-changeset, cla, typecheck, wheel linux/macos) and exited 1 because of the standing `Vercel fail 0 Authorization required to deploy` status, which is an external deploy-authorization failure, not a workflow job.
-4. Step 11 of the skill, its script leg: `GITHUB_CREATE_STATE_DIR=<tmp> preflight learn juju4/ansible-harden-apache --from-pr 32`. The override sends the repo doc to a scratch directory and turns auto-commit off, so nothing was written in the skill and nothing was pushed. Output: `learned: 1 note(s)`.
+4. Step 11 of the skill, its script leg: `GITHUB_CREATE_STATE_DIR=<tmp> preflight learn juju4/ansible-harden-apache --from-pr 32`. The override sends the repo doc to a scratch directory, so the live docs stay untouched. Output: `learned: 1 note(s)`.
 
 ## Classification vs gh
 

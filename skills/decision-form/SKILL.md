@@ -1,23 +1,23 @@
 ---
 name: decision-form
-description: "Build a clickable tick-box decision page saved to a secret gist when the question tool will not do."
+description: "Decision page with tick boxes, saved to a secret gist: many open choices at once, or a questionnaire to answer from a phone, when the question tool will not do. Needs the PC. Not for forms inside an app."
 ---
 
 # Decision form
 
-User clicks. Agent asks only real decisions.
+The user answers by clicking. Ask them only for real decisions.
 
 ## 1. Before asking
 
-- Facts: agent's job. Look up. Ask only what user must choose.
-- Run or read proof for each claim a question rests on. No proof: say so in `explain`.
-- Earlier note asked something: answer it first.
+- Finding facts is your job. Look them up, and ask only what the user has to choose.
+- For each claim a question rests on, run or read something that proves it. When there is no proof, say so in `explain`.
+- When an earlier note from the user asked something, answer it before you ask anything new.
 
 ## 2. Read Fibery into `fibery.json`
 
-Page always draws Fibery taxonomy as tabs: Overview, one tab per project, Labels, Documents. Project tab: tree of initiative, issue, sub-issue, then that project's questions.
+The page always shows the Fibery taxonomy as tabs: Overview, one tab per project, Labels and Documents. A project's tab shows its tree of initiatives, issues and sub-issues, followed by that project's questions.
 
-Every round: agent reads live Fibery with the Fibery MCP (query `Dev/Project`, `Dev/Issue`, `Dev/Labels`, `Dev/Document`; page with `q/limit`/`q/offset`), writes `fibery.json` into form folder. Never reuse old file. Never type rows from memory.
+In every round, read live Fibery with the Fibery MCP (query `Dev/Project`, `Dev/Issue`, `Dev/Labels` and `Dev/Document`, and page with `q/limit` and `q/offset`), then write `fibery.json` into the form folder. Never reuse an old file, and never type rows from memory.
 
 ```json
 {
@@ -47,14 +47,14 @@ Every round: agent reads live Fibery with the Fibery MCP (query `Dev/Project`, `
 }
 ```
 
-- `status`: Fibery workflow state as read live (e.g. `To Do`, `In Progress`, `Done`).
-- Every open issue. Script refuses issue whose project is not listed.
-- `project`, `initiative`, `parent`, label `group`: `null` when none.
-- Page serves file on tailnet. Gist holds answers only.
+- `status` is the Fibery workflow state as read live (for example `To Do`, `In Progress` or `Done`).
+- Include every open issue. The script refuses an issue whose project is not listed.
+- `project`, `initiative`, `parent` and a label's `group` are `null` when there is none.
+- The page serves this file on the tailnet. The gist holds only the answers.
 
 ## 3. Write `questions.json`
 
-Put in durable form folder (project or EPIC folder, never temp).
+Put it in a form folder that lasts, inside the project or EPIC folder, never in a temp folder.
 
 ```json
 {
@@ -82,30 +82,30 @@ Put in durable form folder (project or EPIC folder, never temp).
 }
 ```
 
-Optional: `group`, `rec`. Rest required.
+`group` and `rec` are optional. Everything else is required.
 
-`group` equal to Fibery project name: question sits in that project's tab. Any other `group`, or none: Overview tab.
+When `group` equals the name of a Fibery project, the question sits in that project's tab. With any other `group`, or none, it sits in the Overview tab.
 
-No limit: questions, boxes per question, ticks. Never trim or merge to shorten.
+There is no limit on questions, boxes per question or ticks. Never trim or merge them to make the form shorter.
 
-### Granular, mandatory
+### One box, one thing (mandatory)
 
-- One box, one thing. No list, group or combo inside a box.
-- Banned in `label`: `,` `;` `/` and the word "and". Script refuses form.
-- Script sees words only. Agent checks meaning: "Vendor backups", "Safety checks" hide groups. One box per member.
-- Never "Keep all" or "Remove all". User ticks each.
+- Each box holds one thing, never a list, a group or a combination.
+- A `label` must not contain `,`, `;`, `/` or the word "and". The script refuses the form if one does.
+- The script sees only words, so check the meaning yourself: "Vendor backups" and "Safety checks" each hide a group. Give every member its own box.
+- Never offer "Keep all" or "Remove all". The user ticks each item.
 
-### Remedial `explain`, every question and every box
+### Explain from zero (every question and every box)
 
-- Reader: zero context, no files open.
-- Define each term at first use. No metaphor, no codename. "Two witnesses" failed: user could not tell what a witness was.
-- Name real tool, file or page. Bare "the tool", "the tag", "the table" fails.
+- Write for a reader who has no context and no files open.
+- Define each term where it first appears, with no metaphors and no codenames. "Two witnesses" failed because the user could not tell what a witness was.
+- Name the real tool, file or page. "The tool", "the tag" or "the table" alone is not enough.
 - Give one concrete example.
-- Question `explain`: what thing is, what happens today, why asking.
-- Box `explain`: what ticking does, what is lost. That box only.
-- No card, decision-record or document references.
+- A question's `explain` says what the thing is, what happens today and why you are asking.
+- A box's `explain` says what ticking it does and what is lost, for that box only.
+- Leave out references to cards, decision records and documents.
 
-Never pre-tick. `rec` only prints "recommended". Page adds note field per question plus "Anything else".
+Never tick a box in advance. `rec` only prints "recommended". The page adds a note field to every question, plus one called "Anything else".
 
 ## 4. Serve
 
@@ -113,27 +113,27 @@ Never pre-tick. `rec` only prints "recommended". Page adds note field per questi
 & <skill dir>/scripts/host.ps1 up -Form <folder>
 ```
 
-`up` refuses a bad form, creates secret gist once (`gist-id.txt`, bound to that folder: a copy is refused), runs server as scheduled task `decision-form-<port>`, runs `tailscale serve`, prints form link and gist link.
+`up` refuses a bad form, creates the secret gist once (`gist-id.txt`, bound to that folder, so a copy is refused), runs the server as the scheduled task `decision-form-<port>`, runs `tailscale serve`, and prints the form link and the gist link.
 
-- Edited `questions.json` or `fibery.json`: run `up` again.
-- `-Port` default 8765. One form per port.
-- Needs pwsh 7, uv, `gh` logged in, tailscale.
-- Secret gist is unlisted, not private: anyone with link can read it. Keep keys, passwords and personal data out of questions.
-- Form link works only on user's tailnet devices.
-- Probe the server at `http://127.0.0.1:<port>/`, not `localhost`. `form.py` accepts only Host `127.0.0.1:<port>` and the tailnet name, so `localhost` returns 404.
-- `assets/form.html` fetches `form.json` and `submit` by relative URL. The `Handler` routes in `scripts/form.py` (`/`, `/form.json`, `/submit`) and its Host and Origin checks change together: the page and the server break each other otherwise.
+- After you edit `questions.json` or `fibery.json`, run `up` again.
+- `-Port` defaults to 8765. Each form needs its own port.
+- It needs pwsh 7, uv, a logged-in `gh`, and tailscale.
+- A secret gist is unlisted, not private: anyone with the link can read it. Keep keys, passwords and personal data out of the questions.
+- The form link works only on devices in the user's tailnet.
+- Probe the server at `http://127.0.0.1:<port>/`, not `localhost`. `form.py` accepts only the Host `127.0.0.1:<port>` and the tailnet name, so `localhost` returns 404.
+- `assets/form.html` fetches `form.json` and `submit` by relative URL. Change it together with the `Handler` routes in `scripts/form.py` (`/`, `/form.json`, `/submit`) and its Host and Origin checks, because otherwise the page and the server break each other.
 
-Give user both links. Stop. Wait.
+Give the user both links, then stop and wait.
 
 ## 5. Test
 
-Never press Submit on user's form: it writes answers user never gave.
+Never press Submit on the user's form, because that writes answers the user never gave.
 
-Test copy: put only `questions.json` plus `fibery.json` in temp folder (never copy `gist-id.txt`: refused), `up -Form <temp> -Port 8766`, click, Submit, `read`, `down -Port 8766`, delete that temp gist with `gh gist delete <id> --yes`.
+To test, make a copy: put only `questions.json` and `fibery.json` in a temp folder (never `gist-id.txt`, which is refused there). Run `up -Form <temp> -Port 8766`, click through it, press Submit, run `read`, then `down -Port 8766`, and delete that temporary gist with `gh gist delete <id> --yes`.
 
-A test page that opens a confirm dialog (the clear-all button) blocks script evaluation until it is answered: handle the dialog with the browser tool's dialog handler, never ignore it.
+A test page that opens a confirm dialog (the clear-all button) blocks script evaluation until the dialog is answered. Answer it with the browser tool's dialog handler, and never ignore it.
 
-Reworded question: its old answer is dropped, box starts unticked. Browser draft older than saved answers is dropped. A draft saved with no `sigs` key is migrated on load, never dropped: the old loader silently lost unsent drafts. After any change to the draft storage format, probe a draft of each shape (with `sigs`, without, stale base) before shipping.
+When a question is reworded, its old answer is dropped and its boxes start unticked. A browser draft older than the saved answers is dropped too. A draft saved with no `sigs` key is migrated on load and never dropped, because the old loader silently lost unsent drafts. After any change to the draft storage format, probe a draft of each shape (with `sigs`, without it, and with a stale base) before you ship.
 
 ## 6. Read answers
 
@@ -141,15 +141,15 @@ Reworded question: its old answer is dropped, box starts unticked. Browser draft
 uv run <skill dir>/scripts/form.py read <folder>
 ```
 
-Saves `answers.json`. Prints ticks, notes, open ids.
+This saves `answers.json` and prints the ticks, the notes and the ids that are still open.
 
-- No tick and no note: unanswered. Never apply recommendation.
-- Note beats tick.
-- Note without tick: answer or question. Read literally.
-- "Huh", "what is X": explanation failed. Explain from zero, ask again. Never guess.
-- Note says find something out: find it, report it, then ask what remains.
-- Ticks conflict, or tick conflicts with note: ask. Never pick.
-- Next round: new folder, only open items.
+- A question with no tick and no note is unanswered. Never apply the recommendation in its place.
+- A note beats a tick.
+- A note without a tick is an answer or a question. Read it literally.
+- "Huh" or "what is X" means the explanation failed. Explain it from zero and ask again. Never guess.
+- When a note says to find something out, find it, report it, and then ask what remains.
+- When ticks conflict with each other or with a note, ask. Never pick one yourself.
+- For the next round, use a new folder that holds only the open items.
 
 ## 7. Close
 
@@ -157,4 +157,4 @@ Saves `answers.json`. Prints ticks, notes, open ids.
 & <skill dir>/scripts/host.ps1 down -Port <port>
 ```
 
-Gist stays.
+The gist stays.

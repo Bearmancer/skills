@@ -1,6 +1,6 @@
 ---
 name: complaints-and-escalations
-description: "Drafts Indian consumer complaint, refund demand, grievance and escalation letters to a company, its grievance, nodal or appellate officer, a regulator, CPGRAMS, an ombudsman, the Consumer Commission or the police, and renders them to PDF. Use when the user says complaint letter, refund, not refunding, money back, escalate, grievance officer, nodal officer, appellate authority, ombudsman, consumer forum, consumer commission, CPGRAMS, legal notice, or names a company that cheated or wronged them. Do NOT use for business-to-business disputes, drafting contracts, or complaints outside India."
+description: "Indian consumer complaints: refund demands and escalation letters, as PDF, to a company, grievance or nodal officer, regulator, CPGRAMS, ombudsman, Consumer Commission or police. Use when a company cheats or will not refund. Not B2B or contracts."
 license: CC-BY-4.0
 metadata:
     author: Lance
