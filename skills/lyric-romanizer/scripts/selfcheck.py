@@ -140,7 +140,9 @@ def a_line_without_words_is_dropped():
 
 @case
 def numbers_alone_are_lyrics():
-	all_kept(("1", "2", "3"),)
+	all_kept(
+		("1", "2", "3"),
+	)
 
 
 @case

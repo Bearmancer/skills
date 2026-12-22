@@ -6,18 +6,18 @@ Write **what is sung**, so that someone who reads only English letters can sing 
 
 One scheme for both scripts, so a song reads the same from either.
 
-| Vowel                 | Write | As in               |
-| --------------------- | ----- | ------------------- |
-| short a (अ)           | a     | kal, dard           |
-| long aa (आ, ا)        | aa    | pyaar, raat         |
-| short i (इ)           | i     | dil, kisi           |
-| long ee (ई, ی)        | ee    | teer, meer, neend   |
-| short u (उ)           | u     | tum, kuchh          |
-| long oo (ऊ, و)        | oo    | hoon, sooraj        |
-| e (ए, ے)              | e     | tere, kehna         |
-| ai (ऐ)                | ai    | hai, main           |
-| o (ओ, و)              | o     | roz, mohabbat       |
-| au (औ)                | au    | aur, kaun           |
+| Vowel          | Write | As in             |
+| -------------- | ----- | ----------------- |
+| short a (अ)    | a     | kal, dard         |
+| long aa (आ, ا) | aa    | pyaar, raat       |
+| short i (इ)    | i     | dil, kisi         |
+| long ee (ई, ی) | ee    | teer, meer, neend |
+| short u (उ)    | u     | tum, kuchh        |
+| long oo (ऊ, و) | oo    | hoon, sooraj      |
+| e (ए, ے)       | e     | tere, kehna       |
+| ai (ऐ)         | ai    | hai, main         |
+| o (ओ, و)       | o     | roz, mohabbat     |
+| au (औ)         | au    | aur, kaun         |
 
 Double a vowel only where it is sung clearly long; a long vowel sung short or unstressed stays single (akela, kisi).
 
