@@ -8,4 +8,4 @@ Header `X-API-KEY`, or `apikey` in the query or the form. `bazarr_base()` gives 
 - **No restart is needed** after a change to the Sonarr or Radarr settings.
 - **Answers differ in shape:** some routes wrap their rows in `data`, others do not. Print the shape before you index into it.
 - **Providers:** `GET /api/providers` lists those that are both turned on and still part of this version. So turn one on, in `general.enabled_providers` with the whole list, and look: one that is missing then was dropped, though `config.yaml` may go on naming it. When you turn one off because it times out, write down how to turn it on again.
-- **`allowed_hosts`** under `general`, where the version has it: whole names, and `.<domain>` for everything under a domain. Empty takes any name.
+- **`allowed_hosts`** under `general`, where the version has it: whole names, and `.<domain>` for everything under a domain. Empty takes any name. Bazarr adds only an address that it is bound to, so with a wildcard bind the list needs `127.0.0.1` and `localhost` too, or every call from the PC itself is refused. A list that would refuse the caller answers 400 and is not saved.

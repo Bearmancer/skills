@@ -1,0 +1,268 @@
+name: checks
+
+on:
+    workflow_dispatch:
+    pull_request:
+    push:
+        branches:
+            - master
+
+jobs:
+    changes:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: read
+        outputs:
+            rr: ${{ steps.match.outputs.rr }}
+            rotation: ${{ steps.match.outputs.rotation }}
+            embed: ${{ steps.match.outputs.embed }}
+            create: ${{ steps.match.outputs.create }}
+            kotlin: ${{ steps.match.outputs.kotlin }}
+            language: ${{ steps.match.outputs.language }}
+            lyrics: ${{ steps.match.outputs.lyrics }}
+            tests: ${{ steps.match.outputs.tests }}
+            wizard: ${{ steps.match.outputs.wizard }}
+            form: ${{ steps.match.outputs.form }}
+            arr: ${{ steps.match.outputs.arr }}
+        steps:
+            - id: match
+              name: Match changed paths to selfchecks
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  EVENT: ${{ github.event_name }}
+                  REPO: ${{ github.repository }}
+                  PR: ${{ github.event.pull_request.number }}
+                  BEFORE: ${{ github.event.before }}
+                  SHA: ${{ github.sha }}
+              run: |
+                  # Every selfcheck runs on a dispatch, a new branch, or a change list GitHub truncates.
+                  all=""
+                  files=""
+                  case "$EVENT" in
+                    pull_request)
+                      files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
+                      [ "$(wc -l <<<"$files")" -ge 3000 ] && all=1 ;;
+                    push)
+                      if [[ "$BEFORE" =~ ^0+$ ]]; then all=1; else
+                        files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)')
+                        [ "$(wc -l <<<"$files")" -ge 300 ] && all=1
+                      fi ;;
+                    *) all=1 ;;
+                  esac
+                  hit() { if [ -n "$all" ] || grep -qE "$1" <<<"$files"; then echo true; else echo false; fi; }
+                  echo "rr=$(hit '^(skills/(research-rigorously|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "rotation=$(hit '^(skills/(web-mcp-routing|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "embed=$(hit '^(skills/embed-video-dl/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "create=$(hit '^(skills/github-create/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "kotlin=$(hit '^(skills/code-modernization/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "language=$(hit '^(skills/language/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "tests=$(hit '^(skills/fast-tests/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "wizard=$(hit '^(skills/ps-wizard/(scripts/|PsWizard\.psm1$|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "form=$(hit '^(skills/decision-form/(scripts/|assets/|SKILL\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "arr=$(hit '^(skills/arr-api-reference/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  cat "$GITHUB_OUTPUT"
+
+    plugin:
+        name: plugin package
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - name: Validate the plugin and its marketplace
+              run: npx --yes @anthropic-ai/claude-code@2.1.354 plugin validate --strict .
+            # Claude keeps the installed copy until the version changes, so a skill change without a higher one never arrives.
+            - name: Require a higher version when a skill changes
+              shell: bash
+              env:
+                  # A dispatch has no base: the format workflow starts one on its own commits, so master is the base there.
+                  BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || 'master') }}
+              run: |
+                  manifest=.claude-plugin/plugin.json
+                  if ! old=$(git show "$BASE:$manifest" 2>/dev/null | jq -er .version); then echo "No version to compare at $BASE"; exit 0; fi
+                  if git diff --quiet "$BASE...HEAD" -- skills; then echo "No skill changed since $BASE"; exit 0; fi
+                  new=$(jq -er .version "$manifest")
+                  if [ "$new" != "$old" ] && [ "$(printf '%s\n' "$old" "$new" | sort -V | tail -n 1)" = "$new" ]; then echo "$old -> $new"; exit 0; fi
+                  echo "::error file=$manifest::A skill changed, but the version is still $new (it was $old). Raise it."
+                  exit 1
+
+    research-rigorously:
+        name: research-rigorously selfcheck
+        needs: changes
+        if: needs.changes.outputs.rr == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - &setup-uv
+              uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+              with:
+                  enable-cache: false
+            # A full path makes `uv pip install`, `uv run` and "$UV_PYTHON" share this interpreter, with no virtual environment.
+            - &setup-python
+              name: Use one uv-managed Python
+              shell: bash
+              run: |
+                  uv python install 3.13
+                  echo "UV_PYTHON=$(uv python find --managed-python 3.13)" >> "$GITHUB_ENV"
+                  echo "UV_BREAK_SYSTEM_PACKAGES=true" >> "$GITHUB_ENV"
+            - name: Install dependencies
+              run: uv pip install pyyaml jsonschema
+            - name: Run the full selfcheck
+              run: uv run skills/research-rigorously/rr.py selfcheck
+
+    web-mcp-routing:
+        name: web-mcp-routing selfcheck
+        needs: changes
+        if: needs.changes.outputs.rotation == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            # Clients start this script by interpreter path (skills/mcp-key-rotation/SKILL.md), so the check does too.
+            - name: Run the full rotation selfcheck
+              shell: bash
+              run: '"$UV_PYTHON" -I skills/mcp-key-rotation/rotate.py selfcheck'
+
+    embed-video-dl:
+        name: embed-video-dl selfcheck
+        needs: changes
+        if: needs.changes.outputs.embed == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - name: Install dependencies
+              run: |
+                  uv pip install curl_cffi
+                  choco install ffmpeg --yes --no-progress
+            - name: Run the full selfcheck
+              run: uv run skills/embed-video-dl/scripts/selfcheck.py
+
+    code-modernization:
+        name: code-modernization selfcheck
+        needs: changes
+        if: needs.changes.outputs.kotlin == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Run the full selfcheck
+              run: uv run skills/code-modernization/scripts/selfcheck.py
+
+    github-create:
+        name: github-create selfcheck
+        needs: changes
+        if: needs.changes.outputs.create == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install ruamel.yaml
+            - name: Run the full selfcheck
+              run: uv run skills/github-create/scripts/selfcheck.py
+
+    language:
+        name: language selfcheck
+        needs: changes
+        if: needs.changes.outputs.language == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install httpx
+            - name: Run the full selfcheck
+              run: uv run skills/language/scripts/selfcheck.py
+
+    lyric-romanizer:
+        name: lyric-romanizer selfcheck
+        needs: changes
+        if: needs.changes.outputs.lyrics == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Run the full selfcheck
+              run: uv run skills/lyric-romanizer/scripts/selfcheck.py
+
+    fast-tests:
+        name: fast-tests selfcheck
+        needs: changes
+        if: needs.changes.outputs.tests == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install pytest pytest-xdist
+            - name: Run the full selfcheck
+              run: uv run skills/fast-tests/scripts/selfcheck.py
+
+    ps-wizard:
+        name: ps-wizard selfcheck
+        needs: changes
+        if: needs.changes.outputs.wizard == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - name: Run the full selfcheck
+              run: pwsh -NoProfile -File skills/ps-wizard/scripts/selfcheck.ps1
+
+    decision-form:
+        name: decision-form selfcheck
+        needs: changes
+        if: needs.changes.outputs.form == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install playwright
+            - name: Run the full selfcheck
+              run: uv run skills/decision-form/scripts/selfcheck.py
+
+    arr-api-reference:
+        name: arr-api-reference selfcheck
+        needs: changes
+        if: needs.changes.outputs.arr == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              run: uv pip install requests paramiko
+            - name: Run the full selfcheck
+              run: uv run skills/arr-api-reference/scripts/selfcheck.py
+
+    # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
+    # A new check job goes in its needs; a job left out can fail without blocking a merge.
+    gate:
+        if: always()
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard, decision-form, arr-api-reference]
+        runs-on: ubuntu-latest
+        steps:
+            - name: Fail if any check failed or was cancelled
+              env:
+                  RESULTS: ${{ join(needs.*.result, ' ') }}
+              run: |
+                  echo "$RESULTS"
+                  case " $RESULTS " in *" failure "*|*" cancelled "*) exit 1 ;; esac

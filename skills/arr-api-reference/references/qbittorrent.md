@@ -29,6 +29,8 @@ How much is there: `progress` per file. A file set to 0 needs no recheck, since 
 
 No login is asked of localhost while "bypass for localhost" is on, or of the ranges in `bypass_auth_subnet_whitelist` while `bypass_auth_subnet_whitelist_enabled` is on; on with an empty list lets nobody in. Otherwise the answer is 403. Then log in with `POST /auth/login` and send its cookie back, or send an API key as `X-API-Key` where the version has one (Web API 2.14.1).
 
+`web_ui_domain_list` holds the names it answers to, split by `;`, with `*` as a wildcard. By default that is `*`, any name. A shorter list needs `localhost` as well, for the apps on the same PC and for `qbt_remote_add.py`.
+
 A `Host` header whose port is not the WebUI's own gets a 401, so a tunnel needs `Host: localhost:<remote port>`.
 
 `web_ui_username` keeps its case.
