@@ -1,6 +1,6 @@
 # Repair
 
-Pick one repair, the first that fits: [replace](#replace), [trim](#trim), and [sync in place](#sync-in-place) last. Calls are to Bazarr with its key, for an episode; the film's names are in `SKILL.md`. Send values as parameters (`params=` in Python's `requests`), since paths hold spaces and `&`.
+Pick one repair, the first that fits: [replace](#replace), [trim](#trim), and [sync in place](#sync-in-place) last. Calls are to Bazarr with its key, and are written for an episode: for a film, change every name as the table in `SKILL.md` says. Send values as parameters (`params=` in Python's `requests`), since paths hold spaces and `&`.
 
 **Before a write:** copy the file to the temporary folder, note its size and SHA-256, and give the user the exact command that puts it back.
 
@@ -53,7 +53,7 @@ The last resort: when the file is the right edit and no provider has one that fi
 Bazarr's upgrade search replaces a repair with any candidate that scores one point more, from every provider, whether it fits or not. It considers a subtitle only while its history row is younger than `general.days_to_upgrade_subs`, so an older repair is safe.
 
 - **Block the files that don't fit.** Measure what the providers offer above the installed score, and block each unfit one by provider and id. One search does not show them all: a provider can serve the same file under two ids, and other providers have it too. An id is what `subs_id` holds in a history row, and a provider that was renamed needs its rows again under the new name.
-- **Write the blocks into the database.** `POST /api/episodes/blacklist` deletes the installed file and searches again, and answers 500 for a path that it has not indexed. So, with the user's yes: stop Bazarr's service, copy `bazarr.db` with any `-wal` and `-shm` beside it, `INSERT` into `table_blacklist` (`table_blacklist_movie`) with a value in every column but `id`, and start the service. Write `timestamp` as the other rows and `table_history` do; Bazarr's list of blocks fails on an empty one. Every search reads the table afresh.
+- **Write the blocks into the database.** `POST /api/episodes/blacklist` deletes the installed file and searches again, and answers 500 for a path that it has not indexed. So, with the user's yes: stop Bazarr's service, copy `bazarr.db` with any `-wal` and `-shm` beside it, `INSERT` into `table_blacklist` with a value in every column but `id`, and start the service. Write `timestamp` as the other rows and `table_history` do; Bazarr's list of blocks fails on an empty one. Every search reads the table afresh.
 - **`general.upgrade_manual: false`** leaves subtitles that were installed by hand alone. Suggest it, and change it only when asked. It does not protect a repair over a file that Bazarr had downloaded itself: that older row then counts again, at the same path and with its lower score. Deleting the old file through `DELETE /api/episodes/subtitles` closes that gap, since rows before a delete no longer count; install the new one straight after, before Bazarr's own search fills the hole.
 
 ## Check every install against the audio

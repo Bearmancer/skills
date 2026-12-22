@@ -18,7 +18,7 @@ SELECT id, timestamp, action, provider, subs_id, score, score_out_of, upgradedFr
 FROM table_history WHERE subtitles_path = ? ORDER BY id DESC
 ```
 
-The newest row that is no sync or delete is the source.
+The newest row that is no sync is the source. If that is a delete, something other than Bazarr wrote the file that is there now.
 
 | `action` | Means                                                                                                          |
 | -------- | -------------------------------------------------------------------------------------------------------------- |
@@ -38,11 +38,13 @@ No row means that Bazarr did not write the file, or that it stores the path as S
 
 **A film** goes the same way under other names:
 
-| Episode                                   | Film                                |
-| ----------------------------------------- | ----------------------------------- |
-| `table_history`                           | `table_history_movie`               |
-| Sonarr's `/episode`, `/episodefile/<id>`  | Radarr's `/movie`, `/moviefile/<id>` |
-| `/api/episodes?seriesid[]=`, `episodeid=` | `/api/movies?radarrid[]=`, `radarrid=` |
+| Episode                                     | Film                                     |
+| ------------------------------------------- | ---------------------------------------- |
+| `table_history`, `table_blacklist`          | `table_history_movie`, `table_blacklist_movie` |
+| Sonarr's `/episode`, `/episodefile/<id>`    | Radarr's `/movie`, `/moviefile/<id>`     |
+| `/api/episodes`, `/api/providers/episodes`, `/api/series` | `/api/movies`, `/api/providers/movies`, `/api/movies` |
+| `seriesid`, `episodeid`                     | `radarrid` alone, Radarr's id            |
+| `type=episode`                              | `type=movie`: with the wrong one, Bazarr takes the episode of that number as the video |
 
 Done when each file in question has a source, or a note that it has none.
 

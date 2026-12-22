@@ -45,7 +45,7 @@ SENTENCE_START = re.compile(r"(?:^|[.!?…:]|\n)[\s\"'“‘¿¡-]*$")
 
 Cue = collections.namedtuple("Cue", "start end text")
 Word = collections.namedtuple("Word", "time text name")
-Fit = collections.namedtuple("Fit", "coverage spoken cosine best late speed anchors counted realigned drift matched buckets beyond")
+Fit = collections.namedtuple("Fit", "coverage spoken cosine best late speed anchors counted realigned drift matched buckets beyond reach")
 
 
 class CannotMeasure(Exception):
@@ -257,9 +257,10 @@ def content(cues, reference, late, speed, translated):
 def measure(cues, reference, runtime, reach=120.0, translated=False):
 	as_is, best, late, speed = alignment(cues, reference, reach)
 	share, counted, realigned, pairs = content(cues, reference, late, speed, translated)
-	buckets = [statistics.median(d for _, d in group) for _, group in itertools.groupby(pairs, key=lambda p: p[0] // BUCKET)]
+	groups = {int(place): statistics.median(d for _, d in group) for place, group in itertools.groupby(sorted(pairs), key=lambda p: p[0] // BUCKET)}
+	buckets = [groups.get(place) for place in range(max(groups, default=-1) + 1)]
 	drift = statistics.median(d for _, d in pairs) if len(pairs) >= FEWEST else None
-	return Fit(coverage(cues, runtime), coverage(reference, runtime), as_is, best, late, speed, share, counted, realigned, drift, len(pairs), buckets, sum(c.start >= runtime for c in cues))
+	return Fit(coverage(cues, runtime), coverage(reference, runtime), as_is, best, late, speed, share, counted, realigned, drift, len(pairs), buckets, sum(c.start >= runtime for c in cues), reach)
 
 
 def tests(fit):
@@ -281,6 +282,8 @@ def reading(fit):
 		return f"made for another frame rate: times need x{fit.speed:.4f}, then {-fit.late:+.1f} s"
 	if abs(fit.late) > DRIFT / 3 and same_words:
 		return f"the right words, {abs(fit.late):.1f} s {'late' if fit.late > 0 else 'early'} throughout"
+	if fit.drift is not None and abs(fit.drift) > fit.reach:
+		return f"the right words, about {abs(fit.drift):.0f} s {'late' if fit.drift > 0 else 'early'}: run again with a larger --max-offset"
 	if fit.realigned is not None and fit.realigned < ANCHORS / 2:
 		return "the words are not this video's: another video, another cut or another language"
 	return ""
@@ -300,7 +303,7 @@ def report(name, fit):
 		line("coverage", f"{fit.coverage:.0%}", f"needs {COVERAGE:.0%}"),
 		line("cosine", f"{fit.cosine:.3f}", f"needs {COSINE}; best {fit.best:.3f} at {fit.late:+.2f} s late, speed x{fit.speed:.4f}"),
 		line("anchors", shown(fit.anchors, ".3f"), f"needs {ANCHORS}; {fit.counted} cues counted; {shown(fit.realigned, '.3f')} at the best offset"),
-		line("drift", shown(fit.drift, "+.2f"), f"needs {DRIFT} s at most; {fit.matched} anchors; every {BUCKET // 60} min: {' '.join(f'{b:+.1f}' for b in fit.buckets) or 'none'}"),
+		line("drift", shown(fit.drift, "+.2f"), f"needs {DRIFT} s at most; {fit.matched} anchors; every {BUCKET // 60} min: {' '.join('-' if b is None else f'{b:+.1f}' for b in fit.buckets) or 'none'}"),
 	]
 	if fit.beyond:
 		lines.append(f"  {fit.beyond} cues start after the video ends")
@@ -352,7 +355,8 @@ def main():
 
 
 if __name__ == "__main__":
-	sys.stdout.reconfigure(encoding="utf-8")
+	for stream in (sys.stdout, sys.stderr):
+		stream.reconfigure(encoding="utf-8")
 	try:
 		raise SystemExit(main())
 	except CannotMeasure as error:

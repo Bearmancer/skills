@@ -104,8 +104,11 @@ def a_fitting_file_is_good():
 def a_late_file_is_caught_and_its_offset_named():
 	for late in (15, 2.5, -8, 70):
 		found, failed, story = measured(moved(SPOKEN, late), SPOKEN)
-		assert {"cosine", "drift"} <= set(failed) and abs(found.late - late) < 0.11 and abs(found.drift - late) < 0.2, (late, found)
+		assert set(failed) == {"cosine", "drift"} | ({"anchors"} if abs(late) > 5 else set()) and abs(found.late - late) < 0.11 and abs(found.drift - late) < 0.2, (late, found)
 		assert found.realigned > 0.9 and ("late" if late > 0 else "early") in story, (story, found)
+	_, _, story = measured(moved(SPOKEN, 200), SPOKEN)
+	assert "200 s late" in story and "--max-offset" in story, story
+	assert measured(moved(SPOKEN, 200), SPOKEN, reach=250.0)[0].realigned > 0.9
 
 
 @case
@@ -116,6 +119,12 @@ def a_frame_rate_mismatch_is_named():
 		steps = [b - a for a, b in itertools.pairwise(found.buckets[:5])]
 		assert all(abs(abs(step) / 4 - 60 * abs(speed - 1)) < 0.3 for step in steps), found.buckets
 	assert measured(moved(SPOKEN, 0.1, jitter=0.4), SPOKEN)[0].speed == 1
+
+
+@case
+def a_stretch_without_anchors_keeps_its_place():
+	found, *_ = measured([c for c in moved(SPOKEN, 1.0, 25 / fit.NTSC) if not 230 < c[0] < 490], SPOKEN)
+	assert found.buckets[1] is None and found.buckets[2] > 20 and " - " in fit.report("sub", found), found.buckets
 
 
 @case
@@ -154,7 +163,7 @@ def too_few_anchors_pass_nothing():
 
 @case
 def a_quiet_video_is_left_to_a_person():
-	quiet = talk(6, on_screen=0.4)
+	quiet = talk(6, on_screen=0.52)
 	_, failed, story = measured(moved(quiet, 0.2), quiet)
 	assert failed == ["coverage"] and "quiet" in story, (failed, story)
 	_, failed, story = measured(SPOKEN[: len(SPOKEN) // 2], SPOKEN)
@@ -187,11 +196,11 @@ def every_encoding_and_format_reads_the_same():
 @case
 def the_reference_is_the_whole_track_in_the_right_language():
 	signs = srt(SPOKEN[::40])
-	good, late = srt(moved(SPOKEN, 0.1), "good.srt"), srt(moved(SPOKEN, 15), "late.srt")
+	good, late, other = srt(moved(SPOKEN, 0.1), "good.srt"), srt(moved(SPOKEN, 15), "late.srt"), srt(talk(2), "other.srt")
 	clip = video((srt(moved(SPOKEN, 9)), "por", None), (srt(SPOKEN), "eng", "Forced"), (signs, "eng", None), (srt(SPOKEN), "eng", "SDH"), audio=[(440, "eng", 0)])
 	before = sorted(clip.parent.iterdir())
-	code, said = cli(clip, late, good, "--out", ROOT / "refs")
-	assert code == 1 and "SDH" in said and said.index("good.srt: GOOD") < said.index("late.srt: NOT GOOD") and "15.0 s late" in said, said
+	code, said = cli(clip, other, late, good, "--out", ROOT / "refs")
+	assert code == 1 and "SDH" in said and said.index("good.srt: GOOD") < said.index("late.srt: NOT GOOD") < said.index("other.srt: NOT GOOD") and "15.0 s late" in said, said
 	assert sorted(set(clip.parent.iterdir()) - set(before)) == [ROOT / "refs"], "wrote beside the video"
 	assert cli(clip, good)[0] == 0
 	code, said = cli(clip, good, "--stream", 2)
