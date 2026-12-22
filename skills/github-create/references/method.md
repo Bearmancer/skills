@@ -17,25 +17,30 @@ git rev-parse HEAD
 
 A failed clone stops the block there, so nothing is written to the folder you came from. Index before any read, search, fork or branch, so that every later trace and subagent brief runs on the index. `git rev-parse HEAD` gives the SHA that every citation pins to. The exclude line keeps the index out of every diff.
 
+**Drafts:** write each issue body, PR body and comment as an `.md` file directly in `$d`, and delete that file once its text is on GitHub. An `.md` file that is still there is an unposted draft.
+
 ### Delete the run directory
 
-Commit whatever you mean to keep and discard the rest, leave the tree, then delete it by its explicit path, never by a wildcard:
+Commit whatever you mean to keep and discard the rest, except an unposted draft, leave the tree, then delete it by its explicit path, never by a wildcard:
 
 ```powershell
 Set-Location $HOME
-$left = if (Test-Path "$d/repo/.git") {
-  git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' }
-  git -C "$d/repo" status --porcelain; if ($LASTEXITCODE) { 'git status failed' }
-  git -C "$d/repo" stash list
-  git -C "$d/repo" worktree list | Select-Object -Skip 1
-}
+$left = @(
+  if ($d) { Get-ChildItem -LiteralPath $d -Filter *.md -File | ForEach-Object { "unposted draft $($_.Name)" } }
+  if (Test-Path "$d/repo/.git") {
+    git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' }
+    git -C "$d/repo" status --porcelain; if ($LASTEXITCODE) { 'git status failed' }
+    git -C "$d/repo" stash list
+    git -C "$d/repo" worktree list | Select-Object -Skip 1
+  }
+)
 if ([IO.Path]::GetFileName("$d") -cnotlike 'gh-*') { Write-Error "refusing to delete '$d'" }
 elseif ($left) { Write-Error "kept '$d', it holds work that is not on GitHub: $($left -join '; ')" }
 else { Remove-Item -LiteralPath $d -Recurse -Force }
 Test-Path -LiteralPath $d
 ```
 
-The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`. Emptying it is no reason for a push that its own step would not make.
+The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`. Emptying it is no reason for a push or a post that its own step would not make.
 
 ### Long commands
 

@@ -3,7 +3,7 @@
 Each case runs a script as a user would, in a process, home and folder of its own. git is real and works on local
 repositories; `gh` and `codegraph` are answered from the case's own list, so nothing reaches GitHub. A call the case did
 not list fails, as it would with no network. Set GITHUB_CREATE_SCRIPTS to another copy's `scripts` folder to run the
-same cases on it. Needs git and ruamel.yaml. Exit 0 only when every case passes.
+same cases on it. Needs git, pwsh and ruamel.yaml. Exit 0 only when every case passes.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -823,6 +823,75 @@ def contract_prints_any_text(box):
 	repo, _ = clone_of(box, **{"CONTRIBUTING.md": "Use Conventional Commits \N{RIGHTWARDS ARROW} feat, fix \N{ROCKET}\n"})
 	res = box.run("preflight.py", "contract", repo, "pr")
 	expect(res.code == 0 and "\N{ROCKET}" in res.out, res)
+
+
+# ---- the delete block in references/method.md
+
+
+def run_directory(box, name="gh-app-1a2b3c4d"):
+	"""A run directory whose clone holds nothing of its own, with a subagent's note beside it."""
+	up = box.repo(box.root / "up")
+	d = box.tmp / name
+	(d / "notes").mkdir(parents=True)
+	(d / "notes" / "trace.md").write_text("found it\n", encoding="utf-8")
+	box.git(d, "clone", "-q", up.as_uri(), "repo")
+	return d
+
+
+def delete_block(box, d):
+	"""Run the block as the skill has it, in PowerShell, with $d set to the folder."""
+	text = (SCRIPTS.parent / "references" / "method.md").read_text(encoding="utf-8")
+	block = re.search(r"^### Delete the run directory$.*?^```powershell\n(.*?)^```$", text, re.M | re.S)[1]
+	script = box.root / "delete.ps1"
+	script.write_text(f"$d = '{d}'\n{block}", encoding="utf-8")
+	proc = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)], cwd=box.cwd, env=box.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=100)
+	return Result(proc, [])
+
+
+@case
+def delete_removes_a_run_directory_with_nothing_left_in_it(box):
+	d = run_directory(box)
+	res = delete_block(box, d)
+	expect(not d.exists() and res.out.strip().endswith("False"), res)
+
+
+@case
+def delete_keeps_an_unposted_draft(box):
+	d = run_directory(box)
+	(d / "issue.md").write_text("never posted\n", encoding="utf-8")
+	res = delete_block(box, d)
+	expect((d / "issue.md").exists() and "issue.md" in res.all, res)
+
+
+@case
+def delete_keeps_a_draft_when_the_clone_failed(box):
+	d = box.tmp / "gh-app-1a2b3c4d"
+	d.mkdir()
+	(d / "comment.md").write_text("never posted\n", encoding="utf-8")
+	res = delete_block(box, d)
+	expect((d / "comment.md").exists() and "comment.md" in res.all, res)
+
+
+@case
+def delete_keeps_a_commit_that_was_never_pushed(box):
+	d = run_directory(box)
+	box.commit(d / "repo", "fix.txt", "work\n")
+	res = delete_block(box, d)
+	expect((d / "repo" / "fix.txt").exists() and "fix.txt" in res.all, res)
+
+
+@case
+def delete_refuses_a_folder_that_is_no_run_directory(box):
+	d = run_directory(box, name="Documents")
+	res = delete_block(box, d)
+	expect(d.exists() and "refusing" in res.all, res)
+
+
+@case
+def delete_refuses_an_unset_folder(box):
+	d = run_directory(box)
+	res = delete_block(box, "")
+	expect(d.exists() and "refusing" in res.all, res)
 
 
 def verdict(tmp, number, item):

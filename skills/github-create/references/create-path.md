@@ -84,7 +84,7 @@ _Done when:_ the check exits 0 and every URL passes.
 
 [Link the issue to its PR](method.md#link-the-issue-to-its-pr) whenever a PR covers the mechanism. Every comment and issue update carries the [banner](triage.md#banner). An existing thread's outcome follows [Outcomes](triage.md#outcomes).
 
-_Done when:_ the issue's URL and number are recorded, or the existing PR is recorded as the target.
+_Done when:_ the issue's URL and number are recorded, or the existing PR is recorded as the target, and the posted [draft's file](method.md#workspace) is deleted.
 
 ## PR pipeline
 
@@ -135,7 +135,7 @@ _Done when:_ the draft has all of these.
 
 A failed push or create: edit the issue to `PR status: blocked by <reason>`.
 
-_Done when:_ every URL is recorded, the PR body holds the issue number, and the issue names the PR.
+_Done when:_ every URL is recorded, the PR body holds the issue number, the issue names the PR, and the posted [draft's file](method.md#workspace) is deleted.
 
 ### 11. CI
 
@@ -168,6 +168,6 @@ _Done when:_ zero mismatches.
 
 ### 13. Clean up
 
-[Delete the run directory](method.md#delete-the-run-directory) on every exit path, refusals and a stopped issue pipeline included. That block keeps a folder that holds work found nowhere else. The fork or remote branch stays on GitHub, because the PR lives there.
+[Delete the run directory](method.md#delete-the-run-directory) on every exit path, refusals and a stopped issue pipeline included. That block keeps a folder that holds an unposted draft or other work found nowhere else. The fork or remote branch stays on GitHub, because the PR lives there.
 
 _Done when:_ the run directory is gone, or the report lists its path as `BLOCKED` with what it holds.
