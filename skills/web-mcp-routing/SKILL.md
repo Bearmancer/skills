@@ -1,6 +1,6 @@
 ---
 name: web-mcp-routing
-description: "Route web search, fetch, scrape, crawl across Firecrawl, Tavily, Exa, ZenRows, Bright Data, Apify. Use before any web job, or when a route fails."
+description: "Route a web search, fetch, scrape or crawl across Firecrawl, Tavily, Exa, ZenRows, Bright Data and Apify. Use before any web job, or when a route fails. Needs those servers connected."
 ---
 
 # web-mcp-routing

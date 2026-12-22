@@ -1,6 +1,6 @@
 ---
 name: file-tracker-request
-description: "Post, fill, check or edit a Redacted (RED) or Orpheus (OPS) request, including artist rows and bounty."
+description: "Redacted (RED) or Orpheus (OPS) requests: post, fill, check or edit one, including artist rows and bounty. Needs a browser signed in to the tracker."
 ---
 
 # Track requests — RED and OPS

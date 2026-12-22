@@ -1,6 +1,6 @@
 ---
 name: music-lookup-artists
-description: "Music metadata lookup: recording dates and venues, credits, MBID/Discogs identification, track lists, covers, tags.json research."
+description: "Look up a recording or release: dates, venue, credits, MBID or Discogs match, track list, cover art, tags.json research, or a bare MusicBrainz or Discogs link. Not for writing tags (audio-tagging)."
 ---
 
 # music-lookup-artists

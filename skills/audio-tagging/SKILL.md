@@ -1,6 +1,6 @@
 ---
 name: audio-tagging
-description: "Classical FLAC tagging with toolbox: tag or retag a box, fix DISC/TOTAL fields, DATE or missing-value rulings, undo a run. Takes a release id; for lookup use music-lookup-artists."
+description: "Tag classical FLAC folders with toolbox: find a box's MBID or barcode, tag or retag it, fix disc numbers and dates, remove stray keys, undo a run. Needs the PC. Not for recording facts (music-lookup-artists)."
 ---
 
 # audio-tagging

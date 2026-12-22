@@ -1,6 +1,6 @@
 ---
 name: github-create
-description: "File an issue, PR or feature request on a third-party GitHub repo, or triage your own PRs, reviews and fork branches."
+description: "Third-party GitHub repos: file an issue, PR or feature request, or triage your own open PRs, reviews and fork branches there. Needs a signed-in gh."
 ---
 
 Third-party repos only, two modes: **create** (file or adopt an issue, then a proven fix PR — `references/create-path.md`) and **housekeeping** (account-wide sweep of your open PRs, review requests and fork branches — Housekeeping mode below). Runs are unattended and maximal: every step runs in full; the stops are mechanical and fail closed (preflight, URL audit, loop limits). A post carries proof or is not filed: the reviewer checks every claim against source, diff or demo alone.

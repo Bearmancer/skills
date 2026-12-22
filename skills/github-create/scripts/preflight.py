@@ -629,10 +629,10 @@ def check_slug(slug, pr=None):
 
 def doc_path(slug):
 	check_slug(slug)
-	# Set GITHUB_CREATE_STATE_DIR for tests or dry runs so nothing lands in the skill's repos/ folder.
-	override = os.environ.get("GITHUB_CREATE_STATE_DIR")
-	base = Path(override) / "repos" if override else Path(__file__).resolve().parents[1] / "repos"
-	return base / (slug.replace("/", "__") + ".md")
+	# The skill's folder is replaced on every plugin update, so the docs live in the user profile.
+	# Set GITHUB_CREATE_STATE_DIR for tests or dry runs so nothing lands there.
+	base = Path(os.environ.get("GITHUB_CREATE_STATE_DIR") or Path.home() / ".github-create")
+	return base / "repos" / (slug.replace("/", "__") + ".md")
 
 
 @contextmanager
@@ -686,7 +686,11 @@ def ensure_doc(slug):
 	path = doc_path(slug)
 	if not path.exists():
 		path.parent.mkdir(parents=True, exist_ok=True)
-		path.write_text(f"# {slug}: reference for issues and PRs\n\n{LEARNINGS}\n", encoding="utf-8")
+		bundled = Path(__file__).resolve().parents[1] / "repos" / path.name
+		path.write_text(
+			read(bundled) if bundled.exists() else f"# {slug}: reference for issues and PRs\n\n{LEARNINGS}\n",
+			encoding="utf-8",
+		)
 	return path
 
 

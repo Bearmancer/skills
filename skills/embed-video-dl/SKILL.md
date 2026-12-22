@@ -1,6 +1,6 @@
 ---
 name: embed-video-dl
-description: "Extract and download video from embed-based tube sites when yt-dlp fails: page → embed → manifest, then yt-dlp, N_m3u8DL-RE or ffmpeg."
+description: "Download video from an embed-based tube site when yt-dlp fails (Unsupported URL): find the embed, m3u8 or encrypted stream, then fetch it. Needs a shell with yt-dlp, N_m3u8DL-RE or ffmpeg."
 ---
 
 # embed-video-dl

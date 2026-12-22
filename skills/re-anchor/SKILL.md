@@ -1,6 +1,6 @@
 ---
 name: re-anchor
-description: "Re-anchor, consolidate or prune handoffs (which handoff doc is still true), doc drift, prune branches/worktrees across repos, sync tracker (Fibery/Linear/Notion) with repos, migrate to drydock. Haiku/Sonnet only."
+description: "Clean up drift across repos: consolidate or prune handoffs, agent docs, branches and worktrees; sync Fibery, Linear or Notion with the repos; migrate docs to drydock. Needs the PC's clones. Haiku/Sonnet only."
 ---
 
 # Re-anchor

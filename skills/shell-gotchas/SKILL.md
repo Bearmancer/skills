@@ -1,6 +1,6 @@
 ---
 name: shell-gotchas
-description: "Fix failing, hanging or misquoting shell commands on Windows (PowerShell, pwsh, git-bash, Bun.$)."
+description: "Windows shell commands that fail, hang or misquote in PowerShell, pwsh, git-bash or Bun.$."
 ---
 
 Shell foot-guns verified in this environment. Check here before debugging a shell error from scratch.

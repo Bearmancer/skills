@@ -1,6 +1,6 @@
 ---
 name: dvd-concert-curation
-description: "Turn ripped classical or concert DVDs into a library of full works: classify, merge movements, cut whole-disc rips, verify coverage."
+description: "Turn concert and opera DVD rips into a library of full works: classify titles, merge movements, cut a whole-disc file by chapter, write tags.json, check coverage before deleting the source. Needs the PC."
 ---
 
 # dvd-concert-curation

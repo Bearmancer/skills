@@ -1,16 +1,16 @@
 ---
 name: language
-description: "Synonyms, etymology, word origins, related words, archaic alternatives, literary attestation."
+description: "Word research: synonyms, etymology, related or archaic words, or a literary passage that uses the word."
 ---
 
 # Language
 
 ```
-uv run "$HOME/.claude/skills/language/scripts/language.py" "<word or phrase>"
-uv run "$HOME/.claude/skills/language/scripts/language.py" "<word>, <word>, ..."
+uv run "<skill dir>/scripts/language.py" "<word or phrase>"
+uv run "<skill dir>/scripts/language.py" "<word>, <word>, ..."
 ```
 
-SKILL.md invokes the script by its installed path under `~/.claude/skills`, so moving the script breaks these commands: change the path here in the same edit.
+`<skill dir>` is the folder that holds this `SKILL.md`; resolve it from where the skill is installed, every time.
 
 Run it bare: output is capped at ~41 lines, and piping through `grep` is guard-blocked.
 
@@ -42,7 +42,7 @@ For each chosen word, fetch `https://www.etymonline.com/word/<word>` with the `w
 For a book passage, quotation or attestation of a word, run this instead of the list:
 
 ```
-uv run "$HOME/.claude/skills/language/scripts/language.py" --attest "<word or phrase>"
+uv run "<skill dir>/scripts/language.py" --attest "<word or phrase>"
 ```
 
 It prints up to 5 passages that literally contain the form as typed, in search order. Report the first one that uses the word in a sentence of the language asked about, skipping word lists, definitions and OCR noise: work, author, passage as printed, date with its label, link and `Source` URL. Quote only what the run printed. It is the first one found, never the earliest use, and a play or poem in a later edition is older than the date shown. `READ FAILED` (exit 1) means the search was not read; report that, never "no passage". "No qualifying passage" covers only the hits it counts.

@@ -1,6 +1,6 @@
 ---
 name: lyric-romanizer
-description: "Romanize, transliterate, translate and dedupe non-English song lyrics (Urdu, Hindi, Persian, Arabic, CJK, Russian) into a study sheet."
+description: "Romanize, translate and dedupe non-English song lyrics (Urdu, Hindi, Persian, Arabic, CJK, Russian) into a study sheet."
 ---
 
 # Lyric Romanizer
