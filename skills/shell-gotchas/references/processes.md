@@ -14,11 +14,12 @@ A command of unknown length gets a deadline that also stops it:
 
 ```powershell
 $p = Start-Process <exe> -ArgumentList '<args>' -PassThru -WindowStyle Hidden -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+$null = $p.Handle   # without this, 5.1 leaves ExitCode empty
 if (-not $p.WaitForExit(600000)) { taskkill /PID $p.Id /T /F }
 $p.ExitCode
 ```
 
-`Start-Process -Wait` has no deadline. `timeout 600 <cmd>` in Git Bash and `Bun.spawn(cmd, { timeout: 600000 })` have one, but stop only the program itself, not its children.
+`Start-Process -Wait` has no deadline. In Git Bash use `timeout 600 <cmd>`. `Bun.spawn(cmd, { timeout: 600000 })` stops the program and leaves its children running.
 
 Split a scan of a whole drive by folder and save each part as it ends: it outlasts most tool limits and then keeps running unseen.
 
