@@ -132,6 +132,8 @@ try {
 			, @('pattern:Remove-Item wildcard', $last, "$last`nRemove-Item C:\x\*.log")
 			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$winget -ArgumentList 'install', 'X.Y'")
 			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$msi -ArgumentList @(`n'/qn'`n'/i'`n`$file`n)")
+			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$uv -ArgumentList 'tool', 'install', 'x'")
+			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install', '-g', 'x'")
 			, @('unattended-asks-nothing', '-Steps 3', "-Steps 3 -Unattended`nWait-HumanAction 'Click'")
 			, @('blocker-consent', $last, "$last`nClose-BlockingProcess -ProcessName 'x'")
 			, @('secret:not-echoed', $last, "$last`nWrite-WizardStatus `"got `$apiToken`"")
@@ -141,7 +143,7 @@ try {
 		)) {
 		Assert-Case "the verifier fails $($case[0])" { $case[0] -in (Test-Verifier $skeleton.Replace($case[1], $case[2])) }
 	}
-	Assert-Case 'a local npm install needs no registration' { 'installs-registered' -notin (Test-Verifier $skeleton.Replace($last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install'")) }
+	Assert-Case 'an install inside a project needs no registration' { 'installs-registered' -notin (Test-Verifier $skeleton.Replace($last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install'`nInvoke-NativeProcess `$uv -ArgumentList 'pip', 'install', 'x'")) }
 	$fake = Join-Path $work 'home'
 	$copies = '.claude\plugins\cache\bearmancer\bearmancer\9.9.9\skills', '.agents\skills' | ForEach-Object {
 		[void](New-Item -ItemType Directory -Path "$fake\$_\ps-wizard" -Force)
@@ -196,14 +198,25 @@ try {
 		try {
 			Write-PersistedValue -Key Old -Value 1 -Sink Registry -Path $key
 			Write-PersistedValue -Key Long -Value 1L -Sink Registry -Path $key
+			foreach ($pair in @('KeepD', 0, 'DWord', 4294967295), @('KeepQ', 0, 'QWord', 1)) {
+				Set-ItemProperty -LiteralPath $key -Name $pair[0] -Value $pair[1] -Type $pair[2]
+				Write-PersistedValue -Key $pair[0] -Value $pair[3] -Sink Registry -Path $key
+				if ((Get-ExistingValue -Key $pair[0] -Sink Registry -Path $key) -ne $pair[3]) { throw "$($pair[0]) reads back wrong" }
+			}
 			Write-PersistedValue -Key Expand -Value '%TMP%' -Sink Registry -Path $key
 			Write-PersistedValue -Key N -Value 1 -Sink Registry -Path $key
 			Write-PersistedValue -Key '(default)' -Value 'whole key' -Sink Registry -Path $key
 			Write-PersistedValue -Key T -Value '1' -Sink Registry -Path $key
-			$kinds = 'N', 'Old', 'Long', 'Expand' | ForEach-Object { (Get-Item -LiteralPath $key).GetValueKind($_) }
-			"$kinds" -eq 'DWord DWord QWord ExpandString' -and (Get-ExistingValue -Key '(default)' -Sink Registry -Path $key) -eq 'whole key' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
+			$kinds = 'N', 'Old', 'Long', 'Expand', 'KeepD', 'KeepQ' | ForEach-Object { (Get-Item -LiteralPath $key).GetValueKind($_) }
+			"$kinds" -eq 'DWord DWord QWord ExpandString DWord QWord' -and (Get-ExistingValue -Key '(default)' -Sink Registry -Path $key) -eq 'whole key' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
 		}
 		finally { Remove-Item -LiteralPath $key }
+	}
+	Assert-Case 'a file sink writes to a hidden file, and a shorter text leaves no rest' {
+		'A=a long old value' | Set-Content -LiteralPath "$work\hidden.env"
+		(Get-Item -LiteralPath "$work\hidden.env").Attributes = 'Hidden'
+		Write-PersistedValue -Key A -Value 1 -Sink File -Path "$work\hidden.env"
+		[IO.File]::ReadAllText("$work\hidden.env") -eq "A=1`r`n"
 	}
 	Assert-Case 'an unattended run throws where it would ask' { (Get-Thrown { Wait-HumanAction 'Click' 6>$null }) -match 'started with -Unattended' }
 	Assert-Case 'an existing value reads back, and none is $null' {

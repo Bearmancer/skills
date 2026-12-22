@@ -94,8 +94,8 @@ foreach ($name in $patterns.Keys) {
 $installCalls = @([regex]::Matches($text, '(?i)\b(winget\s+install|Install-Module|Install-Package|npm\s+i(nstall)?\s+-g|bun\s+(add|install)\s+-g)\b')).Count
 foreach ($command in $commands | Where-Object { $_.GetCommandName() -eq 'Invoke-NativeProcess' }) {
 	$words = @($command.FindAll({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value)
-	$local = $command.Extent.Text -match '\b(npm|pnpm|bun|yarn)\b' -and -not ($words -match '^(-g|--global)$')
-	if (($words -match '^(install|/i|/package)$') -and -not $local) { $installCalls++ }
+	$machineWide = $command.Extent.Text -match '(winget|choco|scoop)' -or $words -match '^(-g|--global|tool)$'
+	if ($words -match '^(/i|/package)$' -or ($machineWide -and $words -match '^(install|add)$')) { $installCalls++ }
 }
 $registerCalls = @([regex]::Matches($text, 'Register-InstalledSoftware\s')).Count
 if ($installCalls -gt 0) {

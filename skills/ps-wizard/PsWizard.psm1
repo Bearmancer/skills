@@ -360,7 +360,10 @@ function Get-ExistingValue {
 	)
 	if ($Sink -eq 'Environment') { return [Environment]::GetEnvironmentVariable($Key, 'User') ?? [Environment]::GetEnvironmentVariable($Key, 'Machine') }
 	if (-not (Test-Path -LiteralPath $Path)) { return $null }
-	if ($Sink -eq 'Registry') { return (Get-Item -LiteralPath $Path).GetValue($Key -eq '(default)' ? '' : $Key) }
+	if ($Sink -eq 'Registry') {
+		if (($Key -eq '(default)' ? '' : $Key) -notin (Get-Item -LiteralPath $Path).GetValueNames()) { return $null }
+		return (Get-ItemProperty -LiteralPath $Path -Name $Key).$Key
+	}
 	$line = Get-Content -LiteralPath $Path | Where-Object { $_.StartsWith("$Key=", 'Ordinal') } | Select-Object -First 1
 	if ($null -ne $line) { $line.Substring($Key.Length + 1) }
 }
@@ -369,8 +372,9 @@ function Get-ExistingValue {
 .SYNOPSIS
     Writes one value to a User env var, a registry value, or a KEY=VALUE line in a file.
 .DESCRIPTION
-    A Registry write stores a number as a DWORD ([int]) or QWORD ([long]); text
-    keeps the type that the value already has, or becomes a string. -Value may be a SecureString from Read-SecretValue: it is converted to text
+    A Registry write keeps the type that the value already has, except that a
+    number replaces text as a number. A new value is a DWORD ([int]), a QWORD
+    ([long]) or a string. -Value may be a SecureString from Read-SecretValue: it is converted to text
     only for the write, and the value is never logged. Environment writes use
     [Environment]::SetEnvironmentVariable (never setx). A File write replaces the
     KEY= line where it stands or appends one, and keeps the file's line endings
@@ -391,7 +395,10 @@ function Write-PersistedValue {
 		switch ($Sink) {
 			'Environment' { [Environment]::SetEnvironmentVariable($Key, $text, 'User') }
 			'Registry' {
-				$type = $Value -is [int] ? @{ Type = 'DWord' } : $Value -is [long] ? @{ Type = 'QWord' } : @{}
+				$name = $Key -eq '(default)' ? '' : $Key
+				$item = Get-Item -LiteralPath $Path
+				$kind = $name -in $item.GetValueNames() ? $item.GetValueKind($name) : $null
+				$type = $kind -in 'DWord', 'QWord' ? @{} : $Value -is [int] ? @{ Type = 'DWord' } : $Value -is [long] ? @{ Type = 'QWord' } : @{}
 				Set-ItemProperty -LiteralPath $Path -Name $Key -Value ($Value -is [securestring] ? $text : $Value) @type
 			}
 			'File' {
@@ -409,7 +416,10 @@ function Write-PersistedValue {
 					elseif (-not $written) { "$Key=$text"; $written = $true }
 				}
 				if (-not $written) { $new = @($new) + "$Key=$text" }
-				[IO.File]::WriteAllText($file, (@($new) -join $newline) + $newline, $encoding)
+				$bytes = [byte[]]($encoding.GetPreamble() + $encoding.GetBytes((@($new) -join $newline) + $newline))
+				# FileMode.Create, which WriteAllText uses, is refused on a hidden file.
+				$stream = [IO.FileStream]::new($file, 'OpenOrCreate', 'Write')
+				try { $stream.SetLength(0); $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
 			}
 		}
 	}
