@@ -31,17 +31,17 @@ Done when `help` and the compile task run with no Kotlin warning.
 
 ## Kotlin/JS
 
-| Need                                         | Form                                                                        | From                                                           |
-| -------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Default export                               | `@JsExport.Default`                                                         | 2.3.0                                                          |
-| `external` declarations from one namespace   | `@JsQualifier("pkg")` on each, in any file                                  | 2.3.0                                                          |
+| Need                                         | Form                                                                                                                    | From                                                           |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Default export                               | `@JsExport.Default`                                                                                                     | 2.3.0                                                          |
+| `external` declarations from one namespace   | `@JsQualifier("pkg")` on each, in any file                                                                              | 2.3.0                                                          |
 | The companion of an exported interface       | `Foo.Companion.bar()` from JS, or `@JsStatic` on the member for `Foo.bar()`, with `@OptIn(ExperimentalJsStatic::class)` | 2.3.0                                                          |
-| A `suspend fun` that JS can await            | `@JsExport` on it                                                           | 2.4.0; 2.3 needs `-Xenable-suspend-function-exporting`         |
-| A suspend lambda that JS can await           | export it                                                                   | 2.4.20 with `-Xsuspend-lambda-exporting`                       |
-| `Long` as `BigInt`, modern output            | `compilerOptions { target.set("es2020") }`                                  | 2.5.0; from 2.2.20 with `-Xes-long-as-bigint`                   |
-| A Kotlin interface implemented in TypeScript | `readonly [Foo.Symbol] = true`; default bodies through `Foo.DefaultImpls`   | 2.3.20 with `-Xenable-implementing-interfaces-from-typescript` |
-| An exported interface with no `is` check     | `@JsNoRuntime` on it, and TypeScript needs no `Symbol` marker | 2.4.0 |
-| Tests in a browser                           | `browser { test { chromium() } }`, which replaces Karma                     | experimental; 2.4.20 for JS, 2.5.0 for Wasm                    |
+| A `suspend fun` that JS can await            | `@JsExport` on it                                                                                                       | 2.4.0; 2.3 needs `-Xenable-suspend-function-exporting`         |
+| A suspend lambda that JS can await           | export it                                                                                                               | 2.4.20 with `-Xsuspend-lambda-exporting`                       |
+| `Long` as `BigInt`, modern output            | `compilerOptions { target.set("es2020") }`                                                                              | 2.5.0; from 2.2.20 with `-Xes-long-as-bigint`                  |
+| A Kotlin interface implemented in TypeScript | `readonly [Foo.Symbol] = true`; default bodies through `Foo.DefaultImpls`                                               | 2.3.20 with `-Xenable-implementing-interfaces-from-typescript` |
+| An exported interface with no `is` check     | `@JsNoRuntime` on it, and TypeScript needs no `Symbol` marker                                                           | 2.4.0                                                          |
+| Tests in a browser                           | `browser { test { chromium() } }`, which replaces Karma                                                                 | experimental; 2.4.20 for JS, 2.5.0 for Wasm                    |
 
 - A class that implements `suspend () -> Unit` fails at run time once it is passed as that type, and the compiler warns only from 2.5.0: use a suspend lambda.
 - From 2.4.20, webpack reads any file with `import.meta` as an ES module, which can break one that mixes in CommonJS: call `useEsModules()` on the target.

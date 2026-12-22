@@ -52,19 +52,19 @@ When uv finds no interpreter or the wrong one, a package does not import, an ins
 
 These work on every version above, and older habits skip them:
 
-| Need                   | Form                                                                                                  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------- |
-| Rename beside          | `p.rename(p.with_stem(f"{p.stem}_x"))`                                                                |
-| Pairs, parallel loops  | `itertools.pairwise(xs)`, `zip(xs, ys, strict=True)`                                                  |
-| Search by key          | `bisect.bisect(xs, v, key=f)`                                                                         |
-| Order by dependency    | `graphlib.TopologicalSorter(deps).static_order()`                                                     |
-| Plain record           | `collections.namedtuple`, or a dict when it changes                                                   |
-| Ignore a failure       | `with contextlib.suppress(E):`                                                                        |
-| Blocking call in async | `await asyncio.to_thread(f, *a)`                                                                      |
-| Time zones             | `zoneinfo.ZoneInfo("Region/City")`; on Windows it needs `uv pip install tzdata`                       |
-| Zstandard, below 3.14  | `uv pip install zstandard`                                                                            |
-| Count the set bits     | `n.bit_count()`                                                                                       |
-| One plain GET          | `with urlopen(url, timeout=30) as r: r.read()`; keep the client the project has for anything more     |
+| Need                   | Form                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------- |
+| Rename beside          | `p.rename(p.with_stem(f"{p.stem}_x"))`                                                            |
+| Pairs, parallel loops  | `itertools.pairwise(xs)`, `zip(xs, ys, strict=True)`                                              |
+| Search by key          | `bisect.bisect(xs, v, key=f)`                                                                     |
+| Order by dependency    | `graphlib.TopologicalSorter(deps).static_order()`                                                 |
+| Plain record           | `collections.namedtuple`, or a dict when it changes                                               |
+| Ignore a failure       | `with contextlib.suppress(E):`                                                                    |
+| Blocking call in async | `await asyncio.to_thread(f, *a)`                                                                  |
+| Time zones             | `zoneinfo.ZoneInfo("Region/City")`; on Windows it needs `uv pip install tzdata`                   |
+| Zstandard, below 3.14  | `uv pip install zstandard`                                                                        |
+| Count the set bits     | `n.bit_count()`                                                                                   |
+| One plain GET          | `with urlopen(url, timeout=30) as r: r.read()`; keep the client the project has for anything more |
 
 Traps:
 
@@ -77,23 +77,23 @@ Traps:
 
 Measure before you change code for speed: `timeit` for a line, `cProfile` for a script. These are worth writing from the start:
 
-| Work                                | Fast form                                                                                      |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Many `in` tests                     | a set or a dict, built once before the loop                                                    |
-| Take from the front                 | `collections.deque`                                                                            |
-| Keep a list sorted, or search it    | `bisect.insort`, `bisect`                                                                      |
-| The top few                         | `heapq.nsmallest(n, xs)`, `min`, `max`                                                         |
-| Build text                          | `"".join(xs)`                                                                                  |
-| Flatten, below 3.15                 | `chain.from_iterable(lists)`; `sum(lists, [])` copies again for each list                      |
-| Parse ISO dates                     | `fromisoformat`, not `strptime`                                                                |
-| Write JSON                          | `p.write_text(json.dumps(x), encoding="utf-8")`, not `json.dump`                               |
-| Copy data that came from JSON | `json.loads(json.dumps(x))`, not `deepcopy`; it turns number keys into text and tuples into lists |
-| Replace plain text                  | `s.replace(a, b)`, not `re.sub`                                                                |
-| Many SQLite rows                    | one `executemany` in one transaction                                                           |
-| Millions of small objects           | `__slots__`, for memory only                                                                   |
-| Waiting on the network or the disk  | threads or asyncio                                                                             |
-| CPU work | `ProcessPoolExecutor` under `if __name__ == "__main__":`, without which it dies; threads help only in C code such as `hashlib` |
-| Start-up                            | import a heavy module inside the function that needs it; from 3.15, `lazy import`              |
+| Work                               | Fast form                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Many `in` tests                    | a set or a dict, built once before the loop                                                                                    |
+| Take from the front                | `collections.deque`                                                                                                            |
+| Keep a list sorted, or search it   | `bisect.insort`, `bisect`                                                                                                      |
+| The top few                        | `heapq.nsmallest(n, xs)`, `min`, `max`                                                                                         |
+| Build text                         | `"".join(xs)`                                                                                                                  |
+| Flatten, below 3.15                | `chain.from_iterable(lists)`; `sum(lists, [])` copies again for each list                                                      |
+| Parse ISO dates                    | `fromisoformat`, not `strptime`                                                                                                |
+| Write JSON                         | `p.write_text(json.dumps(x), encoding="utf-8")`, not `json.dump`                                                               |
+| Copy data that came from JSON      | `json.loads(json.dumps(x))`, not `deepcopy`; it turns number keys into text and tuples into lists                              |
+| Replace plain text                 | `s.replace(a, b)`, not `re.sub`                                                                                                |
+| Many SQLite rows                   | one `executemany` in one transaction                                                                                           |
+| Millions of small objects          | `__slots__`, for memory only                                                                                                   |
+| Waiting on the network or the disk | threads or asyncio                                                                                                             |
+| CPU work                           | `ProcessPoolExecutor` under `if __name__ == "__main__":`, without which it dies; threads help only in C code such as `hashlib` |
+| Start-up                           | import a heavy module inside the function that needs it; from 3.15, `lazy import`                                              |
 
 Old tips that no longer gain anything: an alias for `xs.append`, a global copied to a local, a generator instead of a list inside `sum()` (it saves memory only), and `re.compile` for a pattern used now and then; one used in a hot loop still gains from being compiled once before it.
 

@@ -56,7 +56,7 @@ def more(tree, text, cell):
 	pools = set() if cell else starters(everywhere, methods)
 	for n in tree.body:
 		if not isinstance(n, FUNCTIONS | ast.ClassDef) and not (isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)) and calls(n) & pools:
-			yield n.lineno, "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them, unless this file is only imported"
+			yield n.lineno, 'unguarded-processes: each worker runs the script again -> `if __name__ == "__main__":` round what starts them, unless this file is only imported'
 	for m in re.finditer(r"^# /// script", text, re.MULTILINE):
 		yield text.count("\n", 0, m.start()) + 1, "script-header: PEP 723 -> `requirements.txt`"
 
