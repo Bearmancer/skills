@@ -15,7 +15,7 @@ Register-ScheduledTask @task
 
 ## Choose
 
-- **`-LogonType`**: `Interactive` runs on the desktop, and only while the user is logged on. `S4U` runs without a logon and stores no password, in session 0, so it can show no window.
+- **`-LogonType`**: `Interactive` runs on the desktop, and only while the user is logged on. `S4U` runs without a logon and stores no password, in session 0, so it can show no window. It also has no password for the network, so a share that opens in your shell refuses it.
 - **`-RunLevel Highest`** gives an admin's task its admin rights without a prompt.
 - **Settings:** by default a task does not start on battery, stops when the power goes, is stopped after three days, and skips a start that it missed. The switches above turn all four off.
 - **`-WorkingDirectory`**: without it the task starts in `C:\Windows\System32`.

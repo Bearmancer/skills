@@ -91,12 +91,21 @@ foreach ($name in $patterns.Keys) {
 	Add-Result "pattern:$name" ($hitLines.Count -eq 0) ("line(s) " + ($hitLines -join ','))
 }
 
-$installCalls = @([regex]::Matches($text, '(?i)\b(winget\s+install|Install-Module|Install-Package|npm\s+i(nstall)?\s+-g|bun\s+(add|install)\s+-g)\b|Invoke-NativeProcess[^\r\n]*[''"](install|/i|/package)[''"]')).Count
+$installCalls = @([regex]::Matches($text, '(?i)\b(winget\s+install|Install-Module|Install-Package|npm\s+i(nstall)?\s+-g|bun\s+(add|install)\s+-g)\b')).Count
+foreach ($command in $commands | Where-Object { $_.GetCommandName() -eq 'Invoke-NativeProcess' }) {
+	$words = @($command.FindAll({ $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value)
+	$local = $command.Extent.Text -match '\b(npm|pnpm|bun|yarn)\b' -and -not ($words -match '^(-g|--global)$')
+	if (($words -match '^(install|/i|/package)$') -and -not $local) { $installCalls++ }
+}
 $registerCalls = @([regex]::Matches($text, 'Register-InstalledSoftware\s')).Count
 if ($installCalls -gt 0) {
 	Add-Result 'installs-registered' ($registerCalls -ge $installCalls) "$installCalls install command(s), $registerCalls Register-InstalledSoftware call(s)"
 }
-else { Write-Output 'SKIP installs-registered :: no install commands found' }
+else { Write-Output 'SKIP installs-registered :: no install recognised' }
+
+if ($text -match 'Start-WizardRun[^\r\n]*-Unattended') {
+	Add-Result 'unattended-asks-nothing' ($text -notmatch '\b(Wait-HumanAction|Read-PlainValue|Read-SecretValue)\b') 'an -Unattended run stops with an error where it asks a person'
+}
 
 if ($text -match 'Write-PersistedValue\s|Remove-Item\s') {
 	Add-Result 'backup-present' ($text -match 'Invoke-QuickBackup\s') 'the wizard writes or deletes but never backs up'

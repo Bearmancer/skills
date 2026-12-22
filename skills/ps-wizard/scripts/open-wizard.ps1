@@ -25,11 +25,17 @@ $body = @'
 $native = Add-Type -PassThru -Name Win -Namespace OpenWizard -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow(); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
 $window = $native::GetConsoleWindow()
 [void]$native::SetForegroundWindow($window)
-$state = [ordered]@{ pid = $PID; session = (Get-Process -Id $PID).SessionId; visible = $native::IsWindowVisible($window); exit = $null }
+$state = [ordered]@{ pid = $PID; session = (Get-Process -Id $PID).SessionId; visible = $native::IsWindowVisible($window); exit = $null; screen = '' }
 $state | ConvertTo-Json | Set-Content -LiteralPath '__REPORT__.new'
 Move-Item -LiteralPath '__REPORT__.new' -Destination '__REPORT__'
 & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -ExecutionPolicy Bypass -File '__WIZARD__'
 $state.exit = $LASTEXITCODE
+if ($state.exit) {
+	$ui = $Host.UI.RawUI
+	$last = $ui.CursorPosition.Y
+	$rows = $ui.GetBufferContents([Management.Automation.Host.Rectangle]::new(0, [math]::Max(0, $last - 15), $ui.BufferSize.Width - 1, $last))
+	$state.screen = (0..($rows.GetLength(0) - 1) | ForEach-Object { $y = $_; (-join (0..($rows.GetLength(1) - 1) | ForEach-Object { $rows[$y, $_].Character })).TrimEnd() }) -join "`n"
+}
 if (Test-Path -LiteralPath '__REPORT__') { $state | ConvertTo-Json | Set-Content -LiteralPath '__REPORT__.new'; Move-Item -LiteralPath '__REPORT__.new' -Destination '__REPORT__' -Force }
 exit $state.exit
 '@.Replace('__REPORT__', $report.Replace("'", "''")).Replace('__WIZARD__', $wizard.Replace("'", "''"))
@@ -53,7 +59,7 @@ try {
 	if ($state.session -eq 0 -or -not $state.visible) { throw "The wizard started without a visible window (session $($state.session), visible $($state.visible)); stop pid $($state.pid)." }
 	Start-Sleep -Seconds 4
 	$state = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-	if ($state.exit) { throw "The wizard exited at once with code $($state.exit). A log, if the run got that far, is under Desktop\ps-wizard\$([IO.Path]::GetFileNameWithoutExtension($wizard))." }
+	if ($state.exit) { throw "The wizard exited at once with code $($state.exit). A log, if the run got that far, is under Desktop\ps-wizard\$([IO.Path]::GetFileNameWithoutExtension($wizard)). Its window ended with:`n$($state.screen)" }
 	Write-Host "visible window: pid $($state.pid), session $($state.session), wizard $wizard, $(if ($null -eq $state.exit) { 'running' } else { 'finished, exit 0' })"
 }
 finally {

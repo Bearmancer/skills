@@ -125,12 +125,15 @@ try {
 			, @('pattern:Read-Host', $last, "$last`nRead-Host 'Name'")
 			, @('pattern:Remove-Item wildcard', $last, "$last`nRemove-Item C:\x\*.log")
 			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$winget -ArgumentList 'install', 'X.Y'")
+			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$msi -ArgumentList @(`n'/qn'`n'/i'`n`$file`n)")
+			, @('unattended-asks-nothing', '-Steps 3', "-Steps 3 -Unattended`nWait-HumanAction 'Click'")
 			, @('blocker-consent', $last, "$last`nClose-BlockingProcess -ProcessName 'x'")
 			, @('secret:not-echoed', $last, "$last`nWrite-WizardStatus `"got `$apiToken`"")
 			, @('path:required-exist', 'Assert-WizardPrerequisite -Path @(', 'Assert-WizardPrerequisite -Path @(''C:\Program Files (x86)\no such'', ')
 		)) {
 		Assert-Case "the verifier fails $($case[0])" { $case[0] -in (Test-Verifier $skeleton.Replace($case[1], $case[2])) }
 	}
+	Assert-Case 'a local npm install needs no registration' { 'installs-registered' -notin (Test-Verifier $skeleton.Replace($last, "$last`nInvoke-NativeProcess `$npm -ArgumentList 'install'")) }
 	$import = [regex]::Match($skeleton, '(?m)^Import-Module .+$').Value.Trim()
 	$fake = Join-Path $work 'home'
 	$copies = '.claude\plugins\cache\bearmancer\bearmancer\9.9.9\skills', '.agents\skills' | ForEach-Object {
@@ -165,6 +168,28 @@ try {
 		if (Compare-Object $want $got -SyncWindow 0) { throw ($got | ConvertTo-Json -Compress) }
 		$true
 	}
+	Assert-Case 'a file sink keeps the encoding, and refuses one it cannot read' {
+		$text = "B=$([char]0xe9)`r`nA=1`r`n"
+		foreach ($name in 'utf-8', 'utf-16', 'utf-16BE') {
+			[IO.File]::WriteAllText("$work\enc.env", $text.Replace('A=1', 'A=0'), [Text.Encoding]::GetEncoding($name))
+			Write-PersistedValue -Key A -Value 1 -Sink File -Path "$work\enc.env"
+			$want = [Text.Encoding]::GetEncoding($name).GetPreamble() + [Text.Encoding]::GetEncoding($name).GetBytes($text)
+			if ("$want" -ne "$([IO.File]::ReadAllBytes("$work\enc.env"))") { throw $name }
+		}
+		[IO.File]::WriteAllBytes("$work\ansi.env", [byte[]](66, 61, 233, 13, 10))
+		(Get-Thrown { Write-PersistedValue -Key A -Value 1 -Sink File -Path "$work\ansi.env" }) -and (Get-Item -LiteralPath "$work\ansi.env").Length -eq 5
+	}
+	Assert-Case 'a number goes into the registry as a number' {
+		$key = "HKCU:\Software\$tag"
+		[void](New-Item -Path $key)
+		try {
+			Write-PersistedValue -Key N -Value 1 -Sink Registry -Path $key
+			Write-PersistedValue -Key T -Value '1' -Sink Registry -Path $key
+			(Get-Item -LiteralPath $key).GetValueKind('N') -eq 'DWord' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
+		}
+		finally { Remove-Item -LiteralPath $key }
+	}
+	Assert-Case 'an unattended run throws where it would ask' { (Get-Thrown { Wait-HumanAction 'Click' 6>$null }) -match 'started with -Unattended' }
 	Assert-Case 'an existing value reads back, and none is $null' {
 		(Get-ExistingValue -Key C -Sink File -Path "$work\lf.env") -eq '3' -and $null -eq (Get-ExistingValue -Key X -Sink File -Path "$work\lf.env") -and
 		$null -eq (Get-ExistingValue -Key X -Sink File -Path "$work\none") -and $null -eq (Get-ExistingValue -Key X -Sink Registry -Path 'HKCU:\No\Such') -and
@@ -179,11 +204,12 @@ try {
 		}
 		finally { 'Machine', 'User' | ForEach-Object { [Environment]::SetEnvironmentVariable($tag, $null, $_) } }
 	}
-	Assert-Case 'a backup keeps both of two files with one name, and a registry key' {
+	Assert-Case 'a backup keeps both of two files with one name, and each export of a registry key' {
 		foreach ($d in 'a', 'b') { [void](New-Item -ItemType Directory -Path "$work\$d"); "from $d" | Set-Content -LiteralPath "$work\$d\same.json" }
 		$folder = Invoke-QuickBackup -Path "$work\a\same.json", "$work\b\same.json", "$work\a", 'HKCU:\Environment', "$work\none" 6>$null
 		$kept = Get-ChildItem -LiteralPath $folder -Recurse -Filter same.json | Get-Content | Sort-Object
-		"$kept" -eq 'from a from a from b' -and (Test-Path -LiteralPath "$folder\HKEY_CURRENT_USER_Environment.reg")
+		[void](Invoke-QuickBackup -Path 'HKCU:\Environment' 6>$null)
+		"$kept" -eq 'from a from a from b' -and @(Get-ChildItem -LiteralPath $folder -Recurse -Filter HKEY_CURRENT_USER_Environment.reg).Count -eq 2
 	}
 	$cmd = "$env:SystemRoot\System32\cmd.exe"
 	Assert-Case 'a program returns its output and exit code' { $r = Invoke-NativeProcess $cmd -ArgumentList '/c', 'echo hi& exit 7' -CaptureOutput; $r.ExitCode -eq 7 -and $r.Output -eq "hi`r`n" }
@@ -203,7 +229,7 @@ try {
 		Close-BlockingProcess -ProcessName "$tag.exe" -NoUnsavedWork
 		$refused -match 'Close these apps first' -and $blocker.HasExited
 	}
-	Assert-Case 'a wizard does not close the app it runs under' { (Get-Thrown { Close-BlockingProcess -ProcessName pwsh -NoUnsavedWork }) -match 'runs under pwsh' }
+	Assert-Case 'a wizard does not close the app it runs under' { (Get-Thrown { Close-BlockingProcess -ProcessName pwsh -NoUnsavedWork -WhatIf }) -match 'runs under pwsh' }
 	Assert-Case 'a goal passes only on exactly $true, and a failed goal makes the exit code 1' {
 		Test-WizardGoal 'yes' { 'text'; $true } 6>$null
 		$one = Complete-WizardRun 6>$null
@@ -213,10 +239,11 @@ try {
 	Assert-Case 'a failed run uninstalls newest first, and lists what it could not and the backup' {
 		Register-InstalledSoftware -Name First -UninstallCommand "Add-Content -LiteralPath '$($work.Replace("'", "''"))\order.txt' 'first'"
 		Register-InstalledSoftware -Name Broken -UninstallCommand 'Get-Item C:\no-such-thing'
+		Register-InstalledSoftware -Name Windowed -UninstallCommand 'msiexec.exe /x "{00000000-0000-0000-0000-000000000001}" /qn'
 		Register-InstalledSoftware -Name Last -UninstallCommand "Add-Content -LiteralPath '$($work.Replace("'", "''"))\order.txt' 'last'"
 		$code = try { throw 'boom' } catch { Complete-WizardFailure $_ 6>$null }
 		$text = Get-Content -LiteralPath $log -Raw
-		$code -eq 1 -and "$(Get-Content -LiteralPath "$work\order.txt")" -eq 'last first' -and $text -match 'Do by hand: Uninstall Broken' -and $text -match 'INFO: Backup: '
+		$code -eq 1 -and "$(Get-Content -LiteralPath "$work\order.txt")" -eq 'last first' -and $text -match 'Do by hand: Uninstall Broken' -and $text -match 'Do by hand: Uninstall Windowed \(exit 1605\)' -and $text -match 'INFO: Backup: '
 	}
 	Stop-WizardRun
 
@@ -226,13 +253,15 @@ try {
 	$unattended = New-TestWizard 'unattended' '-Steps 1 -Unattended' '"session $((Get-Process -Id $PID).SessionId) as $([Environment]::UserName)" | Set-Content -LiteralPath $out; Test-WizardGoal ''ran'' { $true }'
 	$system = New-TestWizard 'system' '-Steps 1 -Unattended' '"session $((Get-Process -Id $PID).SessionId) as $([Environment]::UserName)" | Set-Content -LiteralPath $out; Test-WizardGoal ''ran'' { $true }'
 	$fails = New-TestWizard 'fails' '-Steps 1 -Unattended' 'throw ''boom'''
+	$early = Join-Path $work "$tag-early.ps1"
+	"#Requires -Version 99`n'never'" | Set-Content -LiteralPath $early
 	$typed = New-TestWizard 'typed' '-Steps 1' @'
 Invoke-WizardStep 'Type'
 	[Console]::Write('early key: '); while (-not [Console]::KeyAvailable) { Start-Sleep -Milliseconds 100 }
 	Wait-HumanAction 'Do it'
 	$plain = Read-PlainValue 'Plain value'
 	Write-PersistedValue -Key SECRET -Value (Read-SecretValue 'Secret value' -Name SECRET) -Sink File -Path $out
-	Test-WizardGoal 'typed' { $plain -eq 'plain' }
+	Test-WizardGoal 'typed' { $plain -eq 'plain-typed-value' }
 '@
 	$open = "& '$pwsh' -NoProfile -ExecutionPolicy Bypass -File '$($PSScriptRoot.Replace("'", "''"))\open-wizard.ps1' '{0}' *>&1 | Out-File -LiteralPath '__OUT__' -Append"
 	$direct = "& '$pwsh' -NoProfile -ExecutionPolicy Bypass -File '{0}'"
@@ -241,6 +270,7 @@ Invoke-WizardStep 'Type'
 		unattended = Start-InSessionZero ($direct -f $unattended.Replace("'", "''"))
 		system     = Start-InSessionZero ($open -f $system.Replace("'", "''")) 'SYSTEM'
 		fails      = Start-InSessionZero ($open -f $fails.Replace("'", "''"))
+		early      = Start-InSessionZero ($open -f $early.Replace("'", "''"))
 	}
 	$logs = @{}
 	foreach ($name in $tasks.Keys) { $logs[$name] = Wait-InSessionZero $tasks[$name] }
@@ -249,6 +279,7 @@ Invoke-WizardStep 'Type'
 	Assert-Case 'an unattended one runs there' { $logs.unattended -match 'host session 0 exit 0' -and (Get-Said $unattended) -match '^session 0' ? $true : $(throw "$($logs.unattended) $(Get-Said $unattended)") }
 	Assert-Case 'open-wizard.ps1 run by SYSTEM reaches the desktop as its user' { $logs.system -match 'finished, exit 0' -and (Get-Said $system) -match "^session [1-9]\d* as $([regex]::Escape([Environment]::UserName))" ? $true : $(throw "$($logs.system) $(Get-Said $system)") }
 	Assert-Case 'open-wizard.ps1 reports a wizard that fails at once' { $logs.fails -match 'exited at once with code 1' -and $logs.fails -match 'exit 1' ? $true : $(throw $logs.fails) }
+	Assert-Case 'open-wizard.ps1 passes on the error of one that never started' { $logs.early -match 'exited at once with code 1' -and ($logs.early -replace '\s') -match '#requires' ? $true : $(throw $logs.early) }
 
 	$opened = Wait-InSessionZero (Start-InSessionZero ($open -f $typed.Replace("'", "''")))
 	Assert-Case 'open-wizard.ps1 gives a visible window' { $opened -match 'visible window: pid \d+, session [1-9]' -and $opened -match 'running' ? $true : $(throw $opened) }
@@ -260,7 +291,7 @@ Invoke-WizardStep 'Type'
 		@(
 			@{ wait = 'early key'; type = "`r" }
 			@{ wait = 'Press ENTER only after'; type = "`r" }
-			@{ wait = 'Plain value'; type = "plain`r" }
+			@{ wait = 'Plain value'; type = "plain-typed-value`r" }
 			@{ wait = 'Secret value'; type = "$secret`r" }
 			@{ wait = 'Press ENTER to close'; type = "`r" }
 		) | ConvertTo-Json | Set-Content -LiteralPath $planFile
@@ -270,11 +301,12 @@ Invoke-WizardStep 'Type'
 		Assert-Case 'every prompt waits for its own key, and ENTER closes the window' { $hand.ExitCode -eq 0 -and $window.WaitForExit(10000) ? $true : $(throw "typist exit $($hand.ExitCode)") }
 		$run = (Get-ChildItem -LiteralPath (Join-Path $runs "$tag-typed") -Directory | Select-Object -First 1).FullName
 		Assert-Case 'the run passes and the secret reaches its sink' { (Get-Content -LiteralPath "$run\wizard.log" -Raw) -match 'done, all 1 checks passed' -and (Get-Said $typed) -match "SECRET=$secret" }
-		foreach ($file in 'wizard.log', 'transcript.log') { Assert-Case "the secret is not in $file" { -not (Get-Content -LiteralPath "$run\$file" -Raw).Contains($secret) } }
+		foreach ($file in 'wizard.log', 'transcript.log') { Assert-Case "no typed value is in $file" { $text = Get-Content -LiteralPath "$run\$file" -Raw; $text.Contains('Do it') -and -not $text.Contains($secret) -and -not $text.Contains('plain-typed-value') } }
 		if (-not $window.HasExited) { $window.Kill($true) }
 	}
 }
 finally {
+	Remove-Item Env:SELF_PAT, Env:SELF_URL, Env:SELF_CMD -ErrorAction Ignore
 	Get-ChildItem -LiteralPath $runs -Filter "$tag*" -ErrorAction Ignore | Remove-Item -Recurse -Force
 	Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Ignore
 }

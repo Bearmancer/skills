@@ -70,6 +70,7 @@ function Restore-ConsoleQuickEdit {
 }
 
 function Clear-PendingInput {
+	if ($script:Unattended) { throw 'This step needs a person, but the run was started with -Unattended.' }
 	if ([Console]::IsInputRedirected) { throw 'This step needs a person at the keyboard, but input is redirected.' }
 	while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
 }
@@ -265,21 +266,23 @@ function Assert-WizardPrerequisite {
 .SYNOPSIS
     Pauses for a hands-on step only a person can do, optionally opening a web page first.
 .DESCRIPTION
-    Use only for physical actions or decisions in a third-party UI. Keys typed
-    earlier are discarded, so a stray ENTER cannot skip the step.
+    Use it for an action in another program, or, with a -Prompt that says so, for
+    the go-ahead before a step that cannot be undone. Keys typed earlier are
+    discarded, so a stray ENTER cannot skip it.
 #>
 function Wait-HumanAction {
 	[CmdletBinding()]
 	param(
 		[Parameter(Mandatory, Position = 0)][string]$Instruction,
-		[string]$Url = ''
+		[string]$Url = '',
+		[string]$Prompt = 'Press ENTER only after you have done this'
 	)
 	if ($Url) {
 		try { Start-Process $Url } catch { Write-WizardStatus "Open this page by hand: $Url" -Level Warn }
 	}
 	Write-WizardStatus $Instruction -Level Step
 	Clear-PendingInput
-	[void](Read-Host 'Press ENTER only after you have done this')
+	[void](Read-Host $Prompt)
 	Write-WizardLog "Human action confirmed: $Instruction"
 }
 
@@ -339,7 +342,8 @@ function Read-SecretValue {
     Reads the value currently stored for -Key, or $null when there is none.
 .DESCRIPTION
     A read that fails throws, so it never passes for "no value". Environment
-    reads the User value first and then Machine, the order a new process sees.
+    reads the User value first and then Machine, the order a new process sees,
+    except for PATH, where a new process joins the two.
 #>
 function Get-ExistingValue {
 	[CmdletBinding()]
@@ -359,10 +363,12 @@ function Get-ExistingValue {
 .SYNOPSIS
     Writes one value to a User env var, a registry value, or a KEY=VALUE line in a file.
 .DESCRIPTION
-    -Value may be a SecureString from Read-SecretValue: it is converted to text
+    A Registry write keeps the type of -Value: a number becomes a DWORD, text a
+    string. -Value may be a SecureString from Read-SecretValue: it is converted to text
     only for the write, and the value is never logged. Environment writes use
     [Environment]::SetEnvironmentVariable (never setx). A File write replaces the
-    KEY= line where it stands or appends one, and keeps the file's line endings.
+    KEY= line where it stands or appends one, and keeps the file's line endings
+    and encoding. A file that is neither UTF-8 nor marked as UTF-16 is refused.
 #>
 function Write-PersistedValue {
 	[CmdletBinding(SupportsShouldProcess)]
@@ -378,9 +384,15 @@ function Write-PersistedValue {
 	try {
 		switch ($Sink) {
 			'Environment' { [Environment]::SetEnvironmentVariable($Key, $text, 'User') }
-			'Registry' { Set-ItemProperty -LiteralPath $Path -Name $Key -Value $text }
+			'Registry' { Set-ItemProperty -LiteralPath $Path -Name $Key -Value ($Value -is [securestring] ? $text : $Value) }
 			'File' {
-				$old = (Test-Path -LiteralPath $Path) ? [string](Get-Content -LiteralPath $Path -Raw) : ''
+				$file = $PSCmdlet.GetUnresolvedProviderPathFromPSPath($Path)
+				$encoding = [Text.UTF8Encoding]::new($false, $true)
+				$old = ''
+				if (Test-Path -LiteralPath $file) {
+					$reader = [IO.StreamReader]::new($file, $encoding, $true)
+					try { $old = $reader.ReadToEnd(); $encoding = $reader.CurrentEncoding } finally { $reader.Dispose() }
+				}
 				$newline = $old -match '(?<!\r)\n' ? "`n" : "`r`n"
 				$written = $false
 				$new = foreach ($line in $old ? ($old -replace '\r?\n$' -split '\r?\n') : @()) {
@@ -388,7 +400,7 @@ function Write-PersistedValue {
 					elseif (-not $written) { "$Key=$text"; $written = $true }
 				}
 				if (-not $written) { $new = @($new) + "$Key=$text" }
-				Set-Content -LiteralPath $Path -Value ((@($new) -join $newline) + $newline) -NoNewline
+				[IO.File]::WriteAllText($file, (@($new) -join $newline) + $newline, $encoding)
 			}
 		}
 	}
@@ -448,18 +460,17 @@ function Invoke-QuickBackup {
 	foreach ($source in $Path) {
 		if (-not (Test-Path -LiteralPath $source)) { Write-WizardStatus "Backup skipped, not found: $source" -Level Warn; continue }
 		$item = Get-Item -LiteralPath $source -Force
-		if ($item.PSProvider.Name -eq 'Registry') {
-			$target = Join-Path $script:Run.Backup (($item.Name -replace '[\\/:*?"<>|]', '_') + '.reg')
-			$result = Invoke-NativeProcess "$env:SystemRoot\System32\reg.exe" -ArgumentList 'export', $item.Name, $target, '/y' -TimeoutSeconds 120 -CaptureOutput
+		$registry = $item.PSProvider.Name -eq 'Registry'
+		$name = $registry ? (($item.Name -replace '[\\/:*?"<>|]', '_') + '.reg') : $item.Name
+		$folder = $script:Run.Backup
+		for ($n = 2; Test-Path -LiteralPath (Join-Path $folder $name); $n++) { $folder = Join-Path $script:Run.Backup $n }
+		[void](New-Item -ItemType Directory -Path $folder -Force)
+		$target = Join-Path $folder $name
+		if ($registry) {
+			$result = Invoke-NativeProcess "$env:SystemRoot\System32\reg.exe" -ArgumentList 'export', $item.Name, $target -TimeoutSeconds 120 -CaptureOutput
 			if ($result.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $target)) { throw "Backup failed for $source (reg.exe exit $($result.ExitCode))." }
 		}
-		else {
-			$folder = $script:Run.Backup
-			for ($n = 2; Test-Path -LiteralPath (Join-Path $folder $item.Name); $n++) { $folder = Join-Path $script:Run.Backup $n }
-			[void](New-Item -ItemType Directory -Path $folder -Force)
-			$target = Join-Path $folder $item.Name
-			Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
-		}
+		else { Copy-Item -LiteralPath $source -Destination $target -Recurse -Force }
 		Write-WizardLog "Backed up: $source -> $target"
 	}
 	$script:Run.Backup
@@ -470,7 +481,8 @@ function Invoke-QuickBackup {
     Runs a program with a timeout; returns ExitCode and, with -CaptureOutput, Output.
 .DESCRIPTION
     Use instead of Start-Process -Wait, which has no timeout and does not set an
-    exit code. Pass absolute paths: the child starts in -WorkingDirectory, or in
+    exit code. It throws only when the program cannot start or passes its limit:
+    test ExitCode yourself. Pass absolute paths: the child starts in -WorkingDirectory, or in
     the current folder when that is on the file system. Each argument is passed
     separately, so spaces and quotes need no escaping, except for a .cmd or .bat,
     which cmd parses again. When a program ends but a child it left running still
@@ -541,7 +553,8 @@ function Disable-OptionalFeature {
 .SYNOPSIS
     Records software this run installed, so a failed run can uninstall it.
 .DESCRIPTION
-    Call it right after each install. Only an error that stops the run uninstalls,
+    Call it right after an install that ended well, and only when the program was
+    not there before the run: a rollback would remove the owner's own copy. Only an error that stops the run uninstalls,
     newest first; a failed goal check does not.
 #>
 function Register-InstalledSoftware {
@@ -557,10 +570,11 @@ function Register-InstalledSoftware {
 
 function Uninstall-RunSoftware {
 	$hostPath = (Get-Process -Id $PID).Path
+	# Out-Default makes PowerShell wait for a program without a console, such as msiexec, and read its exit code.
 	$script:Run.Installed.Reverse()
 	foreach ($item in $script:Run.Installed) {
 		try {
-			$result = Invoke-NativeProcess $hostPath -ArgumentList '-NoProfile', '-Command', "`$ErrorActionPreference = 'Stop'`n$($item.UninstallCommand)`nexit `$LASTEXITCODE"
+			$result = Invoke-NativeProcess $hostPath -ArgumentList '-NoProfile', '-Command', "`$ErrorActionPreference = 'Stop'`n$($item.UninstallCommand) | Out-Default`nexit `$LASTEXITCODE"
 			if ($result.ExitCode -notin 0, 1641, 3010) { throw "exit $($result.ExitCode)" }
 			Write-WizardLog "Uninstalled: $($item.Name)"
 		}
