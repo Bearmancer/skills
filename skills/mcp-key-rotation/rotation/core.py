@@ -494,12 +494,12 @@ def child_env(vendor, key):
 	return env
 
 
-def spawn(argv, env, stdin, windows=os.name == "nt", **streams):
-	"""The one process launcher. `windows` is the one test seam: on Windows only .exe and .com run (cmd.exe would interpret arguments such as &)."""
+def spawn(argv, env, stdin, **streams):
+	"""The one process launcher. On Windows only .exe and .com run (cmd.exe would interpret arguments such as &)."""
 	exe = shutil.which(argv[0])
 	if exe is None:
 		raise FileNotFoundError(f"command not found: {argv[0]}")
-	if windows and Path(exe).suffix.lower() not in (".exe", ".com"):
+	if os.name == "nt" and Path(exe).suffix.lower() not in (".exe", ".com"):
 		raise OSError(f"refusing to run {exe}: only .exe or .com, because cmd.exe would interpret arguments such as &")
 	return subprocess.Popen([exe, *argv[1:]], env=env, stdin=stdin, **streams)  # noqa: S603
 
