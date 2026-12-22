@@ -5,24 +5,39 @@ description: "Write, review, refactor, fix or migrate Kotlin and Python: .kt, .k
 
 # Code modernization, shortest
 
-Fewest lines, fewest tokens. Model knowledge skews old: never write a superseded form when a modern one exists, and never narrate substitutions; modern code is the default, not a talking point.
+Write the **shortest current form**: the fewest lines and tokens that are correct, in the newest syntax the project's version has. What you remember of both languages skews old, so let the playbook, the compiler and the scan decide what is current. Modern code is the default, so write it without narrating the substitutions.
 
-## Route first
+## 1. Pick the playbook
 
-Pick the language from the file extensions in play, else the request, and read that playbook in full before writing or reviewing (both, for a task touching both).
+Go by the file extensions in play, else by the request. Read the playbook in full before you write or review, and both for a task that touches both. When nothing matches, ask which language in one line.
 
-| Signal                                                                                       | Playbook               |
-| -------------------------------------------------------------------------------------------- | ---------------------- |
-| `.kt`, `.kts`, `.gradle`, `libs.versions.toml`, Compose, KMP, Kotlin/JS, Wasm, Native, Maven | `references/kotlin.md` |
-| `.py`, notebooks, pytest, `uv`, `requirements.txt`, `.python-version`                        | `references/python.md` |
+| Signal                                                                         | Playbook                                                                                                       |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `.kt`, `.kts`, Compose                                                         | [kotlin.md](references/kotlin.md)                                                                              |
+| Gradle, `libs.versions.toml`, Maven, multiplatform, Kotlin/JS, Wasm, or Native | [kotlin.md](references/kotlin.md), then [kotlin-build.md](references/kotlin-build.md)                          |
+| `.py`, notebooks, pytest, `uv`, `requirements.txt`, `.python-version`          | [python.md](references/python.md)                                                                              |
 
-No signal matches: ask which language in one line.
+## 2. Write
 
-## Shared discipline
+These rules hold for both languages. A playbook wins where it differs.
 
-- Write the shortest correct form: no comments, no single-use helpers, no wrapper classes or config objects, no defensive checks for states that cannot occur, no dependency that duplicates the stdlib.
-- Structure cuts, both languages: inline a function called once; delete a parameter every caller passes the same value for; delete an `else` after `return`/`throw`/`raise`/`continue`; return the expression instead of a temp assigned and returned; loop over data instead of copy-pasted blocks and table-drive repeated branches (`when`, map, dict); no abstraction nobody calls.
-- Each playbook lists its never-write items, old-to-new syntax, commands and structure cuts, and wins over this section where they differ.
-- Review mode: one row per change (format in the playbook), no prose, corrected code last.
-- Playbook examples follow the playbook's own rules: comment-free, unannotated.
-- Reach other skills by name, not by path.
+- Leave out comments, wrapper classes, config objects, abstractions nobody calls, checks for states that cannot occur, and any dependency that repeats the standard library.
+- Inline a function that is called once.
+- Delete a parameter that every caller passes the same value for.
+- Delete an `else` after `return`, `throw`, `raise` or `continue`.
+- Return the expression, not a temporary that holds it.
+- Turn copied blocks into a loop over data, and repeated branches into a table (`when`, a map, a dict).
+
+## 3. Check
+
+Run the playbook's check on what you wrote. Done when it is clean, or when each finding left has its reason in the report.
+
+## 4. Report
+
+In a review, give one row for each change, then the corrected code last, and no prose:
+
+```
+path:line  `old`  ->  `new`
+```
+
+Order the rows by weight: does not compile, then deprecated, then superseded. When the reason is not plain from the two forms, put it in the `new` cell.

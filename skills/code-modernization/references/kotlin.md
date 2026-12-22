@@ -1,126 +1,119 @@
 # Kotlin playbook
 
-Model knowledge of Kotlin skews old, so a superseded form is never written when a modern one exists. If the replacement needs a compiler flag the project lacks, say so in one line and still write the modern form.
+## Target
 
-## Never write
+Find the project's Kotlin version first, in `libs.versions.toml`, the `plugins` block or `pom.xml`. Every form below counts from the version beside it. With no version to find, assume the newest stable one on <https://kotlinlang.org/docs/releases.html> and say so.
 
-Shared rules (no single-use helpers, wrappers, config objects, stdlib-duplicating dependency): SKILL.md, Shared discipline.
+For a version newer than any on this page, read its `whatsnew` and `compatibility-guide` pages on kotlinlang.org before you write. Where this page and the compiler disagree, the compiler is right.
 
-- Comments, KDoc, license banners, `TODO` stubs.
-- Types the compiler infers: `val x: Int = 1`, `fun f(): Unit =`, redundant explicit generics, `as` casts after `is`, `!!` where `?.`, `?:`, `requireNotNull` or a non-null type is available.
-- `@Suppress`, `@file:Suppress("DEPRECATION")`, wildcard imports that dodge a deprecated name, `-Xannotation-default-target`, a dead `else ->` the flow already exhausts.
-- One-implementation interfaces, `main()` + `if` guard in a script, a builder for three fields.
-- `lateinit` for something a constructor parameter can carry; `data class` for a value nobody destructures or prints; `object` holding functions that could be top-level.
-- Defensive `?: emptyList()`, `.also {}` for logging-only, `let` where the receiver is already non-null.
+## Leave out
 
-## Commands
+- KDoc, license banners, `TODO` stubs.
+- Types the compiler infers (`val x: Int = 1`, `fun f(): Unit =`), explicit generics it can infer, `as` after `is`, and `!!` where `?.`, `?:`, `requireNotNull` or a non-null type does it.
+- `?: emptyList()` on something that is never null, `.also { }` only to log, `let` on a non-null receiver, an `else ->` for a case the flow has already ruled out.
+- An interface with one implementation, a builder for three fields, an `object` of functions that could be top-level.
+- `lateinit` for what a constructor parameter can carry, and `data class` for a value nobody compares, copies or prints. One property makes a `@JvmInline value class`.
+- Anything that silences a diagnostic: `@Suppress`, a wildcard import that hides a deprecated name, `-Xannotation-default-target`, a lower `-language-version`. Fix the code.
 
-- Audit: `uv run scripts/scan_kotlin_antipatterns.py <path...>` (`--target <version>`, `--json`, `--strict`, `--include-experimental`, `--list-rules`), paths relative to the skill folder. Fix every `error` and `warn`.
-- Run: the project's own `gradlew`/`gradle` task, or the `kotlinr` runner. Never the old `kotlin` command.
-- Detail with code samples, all in `references/kotlin/`: `language.md`, `stdlib.md`, `build-tooling.md`, `web-wasm-native.md`, `version-gates.md`. Read `kotlin/version-gates.md` before choosing a Kotlin form for a target: a form can be stable on one version and experimental or removed on another.
-- Change the Syntax lists below, the `references/kotlin/` notes and the `scan_kotlin_antipatterns.py` rules together: all three describe the same replacements, so a lone edit leaves them contradicting each other.
+Use a scope function only where it removes lines. Prefer default and named arguments, trailing lambdas and operators to builder classes, and the JDK as well as the standard library to a dependency.
 
-## Syntax
+## Current forms
 
-Old to new. `(flag)` marks a form that needs a compiler flag or `@OptIn` the project may not have: write it only when the build already enables it or the user asks.
+| Form                                                                                                      | From   | Instead of                                                     |
+| --------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------- |
+| `typealias` nested in the class that uses it                                                               | 2.3.0  | a file-level alias for one class                               |
+| `kotlin.time.Clock`, `kotlin.time.Instant`                                                                | 2.3.0  | `System.currentTimeMillis()`, a library clock in common code   |
+| [Explicit backing field](#explicit-backing-field)                                                         | 2.4.0  | `private val _x` behind `val x`                                |
+| [Context parameter](#context-parameters)                                                                  | 2.4.0  | a context receiver, a parameter passed down through every call |
+| `@all:Ann`                                                                                                | 2.4.0  | the same annotation repeated for `@param:`, `@field:`, `@get:` |
+| `kotlin.uuid.Uuid`: `random()`, `parseOrNull(s)`                                                          | 2.4.0  | `java.util.UUID` away from a Java API                          |
+| `Uuid.generateV7()`, ordered by time                                                                      | 2.5.0  | a hand-made sortable id                                        |
+| `xs.isSorted()`, `isSortedBy { }`, `isSortedDescending()`                                                 | 2.4.0  | comparing with a sorted copy                                   |
+| `u.toBigInteger()` on `UInt` and `ULong`                                                                  | 2.4.0  | `BigInteger(u.toString())`                                     |
+| [Name-based destructuring](#destructuring)                                                                | 2.5.0  | positions that happen to line up                               |
+| `const val` from `trim()`, `uppercase()`, an enum's `.name`, unsigned arithmetic                          | 2.5.0  | a `val` computed at start-up                                   |
+| [`val _ = f()`, `@MustUseReturnValues`](#results-nobody-reads)                                            | 2.5.0  | a result dropped in silence                                    |
+| `@IntroducedAt("1.2")` on each optional parameter added to a published API                                | 2.5.0  | `@JvmOverloads`, which stays right in an application           |
 
-### Declarations
+Below its version, a form needs an opt-in or does not exist: keep the older form there.
 
-- `val x: StateFlow<T> get() = _x` plus `private val _x = MutableStateFlow(..)`, and `_x.asStateFlow()` / `.asSharedFlow()` to one property with an explicit backing field: `val x: StateFlow<T>` then `field = MutableStateFlow(..)`; works for any `ArrayList` exposed as `List`
-- `context(Logger)` to named context parameters `context(logger: Logger)`, accessed by name; overloads differing only by context need distinct names or explicit arguments `f(emailSender = s)`; repeated contexts via `context(a, b) { }`
-- `fun f() = ... ?: return -1` to a declared return type, or drop the `return`
-- `[a, b]` outside annotations to `arrayOf(a, b)`; collection literals `[..]` (flag)
-- `obj::javaClass` to `obj.javaClass`, or `Foo::class.java`
-- File-level `typealias` used by one class to a nested alias inside that class
-- `@param:`/`@field:` pairs by habit to `@all:Ann`, or one explicit target
-- `if (cond) value else null` to a plain `if` (or `ifOrNull { }`, `.onTrue {}` / `.onFalse {}` (flag))
-- Long `if/else` chains on a value to exhaustive `when`, subject in a `when (val x = ..)`
+### Explicit backing field
 
-### Classes and values
+```kotlin
+val city: StateFlow<String>
+    field = MutableStateFlow("")
 
-- `value class Id(val v: Long)` to `@JvmInline value class Id(val v: Long)`; `inline` where intended; multi-property and `sealed value class` and `value object` are (flag)
-- `data class` with one property to a value class; without destructuring or equality needs to a plain class
-- Position-based destructuring when names differ from properties (silent swap) to name-based `(val email, val username) = user`, rename form `(val mail = email, val name = username)`; `(val x, val y)` (flag until it is the default), else keep names equal to properties
-- `@JvmOverloads` to grow a published API to `@IntroducedAt("1.2")` per new optional parameter (flag); in an application, `@JvmOverloads` for Java callers is fine
-- Hand-written `companion object { @JvmStatic }` and `Foo.Companion` shims to `companion { }` blocks and `companion val Type.X` extensions (flag)
-- Discarded results: `name.trim()` alone, `items.map { sideEffect(it) }` to `val trimmed = ..`, `items.forEach { }`, `val _ = call()` to discard on purpose; `@MustUseReturnValues` on a scope, `@IgnorableReturnValue` on droppable helpers, `contract { returnsResultOf(block) }` for higher-order helpers
-- `is` between incompatible types, inline functions exposing less-visible types, `::class` on a nullable reified parameter, `init` in an anonymous object assigning a later property, `getValue`/`setValue` with the wrong arity, `inline` on enum entries, a companion needing opt-in without `@OptIn`: none compile; fix the code, do not lower the language version
-
-### Strings and collections
-
-- `toUpperCase()/toLowerCase()` to `uppercase()/lowercase()`; `capitalize()/decapitalize()` to `replaceFirstChar { it.titlecase() }` / `{ it.lowercase() }`
-- `"$" + x` and `String.format` to string templates `"$x"`, `"${a.length}"`; `joinToString(", ", "(", ")")` instead of manual prefix/suffix/separator loops
-- `appendln` to `appendLine`; passing `Any?` to `append` to a typed overload or a template
-- `sumBy/sumByDouble` to `sumOf`; `filter/map` chains that rebuild a list to `asSequence()` when the list is large or the chain is long, and drop back with `.toList()`
-- `readLine()!!`, `readLine()` to `readln()` / `readlnOrNull()`
-- `c.toInt()`, `n.toChar()` to `c.code`, `Char(code)`, `c.digitToInt()`, `c.digitToIntOrNull()`
-- `s.subSequence(start = a, end = b)` to `subSequence(startIndex = a, endIndex = b)`
-- `xs == xs.sorted()`, `zipWithNext().all { (a, b) -> a <= b }` to `isSorted()`, `isSortedBy`, `isSortedDescending`, `isSortedWith`, `isSortedByDescending`
-- `xs.distinct().size == xs.size`, `.size <= 1` to `allDistinct()`, `allDistinctBy {}`, `allEqual()`, `allEqualBy {}` (flag)
-- `getOrPut` on a `Map<K, V?>` to `getOrPutIfMissing` / `getOrPutIfNull` / `getOrElse...` (flag), saying which meaning you want
-- `mapOf(..).entries` views held across mutation to snapshot first with `it.copy()`, then `removeAll(snapshot)` (flag)
-- `BigInteger(u.toString())` to `u.toBigInteger()` for `UInt`/`ULong`
-- A Java `@Unmodifiable` collection assigned to `MutableList` to a read-only type, or `toMutableList()` when mutation is wanted
-- `Iterable.intersect()/subtract()` relying on identity to explicit `equals`-based logic
-
-### Numbers, time, identity
-
-- `System.currentTimeMillis()` for domain time, and library clocks in common code, to `kotlin.time.Clock` / `kotlin.time.Instant`
-- `java.util.UUID.randomUUID()` in common code to `kotlin.uuid.Uuid.random()`; `try { Uuid.parse(s) } catch` to `Uuid.parseOrNull(s)` (also `parseHexDashOrNull`, `parseHexOrNull`); time-ordered ids via `Uuid.generateV7()` (flag); keep `java.util.UUID` only at a Java boundary
-- `kotlin.io.createTempFile/createTempDirectory` to `kotlin.io.path.createTempFile/createTempDirectory`
-- `InputStream.readBytes(estimatedSize)` to `readBytes()`
-- Looping a `String` by `Char` to claim emoji handling to `CodePoint` iteration and counting (flag)
-
-### Coroutines
-
-- `AbstractCoroutineContextKey`, `getPolymorphicElement()`, `minusPolymorphicKey()` to a plain `CoroutineContext.Key`
-- `Random.nextDouble(until)` with a non-finite bound (now a contract error)
-- An exception with extra constructor args losing stack-trace recovery to implementing `StackTraceRecoverable<T>` with `copyForStackTraceRecovery()` (flag)
-
-### Tests
-
-- Eager assertion messages `assertEquals(a, b, "msg $expensive")` to the lazy form `assertEquals(a, b) { "msg $expensive" }` (flag); applies across `assert*`
-- Test code shared through `api(..)` dependencies to `testImplementation(..)` and Gradle test fixtures
-
-### Build and tooling
-
-- `kotlinOptions { jvmTarget = ".." }` to `compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }`
-- `testApi(..)` to `testImplementation(..)`
-- `org.jetbrains.kotlin.android` with AGP 9+, `androidTarget {}` in KMP to the AGP built-in Kotlin, `com.android.kotlin.multiplatform.library`, `android {}`
-- `kotlin { sourceSets }` on the Android extension to `android { sourceSets { .. } }`
-- `kotlin.native.cacheKind` to `disableNativeCache(version = .., reason = .., issue = ..)` in `binaries.framework {}`, and only as a written, temporary exception
-- `CInteropProcess` `destinationDir` to `destinationDirectory.set(..)`, `konanVersion` to `kotlinNativeVersion`, `getPluginArtifactForNative()` to `getPluginArtifact()`
-- ABI tasks `checkLegacyAbi`/`updateLegacyAbi` and `abiValidation { legacyDump {} }`, `klib { enabled }` to `checkKotlinAbi`/`updateKotlinAbi` with settings directly in `abiValidation {}`
-- Compose plugin `enableStrongSkippingMode`, `enableIntrinsicRemember`, `enableNonSkippingGroupOptimization`, `stabilityConfigurationFile` to `featureFlags` and `stabilityConfigurationFiles`
-- `kotlin-dsl` plus an explicit `kotlin("jvm")` in one project to letting `kotlin-dsl` supply it, pinning `embeddedKotlinVersion`, or dropping `kotlin-dsl`
-- Maven: hand-listed source roots, an explicit `kotlin-stdlib` dependency, `kotlin-maven-allopen` for JPA to `<extensions>true</extensions>` on `kotlin-maven-plugin` (`kotlin-maven-noarg` already brings all-open)
-- `js(IR)`, `js(LEGACY)`, `kotlinArtifacts {}`, a custom `targetHierarchy`, an out-of-process compiler strategy to `js { }`, the current binaries DSL, the default hierarchy template, daemon or in-process
-- A manual `qualifiedName` workaround on Wasm to plain `KClass.qualifiedName`; `wasmExports` JS API to `kotlin.wasm.unsafe.wasmMemory`; new designs on `@nativeInvoke` (it is a temporary bridge)
-- `withJava()` in KMP to the compiler's deprecation hint
-- Running the compiler on a JDK below 17 to JDK 17+; `-Xallow-pre-17-runtime-jdk` is a temporary opt-out
-- `-language-version` below 2.0, and K1, to language version 2.x; lowering the language version to "fix" a build is never the fix
-- An `@Unmodifiable`-style warning left in place, and `@BuilderInference`, to removed
-
-## Structure cuts
-
-- Shared cuts (inline once-called functions, drop constant parameters, drop `else` after `return`/`throw`, return the expression, table-drive branches): SKILL.md, Shared discipline.
-- Scope functions: `apply`/`also`/`let`/`run`/`with` only where they remove lines; a chain of `.also {}` calls is statements, not brevity.
-- Trailing lambda, operator overloads, destructured parameters, default arguments and named arguments instead of builder classes.
-- JDK before a dependency, as well as stdlib.
-
-## Review mode
-
-Target line, then one row per change, then the corrected code. No prose.
-
-```
-Target: Kotlin 2.4.21 (assumed: no version found in libs.versions.toml)
-
-Foo.kt:12  `context(Logger)`                ->  `context(logger: Logger)`
-Foo.kt:30  `private val _x` + getter        ->  explicit backing field `field = MutableStateFlow(..)`
-Bar.kt:5   `xs == xs.sorted()`              ->  `xs.isSorted()`
-build.kts  `kotlinOptions { jvmTarget = }`  ->  `compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }`
-
-Needs opt-in (not applied): collection literals -> add `-Xcollection-literals`.
+fun update(name: String) { city.value = name }
 ```
 
-Order: will not compile on target, then deprecated, then superseded. Keep the reason in the arrow cell.
+Inside the class, `city` has the type of the field; callers see the declared type. It needs a `val` that is final and has no getter or delegate, so an `open` property, or an `override` in an open class, keeps the `_x` pair. So does a getter that transforms the value.
+
+### Context parameters
+
+```kotlin
+context(logger: Logger)
+fun save(id: Int) { logger.info("Saving $id") }
+
+context(logger) { save(1) }
+```
+
+Give two functions that differ only in their context different names: a call where both contexts are in scope is ambiguous.
+
+### Destructuring
+
+`val (a, b) = user` goes by position, so names that do not match the properties swap values in silence.
+
+```kotlin
+(val email, val name = username) = user
+val [first, second] = pair
+```
+
+Parentheses with `val` inside match by property name, and `name = username` renames. Square brackets state that position is meant. On an older target, give the variables the names of the properties, in their order. `-Xname-based-destructuring=name-mismatch` warns where they differ.
+
+### Results nobody reads
+
+The compiler warns where the result of most standard library functions is dropped. Use the result, replace a `map` that is run for its effect with `forEach`, or write `val _ = f()` when dropping it is meant. In a library, mark a class or file whose results matter with `@MustUseReturnValues`, and the exceptions with `@IgnorableReturnValue`. A function that returns what its lambda returns says so with `contract { returnsResultOf(block) }`.
+
+## Experimental forms
+
+Write one of these only when the build already enables it, or the user asks. In a review, list it under `Needs opt-in (not applied)`. The compiler refuses the form until then, and names the flag or annotation it wants.
+
+| Form                                                                                         | From   | Instead of                                                                                         |
+| -------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------- |
+| `entry.copy()`                                                                               | 2.3.20 | a live `Map.Entry` kept while the map changes                                                      |
+| `val xs: MutableList<String> = ["a", "b"]`                                                   | 2.4.0  | `mutableListOf("a", "b")`                                                                          |
+| `getOrPutIfMissing`, `getOrPutIfNull`, `getOrElseIfMissing`, `getOrElseIfNull`               | 2.4.0  | `getOrPut` on nullable values, where a stored null counts as missing                               |
+| `send(emailSender = s)`, a context argument by name                                          | 2.4.0  | two names for functions that differ only in context                                                |
+| `xs.allDistinct()`, `allDistinctBy { }`, `allEqual()`, `allEqualBy { }`                      | 2.4.20 | `xs.distinct().size == xs.size`                                                                    |
+| `assertEquals(a, b) { "msg $x" }`, and the same on the other `kotlin.test` assertions        | 2.4.20 | a message built when the test passes too                                                           |
+| `StackTraceRecoverable<T>` from `kotlin.coroutines.debug`                                    | 2.4.20 | an exception with extra constructor arguments that coroutines cannot copy, so it loses its origin  |
+| `ifOrNull(cond) { }`, `flag.onTrue { }`, `flag.onFalse { }`                                  | 2.5.0  | `if (cond) value else null`                                                                        |
+| `companion { }` blocks, `companion val Type.x`                                               | 2.5.0  | `companion object { @JvmStatic .. }`, an empty companion kept for extensions                       |
+| `value class` with several properties, `sealed value class`, `value object`                  | 2.5.0  | a data class whose identity means nothing                                                          |
+| `kotlin.text.unicode.CodePoint`                                                              | 2.5.0  | a `Char` loop over text with emoji, which splits them                                              |
+
+## Check
+
+1. **Build.** Run the project's own `gradlew` or `mvn` compile task, or `kotlinc` for loose files. Fix every error and every warning: a deprecation message names its replacement.
+2. **Scan** for what the build says nothing about, and for what breaks on a later version:
+
+   ```
+   uv run <skill dir>/scripts/scan_kotlin_antipatterns.py <path> --target <version>
+   ```
+
+   `<skill dir>` is the folder that holds `SKILL.md`. Each finding prints its replacement, and `--help` explains the levels. Fix every `error`, `warn`, `upcoming` and `modernize`, except a namesake the scan took for the real API. Without a build, the scan is the whole check: say so.
+
+Run a script with `kotlinr`; before 2.4.20 that command is `kotlin`.
+
+## Review
+
+Open with the target, and close with what you left out:
+
+```
+Target: Kotlin 2.4.21 (libs.versions.toml)
+
+Foo.kt:12  `context(Logger)`          ->  `context(logger: Logger)`
+Foo.kt:30  `private val _x` + getter  ->  explicit backing field
+
+Needs opt-in (not applied): collection literals, `-Xcollection-literals`
+```
