@@ -15,8 +15,8 @@ The letter, the case files and everything else on disk are plain formal prose.
 ## Rules
 
 1. **Every field is real.** It comes from the user or from a source you read and cite; for an unknown fact, ask, or cut the sentence. A blank, a placeholder or a sign of AI writing makes the reader discount the letter and gives the company something to use.
-2. **Current law, read first.** Cite a section only from [law-map.md](references/law-map.md) or after reading the official text, and a case only after reading the judgment ([case-law.md](references/case-law.md)): a wrong citation costs more than a missing one. When a source will not open, say so, give the official page and record the attempt under Gaps in `case.md`. Criminal references use the BNS, BNSS and BSA; the older codes appear only for conduct that [predates them](references/law-map.md#old-to-new-codes) or to translate a reference the user holds.
-3. **State facts, relief and a deadline, and reserve rights in neutral words.** "Pay or I will file an FIR" can itself be [extortion or criminal intimidation](references/law-map.md#the-complainants-own-risks) and hands the company a counter-complaint. A police or Magistrate complaint is a separate document, written only after the [ingredient test](references/law-map.md#criminal-ingredients) passes.
+2. **Current law, read first.** Cite a section only from [law-map.md](references/law-map.md) or after reading the official text, and a case only after reading the judgment ([case-law.md](references/case-law.md)): a wrong citation costs more than a missing one. When a source will not open, say so, give the official page and record the attempt under Gaps in `case.md`. Criminal references use the BNS, BNSS and BSA; an older code appears only where [the date rules](references/law-map.md#old-to-new-codes) call for it or to translate a reference the user holds.
+3. **State facts, relief and a deadline, and reserve rights in neutral words.** "Pay or I will file an FIR" hands the company a counter-complaint for [extortion or criminal intimidation](references/law-map.md#the-complainants-own-risks). A police or Magistrate complaint is a separate document, written only after the [ingredient test](references/law-map.md#criminal-ingredients) passes.
 4. **Strength gate.** Draft only after the phase 3 audit gives green or amber.
 5. **Look it up, or ask with the question tool.** Look up what can be looked up (a clause, a regulator's timeline, an appellate authority) and show the source. Ask the rest in batches of up to four related questions, each with two to four options, likeliest first, and free text always open. When the host has no question tool, ask the same batch as a numbered list in chat.
 6. **One set of facts.** Every door gets the same facts, dates and amounts: a mismatch across filings is the cheapest attack on credibility.
@@ -37,7 +37,7 @@ Fill `case.md` from its first heading to "What the company may call the user's b
 - For each date something went wrong, ask what the user did: call, chat or email, with its ticket number.
 - The relief is a refund of a stated amount, a replacement, a repair, compensation, a correction or an end to a practice, and money must be justifiable line by line.
 - Where the user lives and where the transaction happened decide the forum.
-- Most portals refuse a matter already before a court, so ask about any case, complaint or notice under way.
+- CPGRAMS and both ombudsmen refuse a matter already before a court, so ask about any case, complaint or notice under way.
 - Ask outright about late payment, misuse, damage, a rooted device or a skipped step: the company will.
 
 Done when each of those fields holds an answer or the word `unknown`, and every `unknown` is listed under Gaps.
@@ -95,8 +95,9 @@ State the verdict and its reasons in chat, and record them in `case.md` with the
 
 After every letter and every reply, name the next option, the date it opens and what it needs. "Wait and see" is never the answer.
 
+- **Put the short deadlines first.** An appeal, a baggage complaint and an ombudsman's filing window can close while other doors are running: enter each last date in `tracker.md` before stacking anything.
 - **Stack the grievance doors.** The sector regulator's portal, CPGRAMS, the National Consumer Helpline (1915), AirSewa and the state's IGRS put the company on record and run together once the internal tier has had its time. File them before any adjudicator, because a pending case closes some of them.
-- **One adjudicator per relief:** the Consumer Commission, an ombudsman, a Permanent Lok Adalat or a civil court. Two on the same relief risk dismissal and a finding of bad faith; say so once. The [order between them](references/escalation-maps.md#order-of-the-doors) matters.
+- **One adjudicator per relief:** the Consumer Commission, an ombudsman, a Permanent Lok Adalat, SEBI's Smart ODR or a civil court. Two on the same relief risk dismissal and a finding of bad faith; say so once. The [order between them](references/escalation-maps.md#order-of-the-doors) matters.
 - **Keep each door honest.** One filing per door, no flooding of officials, and no public post that accuses the company of a crime, because that risks defamation.
 - **Count from proof of delivery,** and check a timeline on its official page before quoting it.
 

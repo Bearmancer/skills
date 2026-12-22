@@ -8,7 +8,7 @@ Contents: [layout](#layout), [filled example](#filled-example), [writing rules](
 
 1. **Sender block:** full name; full postal address with PIN; email and mobile on one line; the account, order, connection or booking number the company knows the user by.
 2. **Date,** written in full: 2 December 2026.
-3. **Mode line:** "By email to X and by speed post with acknowledgement due", with the actual address. The postal receipt number goes in `tracker.md`, not in the letter.
+3. **Mode line:** "By email to X and by registered Speed Post with proof of delivery", with the actual address. The postal receipt number goes in `tracker.md`, not in the letter.
 4. **Addressee:** the officer found in phase 2, with designation, company and address; the designation alone if that is all the company publishes. "Customer Care" only when no grievance officer, nodal officer or appellate authority exists.
 5. **Subject:** one line with the reference numbers and the relief: "Complaint ticket 48210937 on non-delivery of order 408-9921: refund of Rs 4,299 requested".
 6. **Summary:** three lines. What happened, what the user asks, by when.
@@ -23,7 +23,7 @@ Contents: [layout](#layout), [filled example](#filled-example), [writing rules](
 
 ## Filled example
 
-The facts are invented; the rules are real.
+The facts are invented; the rules are real. The provider here has more than 10,000 subscribers, so the telecom regulations apply to it.
 
 Meera Iyer
 14 Green Park Lane, Indiranagar, Bengaluru 560038
@@ -32,7 +32,7 @@ Account number 7745120093
 
 30 December 2026
 
-By email to appeals@fastnet.example and by speed post with acknowledgement due
+By email to appeals@fastnet.example and by registered Speed Post with proof of delivery
 
 The Appellate Authority
 Fastnet Broadband Private Limited, 22 Residency Road, Bengaluru 560025
@@ -52,9 +52,9 @@ Chronology
 
 Grounds
 
-1. The Standards of Quality of Service of Access (Wireline and Wireless) and Broadband (Wireline and Wireless) Service Regulations, 2024, Schedule I, paragraphs 3.2.2 and 6.3.2: a broadband fault pending for more than three working days earns a rent rebate for the actual number of days it was pending.
+1. The Standards of Quality of Service of Access (Wireline and Wireless) and Broadband (Wireline and Wireless) Service Regulations, 2024, Schedule I, paragraphs 3.2.2(v) and 6.3.2: a broadband fault pending for more than three working days earns a rent rebate for the actual number of days it was pending.
 2. The same Schedule, paragraph 7.1.2: a billing complaint is resolved within four weeks.
-3. The Telecom Consumers Complaint Redressal Regulations, 2012, regulation 9: an appeal lies to you when a complaint is not addressed in time.
+3. The Telecom Consumers Complaint Redressal Regulations, 2012, as amended, regulation 9: an appeal lies to you when a complaint is not addressed in time.
 
 Answer to an expected objection
 
@@ -100,6 +100,6 @@ Enclosures
 ## Sending and proof
 
 1. Email the officer with the PDF attached, copy the company's general grievance address, and keep the sent copy with its headers.
-2. Send the same letter by speed post or registered post with acknowledgement due; keep the receipt, and the tracking page saved as a PDF.
+2. Send the same letter by Speed Post with the registration and proof of delivery add-ons, which replaced registered post with acknowledgement due. Keep the receipt, and the tracking page saved as a PDF.
 3. If the company has a portal that gives an acknowledgement number, file there too.
 4. Record each door in `tracker.md`: date, mode, receipt or acknowledgement number, due date.

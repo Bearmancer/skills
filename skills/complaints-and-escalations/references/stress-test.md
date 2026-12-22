@@ -8,11 +8,11 @@ Contents: [standing and forum](#standing-and-forum), [elements](#elements), [evi
 
 Check the answers against [law-map.md](law-map.md).
 
-- Did the user pay, or is the service free? A free service is outside the [definition of service](law-map.md#consumer-protection-act-2019). With a free tier and paid upgrades, which one failed?
-- Was it bought for personal use or for a business to earn profit? A commercial purchase is outside the Act; self-employment to earn a livelihood is not. Ask what the item was used for.
+- Did the user pay, or someone else for the user, or is the service free? Someone who uses it with the buyer's approval is a consumer too. A free service is outside the [definition of service](law-map.md#consumer-protection-act-2019). With a free tier and paid upgrades, which one failed?
+- Was it bought for personal use or mainly to earn a profit? A purchase for a [commercial purpose](law-map.md#consumer-protection-act-2019) is outside the Act, with one [exception for goods](law-map.md#consumer-protection-act-2019) used exclusively to earn a livelihood by self-employment. Ask what the item was used for.
 - What is the date of the cause of action? Compute the days left to the [limitation](law-map.md#limitation) date and say the number.
 - Where does the user live or work, and where was the contract made? This fixes the [forum](law-map.md#forum-values-and-place).
-- Is there an arbitration clause, a jurisdiction clause or a "disputes only in [city]" clause in the terms? Consumer Commissions generally do not treat these as ousting their jurisdiction, but the company will raise it: find the clause and note the answer.
+- Is there an arbitration clause, a jurisdiction clause or a "disputes only in [city]" clause in the terms? An arbitration clause does not oust a Consumer Commission (Supreme Court, Emaar MGF Land v Aftab Singh, 10 December 2018). No authority is recorded here for a "disputes only in [city]" clause: against it, rely on the [place rules](law-map.md#forum-values-and-place) and find a judgment before citing one. The company will raise either: find the clause and note the answer.
 - Has the user already accepted a refund, a voucher or a settlement, or signed a release? "Accord and satisfaction" ends many complaints.
 - Is anything pending elsewhere on the same facts? See the [order of the doors](escalation-maps.md#order-of-the-doors).
 - Has the internal chain been used, tier by tier, and has each time limit run?
@@ -72,7 +72,7 @@ Either the letter answers a defence with a fact and an exhibit, or the audit rec
 
 ## Money
 
-- List each amount, its basis and its paper. Claim interest only where a rule or the contract gives it.
+- List each amount, its basis and its paper. Claim interest at the rate a rule or the contract gives; where neither does, ask for interest [as the Commission decides](law-map.md#consumer-protection-act-2019) and invent no rate.
 - Separate the refund of the price, the cost of repair or replacement, charges wrongly levied, compensation for harm and litigation cost: mixing them hides the strong part under the weak part.
 - Compensation for mental agony needs a described and believable harm. Round figures with no story are routinely cut.
 - Check the claim against the intended forum's [value limit](law-map.md#forum-values-and-place).
@@ -81,7 +81,7 @@ Either the letter answers a defence with a fact and an exhibit, or the audit rec
 
 - **Green:** all elements proved or provable, limitation safe, forum right, the user's conduct clean.
 - **Amber:** one or two gaps, or part of the claim weak. The gap list names each missing paper, where to get it and by when.
-- **Red:** a core element unproven, the user clearly at fault on the main point, out of time or in the wrong forum.
+- **Red:** a core element unproven, the user clearly at fault on the main point, in the wrong forum, or out of time with no [sufficient cause](law-map.md#limitation) to show.
 
 ## Gather the missing evidence
 
