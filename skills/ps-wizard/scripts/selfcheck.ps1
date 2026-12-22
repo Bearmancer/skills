@@ -115,19 +115,19 @@ try {
 	Assert-Case 'a helper function may take parameters' { -not (Test-Verifier $skeleton.Replace('$code = 1', "function Get-It {`nparam(`$X)`n`$X`n}`n`$code = 1")) }
 	$last = "Invoke-WizardStep 'Verify'"
 	foreach ($case in @(
-			@('no-comments', '$code = 1', "# note`n`$code = 1")
-			@('no-param-block', '$ErrorActionPreference', "param()`n`$ErrorActionPreference")
-			@('skeleton:errors-stop', '$ErrorActionPreference = ''Stop''', '')
-			@('skeleton:start-in-try', "try {", "Start-WizardRun -Title 'x' -Steps 3`ntry {")
-			@('step-count', $last, "$last`nInvoke-WizardStep 'More'")
-			@('goal-checks', 'Test-WizardGoal', 'Write-Output')
-			@('backup-present', 'Invoke-QuickBackup -Path', 'Remove-Item -LiteralPath')
-			@('pattern:Read-Host', $last, "$last`nRead-Host 'Name'")
-			@('pattern:Remove-Item wildcard', $last, "$last`nRemove-Item C:\x\*.log")
-			@('installs-registered', $last, "$last`nInvoke-NativeProcess `$winget -ArgumentList 'install', 'X.Y'")
-			@('blocker-consent', $last, "$last`nClose-BlockingProcess -ProcessName 'x'")
-			@('secret:not-echoed', $last, "$last`nWrite-WizardStatus `"got `$apiToken`"")
-			@('path:required-exist', 'Assert-WizardPrerequisite -Path @(', 'Assert-WizardPrerequisite -Path @(''C:\Program Files (x86)\no such'', ')
+			, @('no-comments', '$code = 1', "# note`n`$code = 1")
+			, @('no-param-block', '$ErrorActionPreference', "param()`n`$ErrorActionPreference")
+			, @('skeleton:errors-stop', '$ErrorActionPreference = ''Stop''', '')
+			, @('skeleton:start-in-try', "try {", "Start-WizardRun -Title 'x' -Steps 3`ntry {")
+			, @('step-count', $last, "$last`nInvoke-WizardStep 'More'")
+			, @('goal-checks', 'Test-WizardGoal', 'Write-Output')
+			, @('backup-present', 'Invoke-QuickBackup -Path', 'Remove-Item -LiteralPath')
+			, @('pattern:Read-Host', $last, "$last`nRead-Host 'Name'")
+			, @('pattern:Remove-Item wildcard', $last, "$last`nRemove-Item C:\x\*.log")
+			, @('installs-registered', $last, "$last`nInvoke-NativeProcess `$winget -ArgumentList 'install', 'X.Y'")
+			, @('blocker-consent', $last, "$last`nClose-BlockingProcess -ProcessName 'x'")
+			, @('secret:not-echoed', $last, "$last`nWrite-WizardStatus `"got `$apiToken`"")
+			, @('path:required-exist', 'Assert-WizardPrerequisite -Path @(', 'Assert-WizardPrerequisite -Path @(''C:\Program Files (x86)\no such'', ')
 		)) {
 		Assert-Case "the verifier fails $($case[0])" { $case[0] -in (Test-Verifier $skeleton.Replace($case[1], $case[2])) }
 	}

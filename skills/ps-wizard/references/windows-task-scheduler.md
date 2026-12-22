@@ -1,51 +1,36 @@
-# Windows Task Scheduler, measured
+# Windows scheduled tasks
 
-Each shape below records how it was measured. Re-measure before changing a claim, and keep the new measurement beside it: an unmeasured edit turns a verified shape into a guess.
-
-Shapes verified on Windows 11 with Store pwsh 7.6.9 and the `ScheduledTasks` module (2026-11-07/08), by registering scratch tasks, reading them back, exporting the XML, and unregistering them. The cmdlets work from pwsh 7; `schtasks.exe` is not needed.
-
-## Register a daily task that runs a script
+Use the `ScheduledTasks` cmdlets, which work from PowerShell 7.
 
 ```powershell
-$action = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'pwsh.exe') `
-    -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\path\to\script.ps1'
-$trigger = New-ScheduledTaskTrigger -Daily -At '09:00AM'
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
-    -DontStopIfGoingOnBatteries -MultipleInstances Parallel -ExecutionTimeLimit ([TimeSpan]::Zero)
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName 'My Task' -Action $action -Trigger $trigger -Settings $settings -Principal $principal
+$task = @{
+    TaskName  = '<name>'
+    Action    = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'pwsh.exe') -Argument '-NoProfile -ExecutionPolicy Bypass -File "<script>"' -WorkingDirectory '<folder>'
+    Trigger   = New-ScheduledTaskTrigger -Daily -At '09:00'
+    Settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([timespan]::Zero)
+    Principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+}
+Register-ScheduledTask @task
 ```
 
-## The traps, each measured
+## Choose
 
-| Trap                                                            | What happens                                                                                                        | Do this instead                                                                                                                                            |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-ExecutionTimeLimit 'PT0S'`                                    | `Cannot convert value "PT0S" to type System.TimeSpan` — the parameter is a `TimeSpan`                               | `-ExecutionTimeLimit ([TimeSpan]::Zero)`, which registers as `PT0S` = no limit                                                                             |
-| Assigning `''` to `$settings.ExecutionTimeLimit` after creation | Reads back as the `PT72H` default; the assignment does not stick                                                    | Pass the `TimeSpan` to `New-ScheduledTaskSettingsSet`                                                                                                      |
-| `$settings.AllowStartIfOnBatteries`                             | Property does not exist; the switches set `DisallowStartIfOnBatteries` and `StopIfGoingOnBatteries` (both `$false`) | Assert the two `Disallow*`/`StopIfGoing*` properties                                                                                                       |
-| `$settings.MultipleInstances`                                   | Enum printing `Parallel`                                                                                            | Compare with `'Parallel'`                                                                                                                                  |
-| `$task.Principal.Id`                                            | Reads back as the literal `Author`, never the username or SID                                                       | Prove the run-as user from `Export-ScheduledTask` XML `<UserId>S-1-5-...</UserId>` against `[Security.Principal.WindowsIdentity]::GetCurrent().User.Value` |
-| `-At '09:00AM'`, then matching `StartBoundary` as text          | In memory it is `...T03:30:00Z`; once registered it is `...T09:00:00+05:30` on a UTC+5:30 host                      | Parse `[DateTimeOffset]` and compare `.ToLocalTime().ToString('HH:mm')`                                                                                    |
-| `Get-ScheduledTask` for a task that is not there                | Throws a CIM error containing `No MSFT_ScheduledTask objects`                                                       | Catch it and report "not registered"; do not let the raw CIM text stand in for the reason                                                                  |
-| `New-ScheduledTaskPrincipal -UserId X` in memory                | `Id` and `Name` are empty before registration                                                                       | Register first, then prove identity from the exported XML                                                                                                  |
+- **`-LogonType`**: `Interactive` runs on the desktop, and only while the user is logged on. `S4U` runs without a logon and stores no password, in session 0, so it can show no window.
+- **`-RunLevel Highest`** gives an admin's task its admin rights without a prompt.
+- **Settings:** by default a task does not start on battery, stops when the power goes, is stopped after three days, and skips a start that it missed. The switches above turn all four off.
+- **`-WorkingDirectory`**: without it the task starts in `C:\Windows\System32`.
 
-## Read back what was registered
+## Traps
 
-```powershell
-$task = Get-ScheduledTask -TaskName 'My Task' -TaskPath '\'
-$task.State                                  # Ready
-$task.Actions[0].Execute                     # absolute pwsh.exe
-$task.Actions[0].Arguments                   # round-trips verbatim
-$task.Triggers[0].CimClass.CimClassName      # MSFT_TaskDailyTrigger
-$task.Settings.ExecutionTimeLimit            # PT0S
-$task.Settings.StartWhenAvailable            # True
-$task.Settings.MultipleInstances             # Parallel
-(Get-ScheduledTaskInfo -TaskName 'My Task').LastTaskResult
-Export-ScheduledTask -TaskName 'My Task' -TaskPath '\'   # <UserId> SID lives here
-```
+- **No time limit is `[timespan]::Zero`.** The parameter refuses the text `PT0S`, and an empty string set on the object later registers as three days.
+- **Task Scheduler starts the task, not your shell.** Prove it with a real `Start-ScheduledTask`, then read `(Get-ScheduledTaskInfo -TaskName '<name>').LastTaskResult`: the program's exit code once it ended, 267009 while it runs, 267011 when it has never run.
+- **A missing task only prints an error**, and the result is empty. In a `try`, add `-ErrorAction Stop`; the message then holds `No MSFT_ScheduledTask objects found`.
+- **`Unregister-ScheduledTask` leaves a running program running.** `Stop-ScheduledTask` first.
 
-A missing task makes `Get-ScheduledTask` throw rather than return `$null`; a never-run task returns `LastTaskResult` `267009`/"has not yet run" style values, so assert `0` only after a real `Start-ScheduledTask` run.
+## Read it back
 
-## Working directory
+`Get-ScheduledTask -TaskName '<name>'` shows what was registered, under names of its own:
 
-`New-ScheduledTaskAction` has no `-WorkingDirectory` in the module shipped with pwsh 7.6.9. A task therefore starts in `C:\Windows\System32`; a script that needs a repo either `Set-Location` itself first or resolves every path absolutely.
+- **User:** `.Principal.UserId`. `.Principal.Id` is only the label `Author`.
+- **Battery:** `.Settings.DisallowStartIfOnBatteries` and `.StopIfGoingOnBatteries`, both `False` with the switches above.
+- **Start time:** `.Triggers[0].StartBoundary` is text with the offset. Compare `([DateTimeOffset]$text).ToLocalTime().ToString('HH:mm')`.
