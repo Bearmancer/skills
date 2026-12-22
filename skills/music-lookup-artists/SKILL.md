@@ -30,7 +30,7 @@ Tags are written by the `audio-tagging` skill. A date found here changes no DATE
 
 **The tally gate** (owner's rule) stands before the first Firecrawl call on a site, and before you call a site unreachable: each other family that is connected and can fetch or scrape has a line in the ledger for that site. Those are a plain fetch, Exa, Tavily (search and extract), ZenRows (scrape and browser), Bright Data (fetch, scrape and browser) and Apify. A route that `sites.md` lists as failing there counts as its line, and a Firecrawl route that it names still waits for this gate. The user's own browser comes after Firecrawl, and only while Firecrawl is blocked.
 
-**The ledger** is one running list of the sources that failed this lookup, each with its route and reason. A failed route stays failed; another route to the same page is allowed once. Every hand-off to an agent carries the whole list, in the briefing of the `web-mcp-routing` skill, with two lines more:
+**The ledger** is one running list of the sources that failed this lookup, each with its route and reason. A failed route stays failed; each other route to the same page may be tried once. Every hand-off to an agent carries the whole list, in the briefing of the `web-mcp-routing` skill, with two lines more:
 
 - `RELEASE:` every identifier known: artist, title, label, catalogue number, barcode, MBID or Discogs id.
 - `BANNED:` the domains in `exclusions.md`.

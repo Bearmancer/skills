@@ -110,13 +110,13 @@ def two_sessions_never_mix():
 def a_performer_dates_what_the_place_does_not():
 	conductor, orchestra = at("1946-10-30", "1946-10-30", kind="conductor"), at("1946-10", kind="performing orchestra")
 	_, rows, _ = run(MBID, answers=[release([("a", [at("", place="Musikverein"), orchestra, conductor])])])
-	same([dates(r) for r in rows], [("a", "1946-10", "", "Musikverein", "performing orchestra"), ("a", "1946-10-30", "1946-10-30", "Musikverein", "conductor")])
+	same([dates(r) for r in rows], [("a", "1946-10", "", "Musikverein (undated)", "performing orchestra"), ("a", "1946-10-30", "1946-10-30", "Musikverein (undated)", "conductor")])
 
 
 @case
 def relations_that_agree_are_one_row():
-	_, rows, _ = run(MBID, answers=[release([("a", [at("1954", "1954", kind=kind) for kind in ("vocal", "vocal", "conductor", "recorded at", "instrument", "performer")])])])
-	same([dates(r) for r in rows], [("a", "1954", "1954", "Kingsway Hall", "recorded at; vocal; conductor; instrument; performer")])
+	_, rows, _ = run(MBID, answers=[release([("a", [at("1954", "1954", kind=kind) for kind in ("vocal", "vocal", "conductor", "recorded at", "instrument", "performer", "chorus master", "concertmaster")])])])
+	same([dates(r) for r in rows], [("a", "1954", "1954", "Kingsway Hall", "recorded at; vocal; conductor; instrument; performer; chorus master; concertmaster")])
 
 
 @case
@@ -142,7 +142,7 @@ def an_area_stands_for_an_unknown_place():
 def the_work_dates_a_recording_only_when_nothing_else_does():
 	work = at("1955-04-22", "1955-04-25", kind="performance")
 	_, rows, _ = run(MBID, answers=[release([("a", [work, at("", place="Musikverein")]), ("b", [work, at("1955-04-22", kind="conductor")])])])
-	same([dates(r) for r in rows], [("a", "1955-04-22", "1955-04-25", "Musikverein", "performance"), ("b", "1955-04-22", "", "", "conductor")])
+	same([dates(r) for r in rows], [("a", "1955-04-22", "1955-04-25", "Musikverein (undated)", "performance"), ("b", "1955-04-22", "", "", "conductor")])
 
 
 @case
@@ -261,7 +261,7 @@ def hidden_and_data_tracks_count():
 def json_saves_the_release_with_a_large_box_filled_in():
 	with tempfile.TemporaryDirectory(prefix="mb é ") as folder:
 		file = Path(folder, "release.json")
-		code, rows, said = run("--json", file, MBID, answers=[release([("ä", [])]), {"recording-count": 1, "recordings": [{"id": "ä", "relations": [at("1954", kind="conductor")]}]}])
+		code, _, said = run("--json", file, MBID, answers=[release([("ä", [])]), {"recording-count": 1, "recordings": [{"id": "ä", "relations": [at("1954", kind="conductor")]}]}])
 		saved = json.loads(file.read_text(encoding="utf-8"))
 	same((code, run.printed, saved["media"][0]["tracks"][0]["recording"]["relations"][0]["begin"]), (0, "", "1954"))
 	assert "1 discs, 1 tracks" in said, said

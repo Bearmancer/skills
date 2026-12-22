@@ -2,7 +2,7 @@
 
 Both come from one release's credits. Choose the release with [routing.md](routing.md), then save it:
 
-- **MusicBrainz:** `uv run scripts/mb_release.py --json release.json <id>`. In that file, `media[].tracks[]` have the _composer_ in the track's `artist-credit` and the _performers_ in `recording.artist-credit`; each credit has `name`, as credited, and `artist` with `id`, `type` and `disambiguation`. A recording's `relations` say who conducted, sang or played.
+- **MusicBrainz:** `uv run scripts/mb_release.py --json release.json <id>`. In that file, the tracks (`media[].tracks[]`, and `pregap` and `data-tracks` where a disc has them) have the _composer_ in the track's `artist-credit` and the _performers_ in `recording.artist-credit`; each credit has `name`, as credited, and `artist` with `id`, `type` and `disambiguation`. A recording's `relations` say who conducted, sang or played.
 - **Discogs,** when MusicBrainz has no entry: the release page. The main artists are performers.
 
 A box is long. Work through the file with a short script, not by eye.
@@ -11,12 +11,13 @@ A box is long. Work through the file with a short script, not by eye.
 
 **From MusicBrainz**, for each distinct artist by id, the first row that fits:
 
-| Credited                                                                                                                                    | Role                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| On a track, as composer                                                                                                                     | 4 Composer. When also a performer, add to `dual_credit_review` |
-| On recordings both as conductor and as player or singer, by the relations; or with a disambiguation that has `conductor` among other things | 1 Main, and add to `conductor_review`                          |
-| On recordings, with a `conductor` relation or a disambiguation that ends in `conductor` without `and`, `&`, `,` or `/`                      | 5 Conductor                                                    |
-| On recordings, anyone else                                                                                                                  | 1 Main                                                         |
+| Credited | Role |
+| --- | --- |
+| On a track, as composer | 4 Composer. When also a performer, add to `dual_credit_review` |
+| On recordings, by their relations as conductor and also as player or singer | 1 Main, and add to `conductor_review` |
+| On recordings, with a `conductor` relation, or with a disambiguation that ends in `conductor` and has no `and`, `&`, `,` or `/` ("Dutch conductor") | 5 Conductor |
+| On recordings, with a disambiguation that has `conductor` in any other way ("pianist, conductor") | 1 Main, and add to `conductor_review` |
+| On recordings, anyone else | 1 Main |
 
 Leave out `[no artist]`, `[unknown]`, `[traditional]` and `[anonymous]`, and a track with no composer that is `applause`, `intro` or `introduction`.
 

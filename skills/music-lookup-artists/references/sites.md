@@ -21,11 +21,13 @@ A plain fetch of the MusicBrainz API gets a 503, which says nothing about the re
 **What `--mbid` leaves out**
 
 - Every disc that is no CD or SACD: an LP, DVD or download comes back with no rows. Read it with `mb_release.py`.
-- The catalogue number, barcode and release date: take them from `--barcode`, `--catno` or `--search`.
+- The catalogue number, barcode and release date: take them from `mb_release.py`, or from the search that found the release.
 - The exact dates: it writes a session of March and April 1974 as `1974`. `mb_release.py` keeps both ends.
 - Names as credited: it gives sort names, `Solti, Georg`.
 
 **What `--work` leaves out:** `Venue` is empty for every recording, instrumental and vocal soloists are missing from `Performers`, and `SessionBegin` is empty where only the place or a soloist is dated. Take all three from the release, with `mb_release.py`.
+
+A work that its composer revised can have an entry for each version, as Bruckner's symphonies do: give `--work` the title, which takes in every entry that matches, or each version's MBID.
 
 **Searching.** The fields are `barcode:`, `catno:` (spaces and case don't matter), `release:` (the title alone), `artist:` and `label:`. A disc titled `Symphony no. 5` is missed by `release:Mahler`, so search `artist:"<conductor>" AND release:"<work>"`. A session is often titled by its movement alone: for every recording of a work, use `--work`, never a title.
 
@@ -65,7 +67,7 @@ Tavily extract, ZenRows scrape, then Firecrawl; a plain fetch gets 403. In the c
 
 | Site                                                       | Gives                                                                                                    | Route and traps                                                                                                                                                                                                            |
 | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MusicWeb International                                     | `rec.` lines with date and venue for each work; contents pages of boxes, under `/classrev/<year>/<Mon>/` | The snippet often has the line. Then a plain fetch in text mode, or Firecrawl: Tavily extract returns menus only, and old pages fail over https                                                                            |
+| MusicWeb International (`musicwebinternational.com`; its archive, with the older reviews and box contents, `musicweb-international.com`) | `rec.` lines with date and venue for each work; contents pages of boxes, under `/classrev/<year>/<Mon>/` | The snippet often has the line. Then a plain fetch in text mode, or Firecrawl: Tavily extract returns menus only, and old pages fail over https                                                                            |
 | Presto (`prestomusic.com/classical/products/<id>--<slug>`) | `Recorded:` and `Recording Venue:` for each work, label, number, contents; new boxes first               | The snippet often has the lines. The page refuses a plain fetch; Firecrawl reads it. A search that finds nothing shows the shop's front page. Its `og:image` address is base64 JSON: set `width` to 800 for a larger cover |
 | Europadisc (`europadisc.co.uk/classical/<id>/<slug>.htm`)  | Contents by disc                                                                                         | Refuses a plain fetch, however often: go on in the owner's order                                                                                                                                                           |
 | Horizons (`horizonsmusic.co.uk/products/<slug>`)           | Contents by disc, `CD n` with timings                                                                    | A shop for every genre: a search that finds nothing returns unrelated products                                                                                                                                             |

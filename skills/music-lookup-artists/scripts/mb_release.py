@@ -5,7 +5,8 @@ uv run mb_release.py --json FILE RELEASE       save one release (id or link) as 
 
 A query reads its first 10 releases, and stderr says how many match. A recording has a row for every span of dates that its
 place, its area or its performers carry, and `date_from` names them; two that disagree are two rows. The date of the performed
-work counts when nothing else has one. No dates in a row: MusicBrainz has none.
+work counts when nothing else has one. A row without dates: none of these has any; a producer's or engineer's is not read.
+A place marked "(undated)" has no date of its own in MusicBrainz, so that it belongs to this session is a guess.
 
 Exit 0: every argument was read. 1: one had no release, or MusicBrainz gave no answer; stderr says which. 2: wrong usage.
 """
@@ -31,7 +32,7 @@ PAGE = 100
 RELATIONS = "artist-rels place-rels area-rels work-rels"
 ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 PLACES = {"recorded at": "place", "recorded in": "area"}
-PERFORMERS = ("conductor", "performing orchestra", "instrument", "vocal", "performer")
+PERFORMERS = ("conductor", "performing orchestra", "instrument", "vocal", "performer", "chorus master", "concertmaster")
 WORK = "performance"
 COLUMNS = ("release", "mbid", "release_date", "label_catno", "disc", "track", "recording", "begin", "end", "place", "date_from")
 last = 0.0
@@ -104,7 +105,7 @@ def fetch(mbid):
 
 
 def sessions(recording):
-	"""(begin, end, place, date_from) of each span of dates, in order; an undated place joins the spans that name none."""
+	"""(begin, end, place, date_from) of each span of dates, in order. An undated place joins, marked, the spans that name none."""
 	spans, undated = {}, []
 	relations = recording.get("relations") or []
 	for relation in sorted(relations, key=lambda r: r["type"] not in PLACES):
@@ -121,7 +122,7 @@ def sessions(recording):
 		spans = {(r.get("begin") or "", r.get("end") or ""): ([], [WORK]) for r in relations if r["type"] == WORK and (r.get("begin") or r.get("end"))}
 	bare = [places for places, _ in spans.values() if not places]
 	for places in bare:
-		places += undated
+		places += [f"{place} (undated)" for place in undated]
 	if undated and not bare:
 		spans["", ""] = (undated, [])
 	return [(*span, *("; ".join(dict.fromkeys(names)) for names in found)) for span, found in sorted(spans.items() or [(("", ""), ([], []))])]

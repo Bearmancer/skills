@@ -14,4 +14,6 @@ Find the row of the need. Ask its sources in order, and move on only when the cu
 
 For a need with no row, use the order of the first row, and propose the new row in the reply.
 
+When the same artists recorded the work more than once, one page's date is one session: give each, or ask which is meant.
+
 An enumeration ends when every matched row is read. A first page is not a count.
