@@ -91,7 +91,10 @@ ${
 
 ## Landed on another name
 
-${list(rows.filter((r) => r.boobs_status === "moved"), (r) => `${both(r)}, note ${pair(r.freeones_note, r.babepedia_note)}, ${pair(r.freeones_url, r.babepedia_url)}`)}
+${
+	list(rows.filter((r) => r.boobs_status === "moved"), (r) =>
+		`${both(r)}, note ${pair(r.freeones_note, r.babepedia_note)}, ${pair(r.freeones_url, r.babepedia_url)}`)
+}
 
 ## Unknown on both sites (cup and flag)
 
