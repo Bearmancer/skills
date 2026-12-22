@@ -11,11 +11,11 @@ Write the **shortest current form**: the fewest lines and tokens that are correc
 
 Go by the file extensions in play, else by the request. Read the playbook in full before you write or review, and both for a task that touches both. When nothing matches, ask which language in one line.
 
-| Signal                                                                         | Playbook                                                                                                       |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| `.kt`, `.kts`, Compose                                                         | [kotlin.md](references/kotlin.md)                                                                              |
-| Gradle, `libs.versions.toml`, Maven, multiplatform, Kotlin/JS, Wasm, or Native | [kotlin.md](references/kotlin.md), then [kotlin-build.md](references/kotlin-build.md)                          |
-| `.py`, notebooks, pytest, `uv`, `requirements.txt`, `.python-version`          | [python.md](references/python.md)                                                                              |
+| Signal                                                                         | Playbook                                                                              |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `.kt`, `.kts`, Compose                                                         | [kotlin.md](references/kotlin.md)                                                     |
+| Gradle, `libs.versions.toml`, Maven, multiplatform, Kotlin/JS, Wasm, or Native | [kotlin.md](references/kotlin.md), then [kotlin-build.md](references/kotlin-build.md) |
+| `.py`, notebooks, pytest, `uv`, `requirements.txt`, `.python-version`          | [python.md](references/python.md)                                                     |
 
 ## 2. Write
 

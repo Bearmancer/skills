@@ -12,13 +12,13 @@ CPython 3.13 only, managed by uv. A newer interpreter may be installed; leave it
 
 ## Run and install
 
-| Task                    | Command                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------ |
-| Run a script            | `uv run <file.py> <args>`                                                            |
-| Install a library       | `uv pip install <package>`                                                           |
-| Install a command       | `uv tool install <package>`, then call it by its bare name; never for your own script |
-| Install a project's list | `uv pip install --upgrade -r requirements.txt`                                      |
-| Run the tests           | `uv run tests/test_x.py` for a file that ends in `unittest.main()`; `uv run pytest` for a pytest suite |
+| Task                     | Command                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Run a script             | `uv run <file.py> <args>`                                                                              |
+| Install a library        | `uv pip install <package>`                                                                             |
+| Install a command        | `uv tool install <package>`, then call it by its bare name; never for your own script                  |
+| Install a project's list | `uv pip install --upgrade -r requirements.txt`                                                         |
+| Run the tests            | `uv run tests/test_x.py` for a file that ends in `unittest.main()`; `uv run pytest` for a pytest suite |
 
 These forms are the only ones. Out: any flag on `uv run`, such as `--with` or `--python`; `uvx` and `uv tool run`; `uv add`, `sync`, `lock`, `init` and `venv`; `python`, `py`, `-m`, `-c`, `pip` and `pipx`; PEP 723 `# /// script` headers; `.venv`, `uv.lock` and `pyproject.toml`. Dependencies go in `requirements.txt`, ruff settings in `ruff.toml`, pytest settings in `pytest.ini`.
 
@@ -40,26 +40,26 @@ When uv finds no interpreter or the wrong one, a package does not import, an ins
 
 What 3.13 has and older habits skip:
 
-| Need                                 | Form                                                                                        |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Hash a file                          | `with p.open("rb") as f: hashlib.file_digest(f, "sha256").hexdigest()`                      |
-| Rename beside, or walk               | `p.with_stem(f"{p.stem}_x")`, `p.walk()`, `p.full_match("**/*.py")`                         |
-| Change folder for a block            | `with contextlib.chdir(p):`                                                                 |
-| Chunks, pairs                        | `itertools.batched(xs, n)`, `itertools.pairwise(xs)`                                        |
-| Parallel loops                       | `zip(xs, ys, strict=True)`                                                                  |
-| Search by key                        | `bisect.bisect(xs, v, key=f)`                                                               |
-| Order by dependency                  | `graphlib.TopologicalSorter(deps).static_order()`                                           |
-| Copy with a change                   | `copy.replace(obj, a=1)` on a namedtuple or a `datetime`                                    |
-| Plain record                         | `collections.namedtuple`, or a dict when it changes                                         |
-| Several failures at once             | `except* E:`, `ExceptionGroup`; `e.add_note(s)` to add context                              |
-| Ignore a failure                     | `with contextlib.suppress(E):`                                                              |
-| Concurrent calls                     | `async with asyncio.TaskGroup() as tg:`, `asyncio.timeout(s)`, `asyncio.to_thread(f, *a)`   |
-| The time                             | `datetime.now(UTC)`, `datetime.fromtimestamp(ts, UTC)`; `fromisoformat` reads a final `Z`   |
-| Time zones                           | `zoneinfo.ZoneInfo("Region/City")`; on Windows it needs `uv pip install tzdata`             |
-| Numbers                              | `math.sumprod(a, b)`, `math.fma`, `math.cbrt`, `n.bit_count()`                              |
-| TOML                                 | `tomllib.loads(text)`, which only reads                                                     |
-| One plain GET                        | `urllib.request.urlopen(url).read()`; keep the client the project has for anything more     |
-| Quotes inside an f-string            | `f"{", ".join(xs)}"`                                                                        |
+| Need                      | Form                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| Hash a file               | `with p.open("rb") as f: hashlib.file_digest(f, "sha256").hexdigest()`                    |
+| Rename beside, or walk    | `p.with_stem(f"{p.stem}_x")`, `p.walk()`, `p.full_match("**/*.py")`                       |
+| Change folder for a block | `with contextlib.chdir(p):`                                                               |
+| Chunks, pairs             | `itertools.batched(xs, n)`, `itertools.pairwise(xs)`                                      |
+| Parallel loops            | `zip(xs, ys, strict=True)`                                                                |
+| Search by key             | `bisect.bisect(xs, v, key=f)`                                                             |
+| Order by dependency       | `graphlib.TopologicalSorter(deps).static_order()`                                         |
+| Copy with a change        | `copy.replace(obj, a=1)` on a namedtuple or a `datetime`                                  |
+| Plain record              | `collections.namedtuple`, or a dict when it changes                                       |
+| Several failures at once  | `except* E:`, `ExceptionGroup`; `e.add_note(s)` to add context                            |
+| Ignore a failure          | `with contextlib.suppress(E):`                                                            |
+| Concurrent calls          | `async with asyncio.TaskGroup() as tg:`, `asyncio.timeout(s)`, `asyncio.to_thread(f, *a)` |
+| The time                  | `datetime.now(UTC)`, `datetime.fromtimestamp(ts, UTC)`; `fromisoformat` reads a final `Z` |
+| Time zones                | `zoneinfo.ZoneInfo("Region/City")`; on Windows it needs `uv pip install tzdata`           |
+| Numbers                   | `math.sumprod(a, b)`, `math.fma`, `math.cbrt`, `n.bit_count()`                            |
+| TOML                      | `tomllib.loads(text)`, which only reads                                                   |
+| One plain GET             | `urllib.request.urlopen(url).read()`; keep the client the project has for anything more   |
+| Quotes inside an f-string | `f"{", ".join(xs)}"`                                                                      |
 
 Traps:
 

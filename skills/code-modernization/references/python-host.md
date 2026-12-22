@@ -2,12 +2,12 @@
 
 Look a value up before you act on it, because versions and paths move, and run the command that shows a fact before you change it here. Paths are for Windows.
 
-| Question                       | Command                                              |
-| ------------------------------ | ---------------------------------------------------- |
-| Which interpreter does uv pick | `uv python find`                                     |
-| Which one did a script get     | `uv run` a probe that prints `sys.executable`        |
+| Question                       | Command                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------- |
+| Which interpreter does uv pick | `uv python find`                                                              |
+| Which one did a script get     | `uv run` a probe that prints `sys.executable`                                 |
 | What is installed              | `uv python list --only-installed`, `uv pip list`, `uv tool list --show-paths` |
-| Where is the cache             | `uv cache dir`                                       |
+| Where is the cache             | `uv cache dir`                                                                |
 
 ## The setup
 

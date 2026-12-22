@@ -19,20 +19,20 @@ Use a scope function only where it removes lines. Prefer default and named argum
 
 ## Current forms
 
-| Form                                                                                                      | From   | Instead of                                                     |
-| --------------------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------- |
-| `typealias` nested in the class that uses it                                                               | 2.3.0  | a file-level alias for one class                               |
-| `kotlin.time.Clock`, `kotlin.time.Instant`                                                                | 2.3.0  | `System.currentTimeMillis()`, a library clock in common code   |
-| [Explicit backing field](#explicit-backing-field)                                                         | 2.4.0  | `private val _x` behind `val x`                                |
-| [Context parameter](#context-parameters)                                                                  | 2.4.0  | a context receiver, a parameter passed down through every call |
-| `@all:Ann`                                                                                                | 2.4.0  | the same annotation repeated for `@param:`, `@field:`, `@get:` |
-| `kotlin.uuid.Uuid`: `random()`, `parseOrNull(s)`                                                          | 2.4.0  | `java.util.UUID` away from a Java API                          |
-| `Uuid.generateV7()`, ordered by time                                                                      | 2.5.0  | a hand-made sortable id                                        |
-| `u.toBigInteger()` on `UInt` and `ULong`                                                                  | 2.4.0  | `BigInteger(u.toString())`                                     |
-| [Name-based destructuring](#destructuring)                                                                | 2.5.0  | positions that happen to line up                               |
-| `const val` from `trim()`, `uppercase()`, an enum's `.name`, unsigned arithmetic                          | 2.5.0  | a `val` computed at start-up                                   |
-| [`val _ = f()`, `@MustUseReturnValues`](#results-nobody-reads)                                            | 2.5.0  | a result dropped in silence                                    |
-| `@IntroducedAt("1.2")` on each optional parameter added to a published API                                | 2.5.0  | `@JvmOverloads`, which stays right in an application           |
+| Form                                                                             | From  | Instead of                                                     |
+| -------------------------------------------------------------------------------- | ----- | -------------------------------------------------------------- |
+| `typealias` nested in the class that uses it                                     | 2.3.0 | a file-level alias for one class                               |
+| `kotlin.time.Clock`, `kotlin.time.Instant`                                       | 2.3.0 | `System.currentTimeMillis()`, a library clock in common code   |
+| [Explicit backing field](#explicit-backing-field)                                | 2.4.0 | `private val _x` behind `val x`                                |
+| [Context parameter](#context-parameters)                                         | 2.4.0 | a context receiver, a parameter passed down through every call |
+| `@all:Ann`                                                                       | 2.4.0 | the same annotation repeated for `@param:`, `@field:`, `@get:` |
+| `kotlin.uuid.Uuid`: `random()`, `parseOrNull(s)`                                 | 2.4.0 | `java.util.UUID` away from a Java API                          |
+| `Uuid.generateV7()`, ordered by time                                             | 2.5.0 | a hand-made sortable id                                        |
+| `u.toBigInteger()` on `UInt` and `ULong`                                         | 2.4.0 | `BigInteger(u.toString())`                                     |
+| [Name-based destructuring](#destructuring)                                       | 2.5.0 | positions that happen to line up                               |
+| `const val` from `trim()`, `uppercase()`, an enum's `.name`, unsigned arithmetic | 2.5.0 | a `val` computed at start-up                                   |
+| [`val _ = f()`, `@MustUseReturnValues`](#results-nobody-reads)                   | 2.5.0 | a result dropped in silence                                    |
+| `@IntroducedAt("1.2")` on each optional parameter added to a published API       | 2.5.0 | `@JvmOverloads`, which stays right in an application           |
 
 Below its version, a form needs an opt-in or does not exist: keep the older form there.
 
@@ -77,19 +77,19 @@ From 2.5.0 the compiler warns where the result of most standard library function
 
 Write one of these only when the build already enables it, or the user asks. In a review, list it under `Needs opt-in (not applied)`. The compiler refuses the form until then, and names the flag or annotation it wants, except where the table does.
 
-| Form                                                                                         | From   | Instead of                                                                                         |
-| -------------------------------------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------- |
-| `entry.copy()`                                                                               | 2.3.20 | a live `Map.Entry` kept while the map changes                                                      |
-| `val xs: MutableList<String> = ["a", "b"]`                                                   | 2.4.0  | `mutableListOf("a", "b")`                                                                          |
-| `getOrPutIfMissing`, `getOrPutIfNull`, `getOrElseIfMissing`, `getOrElseIfNull`               | 2.4.0  | `getOrPut` on nullable values, where a stored null counts as missing                               |
-| `send(emailSender = s)`, a context argument by name (`-Xexplicit-context-arguments`)        | 2.4.0  | two names for functions that differ only in context                                                |
-| `xs.allDistinct()`, `allDistinctBy { }`, `allEqual()`, `allEqualBy { }`                      | 2.4.20 | `xs.distinct().size == xs.size`                                                                    |
-| `assertEquals(a, b) { "msg $x" }`, and the same on the other `kotlin.test` assertions        | 2.4.20 | a message built when the test passes too                                                           |
-| `StackTraceRecoverable<T>` from `kotlin.coroutines.debug`                                    | 2.4.20 | an exception with extra constructor arguments that coroutines cannot copy, so it loses its origin  |
-| `ifOrNull(cond) { }`, `flag.onTrue { }`, `flag.onFalse { }`                                  | 2.5.0  | `if (cond) value else null`                                                                        |
-| `companion { }` blocks, `companion val Type.x`                                               | 2.5.0  | `companion object { @JvmStatic .. }`, an empty companion kept for extensions                       |
-| `value class` with several properties, `sealed value class`, `value object` (`-Xfull-value-classes`) | 2.5.0  | a data class whose identity means nothing                                                          |
-| `kotlin.text.unicode.CodePoint`                                                              | 2.5.0  | a `Char` loop over text with emoji, which splits them                                              |
+| Form                                                                                                 | From   | Instead of                                                                                        |
+| ---------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------- |
+| `entry.copy()`                                                                                       | 2.3.20 | a live `Map.Entry` kept while the map changes                                                     |
+| `val xs: MutableList<String> = ["a", "b"]`                                                           | 2.4.0  | `mutableListOf("a", "b")`                                                                         |
+| `getOrPutIfMissing`, `getOrPutIfNull`, `getOrElseIfMissing`, `getOrElseIfNull`                       | 2.4.0  | `getOrPut` on nullable values, where a stored null counts as missing                              |
+| `send(emailSender = s)`, a context argument by name (`-Xexplicit-context-arguments`)                 | 2.4.0  | two names for functions that differ only in context                                               |
+| `xs.allDistinct()`, `allDistinctBy { }`, `allEqual()`, `allEqualBy { }`                              | 2.4.20 | `xs.distinct().size == xs.size`                                                                   |
+| `assertEquals(a, b) { "msg $x" }`, and the same on the other `kotlin.test` assertions                | 2.4.20 | a message built when the test passes too                                                          |
+| `StackTraceRecoverable<T>` from `kotlin.coroutines.debug`                                            | 2.4.20 | an exception with extra constructor arguments that coroutines cannot copy, so it loses its origin |
+| `ifOrNull(cond) { }`, `flag.onTrue { }`, `flag.onFalse { }`                                          | 2.5.0  | `if (cond) value else null`                                                                       |
+| `companion { }` blocks, `companion val Type.x`                                                       | 2.5.0  | `companion object { @JvmStatic .. }`, an empty companion kept for extensions                      |
+| `value class` with several properties, `sealed value class`, `value object` (`-Xfull-value-classes`) | 2.5.0  | a data class whose identity means nothing                                                         |
+| `kotlin.text.unicode.CodePoint`                                                                      | 2.5.0  | a `Char` loop over text with emoji, which splits them                                             |
 
 ## Check
 

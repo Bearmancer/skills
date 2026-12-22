@@ -260,7 +260,7 @@ def output_folders_are_skipped_but_packages_are_not():
 
 @case
 def comments_are_skipped():
-	text = "/* readLine()\n/* nested */ readLine()\n*/\nval a = 1 // readLine()\n/**\nreadLine()\n*/\nval u = \"https://x\"; val b = readLine()"
+	text = '/* readLine()\n/* nested */ readLine()\n*/\nval a = 1 // readLine()\n/**\nreadLine()\n*/\nval u = "https://x"; val b = readLine()'
 	same(found({"a.kt": text}), [("readline", "warn", 8)])
 
 
