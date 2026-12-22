@@ -270,7 +270,7 @@ def rebase_indexes_the_base_only_for_a_conflict(box):
 	pull_request(box)
 	res = box.run("rebase.py", "own/app", 7)
 	expect(res.code == 0 and not any("codegraph" in c for c in res.calls), res)
-	shutil.rmtree(box.root / "up")
+	(box.root / "up").rename(box.root / "first")
 	box.rules = []
 	pull_request(box, conflict=True)
 	res = box.run("rebase.py", "own/app", 8)
