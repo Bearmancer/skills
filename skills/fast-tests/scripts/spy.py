@@ -1,8 +1,9 @@
 """The pytest plugin bench.py loads into each run: records where the time of every test phase went.
 
 It writes one JSON file for bench.py. `child` is time spent starting a child process and waiting for it, `sleep` is
-time.sleep on the main thread, which Python reports from 3.13 on. Only direct children count, not what they start in turn. Two waits show as in-process
-work: polling or reading the pipe of a Popen, and a child started without subprocess or os.system (such as
+time.sleep on the main thread as asked for, which Python reports from 3.13 on. Only direct children count, not what they
+start in turn. Some waits stay unseen and count as neither: asyncio (its children are counted, not timed), locks and
+events, polling or reading the pipe of a Popen, and a child started without subprocess or os.system (such as
 multiprocessing's, which is counted on Windows alone).
 """
 
@@ -21,8 +22,15 @@ import pytest
 
 OUT = os.environ.pop("BENCH_SPY_OUT", None)
 SPAWNS, WAITS, SLEEPS = [], [], []
-STATE = {"since": time.perf_counter(), "python": sys.executable, "phases": []}
 IN_CHILD_CALL = threading.local()
+
+
+def now(clock=time.perf_counter):
+	"""The real clock, held where a test that replaces time.perf_counter does not reach it."""
+	return clock()
+
+
+STATE = {"since": now(), "python": sys.executable, "phases": []}
 
 
 def leave_no_trace_in_the_environment():
@@ -48,7 +56,7 @@ def label(args):
 		rest = rest[2:]
 	if "-c" in rest[:2]:  # inline code differs from call to call
 		rest = rest[: rest.index("-c") + 1]
-	return " ".join([program, *(" ".join(w.split())[:40] for w in rest[:2])])
+	return " ".join([program, *(" ".join(w.split())[:40] for w in rest[:2])]).encode("utf-8", "backslashreplace").decode()
 
 
 def timed(real, args_of, starts_child=False):
@@ -58,7 +66,7 @@ def timed(real, args_of, starts_child=False):
 	def call(*a, **k):
 		if getattr(IN_CHILD_CALL, "on", False):
 			return real(*a, **k)
-		name, IN_CHILD_CALL.on, start = label(args_of(*a, **k)), True, time.perf_counter()
+		name, IN_CHILD_CALL.on, start = label(args_of(*a, **k)), True, now()
 		try:
 			result = real(*a, **k)
 			if starts_child:
@@ -66,16 +74,31 @@ def timed(real, args_of, starts_child=False):
 			return result
 		finally:
 			IN_CHILD_CALL.on = False
-			WAITS.append((start, time.perf_counter(), name))
+			WAITS.append((start, now(), name))
 
 	return call
 
 
+class System:
+	"""os.system, recorded. An object, since a function would bind as a method in a class and could not be pickled."""
+
+	__module__, __name__ = "os", "system"
+
+	def __init__(self):
+		self.call = timed(os.system, lambda command="?": command, starts_child=True)
+
+	def __call__(self, *a, **k):
+		return self.call(*a, **k)
+
+	def __reduce__(self):
+		return "system"
+
+
 def audit(event, args):
 	if event == "time.sleep":
-		if threading.current_thread() is threading.main_thread() and not getattr(IN_CHILD_CALL, "on", False):
-			now = time.perf_counter()
-			SLEEPS.append((now, now + args[0], ""))
+		if type(args[0]) in (int, float) and threading.current_thread() is threading.main_thread() and not getattr(IN_CHILD_CALL, "on", False):
+			start = now()
+			SLEEPS.append((start, start + args[0], ""))
 	elif event == "_winapi.CreateProcess" and not getattr(IN_CHILD_CALL, "on", False):
 		SPAWNS.append(label(args[1] or args[0] or "?"))
 
@@ -90,19 +113,30 @@ def covered(spans, start, end):
 	return total
 
 
+def take(seen):
+	"""Empties the list, though a thread may be adding to it."""
+	n = len(seen)
+	taken = seen[:n]
+	del seen[:n]
+	return taken
+
+
 def drain():
 	"""What was recorded since the last call."""
-	since, now = STATE["since"], time.perf_counter()
-	STATE["since"] = now
-	spawns, waits, sleeps = ([seen.pop(0) for _ in range(len(seen))] for seen in (SPAWNS, WAITS, SLEEPS))
+	since, until = STATE["since"], now()
+	STATE["since"] = until
+	spawns, waits, sleeps = map(take, (SPAWNS, WAITS, SLEEPS))
 	commands = {name: [n, 0.0] for name, n in collections.Counter(spawns).items()}
 	for name in {w[2] for w in waits}:
-		commands.setdefault(name, [0, 0.0])[1] = covered([w for w in waits if w[2] == name], since, now)
-	return {"commands": commands, "child": covered(waits, since, now), "sleep": covered(sleeps, since, now)}
+		commands.setdefault(name, [0, 0.0])[1] = covered([w for w in waits if w[2] == name], since, until)
+	return {"commands": commands, "child": covered(waits, since, until), "sleep": covered(sleeps, since, until)}
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
-	STATE["xdist"] = config.pluginmanager.hasplugin("xdist")
+	STATE["xdist"], STATE["rootdir"] = config.pluginmanager.hasplugin("xdist"), str(config.rootpath)
+	# Keeps the cache out of the suite. Turning the cache plugin off, or `-o cache_dir`, breaks suites whose settings name or drop it.
+	config._inicache["cache_dir"] = str(Path(__file__).with_name("cache"))
 
 
 def pytest_collection_finish(session):
@@ -117,7 +151,9 @@ def pytest_runtest_makereport():
 
 
 def pytest_runtest_logreport(report):
-	STATE["phases"].append({"test": report.nodeid, "when": report.when, "seconds": report.duration, **getattr(report, "bench", {})})
+	# The test's own call phase already holds the time of its subtests, whose reports carry a `context`.
+	seconds = 0.0 if hasattr(report, "context") else report.duration
+	STATE["phases"].append({"test": report.nodeid, "when": report.when, "seconds": seconds, **getattr(report, "bench", {})})
 
 
 def pytest_sessionfinish(session):
@@ -129,5 +165,5 @@ leave_no_trace_in_the_environment()
 subprocess.Popen.__init__ = timed(subprocess.Popen.__init__, lambda self, args="?", *a, **k: args, starts_child=True)
 subprocess.Popen.wait = timed(subprocess.Popen.wait, lambda self, *a, **k: self.args)
 subprocess.Popen.communicate = timed(subprocess.Popen.communicate, lambda self, *a, **k: self.args)
-os.system = timed(os.system, lambda command="?": command, starts_child=True)
+os.system = System()
 sys.addaudithook(audit)

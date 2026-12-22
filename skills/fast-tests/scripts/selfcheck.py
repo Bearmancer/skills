@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 BENCH = Path(__file__).with_name("bench.py")
@@ -62,7 +63,7 @@ def test_check_call(): subprocess.check_call(NAP)
 def test_check_output(): subprocess.check_output(NAP)
 def test_wait():
 	child = subprocess.Popen(NAP)
-	child.wait()
+	child.wait(timeout=9)
 def test_with():
 	with subprocess.Popen(NAP): pass
 def test_system(): os.system(subprocess.list2cmdline(NAP) if os.name == "nt" else "sleep 1")
@@ -100,7 +101,7 @@ def a_program_that_is_missing_is_no_spawn():
 @case
 def sleep_is_told_from_work():
 	out = bench(
-		{"test_a.py": HEAD + "def test_sleep(): time.sleep(0.5)\ndef test_work():\n\tend = time.perf_counter() + 0.5\n\twhile time.perf_counter() < end: pass\ndef test_other_thread():\n\tthreading.Thread(target=time.sleep, args=(9,), daemon=True).start()\n"},
+		{"test_a.py": HEAD + "def test_sleep(): time.sleep(0.5)\ndef test_work():\n\tend = time.perf_counter() + 0.5\n\twhile time.perf_counter() < end: pass\ndef test_other_thread():\n\tthreading.Thread(target=time.sleep, args=(9,), daemon=True).start()\n\tsum(range(9_000_000))\n"},
 		SERIAL,
 	)
 	assert row(out, "test_sleep")["sleep"] >= 0.49 and row(out, "test_work")["sleep"] == 0 and row(out, "test_other_thread")["sleep"] == 0
@@ -108,9 +109,9 @@ def sleep_is_told_from_work():
 
 @case
 def setup_is_told_from_the_test():
-	out = bench({"test_a.py": HEAD + "import pytest\n@pytest.fixture\ndef repo():\n\ttime.sleep(0.5)\n\tyield\n\ttime.sleep(0.2)\ndef test_it(repo): pass\n"}, SERIAL)
+	out = bench({"test_a.py": HEAD + "import pytest\n@pytest.fixture\ndef repo():\n\ttime.sleep(0.5)\n\tyield\n\ttime.sleep(2)\ndef test_it(repo): pass\n"}, SERIAL)
 	got = row(out, "test_it")
-	assert 0.49 <= got["setup"] < 0.69 <= got["seconds"], got
+	assert 0.49 <= got["setup"] <= got["seconds"] - 1.9, got
 
 
 @case
@@ -161,10 +162,71 @@ def a_test_that_fails_only_side_by_side_leaves_the_serial_tables():
 
 
 @case
-def a_run_that_does_not_end_is_failed():
-	slow = {"test_a.py": "import time\ndef test_a(): time.sleep(30)\n"}
-	code = f"import sys; sys.path.insert(0, {str(BENCH.parent)!r}); import bench; bench.RUN_TIMEOUT = 15; sys.exit(bench.main())"
-	has(bench(slow, SERIAL, rc=1, start=("-c", code)), "serial run: FAILED, no end after 15 s")
+def a_run_that_does_not_end_is_failed_and_ended():
+	with tempfile.TemporaryDirectory(prefix="bench check ", ignore_cleanup_errors=True) as folder:
+		beat = Path(folder, "beat")
+		suite = {"test_a.py": f"import pathlib, time\ndef test_a():\n\tfor i in range(1200):\n\t\tpathlib.Path({str(beat)!r}).write_text(str(i))\n\t\ttime.sleep(0.25)\n"}
+		code = f"import sys; sys.path.insert(0, {str(BENCH.parent)!r}); import bench; bench.RUN_TIMEOUT = 20; sys.exit(bench.main())"
+		start = time.monotonic()
+		has(bench(suite, SERIAL, rc=1, start=("-c", code)), "serial run: FAILED, no end after 20 s")
+		assert time.monotonic() - start < 120, "bench waited for the suite"
+		last = beat.read_text()
+		time.sleep(1.5)
+		assert beat.read_text() == last, "the suite still runs"
+
+
+@case
+def a_run_that_reported_too_few_tests_is_failed():
+	# xdist exits 0 when a plugin breaks a worker before its first report.
+	conftest = "import os, pytest\n@pytest.hookimpl(tryfirst=True)\ndef pytest_runtest_protocol():\n\tif 'PYTEST_XDIST_WORKER' in os.environ: raise RuntimeError('broken worker')\n"
+	out = bench({"conftest.py": conftest, "test_a.py": "def test_a(): pass\n"}, "--workers", "2", rc=1)
+	has(out, "tables come from the serial run", "xdist run, -n 2: FAILED")
+
+
+@case
+def a_suite_that_passes_alone_passes_here():
+	awkward = """
+import pickle, pytest
+class Shell: run = os.system
+def test_clock_used_up(monkeypatch):
+	monkeypatch.setattr(time, "perf_counter", iter([1.0, 2.0]).__next__)
+	subprocess.run(PY)
+def test_clock_stopped(monkeypatch):
+	monkeypatch.setattr(time, "perf_counter", lambda: 5.0)
+	time.sleep(0.5)
+def test_system(): assert Shell().run("exit 0") == 0 and pickle.loads(pickle.dumps(os.system)) is os.system
+def test_odd_name():
+	with pytest.raises(OSError): subprocess.run(["no-such-program-\\udcff"])
+	try: subprocess.run([*PY, "\\udcff"])
+	except UnicodeError: pass
+def test_sleep_arguments():
+	class One:
+		def __index__(self): return 0
+	time.sleep(One())
+	with pytest.raises(TypeError, match="str"): time.sleep("x")
+def test_cache(cache): cache.set("a/b", 1)
+"""
+	for ini in ("", "[pytest]\naddopts = --ff\n", "[pytest]\ncache_dir = .own\n"):
+		out = bench({"pytest.ini": ini, "test_a.py": HEAD + awkward}, "--workers", "2")
+		assert row(out, "test_clock_stopped")["sleep"] >= 0.49 and row(out, "test_clock_used_up")["spawns"] == 1
+	bench({"pytest.ini": "[pytest]\naddopts = -p no:cacheprovider\n", "test_a.py": "def test_a(): pass\n"}, SERIAL)
+
+
+@case
+def subtests_are_counted_once():
+	out = bench({"test_a.py": HEAD + "def test_parts(subtests):\n\tfor i in range(2):\n\t\twith subtests.test(i=i): subprocess.run(NAP)\n"}, SERIAL)
+	got = row(out, "test_parts")
+	assert got["spawns"] == 2 and got["child"] <= got["seconds"] + 0.02 and "of which tests 2." in out, got
+
+
+@case
+def nothing_is_left_in_the_suite():
+	with tempfile.TemporaryDirectory(prefix="bench check ", ignore_cleanup_errors=True) as folder:
+		Path(folder, "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+		done = subprocess.run([sys.executable, str(BENCH), folder, "--workers", "2"], capture_output=True, env=ENV, check=False)
+		assert done.returncode == 0, done.stdout
+		same = sorted(p.name for p in Path(folder).iterdir())
+		assert same in (["__pycache__", "test_a.py"], ["test_a.py"]), same
 
 
 @case
