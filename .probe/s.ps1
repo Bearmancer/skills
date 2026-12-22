@@ -10,7 +10,7 @@ P 'start' { $p = Start-Process python -ArgumentList 'par.py' -PassThru -WindowSt
 P 'stop' { $id, $start, $line = Get-Content "$env:TEMP\j.pid"; $p = Get-Process -Id $id -ErrorAction Ignore; $now = (Get-CimInstance Win32_Process -Filter "ProcessId=$id").CommandLine; if ($p -and $id -ne $PID -and $p.StartTime.ToFileTimeUtc() -eq $start -and $now -eq $line) { taskkill /PID $id /T /F }; "kids $(Kids)" }
 P 'bat %1' { "@echo off`r`necho [%1] [%*]" | Set-Content b.cmd -Encoding ascii; .\b.cmd 'a=b,c;d' }
 P 'compileall' { New-Item -ItemType Directory c -Force | Out-Null; 'x=(' | Set-Content c\b.py; uv run -m compileall -q c; $LASTEXITCODE }
-P 'curl' { '{"a":1}' | Set-Content body.json -Encoding ascii; curl.exe -s -o NUL -w '%{http_code}' -d "@body.json" https://api.github.com/markdown; curl -d @body.json https://api.github.com/markdown }
+P 'curl' { '{"a":1}' | Set-Content body.json -Encoding ascii; curl.exe -s -o NUL -w '%{http_code}' -d "@body.json" https://api.github.com/markdown }
 P 'resave' { $r = Get-Command pwsh; [IO.File]::WriteAllText("$W\u.json", '{"a":1}', [Text.Encoding]::Unicode); pwsh -NoProfile -c "(Get-Content -Raw u.json) | Set-Content u2.json"; ([IO.File]::ReadAllBytes("$W\u2.json") | ForEach-Object { '{0:x2}' -f $_ }) -join ' ' }
 P 'exe legacy cmd' { cmd /c echo 'a "b" c' '' z }
 P 'sc 5.1 quotes' { New-Service zzs -BinaryPathName 'C:\z.exe' | Out-Null; sc.exe config zzs binPath= '\"C:\a b\x.exe\" -arg'; (Get-CimInstance Win32_Service -Filter "Name='zzs'").PathName; sc.exe delete zzs }
