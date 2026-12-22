@@ -1,13 +1,20 @@
 # Body layouts
 
-The repo's template or issue form decides the headings and fields, verbatim. The layouts here apply only when it has none, or when a PR template has no fitting heading. `preflight check` looks for the bold names of the ledger, the environment and the PR's three sections, so use them as headings.
+The repo's template or issue form decides the headings and fields, verbatim. The layouts here apply only when it has none, or when a PR template has no fitting heading. `preflight check` looks for the bold names of the environment and the PR's three sections, so use them as headings.
 
 - **Cite code** as a permalink pinned to the indexed SHA, with the quoted lines beside it: `https://github.com/<owner>/<repo>/blob/<full 40-character sha>/<path>#L<a>-L<b>`. A short SHA or a `commit/` link does not count. Describe behaviour by type, function and contract, so that the text survives a rename.
-- **Depth:** prerequisites, mechanism, numbered repro, expected against actual, the tool's own diagnostics, raw logs, config, root cause with a suggested fix, OS and version.
-- **Every body** carries an [Environment](#environment) block and a **Counterfactual ledger**:
+- **Brief:** a maintainer has to be able to check the claim, and nothing more. Lead with the failure, say each thing once, and cut every sentence that neither proves the claim nor helps to reproduce it. `preflight check` warns when the prose runs long. Never cut the repro, the diverging value or the version to get there.
+- **Logs:** the lines that show the failure, verbatim. A longer log that a maintainer may want goes in a `<details>` block.
+- **Every body** carries an [Environment](#environment) block.
 
-  | hypothesis | prediction | control run | outcome |
-  | ---------- | ---------- | ----------- | ------- |
+## Counterfactual ledger
+
+Each issue and PR has one, in a file of its own that is never posted: every hypothesis that was tested, with the run that would have shown it.
+
+| hypothesis | prediction | control run | outcome |
+| ---------- | ---------- | ----------- | ------- |
+
+`preflight check --ledger <file>` refuses a body without a filled row. When a maintainer would first suspect something that you ruled out, such as user config or an old version, say so in the body in one line with its result.
 
 ## Issue
 

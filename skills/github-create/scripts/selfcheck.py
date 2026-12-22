@@ -1,51 +1,69 @@
 """The check bar of the scripts beside it: `uv run selfcheck.py [name part]`.
 
 Each case runs a script as a user would, in a process, home and folder of its own. git is real and works on local
-repositories; `gh` and `codegraph` are answered from the case's own list, so nothing reaches GitHub. A call the case did
-not list fails, as it would with no network. Set GITHUB_CREATE_SCRIPTS to another copy's `scripts` folder to run the
-same cases on it. Needs git, pwsh and ruamel.yaml. Exit 0 only when every case passes.
+repositories; `gh`, `codegraph`, `act` and `docker` are answered from the case's own list, so nothing reaches GitHub. A
+call the case did not list fails, as it would with no network. Set GITHUB_CREATE_SCRIPTS to another copy's `scripts`
+folder to run the same cases on it. Needs git and ruamel.yaml. Exit 0 only when every case passes.
 """
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import json, os, re, runpy, shutil, stat, subprocess, sys, tempfile
+import json, os, re, runpy, shutil, sqlite3, stat, subprocess, sys, tempfile, time
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = Path(os.environ.get("GITHUB_CREATE_SCRIPTS") or HERE)
 CASES = []
 
 
-# ---- inside the child process: run one script with `gh` answered from the case's list
+# ---- inside the child process: run one script with the outside programs answered from the case's list
+
+FAKED = ("gh", "codegraph", "bun", "act", "docker")
 
 
 def drive(script, plan_file, argv):
 	plan = json.loads(Path(plan_file).read_text(encoding="utf-8"))
-	real_run, real_which = subprocess.run, shutil.which
+	real_run, real_which, real_popen = subprocess.run, shutil.which, subprocess.Popen
+
+	def listed(cmd):
+		"""The case's answer to a command, which is then logged, and the command as one line."""
+		line = " ".join([Path(str(cmd[0])).stem, *map(str, cmd[1:])])
+		rule = next((rule for rule in plan["rules"] if re.search(rule["match"], line)), None)
+		if rule:
+			with open(plan["log"], "a", encoding="utf-8") as log:
+				log.write(line + "\n")
+		return rule, line
+
+	class Popen(real_popen):
+		"""A program that a script starts itself: its rule's `py` runs in its place, as a process of its own."""
+
+		def __init__(self, cmd, *args, **kw):
+			if Path(str(cmd[0])).stem in FAKED:
+				rule, line = listed(cmd)
+				rule = rule or {"py": f"import sys; print({f'not listed: {line}'!r}); sys.exit(1)"}
+				cmd = [sys.executable, "-c", rule.get("py") or f"import sys; print({rule['out']!r}); sys.exit({rule['rc']})", *map(str, cmd[1:])]
+			super().__init__(cmd, *args, **kw)
 
 	def run(cmd, **kw):
 		name = Path(str(cmd[0])).stem
-		line = " ".join([name, *map(str, cmd[1:])])
-		for rule in plan["rules"]:
-			if re.search(rule["match"], line):
-				with open(plan["log"], "a", encoding="utf-8") as log:
-					log.write(line + "\n")
-				if "clone" in rule:
-					cmd, kw["cwd"] = ["git", "clone", "-q", rule["clone"], cmd[cmd.index("--") - 1]], None
-					break
+		rule, line = listed(cmd)
+		if rule:
+			if "clone" in rule:
+				at = cmd.index("--")
+				cmd, kw["cwd"] = ["git", "clone", "-q", *cmd[at + 1 :], rule["clone"], cmd[at - 1]], None
+			else:
 				res = subprocess.CompletedProcess(cmd, rule.get("rc", 0), rule.get("out", ""), rule.get("err", ""))
 				if kw.get("check") and res.returncode:
 					raise subprocess.CalledProcessError(res.returncode, cmd, res.stdout, res.stderr)
 				return res
-		else:
-			if name != "git":
-				return subprocess.CompletedProcess(cmd, 1, "", f"not listed: {line}")
+		elif name not in ("git", "taskkill"):
+			return subprocess.CompletedProcess(cmd, 1, "", f"not listed: {line}")
 		# Windows reads a child's output in the ANSI code page unless told otherwise; do the same everywhere.
 		if kw.get("text") and not kw.get("encoding"):
 			kw["encoding"] = "cp1252"
 		return real_run(cmd, **kw)
 
-	subprocess.run = run
-	shutil.which = lambda name, *a, **kw: name if name in ("gh", "codegraph", "bun") else real_which(name, *a, **kw)
+	subprocess.run, subprocess.Popen = run, Popen
+	shutil.which = lambda name, *a, **kw: name if name in FAKED else real_which(name, *a, **kw)
 	sys.argv = [script, *argv]
 	sys.path.insert(0, str(Path(script).parent))
 	runpy.run_path(script, run_name="__main__")
@@ -73,7 +91,7 @@ class Box:
 			d.mkdir()
 		self.rules = []
 		self.config = self.home / ".gitconfig"
-		self.config.write_text('[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[protocol "file"]\n\tallow = always\n', encoding="utf-8")
+		self.config.write_text('[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[protocol "file"]\n\tallow = always\n[uploadpack]\n\tallowFilter = true\n\tallowAnySHA1InWant = true\n', encoding="utf-8")
 
 	@property
 	def env(self):
@@ -248,11 +266,25 @@ def rebase_says_when_the_work_is_already_upstream(box):
 
 
 @case
-def rebase_goes_on_without_an_index_and_says_so(box):
+def rebase_indexes_the_base_only_for_a_conflict(box):
 	pull_request(box)
+	res = box.run("rebase.py", "own/app", 7)
+	expect(res.code == 0 and not any("codegraph" in c for c in res.calls), res)
+	(box.root / "up").rename(box.root / "first")
+	box.rules = []
+	pull_request(box, conflict=True)
+	res = box.run("rebase.py", "own/app", 8)
+	expect(res.code == 3 and "index of the base" in res.out and "WARNING" not in res.out, res)
+	base = next(p for p in workspaces(box) if "-8-" in p.name) / "base"
+	assert (base / "a.txt").read_text() == "upstream moved\n"
+
+
+@case
+def rebase_goes_on_without_an_index_and_says_so(box):
+	pull_request(box, conflict=True)
 	box.rules = [r for r in box.rules if "codegraph" not in r["match"]]
 	res = box.run("rebase.py", "own/app", 7)
-	expect(res.code == 0 and "WARNING" in res.out, res)
+	expect(res.code == 3 and "WARNING" in res.out, res)
 
 
 # ---- purge_branches.py
@@ -629,6 +661,47 @@ def sweep_prints_any_title(box):
 	expect(res.code == 0 and "\N{ROCKET}" in res.out, res)
 
 
+def together(box, *prs, errors=(), rc=0):
+	"""The answer to one batched read: (rollup nodes, whether more checks follow) for each PR, or None for one it lacks."""
+
+	def node(checks, more):
+		return {"pullRequest": {"mergeable": "MERGEABLE", "reviewDecision": None, "headRefName": "fix", "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"pageInfo": {"hasNextPage": more}, "nodes": checks}}}}]}}}
+
+	box.gh(r"^gh api graphql .*pullRequest", {"data": {f"p{i}": pr and node(*pr) for i, pr in enumerate(prs)}, "errors": [{"path": [p, "pullRequest"]} for p in errors]}, rc=rc)
+
+
+GRAPH_GREEN = GREEN | {"checkSuite": {"workflowRun": {"workflow": {"name": "CI"}}}}
+
+
+@case
+def sweep_reads_open_prs_in_one_request(box):
+	together(box, ([GRAPH_GREEN, {"context": "deploy", "state": "FAILURE"}], False))
+	census(box, detail=False)
+	res = box.run("sweep.py", "--json")
+	pr = json.loads(res.out)["prs"][0]
+	expect(res.code == 0 and (pr["ci_total"], pr["ci_failures"]) == (2, 1) and not any("pr view" in c for c in res.calls), res)
+
+
+@case
+def sweep_reads_a_pr_alone_when_the_batch_cannot_say(box):
+	for answer in ({"prs": [([GRAPH_GREEN], True)]}, {"prs": [None], "rc": 1}, {"prs": [([], False)], "errors": ["p0"], "rc": 1}):
+		box.rules = []
+		together(box, *answer.pop("prs"), **answer)
+		census(box, GREEN, GREEN | {"name": "lint", "conclusion": "FAILURE"})
+		res = box.run("sweep.py", "--json")
+		pr = json.loads(res.out)["prs"][0]
+		expect((pr["ci_total"], pr["ci_failures"]) == (2, 1) and any("pr view" in c for c in res.calls), res)
+
+
+@case
+def sweep_reads_alone_only_what_the_batch_lacks(box):
+	together(box, ([GRAPH_GREEN], False), None, rc=1)
+	box.gh(r"^gh search prs", [{"repository": {"nameWithOwner": "own/app"}, "number": n, "title": "x", "state": "open", "url": "https://github.com/own/app"} for n in (1, 2)])
+	census(box, GREEN)
+	res = box.run("sweep.py", "--json")
+	expect(res.code == 0 and [c.split()[3] for c in res.calls if "pr view" in c] == ["2"], res)
+
+
 # ---- ci_status.py
 
 
@@ -672,7 +745,8 @@ def ci_status_prints_any_title(box):
 # ---- preflight.py and rebase-gate.py
 
 BANNER = "\n\n> *This was generated by AI during triage.*\n"
-LAYOUT = f"## Counterfactual ledger\n\nx\n\n## Environment\n\ny\n\nhttps://github.com/own/app/blob/{'a' * 40}/x.py#L1-L2\n"
+LEDGER = "| hypothesis | prediction | control run | outcome |\n| --- | --- | --- | --- |\n| user config | gone with defaults | ran with defaults | still red |\n"
+LAYOUT = f"## Environment\n\ny\n\nhttps://github.com/own/app/blob/{'a' * 40}/x.py#L1-L2\n"
 
 
 def comment(box, text):
@@ -715,11 +789,12 @@ def clone_of(box, defaults=None, answer=None, folder="repo", **files):
 		box.gh(r"^gh repo clone own/\.github", clone=box.repo(box.root / "defaults", **defaults).as_uri())
 	box.gh(r"^gh api repos/own/\.github", **(answer or {"rc": 1, "err": "gh: Not Found (HTTP 404)"}))
 	(d / "issue.md").write_text(LAYOUT, encoding="utf-8")
+	(d / "ledger.md").write_text(LEDGER, encoding="utf-8")
 	return repo, d / "issue.md"
 
 
 def check_issue(box, repo, body, policy="none"):
-	return box.run("preflight.py", "check", repo, "issue", "--body", body, "--title", "t", "--ai-policy", policy)
+	return box.run("preflight.py", "check", repo, "issue", "--body", body, "--title", "t", "--ai-policy", policy, "--ledger", box.root / "run" / "ledger.md")
 
 
 @case
@@ -806,6 +881,45 @@ def check_passes_when_the_owner_has_no_defaults(box):
 
 
 @case
+def check_wants_the_counterfactuals_in_a_file_of_their_own(box):
+	repo, body = clone_of(box)
+	ledger = box.root / "run" / "ledger.md"
+	header = LEDGER.rsplit("| user", 1)[0]
+	for text in ("", header, header + "| user config | | ran it | |\n", header + "| a | b | c |\n"):
+		ledger.write_text(text)
+		res = check_issue(box, repo, body)
+		expect(res.code == 1 and "no filled row" in res.out, res)
+	ledger.unlink()
+	res = check_issue(box, repo, body)
+	expect(res.code == 1 and "ledger not found" in res.out, res)
+	res = box.run("preflight.py", "check", repo, "issue", "--body", body, "--title", "t", "--ai-policy", "none")
+	expect(res.code == 1 and "no counterfactual ledger" in res.out, res)
+	res = box.run("preflight.py", "check", repo, "issue", "--body", body, "--title", "t", "--ai-policy", "none", "--amend")
+	expect(res.code == 0, res)
+
+
+@case
+def check_warns_about_a_long_body_but_not_a_long_log(box):
+	repo, body = clone_of(box)
+	body.write_text(LAYOUT + "\n```\n" + "log " * 400 + "\n```\n", encoding="utf-8")
+	res = check_issue(box, repo, body)
+	expect(res.code == 0 and "WARN" not in res.out, res)
+	body.write_text(LAYOUT + "word " * 400, encoding="utf-8")
+	res = check_issue(box, repo, body)
+	expect(res.code == 0 and "words outside code blocks" in res.out, res)
+
+
+@case
+def contract_finds_pr_templates_in_every_folder_github_reads(box):
+	for n, folder in enumerate((".github/PULL_REQUEST_TEMPLATE", "PULL_REQUEST_TEMPLATE", "docs/PULL_REQUEST_TEMPLATE")):
+		box.rules, box.root = [], box.root.parent / f"{box.root.name[:20]} {n}"
+		box.root.mkdir()
+		repo, _ = clone_of(box, **{f"{folder}/fix.md": "## Why\n"})
+		res = box.run("preflight.py", "contract", repo, "pr")
+		expect(f"template: {folder}/fix.md" in res.out.replace("\\", "/"), res)
+
+
+@case
 def check_refuses_when_github_cannot_say(box):
 	repo, body = clone_of(box, answer={"rc": 1, "err": "HTTP 502"})
 	res = check_issue(box, repo, body)
@@ -821,7 +935,8 @@ def pr_check_reads_any_diff(box):
 	box.git(repo, "commit", "-q", "-m", "fix \N{RIGHTWARDS ARROW} it \u201dx\u201d")
 	body = box.root / "pr.md"
 	body.write_text("## Summary\n\na \N{RIGHTWARDS ARROW} b\n\n## Evidence\n\nx\n\n## Merge Danger\n\ny\n\n" + LAYOUT, encoding="utf-8")
-	res = box.run("preflight.py", "check", repo, "pr", "--body", body, "--title", "t", "--ai-policy", "none", "--base", "main")
+	ledger = box.root / "run" / "ledger.md"
+	res = box.run("preflight.py", "check", repo, "pr", "--body", body, "--title", "t", "--ai-policy", "none", "--base", "main", "--ledger", ledger)
 	expect(res.code == 0, res)
 	res = box.run("rebase-gate.py", "check-rebase", repo, "main", "--allow", "caf\u00e9.txt")
 	expect(res.code == 0, res)
@@ -834,7 +949,176 @@ def contract_prints_any_text(box):
 	expect(res.code == 0 and "\N{ROCKET}" in res.out, res)
 
 
-# ---- the delete block in references/method.md
+# ---- workspace.py
+
+INDEX = """
+import pathlib, sqlite3
+home = pathlib.Path('.codegraph')
+home.mkdir()
+(home / '.gitignore').write_text('*\\n')
+db = sqlite3.connect(home / 'codegraph.db')
+db.execute('create table seen (what)')
+db.execute('insert into seen values (?)', ('built in ' + pathlib.Path.cwd().name,))
+db.commit()
+"""
+SYNC = """
+import pathlib, sqlite3
+db = sqlite3.connect('.codegraph/codegraph.db')
+db.execute('insert into seen values (?)', ('synced in ' + pathlib.Path.cwd().name,))
+db.commit()
+"""
+
+
+def indexed(folder):
+	"""What was done to a folder's index, in order."""
+	db = sqlite3.connect(folder / ".codegraph" / "codegraph.db")
+	try:
+		return [row[0] for row in db.execute("select what from seen")]
+	finally:
+		db.close()
+
+
+def upstream(box, **files):
+	"""own/app on GitHub, with rules, code in a folder, a tag and a second branch."""
+	up = box.repo(box.root / "up", **({"CONTRIBUTING.md": "Run tox.\n", "docs/adr/one.md": "x\n", "src/app.py": "x = 1\n"} | files))
+	box.git(up, "tag", "v1")
+	box.git(up, "branch", "next")
+	box.commit(up, "src/app.py", "x = 2\n")
+	box.gh(r"^gh repo clone own/app", clone=up.as_uri())
+	box.gh(r"^codegraph init", py=INDEX)
+	box.gh(r"^codegraph sync", py=SYNC)
+	return up
+
+
+def opened(box, index=True, **files):
+	up = upstream(box, **files)
+	res = box.run("workspace.py", "open", "own/app")
+	expect(res.code == 0, res)
+	d = next(box.tmp.glob("gh-app-*"))
+	if index:
+		res = box.run("workspace.py", "index", d)
+		expect(res.code == 0 and "index: ok" in res.out, res)
+	return up, d
+
+
+@case
+def open_fetches_the_rules_and_no_code(box):
+	policies = {"docs/ai/policy.md": "Ask first.\n", ".github/workflows/ci.yml": "on: pull_request\n", "PULL_REQUEST_TEMPLATE/fix.md": "x\n"}
+	up, d = opened(box, index=False, **policies)
+	repo = d / "repo"
+	expect((repo / "CONTRIBUTING.md").exists() and (repo / "docs/adr/one.md").exists() and not (repo / "src").exists(), list(repo.iterdir()))
+	assert all((repo / name).exists() for name in policies), [p for p in repo.rglob("*") if ".git/" not in p.as_posix()]
+	assert box.git(repo, "rev-parse", "HEAD") == box.git(up, "rev-parse", "main")
+
+
+@case
+def contract_reads_the_same_from_the_rules_alone(box):
+	policies = {"docs/ai/policy.md": "AI-generated pull requests are banned.\n", ".github/workflows/ci.yml": "on: pull_request\n", "docs/PULL_REQUEST_TEMPLATE/fix.md": "## Why\n"}
+	box.gh(r"^gh api repos/own/\.github", rc=1, err="gh: Not Found (HTTP 404)")
+	up, d = opened(box, index=False, **policies)
+	box.git(d / "repo", "remote", "set-url", "origin", "https://github.com/own/app.git")
+	few = [box.run("preflight.py", "contract", d / "repo", shape).out for shape in ("issue", "pr")]
+	box.git(d / "repo", "remote", "set-url", "origin", up.as_uri())
+	box.git(d / "repo", "sparse-checkout", "disable")
+	box.git(d / "repo", "remote", "set-url", "origin", "https://github.com/own/app.git")
+	assert (d / "repo/src/app.py").exists()
+	assert few == [box.run("preflight.py", "contract", d / "repo", shape).out for shape in ("issue", "pr")]
+	assert "docs/PULL_REQUEST_TEMPLATE/fix.md" in few[1].replace("\\", "/") and "banned" in few[0], few
+
+
+@case
+def open_goes_on_when_one_of_several_repos_fails(box):
+	upstream(box)
+	res = box.run("workspace.py", "open", "own/gone", "own/app", "not a repo")
+	expect(res.code == 1 and "cloning own/gone failed" in res.err and "bad repo" in res.err and "own/app: " in res.out, res)
+	assert [p.name[:7] for p in box.tmp.glob("gh-*")] == ["gh-app-"], list(box.tmp.iterdir())
+
+
+@case
+def index_brings_every_file_and_the_whole_history(box):
+	up, d = opened(box)
+	repo = d / "repo"
+	assert (repo / "src/app.py").read_text() == "x = 2\n" and box.git(repo, "status", "--porcelain") == ""
+	assert box.git(repo, "rev-list", "--count", "HEAD") == box.git(up, "rev-list", "--count", "main")
+	assert box.git(repo, "rev-parse", "origin/next") == box.git(up, "rev-parse", "next") == box.git(repo, "rev-parse", "v1")
+	assert indexed(repo) == ["built in repo"]
+
+
+@case
+def index_says_when_the_rules_were_read_on_an_older_commit(box):
+	up, d = opened(box, index=False)
+	new = box.commit(up, "CONTRIBUTING.md", "No AI.\n")
+	res = box.run("workspace.py", "index", d)
+	expect(res.code == 0 and "MOVED" in res.out and new in res.out, res)
+
+
+@case
+def index_goes_on_without_an_index_that_takes_too_long(box):
+	_, d = opened(box, index=False)
+	alive = box.root / "alive"
+	child = f"import time, pathlib\nwhile True:\n\tpathlib.Path({str(alive)!r}).write_text(str(time.time()))\n\ttime.sleep(0.1)"
+	box.rules = [r for r in box.rules if "codegraph" not in r["match"]]
+	box.gh(r"^codegraph init", py=f"import pathlib, subprocess, sys\npathlib.Path('.codegraph').mkdir()\nsubprocess.run([sys.executable, '-c', {child!r}])")
+	res = box.run("workspace.py", "index", d, "--seconds", 4)
+	expect(res.code == 0 and "NO INDEX" in res.out and not (d / "repo/.codegraph").exists(), res)
+	last = alive.read_text()
+	time.sleep(1)
+	assert alive.read_text() == last, "a process that the index started still runs"
+	res = box.run("workspace.py", "tree", d, "one")
+	expect(res.code == 0 and "NO INDEX" in res.out and (d / "one/src/app.py").exists(), res)
+
+
+@case
+def index_reports_a_codegraph_that_fails(box):
+	_, d = opened(box, index=False)
+	box.rules = [r for r in box.rules if "codegraph" not in r["match"]]
+	box.gh(r"^codegraph init", "no such engine", rc=1)
+	res = box.run("workspace.py", "index", d)
+	expect(res.code == 1 and "no such engine" in res.err, res)
+
+
+@case
+def tree_gives_each_issue_its_own_files_and_index(box):
+	up, d = opened(box)
+	for name in ("one", "two"):
+		res = box.run("workspace.py", "tree", d, name)
+		expect(res.code == 0 and f"branch fix/{name}" in res.out and "index: ok" in res.out, res)
+	(d / "one/src/app.py").write_text("x = 3\n")
+	assert indexed(d / "one") == ["built in repo", "synced in one"] and indexed(d / "repo") == ["built in repo"]
+	assert (d / "two/src/app.py").read_text() == (d / "repo/src/app.py").read_text() == "x = 2\n"
+	assert box.git(d / "two", "status", "--porcelain") == "" and box.git(d / "two", "rev-parse", "HEAD") == box.git(up, "rev-parse", "main")
+
+
+@case
+def tree_starts_where_it_is_told(box):
+	up, d = opened(box)
+	res = box.run("workspace.py", "tree", d, "pr-7", "--branch", "fix-7", "--from", "origin/next")
+	expect(res.code == 0 and box.git(d / "pr-7", "rev-parse", "fix-7") == box.git(up, "rev-parse", "next"), res)
+
+
+@case
+def tree_builds_an_index_when_a_sync_fails_or_would_take_longer(box):
+	_, d = opened(box)
+	box.git(d / "repo", "switch", "-q", "-c", "far")
+	for n in range(301):
+		(d / "repo" / f"{n}.txt").write_text("x\n")
+	box.commit(d / "repo", "last.txt", "x\n")
+	box.git(d / "repo", "switch", "-q", "main")
+	expect(box.run("workspace.py", "tree", d, "one", "--from", "far").code == 0, "tree one")
+	assert indexed(d / "one") == ["built in one"]
+	box.rules = [r for r in box.rules if "codegraph sync" not in r["match"]]
+	expect(box.run("workspace.py", "tree", d, "two").code == 0, "tree two")
+	assert indexed(d / "two") == ["built in two"]
+
+
+@case
+def tree_refuses_a_folder_of_the_run_itself_and_a_clone_with_only_the_rules(box):
+	_, d = opened(box, index=False)
+	res = box.run("workspace.py", "tree", d, "one")
+	expect(res.code == 1 and "run `index` first" in res.err, res)
+	for name in ("repo", "Notes", "scratch", "../out", "owner-defaults-own"):
+		res = box.run("workspace.py", "tree", d, name)
+		expect(res.code == 1 and "bad name" in res.err, res)
 
 
 def run_directory(box, name="gh-app-1a2b3c4d"):
@@ -847,60 +1131,186 @@ def run_directory(box, name="gh-app-1a2b3c4d"):
 	return d
 
 
-def delete_block(box, d):
-	"""Run the block as the skill has it, in PowerShell, with $d set to the folder."""
-	text = (SCRIPTS.parent / "references" / "method.md").read_text(encoding="utf-8")
-	block = re.search(r"^### Delete the run directory$.*?^```powershell\n(.*?)^```$", text, re.M | re.S)[1]
-	script = box.root / "delete.ps1"
-	script.write_text(f"$d = '{d}'\n{block}", encoding="utf-8")
-	proc = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)], cwd=box.cwd, env=box.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=100)
-	return Result(proc, [])
+def kept(box, d, *words):
+	res = box.run("workspace.py", "close", d)
+	expect(res.code == 1 and all(word in res.err for word in words), res)
+	assert d.exists(), res
 
 
 @case
-def delete_removes_a_run_directory_with_nothing_left_in_it(box):
+def close_removes_a_run_directory_with_nothing_left_in_it(box):
 	d = run_directory(box)
-	res = delete_block(box, d)
-	expect(not d.exists() and res.out.strip().endswith("False"), res)
+	box.git(d / "repo", "worktree", "add", "-q", "-b", "fix/one", str(d / "one"))
+	res = box.run("workspace.py", "close", d)
+	expect(res.code == 0 and not list(box.tmp.glob("gh-*")), res)
 
 
 @case
-def delete_keeps_an_unposted_draft(box):
+def close_keeps_an_unposted_draft(box):
 	d = run_directory(box)
 	(d / "issue.md").write_text("never posted\n", encoding="utf-8")
-	res = delete_block(box, d)
-	expect((d / "issue.md").exists() and "issue.md" in res.all, res)
+	kept(box, d, "issue.md")
 
 
 @case
-def delete_keeps_a_draft_when_the_clone_failed(box):
+def close_keeps_a_draft_when_the_clone_failed(box):
 	d = box.tmp / "gh-app-1a2b3c4d"
 	d.mkdir()
 	(d / "comment.md").write_text("never posted\n", encoding="utf-8")
-	res = delete_block(box, d)
-	expect((d / "comment.md").exists() and "comment.md" in res.all, res)
+	kept(box, d, "comment.md")
 
 
 @case
-def delete_keeps_a_commit_that_was_never_pushed(box):
+def close_keeps_a_commit_that_was_never_pushed(box):
 	d = run_directory(box)
 	box.commit(d / "repo", "fix.txt", "work\n")
-	res = delete_block(box, d)
-	expect((d / "repo" / "fix.txt").exists() and "fix.txt" in res.all, res)
+	kept(box, d, "commit", "fix.txt")
 
 
 @case
-def delete_refuses_a_folder_that_is_no_run_directory(box):
-	d = run_directory(box, name="Documents")
-	res = delete_block(box, d)
-	expect(d.exists() and "refusing" in res.all, res)
-
-
-@case
-def delete_refuses_an_unset_folder(box):
+def close_keeps_work_in_a_worktree(box):
 	d = run_directory(box)
-	res = delete_block(box, "")
-	expect(d.exists() and "refusing" in res.all, res)
+	box.git(d / "repo", "worktree", "add", "-q", "-b", "fix/one", str(d / "one"))
+	(d / "one/new.txt").write_text("not committed\n")
+	kept(box, d, "file in", "new.txt")
+	box.commit(d / "one", "new.txt", "committed\n")
+	kept(box, d, "commit", "new.txt")
+	box.git(d / "one", "switch", "-q", "--detach")
+	box.git(d / "one", "branch", "-D", "fix/one")
+	kept(box, d, "commit on no branch", "new.txt")
+
+
+@case
+def close_keeps_a_stash(box):
+	d = run_directory(box)
+	(d / "repo/README.md").write_text("changed\n")
+	box.git(d / "repo", "stash")
+	kept(box, d, "stash")
+
+
+@case
+def close_keeps_what_git_cannot_read(box):
+	d = run_directory(box)
+	(d / "repo/.git/HEAD").write_text("broken")
+	kept(box, d, "failed")
+
+
+@case
+def close_saves_the_ledgers_first(box):
+	d = run_directory(box)
+	(d / "ledgers").mkdir()
+	(d / "ledgers/issue.md").write_text("ruled out\n")
+	res = box.run("workspace.py", "close", d)
+	expect(res.code == 0 and not d.exists(), res)
+	assert (box.root / "state/ledgers" / d.name / "issue.md").read_text() == "ruled out\n"
+
+
+@case
+def close_finishes_a_delete_that_broke_off(box):
+	d = run_directory(box, name="gh-app-1a2b3c4d-closing")
+	shutil.rmtree(d / "notes")
+	(d / "repo/README.md").unlink()
+	res = box.run("workspace.py", "close", d)
+	expect(res.code == 0 and not d.exists(), res)
+
+
+@case
+def close_refuses_a_folder_that_is_no_run_directory(box):
+	d = run_directory(box, name="Documents")
+	for folder in (d, "", "gh-app-1a2b3c4d"):
+		res = box.run("workspace.py", "close", folder, cwd=box.tmp)
+		expect(res.code == 1 and "refusing" in res.err and d.exists(), res)
+
+
+# ---- local_ci.py
+
+
+def with_act(box, *events, workflow, clone_name="repo", rc=0):
+	"""A clone with one workflow, and an act that prints these job results."""
+	repo = box.repo(box.root / "run" / clone_name, **{".github/workflows/ci.yml": workflow})
+	box.gh(r"^act --help", "--container-options-policy")
+	box.gh(r"^docker info", "linux\n")
+	lines = "\n".join(json.dumps(e) for e in events)
+	box.gh(r"^act pull_request", lines, rc=rc)
+	return repo
+
+
+MATRIX = "on: pull_request\njobs:\n  test:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, windows-latest]\n    runs-on: ${{ matrix.os }}\n    steps: [{run: x}]\n  win:\n    runs-on: windows-latest\n    steps: [{run: x}]\n"
+
+
+@case
+def local_ci_counts_only_jobs_that_have_a_linux_image(box):
+	repo = with_act(box, *({"jobID": "test", "matrix": {"os": f"{os_name}-latest"}, "jobResult": "success"} for os_name in ("ubuntu", "windows")), workflow=MATRIX)
+	res = box.run("local_ci.py", repo)
+	expect(res.code == 0 and "PASS test (os=ubuntu-latest)" in res.out and "1 passed, 0 failed, 2 not run" in res.out, res)
+	expect("NOT RUN test (os=windows-latest)" in res.out and "NOT RUN win" in res.out, res)
+
+
+@case
+def local_ci_shows_what_a_failed_job_printed(box):
+	said = {"job": "CI/test", "jobID": "test", "raw_output": True, "msg": "expected 2, got 3\n"}
+	done = {"job": "CI/test", "jobID": "test", "matrix": {"os": "ubuntu-latest"}, "jobResult": "failure"}
+	repo = with_act(box, said, done, workflow=MATRIX, rc=1)
+	res = box.run("local_ci.py", repo)
+	expect(res.code == 1 and "FAIL test" in res.out and "expected 2, got 3" in res.out, res)
+
+
+@case
+def local_ci_does_not_call_a_run_without_jobs_a_pass(box):
+	repo = with_act(box, workflow=MATRIX)
+	res = box.run("local_ci.py", repo)
+	expect(res.code == 3 and "0 passed" in res.out, res)
+	box.rules = [r for r in box.rules if "docker" not in r["match"]]
+	res = box.run("local_ci.py", repo)
+	expect(res.code == 3 and "Docker is not running" in res.out, res)
+
+
+@case
+def local_ci_reports_an_act_that_broke(box):
+	repo = with_act(box, {"level": "fatal", "msg": "bad workflow"}, workflow=MATRIX, rc=1)
+	res = box.run("local_ci.py", repo)
+	expect(res.code == 1 and "bad workflow" in res.out, res)
+
+
+@case
+def local_ci_gives_a_job_the_git_data_of_a_worktree(box):
+	repo = with_act(box, workflow=MATRIX)
+	box.commit(repo, "a.txt", "base\n")
+	tree = repo.parent / "one"
+	box.git(repo, "worktree", "add", "-q", "-b", "fix/one", str(tree))
+	sha = box.commit(tree, "a.txt", "fixed\n")
+	(tree / "new.txt").write_text("not committed\n")
+	seen = box.root / "seen.json"
+	box.rules = [r for r in box.rules if "pull_request" not in r["match"]]
+	look = f"import json, pathlib, subprocess, sys\nat = pathlib.Path(sys.argv[sys.argv.index('-C') + 1])\nask = lambda *a: subprocess.run(['git', '-C', str(at), *a], capture_output=True, text=True).stdout.split()\npathlib.Path({str(seen)!r}).write_text(json.dumps([(at / '.git').is_dir(), ask('rev-parse', 'HEAD'), ask('status', '--porcelain'), (at / 'a.txt').read_text()]))"
+	box.gh(r"^act pull_request", py=look)
+	res = box.run("local_ci.py", tree)
+	assert json.loads(seen.read_text()) == [True, [sha], ["??", "new.txt"], "fixed\n"], res
+	assert not (repo.parent / "notes/ci-one/clone").exists() and box.git(tree, "rev-parse", "HEAD") == sha
+
+
+@case
+def local_ci_runs_one_at_a_time(box):
+	repo = with_act(box, workflow=MATRIX)
+	busy = str(box.root / "busy")
+	box.rules = [r for r in box.rules if "pull_request" not in r["match"]]
+	box.gh(r"^act pull_request", py=f"import json, os, time\nos.mkdir({busy!r})\ntime.sleep(1)\nos.rmdir({busy!r})\nprint(json.dumps({{'jobID': 'test', 'matrix': {{'os': 'ubuntu-latest'}}, 'jobResult': 'success'}}))")
+	with ThreadPoolExecutor(max_workers=3) as pool:
+		for res in pool.map(lambda _: box.run("local_ci.py", repo), range(3)):
+			expect(res.code == 0, res)
+
+
+@case
+def local_ci_gives_the_jobs_no_token_socket_or_host(box):
+	repo = with_act(box, workflow=MATRIX)
+	res = box.run("local_ci.py", repo)
+	call = next(c for c in res.calls if c.startswith("act pull_request"))
+	for flag in ("--secret GITHUB_TOKEN= ", "--container-daemon-socket - ", "--container-options-policy restrict ", "--network bridge "):
+		expect(flag in call, call)
+	box.rules = [r for r in box.rules if "help" not in r["match"]]
+	box.gh(r"^act --help", "an older act")
+	res = box.run("local_ci.py", repo)
+	expect(res.code == 3 and not any(c.startswith("act pull_request") for c in res.calls), res)
 
 
 # ---- the history of a file in a blobless clone
@@ -909,8 +1319,6 @@ def delete_refuses_an_unset_folder(box):
 def blobless(box):
 	"""A blobless clone, and its upstream, of a file with 5 versions: 3 under an old name and one from a merged branch."""
 	up = box.repo(box.root / "up", **{"old name.txt": "1\n2\n3\n"})
-	box.git(up, "config", "uploadpack.allowFilter", "true")
-	box.git(up, "config", "uploadpack.allowAnySHA1InWant", "true")
 	box.commit(up, "old name.txt", "1\nb\n3\n")
 	box.commit(up, "old name.txt", "1\nc\n3\n")
 	box.git(up, "mv", "old name.txt", "new.txt")

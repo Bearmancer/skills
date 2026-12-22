@@ -2,45 +2,28 @@
 
 ## Workspace
 
-Each run, or each repo of a housekeeping run, gets a fresh clone in a run directory of its own, so every clone, write and delete touches that directory only. A cached clone is stale by definition.
+Each run, or each repo of a housekeeping run, gets a fresh clone in a run directory `$d` of its own, so every clone, write and delete touches that directory only. A cached clone is stale by definition.
 
 ```powershell
-$d = Join-Path ([IO.Path]::GetTempPath()) "gh-<repo-slug>-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
-New-Item -ItemType Directory -Path $d | Out-Null
-gh repo clone <owner>/<repo> "$d/repo" -- --filter=blob:none
-Set-Location "$d/repo" -ErrorAction Stop
-codegraph init -y
-if ((Get-Content .git/info/exclude -ErrorAction Ignore) -cnotcontains '.codegraph/') { Add-Content .git/info/exclude '.codegraph/' }
-codegraph status
-git rev-parse HEAD
+workspace open <owner>/<repo>    # prints $d; only the files that can hold a rule
+workspace index $d               # every file, the history and the index
+workspace tree $d <name>         # for one item: a worktree with its own branch and index
 ```
 
-A failed clone stops the block there, so nothing is written to the folder you came from. Index before any read, search, fork or branch, so that every later trace and subagent brief runs on the index. `git rev-parse HEAD` gives the SHA that every citation pins to. The exclude line keeps the index out of every diff.
+`index` comes before any read or search of the code, so that every later trace and subagent brief runs on the index. It prints the SHA that every citation pins to.
 
 **Drafts:** write each issue body, PR body and comment as an `.md` file directly in `$d`, and delete that file once its text is on GitHub. An `.md` file that is still there is an unposted draft.
 
 ### Delete the run directory
 
-Commit whatever you mean to keep and discard the rest, except an unposted draft, leave the tree, then delete it by its explicit path, never by a wildcard:
+Commit whatever you mean to keep and discard the rest, except an unposted draft. Then leave the folder and delete it by its explicit path, never by a wildcard:
 
 ```powershell
 Set-Location $HOME
-$left = @(
-  if ($d) { Get-ChildItem -LiteralPath $d -Filter *.md -File | ForEach-Object { "unposted draft $($_.Name)" } }
-  if (Test-Path "$d/repo/.git") {
-    git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' }
-    git -C "$d/repo" status --porcelain; if ($LASTEXITCODE) { 'git status failed' }
-    git -C "$d/repo" stash list
-    git -C "$d/repo" worktree list | Select-Object -Skip 1
-  }
-)
-if ([IO.Path]::GetFileName("$d") -cnotlike 'gh-*') { Write-Error "refusing to delete '$d'" }
-elseif ($left) { Write-Error "kept '$d', it holds work that is not on GitHub: $($left -join '; ')" }
-else { Remove-Item -LiteralPath $d -Recurse -Force }
-Test-Path -LiteralPath $d
+workspace close $d
 ```
 
-The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`. Emptying it is no reason for a push or a post that its own step would not make.
+A folder that holds work not yet on GitHub stays, and `close` prints what that is. It may be the only copy: list the path and what it holds as `BLOCKED`. Emptying it is no reason for a push or a post that its own step would not make. The ledgers move to your profile, at the path it prints.
 
 ### Time limits
 
@@ -84,6 +67,10 @@ A feature request clears the bar only with an observed failure: what was run, wh
 The index is the map, not the evidence. Start from the symptom, not a guessed filename: `codegraph explore "<symptom> <symbol>"` returns the relevant symbols with their source and call paths. It matches words, not meaning, so use names from the code. `codegraph --help` lists the narrower queries (callers, callees, impact, affected tests).
 
 Record each candidate as `path:line@SHA`, then open the file and quote the line before it enters the draft; never cite the index's own output. An empty result is a finding: fall back to `codegraph files` and a text search, and say that the index did not resolve it.
+
+The index knows the files as they were at the last sync, and most queries do not say when that is out of date. Run `codegraph sync` after every edit, checkout and rebase, before the next query. Query each worktree from inside it.
+
+After `NO INDEX`, trace callers with a text search for the name, and claim no more than the search shows. When the case rests on a complete list of callers, give it more time instead: `workspace index $d --seconds <n>`.
 
 ### Who changed a line
 
@@ -158,7 +145,7 @@ The issue pipeline uses steps 1 and 2 to make the repro credible. The PR pipelin
 
 1. **Loop.** One command, already run, its output captured and redacted, that goes red on the reported symptom and not a neighbour of it. It gives the same verdict every run, takes seconds and runs unattended. Prefer, in order: a failing test at the seam, the CLI on a fixture diffed against known-good output, an HTTP script, a replayed capture, a throwaway harness, fuzzing, `git bisect run`, an old-versus-new differential. Flaky: raise the reproduction rate first. No loop: file nothing, offer no theory, and report what was tried.
 2. **Minimise.** Cut inputs, config and steps one at a time until every remaining element is load-bearing.
-3. **Hypotheses.** Rank three to five, each falsifiable: "if X is the cause, changing Y makes it vanish". Include the rivals: user config, version (reproduce on the default branch's HEAD and on the latest release; fixed there means stop), documented behaviour, environment, a known issue, another tool path. Run each one. Every run, failures included, is a row in the ledger. To find the change that brought a line in, [fetch its history first](#who-changed-a-line).
+3. **Hypotheses.** Rank three to five, each falsifiable: "if X is the cause, changing Y makes it vanish". Include the rivals: user config, version (reproduce on the default branch's HEAD and on the latest release; fixed there means stop), documented behaviour, environment, a known issue, another tool path. Run each one. Every run, failures included, is a row in the [ledger](bodies.md#counterfactual-ledger). To find the change that brought a line in, [fetch its history first](#who-changed-a-line).
 4. **Instrument.** Change one variable at a time, and prefer a debugger to logs. Tag every probe `[DEBUG-xxxx]` and search until none is left before the commit. For performance, measure a baseline first, then bisect.
 5. **Mutations.** When a red comes from an edit to code, a fixture or a stash, `diff` against a pristine copy to prove that the edit landed.
 
@@ -170,6 +157,15 @@ The issue pipeline uses steps 1 and 2 to make the repro credible. The PR pipelin
 - **Falsifiable claims:** each acceptance item and claim names the observation that would show it false, and that observation fails at base.
 - **The repo's own checks** run on the changed paths (the build, lint, type and test commands in the workflow files that `contract` names, which it prints cut short, and the package scripts), never with `--no-verify`. Commits match the style of `git log`, with `-s` when `contract` flags a DCO or a CLA. A sign-off answers a DCO; a CLA is signed separately, by a human.
 - **Self-review once,** in a fresh context, on two axes. _Standards:_ the upstream's documented rules, then baseline smells as judgement calls (Duplicated Code, Speculative Generality, Shotgun Surgery, Mysterious Name, Message Chains, Middle Man), where the repo's rules win. _Spec:_ the linked issue's lines, with anything beyond them counted as scope creep. Every finding cites a rule, a hunk or a spec line.
+
+### The repo's own CI
+
+A first-time contributor's workflows wait for a maintainer, so find out before the PR what they would say:
+
+- **On this machine:** `local_ci "$d/repo"` runs the Linux jobs of the pull-request workflows in Docker. Run it as a [long command](#long-commands). Before you blame the change for a failed job, run that job on the base too, in `workspace tree $d base`. It needs `act` and Docker, and downloads a large image the first time. Install neither for this: when it prints `NOT RUN`, go on and say so in the report.
+- **In the fork:** a branch pushed there runs the workflows that react to a push, once the user has switched Actions on in the fork's Actions tab. The branch is public.
+
+Both are hints: a post names a job as green only from the repo's own CI.
 
 ### The executed-fix gate
 

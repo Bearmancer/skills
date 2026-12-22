@@ -52,7 +52,7 @@ jobs:
                   echo "rr=$(hit '^(skills/(research-rigorously|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "rotation=$(hit '^(skills/(web-mcp-routing|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "embed=$(hit '^(skills/embed-video-dl/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
-                  echo "create=$(hit '^(skills/github-create/(scripts/|references/method\.md$)|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "create=$(hit '^(skills/github-create/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "kotlin=$(hit '^(skills/code-modernization/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "language=$(hit '^(skills/language/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "lyrics=$(hit '^(skills/lyric-romanizer/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
