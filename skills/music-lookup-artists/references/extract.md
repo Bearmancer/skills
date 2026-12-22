@@ -11,13 +11,13 @@ A box is long. Work through the file with a short script, not by eye.
 
 **From MusicBrainz**, for each distinct artist by id, the first row that fits:
 
-| Credited | Role |
-| --- | --- |
-| On a track, as composer | 4 Composer. When also a performer, add to `dual_credit_review` |
-| On recordings, by their relations as conductor and also as player or singer | 1 Main, and add to `conductor_review` |
-| On recordings, with a `conductor` relation, or with a disambiguation that ends in `conductor` and has no `and`, `&`, `,` or `/` ("Dutch conductor") | 5 Conductor |
-| On recordings, with a disambiguation that has `conductor` in any other way ("pianist, conductor") | 1 Main, and add to `conductor_review` |
-| On recordings, anyone else | 1 Main |
+| Credited                                                                                                                                            | Role                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| On a track, as composer                                                                                                                             | 4 Composer. When also a performer, add to `dual_credit_review` |
+| On recordings, by their relations as conductor and also as player or singer                                                                         | 1 Main, and add to `conductor_review`                          |
+| On recordings, with a `conductor` relation, or with a disambiguation that ends in `conductor` and has no `and`, `&`, `,` or `/` ("Dutch conductor") | 5 Conductor                                                    |
+| On recordings, with a disambiguation that has `conductor` in any other way ("pianist, conductor")                                                   | 1 Main, and add to `conductor_review`                          |
+| On recordings, anyone else                                                                                                                          | 1 Main                                                         |
 
 Leave out `[no artist]`, `[unknown]`, `[traditional]` and `[anonymous]`, and a track with no composer that is `applause`, `intro` or `introduction`.
 
