@@ -41,16 +41,16 @@ A box of hundreds of discs takes long, because its credits come page by page. It
 
 ## What a run does to a file
 
-| Field                                               | From MusicBrainz                                                        | From Discogs             |
-| --------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |
-| Album, title, composer, performers, `VENUE`, `LABEL` | its value, and empty where it has none                                  | fills only an empty one  |
-| `ARTIST`                                            | its value; the file's own stays where it has none                       | fills only an empty one  |
-| `DATE`, `WORK`                                      | its value; the file's own stays where it has none                       | the file's own stays     |
-| Disc and track numbers, `TOTALTRACKS`               | from the names of folders and files, never from the old tags            | the same                 |
-| `TOTALDISCS`                                        | the release's number of discs, whatever the folder holds                | the same                 |
-| Front cover                                         | replaced where the Cover Art Archive has one                            | stays                    |
-| `GENRE`, `COMMENT`, `PERFORMER`, `RATING`, ReplayGain | stays, and Toolbox has no way to remove it                              | the same                 |
-| Any other key                                       | removed                                                                 | removed                  |
+| Field                                                 | From MusicBrainz                                             | From Discogs            |
+| ----------------------------------------------------- | ------------------------------------------------------------ | ----------------------- |
+| Album, title, composer, performers, `VENUE`, `LABEL`  | its value, and empty where it has none                       | fills only an empty one |
+| `ARTIST`                                              | its value; the file's own stays where it has none            | fills only an empty one |
+| `DATE`, `WORK`                                        | its value; the file's own stays where it has none            | the file's own stays    |
+| Disc and track numbers, `TOTALTRACKS`                 | from the names of folders and files, never from the old tags | the same                |
+| `TOTALDISCS`                                          | the release's number of discs, whatever the folder holds     | the same                |
+| Front cover                                           | replaced where the Cover Art Archive has one                 | stays                   |
+| `GENRE`, `COMMENT`, `PERFORMER`, `RATING`, ReplayGain | stays, and Toolbox has no way to remove it                   | the same                |
+| Any other key                                         | removed                                                      | removed                 |
 
 Several sessions become one span, so `1962-65` is a right `DATE`. An SACD counts as a disc. A Blu-ray, DVD, vinyl or download release has no rows to pair with: Toolbox can't tag such a box, so say so and stop.
 
