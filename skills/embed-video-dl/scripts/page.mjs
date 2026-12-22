@@ -4,7 +4,10 @@ const IDLE_MS = 60_000;
 
 // A dropped connection, a stall, a 429 and a 5xx are tried again. Any other status goes to the caller, which reports it.
 export async function get(url, referer) {
-	const headers = { "user-agent": "Mozilla/5.0", ...(referer && { referer: new URL(referer).href.replace(/#.*/, "") }) };
+	const headers = {
+		"user-agent": "Mozilla/5.0",
+		...(referer && { referer: new URL(referer).href.replace(/#.*/, "") }),
+	};
 	const target = new URL(url).href;
 	for (let tried = 1;; tried++) {
 		const abort = new AbortController();
@@ -22,7 +25,13 @@ export async function get(url, referer) {
 				chunks.push(chunk);
 			}
 			if (tried === TRIES || (r.status !== 429 && r.status < 500)) {
-				return { ok: r.ok, status: r.status, url: r.url || target, headers: r.headers, body: Buffer.concat(chunks) };
+				return {
+					ok: r.ok,
+					status: r.status,
+					url: r.url || target,
+					headers: r.headers,
+					body: Buffer.concat(chunks),
+				};
 			}
 			wait = Math.min(Number(r.headers.get("retry-after")) || tried, 30);
 		} catch (e) {
@@ -45,7 +54,8 @@ export const unescapeSource = source =>
 	source
 		.replace(/&(?:(amp|quot|apos|lt|gt)|#(\d+)|#x([0-9a-f]+));/gi, (raw, name, dec, hex) =>
 			name ? NAMED[name.toLowerCase()] : char(dec ? Number(dec) : parseInt(hex, 16), raw))
-		.replace(/\\u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+		.replace(/\\u([0-9a-f]{4})/gi, (_, hex) =>
+			String.fromCharCode(parseInt(hex, 16)))
 		.replace(/\\(["'/])/g, "$1");
 
 // The scripts that WP Rocket's lazy load hides as base64 data URLs.

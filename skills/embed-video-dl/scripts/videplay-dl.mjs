@@ -34,7 +34,9 @@ async function playlist(address, referer, empty) {
 		throw new Error(`${empty}: ${e.message}`);
 	});
 	const lines = r.body.toString().split("\n").map(l => l.trim()).filter(Boolean);
-	if (!r.ok || !lines[0]?.startsWith("#EXTM3U")) throw new Error(`${empty}: HTTP ${r.status}, no playlist at ${address}`);
+	if (!r.ok || !lines[0]?.startsWith("#EXTM3U")) {
+		throw new Error(`${empty}: HTTP ${r.status}, no playlist at ${address}`);
+	}
 	const keys = lines.filter(l => /^#EXT-X-(SESSION-)?KEY:/.test(l)).map(line => ({ line, ...attributes(line) }));
 	const drm = keys.find(k => (k.KEYFORMAT ?? "identity") !== "identity" || k.URI?.startsWith("skd:"));
 	if (drm) throw new Error(`stopped at DRM: ${drm.line}`);
@@ -67,7 +69,9 @@ function mpegTs(body) {
 	for (let at = body.indexOf(0x47); at !== -1; at = body.indexOf(0x47, at + 1)) {
 		const packets = Math.min(5, Math.floor((body.length - at) / 188));
 		if (packets < 3) return;
-		if (Array.from({ length: packets }, (_, k) => body[at + 188 * k]).every(b => b === 0x47)) return body.subarray(at);
+		if (Array.from({ length: packets }, (_, k) => body[at + 188 * k]).every(b => b === 0x47)) {
+			return body.subarray(at);
+		}
 	}
 }
 
@@ -83,7 +87,9 @@ try {
 		console.log(`variant: ${best.height || "?"}p ${best.url}`);
 		media = await playlist(best.url, embed, "0 segments");
 	}
-	if (!media.lines.includes("#EXT-X-ENDLIST")) console.log("warning: the playlist has no end mark, so it may be live or cut short");
+	if (!media.lines.includes("#EXT-X-ENDLIST")) {
+		console.log("warning: the playlist has no end mark, so it may be live or cut short");
+	}
 	const list = media.uris.slice(0, Number(cap) || undefined);
 	if (!list.length) throw new Error(`0 segments in ${media.url}`);
 	console.log(`segments: ${list.length} of ${media.uris.length}`);
@@ -94,7 +100,9 @@ try {
 		});
 		const body = r.ok && mpegTs(r.body);
 		if (!body) {
-			const why = r.ok ? `not MPEG-TS, starts with ${JSON.stringify(r.body.toString("latin1", 0, 16))}` : `HTTP ${r.status}`;
+			const why = r.ok
+				? `not MPEG-TS, starts with ${JSON.stringify(r.body.toString("latin1", 0, 16))}`
+				: `HTTP ${r.status}`;
 			throw new Error(`failed at segment ${i + 1} of ${list.length}: ${why} at ${list[i]}`);
 		}
 		return body;
@@ -133,7 +141,9 @@ try {
 	if (e.code === "ENOENT") {
 		console.log("no ffmpeg on PATH: stream.ts kept, no stream.mp4");
 	} else {
-		console.log(`failed at the remux, stream.ts kept: ${e.stderr?.toString().trim().split("\n").at(-1) || e.message}`);
+		console.log(
+			`failed at the remux, stream.ts kept: ${e.stderr?.toString().trim().split("\n").at(-1) || e.message}`,
+		);
 		process.exitCode = 1;
 	}
 }

@@ -23,7 +23,8 @@ function saved(address) {
 // film.mp4/master.m3u8 a manifest.
 function isMedia(url) {
 	const path = url.replace(/^(?:https?:)?\/\/[^/?#]*/i, "").split(/[?#]/)[0];
-	return /[^/*]\.(?:m3u8|mpd|mp4)(?:$|_|[^\w./]|\/(?!.*\.(?:m3u8|mpd|mp4|ts|jpe?g|png|webp|gif|svg|vtt|srt|js|css)$))/i.test(path);
+	return /[^/*]\.(?:m3u8|mpd|mp4)(?:$|_|[^\w./]|\/(?!.*\.(?:m3u8|mpd|mp4|ts|jpe?g|png|webp|gif|svg|vtt|srt|js|css)$))/i
+		.test(path);
 }
 
 function mediaUrls(source, base) {
@@ -32,7 +33,9 @@ function mediaUrls(source, base) {
 	const inQuery = absolute.filter(u => URL.canParse(u)).flatMap(u =>
 		[...new URL(u).searchParams.values()].filter(isMedia).map(v => /^(?:https?:)?\/\//i.test(v) ? v : u)
 	);
-	const relative = [...source.matchAll(/(["'`])((?!https?:)[^\s"'`<>\\]+)\1/gi)].map(m => m[2]).filter(u => !u.includes("://"));
+	const relative = [...source.matchAll(/(["'`])((?!https?:)[^\s"'`<>\\]+)\1/gi)].map(m => m[2]).filter(u =>
+		!u.includes("://")
+	);
 	return [...[...absolute, ...relative].filter(isMedia), ...inQuery].map(u => resolve(u, base));
 }
 
@@ -68,9 +71,12 @@ for (const marker of ["data-mpu=", "jwplayer(", "play-button", "api/play/", "eva
 	if (html.includes(marker)) out.push(`marker> ${marker}`);
 }
 
-const challenge = page.headers?.get("cf-mitigated") === "challenge" || /<title>\s*just a moment|_cf_chl_opt/i.test(html);
+const challenge = page.headers?.get("cf-mitigated") === "challenge"
+	|| /<title>\s*just a moment|_cf_chl_opt/i.test(html);
 if (challenge || [401, 403, 429, 503].includes(page.status)) {
-	out.unshift(`BLOCKED: ${page.status ? `HTTP ${page.status}` : "saved page"}${challenge ? ", Cloudflare challenge" : ""}`);
+	out.unshift(
+		`BLOCKED: ${page.status ? `HTTP ${page.status}` : "saved page"}${challenge ? ", Cloudflare challenge" : ""}`,
+	);
 } else if (!page.ok) out.unshift(`HTTP ${page.status}`);
 else if (!out.length) out.push("0 candidates");
 console.log([...new Set(out)].join("\n"));

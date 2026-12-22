@@ -20,8 +20,8 @@ A tube page hides its video behind a chain of **hops**: page → embed → manif
 
 | Site                                      | Route                                                                                                                                    |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `javcc.me`, or a videplay embed elsewhere | `bun <skill dir>/scripts/videplay-dl.mjs <javcc.me page URL, or the embed URL> <new folder> [max segments]` |
-| `missav.ws`                               | `uv run <skill dir>/scripts/missav-dl.py <page URL> <new folder> [max segments] [height]`, after `uv pip install curl_cffi` once     |
+| `javcc.me`, or a videplay embed elsewhere | `bun <skill dir>/scripts/videplay-dl.mjs <javcc.me page URL, or the embed URL> <new folder> [max segments]`                              |
+| `missav.ws`                               | `uv run <skill dir>/scripts/missav-dl.py <page URL> <new folder> [max segments] [height]`, after `uv pip install curl_cffi` once         |
 | `bestjavporn.com`                         | [Server-encrypted player](references/browser-capture.md#server-encrypted-players). The same film on `javcc.me` is the shorter way to it. |
 
 For a proof, set max segments to 3; `0`, or leaving it out, means all. Each script writes `stream.ts`, and `stream.mp4` when ffmpeg is present.
@@ -34,15 +34,15 @@ For a proof, set max segments to 3; `0`, or leaving it out, means all. Each scri
 
 After a download, go to step 5. After a failure, act on the first row that matches:
 
-| Last line | Next |
-| --- | --- |
-| `stopped at DRM` | Stop and report. |
-| `stopped: this script cannot join` | Take the URL it names to step 3. |
-| `failed at the remux` | Probe `stream.ts` as in step 5 and report what it holds. |
-| `failed at segment` | Run the script again for a fresh token. The second time, report the line. |
-| HTTP 401, 403, 429 or 503 | [Get past a block](#get-past-a-block). |
-| `0 variants at` a height, or exit 2 | Change what the line says and run it again. |
-| anything else | The site has probably changed: go to step 2. |
+| Last line                           | Next                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------- |
+| `stopped at DRM`                    | Stop and report.                                                          |
+| `stopped: this script cannot join`  | Take the URL it names to step 3.                                          |
+| `failed at the remux`               | Probe `stream.ts` as in step 5 and report what it holds.                  |
+| `failed at segment`                 | Run the script again for a fresh token. The second time, report the line. |
+| HTTP 401, 403, 429 or 503           | [Get past a block](#get-past-a-block).                                    |
+| `0 variants at` a height, or exit 2 | Change what the line says and run it again.                               |
+| anything else                       | The site has probably changed: go to step 2.                              |
 
 ## 2. Hunt for the manifest
 
@@ -52,18 +52,18 @@ bun <skill dir>/scripts/m3u8-hunt.mjs "<url>"
 
 Act on the first row that matches its output:
 
-| Output | Next |
-| --- | --- |
-| `BLOCKED` | [Get past a block](#get-past-a-block). |
-| `HTTP` and a status | The page did not load: check its address, and report the status when it is right. |
-| `marker> pox` | A videplay embed: use its route in step 1. When that route has already failed, take the URL that `videplay-decrypt.mjs` prints to step 3; if it prints `0 candidates`, [capture the decrypt call](references/browser-capture.md#capture-a-decrypt-call). |
-| an `.m3u8` URL | Step 3. |
-| `embed>` | A click-to-load player: hunt that URL. |
-| `marker> data-mpu=` or `api/play/` | [Server-encrypted player](references/browser-capture.md#server-encrypted-players). |
-| an `.mpd` URL | DASH: stop and report. |
-| an `.mp4` URL, or `video>` | Step 4. When its name or length says preview or trailer, read on down the table. |
-| `iframe>` | Hunt each one. An ad frame shows no player marker. |
-| `0 candidates`, another marker, or nothing a row above settles | Read the source, `curl -sS -L -A "Mozilla/5.0" "<url>"`, for an address the script does not know, and hunt a `b64>` URL that looks like a player. With none left, [use a browser](references/browser-capture.md). |
+| Output                                                         | Next                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BLOCKED`                                                      | [Get past a block](#get-past-a-block).                                                                                                                                                                                                                   |
+| `HTTP` and a status                                            | The page did not load: check its address, and report the status when it is right.                                                                                                                                                                        |
+| `marker> pox`                                                  | A videplay embed: use its route in step 1. When that route has already failed, take the URL that `videplay-decrypt.mjs` prints to step 3; if it prints `0 candidates`, [capture the decrypt call](references/browser-capture.md#capture-a-decrypt-call). |
+| an `.m3u8` URL                                                 | Step 3.                                                                                                                                                                                                                                                  |
+| `embed>`                                                       | A click-to-load player: hunt that URL.                                                                                                                                                                                                                   |
+| `marker> data-mpu=` or `api/play/`                             | [Server-encrypted player](references/browser-capture.md#server-encrypted-players).                                                                                                                                                                       |
+| an `.mpd` URL                                                  | DASH: stop and report.                                                                                                                                                                                                                                   |
+| an `.mp4` URL, or `video>`                                     | Step 4. When its name or length says preview or trailer, read on down the table.                                                                                                                                                                         |
+| `iframe>`                                                      | Hunt each one. An ad frame shows no player marker.                                                                                                                                                                                                       |
+| `0 candidates`, another marker, or nothing a row above settles | Read the source, `curl -sS -L -A "Mozilla/5.0" "<url>"`, for an address the script does not know, and hunt a `b64>` URL that looks like a player. With none left, [use a browser](references/browser-capture.md).                                        |
 
 Done when you hold a manifest or `.mp4` URL and the snippet it came from.
 
