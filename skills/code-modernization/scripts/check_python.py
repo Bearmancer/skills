@@ -11,24 +11,43 @@ To add a rule: a ruff code goes in python-check.toml, anything else in `more` be
 """
 
 from pathlib import Path
-import argparse, ast, re, subprocess, sys
+import argparse, ast, json, re, subprocess, sys, warnings
 
 FUNCTIONS = ast.FunctionDef | ast.AsyncFunctionDef
 
 
 def more(tree, text):
-	coroutines = {n.name for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)} - {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
-	for n in ast.walk(tree):
+	everywhere = list(ast.walk(tree))
+	classes = [n for n in everywhere if isinstance(n, ast.ClassDef)]
+	methods = {f for c in classes for f in c.body}
+	coroutines = {n.name for n in everywhere if isinstance(n, ast.AsyncFunctionDef) and n not in methods} - {n.name for n in everywhere if isinstance(n, ast.FunctionDef) and n not in methods}
+	for scope, prefix, names in [(tree, "", coroutines), *((c, "self.", {f.name for f in c.body if isinstance(f, ast.AsyncFunctionDef)}) for c in classes)]:
+		for n in ast.walk(scope):
+			if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and (call := ast.unparse(n.value.func)) in {prefix + name for name in names}:
+				yield n.lineno, f"not-awaited: `{call}` never runs -> `await {call}(..)`"
+	for n in everywhere:
 		if isinstance(n, ast.AnnAssign) or isinstance(n, ast.arg) and n.annotation or isinstance(n, FUNCTIONS) and n.returns:
 			yield n.lineno, "annotation: delete it, unless a library reads it at run time"
 		if isinstance(n, FUNCTIONS | ast.ClassDef) and ast.get_docstring(n, clean=False) is not None:
 			yield n.body[0].lineno, "docstring: delete it"
 		if isinstance(n, ast.With | ast.AsyncWith) and any(ast.unparse(i.context_expr).startswith("sqlite3.connect(") for i in n.items):
 			yield n.lineno, "sqlite3-with: it commits and leaves the connection open -> `with contextlib.closing(sqlite3.connect(p)) as c, c:`"
-		if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and (name := re.fullmatch(r"(?:self\.)?(\w+)", ast.unparse(n.value.func))) and name[1] in coroutines:
-			yield n.lineno, f"not-awaited: `{name[1]}` never runs -> `await {name[1]}(..)`"
 	for m in re.finditer(r"^# /// script", text, re.MULTILINE):
 		yield text.count("\n", 0, m.start()) + 1, "script-header: PEP 723 -> `requirements.txt`"
+
+
+def sources(path):
+	text = path.read_text(encoding="utf-8-sig", errors="replace")
+	if path.suffix != ".ipynb":
+		yield "", text
+		return
+	for i, cell in enumerate(json.loads(text)["cells"], 1):
+		if cell["cell_type"] == "code":
+			yield f"cell {i}:", re.sub(r"^[ \t]*[%!].*", "", "".join(cell["source"]), flags=re.MULTILINE)
+
+
+def short(path):
+	return path.relative_to(Path.cwd()) if path.is_relative_to(Path.cwd()) else path
 
 
 def ruff(*flags):
@@ -54,19 +73,20 @@ files = [f for line in listed.stdout.splitlines() if (f := Path(line)).suffix in
 if not files:
 	ap.error("no Python file in the given paths")
 
-run = ruff("--output-format", "concise")
+run = ruff("--output-format", "json")
 if run.returncode > 1:
 	ap.error(run.stderr.strip())
-found = [line for line in run.stdout.splitlines() if re.match(r".+?:\d+:\d+: ", line)]
+found = [f"{short(Path(x['filename']))}:{f'cell {x["cell"]}:' if x['cell'] else ''}{x['location']['row']}: {x['code'] or 'invalid-syntax'}: {x['message']}" for x in json.loads(run.stdout)]
 unread = []
 for f in files:
-	if f.suffix != ".ipynb":
-		text = f.read_text(encoding="utf-8-sig", errors="replace")
-		name = f.relative_to(Path.cwd()) if f.is_relative_to(Path.cwd()) else f
+	for cell, text in sources(f):
 		try:
-			found += [f"{name}:{line}: {message}" for line, message in sorted(set(more(ast.parse(text), text)))]
+			with warnings.catch_warnings(action="ignore"):
+				tree = ast.parse(text)
 		except SyntaxError:
-			unread.append(str(name))
+			unread.append(f"{short(f)}{cell and ' '}{cell.rstrip(':')}")
+			continue
+		found += [f"{short(f)}:{cell}{line}: {message}" for line, message in sorted(set(more(tree, text)))]
 print(*found, sep="\n", end="\n" if found else "")
 if unread:
 	print(f"ruff only, as this Python cannot parse them: {', '.join(unread)}")

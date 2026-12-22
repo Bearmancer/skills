@@ -154,8 +154,8 @@ hit("sorted-first", "a.kt", "xs.sorted().first()", "xs.sortedByDescending { it.n
 miss("sorted-first", "a.kt", "xs.sorted().take(3)", "xs.min()", "xs.sorted().first { it > 1 }")
 hit("number-parse-catch", "a.kt", "try { s.toInt() } catch (e: Exception) { 0 }", "runCatching { it.toInt() }.getOrNull()")
 miss("number-parse-catch", "a.kt", "s.toIntOrNull()", "try { f() } catch (e: Exception) { }")
-hit("regex-in-lambda", "a.kt", 'xs.map { Regex("a").replace(it, "") }', 'xs.count { it.matches("a".toRegex()) }')
-miss("regex-in-lambda", "a.kt", 'val r = Regex("a")\nxs.map { r.replace(it, "") }', 'xs.map { it }.size; Regex("a")')
+hit("regex-in-lambda", "a.kt", 'xs.map { Regex("a").replace(it, "") }', 'xs.count { it.matches("a".toRegex()) }', 'xs.any { Regex("""^\\d{2}$""").matches(it) }', 'xs.any { Regex("^a$").matches(it) }')
+miss("regex-in-lambda", "a.kt", 'xs.filter { Regex("\\\\b${Regex.escape(it)}").containsMatchIn(t) }', 'xs.filter { t.contains("^$it".toRegex()) }', 'xs.map { Regex("""a$it""").find(t) }', "xs.map { Regex(it) }", 'val r = Regex("a")\nxs.map { r.replace(it, "") }', 'xs.map { it }.size; Regex("a")')
 hit("lines-first", "a.kt", "text.lines().first()", "p.readLines().take(3)", 'f.readLines().any { it == "" }')
 miss("lines-first", "a.kt", "text.lineSequence().first()", "p.useLines { it.first() }", "text.lines().map { }")
 hit("hex-format", "a.kt", 'b.joinToString("") { "%02x".format(it) }')
@@ -354,22 +354,22 @@ PY_HIT = {
 	"sqlite3-with": ["import sqlite3\nwith sqlite3.connect(p) as c:\n\tc.execute(q)"],
 	"not-awaited": ["async def f(): ...\nasync def g():\n\tf()", "class A:\n\tasync def f(self): ...\n\tasync def g(self):\n\t\tself.f()"],
 	"script-header": ["# /// script\n# ///"],
-	"mutable-argument-default": ["def f(a=[]): ..."],
-	"function-uses-loop-variable": ["fs = []\nfor i in range(3):\n\tfs.append(lambda: i)"],
-	"loop-iterator-mutation": ["d = {}\nfor k in d:\n\td.pop(k)"],
-	"float-equality-comparison": ["x = 1\ny = x == 0.3"],
-	"unspecified-encoding": ["from pathlib import Path\nPath('a').read_text()"],
-	"zip-without-explicit-strict": ["for a, b in zip(xs, ys): ..."],
-	"subprocess-run-without-check": ["import subprocess\nsubprocess.run(['a'])"],
-	"subprocess-popen-with-shell-equals-true": ["import subprocess\nsubprocess.run('a' + b, shell=True, check=True)"],
-	"hardcoded-sql-expression": ["c.execute(f'select * from t where a = {x}')"],
-	"asyncio-dangling-task": ["import asyncio\nasync def f():\n\tasyncio.create_task(g())"],
-	"blocking-sleep-in-async-function": ["import time\nasync def f():\n\ttime.sleep(1)"],
-	"try-except-pass": ["try:\n\tf()\nexcept Exception:\n\tpass"],
-	"call-datetime-utcnow": ["import datetime\ndatetime.datetime.utcnow()"],
-	"banned-api": ["import shutil\nshutil.move(a, b)", "from dataclasses import dataclass"],
-	"os-path-join": ["import os\nos.path.join(a, b)"],
-	"superfluous-else-return": ["def f(a):\n\tif a:\n\t\treturn 1\n\telse:\n\t\treturn 2"],
+	"B006": ["def f(a=[]): ..."],
+	"B023": ["fs = []\nfor i in range(3):\n\tfs.append(lambda: i)"],
+	"B909": ["d = {}\nfor k in d:\n\td.pop(k)"],
+	"RUF069": ["x = 1\ny = x == 0.3"],
+	"PLW1514": ["from pathlib import Path\nPath('a').read_text()"],
+	"B905": ["for a, b in zip(xs, ys): ..."],
+	"PLW1510": ["import subprocess\nsubprocess.run(['a'])"],
+	"S602": ["import subprocess\nsubprocess.run('a' + b, shell=True, check=True)"],
+	"S608": ["c.execute(f'select * from t where a = {x}')"],
+	"RUF006": ["import asyncio\nasync def f():\n\tasyncio.create_task(g())"],
+	"ASYNC251": ["import time\nasync def f():\n\ttime.sleep(1)"],
+	"S110": ["try:\n\tf()\nexcept Exception:\n\tpass"],
+	"DTZ003": ["import datetime\ndatetime.datetime.utcnow()"],
+	"TID251": ["import shutil\nshutil.move(a, b)", "from dataclasses import dataclass"],
+	"PTH118": ["import os\nos.path.join(a, b)"],
+	"RET505": ["def f(a):\n\tif a:\n\t\treturn 1\n\telse:\n\t\treturn 2"],
 }
 PY_CLEAN = """from contextlib import closing, suppress
 from datetime import UTC, datetime
@@ -397,7 +397,7 @@ asyncio.run(f([1]))
 
 def python(text, *args, name="a.py"):
 	code, out, _ = scan({name: text}, "{}", *args, script=PYTHON)
-	return code, out
+	return code, out.replace("\r\n", "\n")
 
 
 def python_case(rule, text):
@@ -419,6 +419,20 @@ def python_house_style_is_clean():
 @case
 def python_calls_that_only_look_unawaited_are_clean():
 	same(python("import asyncio\nasync def f(): ...\ndef g(): ...\nasync def h():\n\tawait f()\n\tg()\nasyncio.run(f())")[0], 0)
+	same(python("class A:\n\tasync def go(self): ...\nclass B:\n\tdef run(self):\n\t\tself.go()\ndef go(): ...\ngo()")[0], 0)
+
+
+@case
+def python_notebooks_are_checked_by_cell():
+	cells = [{"cell_type": "markdown", "metadata": {}, "source": ["# x"]}] + [{"cell_type": "code", "metadata": {}, "outputs": [], "execution_count": None, "source": x} for x in (["%time 1\n", "def f(a: int):\n", "\treturn a"], ["def g(a=[]): ..."])]
+	code, out = python(json.dumps({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}), name="a.ipynb")
+	assert code == 1 and "cell 2:2: annotation" in out and "cell 3:1: B006" in out, out
+
+
+@case
+def python_with_warnings_as_errors_still_reads_the_file():
+	_, out, _ = scan({"a.py": 'def f(a: int):\n\treturn "\\d"'}, "{}", script=PYTHON, env={"PYTHONWARNINGS": "error"})
+	assert ": annotation: " in out, out
 
 
 @case

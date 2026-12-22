@@ -20,7 +20,7 @@ To move code up to a newer version, read the pages between the two for **Breaks*
 - `main()` and its `if __name__` guard in a one-shot script, an argument parser for one argument (`sys.argv`), `try`/`except` that only re-raises or prints, a default that nobody overrides.
 - `os.path`, `os.listdir`, `os.walk`, `os.mkdir`, `os.makedirs`, `os.remove`, `os.unlink`, the `shutil` file operations and bare `open()`. Use `Path`; a guard on the host rejects the others.
 
-Below 3.14, `Path` has no `copy` or `move`. Copy with `dst.write_bytes(src.read_bytes())`, move with `src.replace(dst)` on one drive, and delete a tree from the bottom with `p.walk(top_down=False)`, `unlink()` and `rmdir()`.
+Below 3.14, `Path` has no `copy` or `move`. Copy with `dst.write_bytes(src.read_bytes())`, move with `src.replace(dst)` on one drive, and delete a tree from the bottom with `p.walk(top_down=False)` (on 3.11, `sorted(p.rglob("*"), reverse=True)`), `unlink()` and `rmdir()`.
 
 ## Run and install
 
@@ -100,7 +100,7 @@ Old tips that no longer gain anything: an alias for `xs.append`, a global copied
 ## Check
 
 1. **Version.** `uv run` a probe beside the script that prints `sys.version`: it shows the version you wrote for.
-2. **Scan** what you wrote. It needs ruff (`uv tool install ruff`):
+2. **Scan** what you wrote. It needs a current ruff (`uv tool install --upgrade ruff`):
 
    ```
    uv run <skill dir>/scripts/check_python.py <path> --target <version>

@@ -24,7 +24,7 @@ Use a scope function only where it removes lines. Prefer default and named argum
 | `measureTime { }`, `measureTimedValue { }`, `TimeSource.Monotonic.markNow()` | 1.9.0 | a difference of clock readings |
 | `path.useLines { }`, `path.walk()`, `path.createParentDirectories()` from `kotlin.io.path` | 2.1.0 | `java.io.File`, `Files.*` |
 | `is Int if n > 0 ->`, `else if ->` in a `when (x)`; not after a comma | 2.2.0 | an `if` nested in a branch |
-| `break` and `continue` inside `forEach { }`, `run { }` | 2.2.0 | `return@forEach`, a flag |
+| `break` and `continue` of a loop from inside a `forEach { }`, `run { }` or `let { }` in it; `return@forEach` still skips one item | 2.2.0 | a flag |
 | `$$"""{"$id": "$$x"}"""` | 2.2.0 | `${'$'}` |
 | `typealias` nested in the class that uses it                                     | 2.3.0 | a file-level alias for one class                               |
 | `kotlin.time.Clock`, `kotlin.time.Instant`                                       | 2.3.0 | `System.currentTimeMillis()`, a library clock in common code   |
