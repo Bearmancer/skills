@@ -19,6 +19,7 @@ if ($Mode -eq 'up') {
 	uv run $script prepare $folder
 }
 
+if ($Mode -eq 'down' -and $proxies) { $null = tailscale serve "--https=$Port" off }
 if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
 	Stop-ScheduledTask -TaskName $task
 	Unregister-ScheduledTask -TaskName $task -Confirm:$false
@@ -27,18 +28,24 @@ if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
 $deadline = [datetime]::Now.AddSeconds(15)
 while ($listeners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
 		Where-Object LocalAddress -In '127.0.0.1', '0.0.0.0', '::') {
-	foreach ($id in $listeners.OwningProcess | Select-Object -Unique) {
+	$ids = @($listeners.OwningProcess | Select-Object -Unique)
+	$others = 0
+	foreach ($id in $ids) {
 		$owner = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
 		if (-not $owner) { continue }
-		if ($owner.CommandLine -notlike "*\scripts\form.py*serve*--port $Port*") { throw "port $Port held by $($owner.Name) $id" }
+		if ($owner.CommandLine -notlike "*\scripts\form.py*serve*--port $Port*") {
+			if ($Mode -eq 'up') { throw "port $Port held by $($owner.Name) $id" }
+			$others++
+			continue
+		}
 		Stop-Process -Id $id -Force -ErrorAction SilentlyContinue
 	}
+	if ($others -eq $ids.Count) { break }
 	if ([datetime]::Now -gt $deadline) { throw "port $Port is still in use" }
 	Start-Sleep -Milliseconds 200
 }
 
 if ($Mode -eq 'down') {
-	if ($proxies) { $null = tailscale serve "--https=$Port" off }
 	"down: port $Port"
 	return
 }

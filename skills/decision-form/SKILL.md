@@ -135,4 +135,4 @@ Before you try out a form, or change the page or a script, read [`references/tes
 - When a note says to find something out, find it, report it, then ask what remains.
 - When ticks conflict with each other or with a note, ask which one holds.
 - Rewording a question, or any of its boxes, drops its saved answer and its draft: the user answers it afresh.
-- Each Submit replaces all the saved answers. The gist's revisions keep the earlier ones, for when an old page left open on another device overwrote them.
+- Each Submit replaces all the saved answers, and drops drafts begun before it on other devices. The gist's revisions keep the earlier answers, for when an old page left open elsewhere overwrote them.

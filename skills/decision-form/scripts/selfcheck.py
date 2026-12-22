@@ -214,6 +214,17 @@ def a_bad_fibery_file_is_refused():
 
 
 @case
+def a_file_with_a_mark_or_a_wrong_shape_is_handled():
+	with form_folder() as (folder, _):
+		for name in ("questions.json", "fibery.json"):
+			Path(folder, name).write_text(Path(folder, name).read_text(encoding="utf-8"), encoding="utf-8-sig")
+		assert "ready: 3 questions" in printed(form.prepare, folder)
+		for asked in ([], FORM | {"questions": ["a"]}, FORM | {"questions": [{**question("a"), "options": None}]}, FORM | {"questions": [{**question("a"), "options": ["Yes"]}]}):
+			write(folder, asked)
+			assert refusal(form.prepare, folder).startswith("questions.json: something in it"), asked
+
+
+@case
 def a_gist_is_made_once_and_only_for_its_folder():
 	with form_folder() as (folder, store):
 		first = printed(form.prepare, folder)
@@ -227,6 +238,25 @@ def a_gist_is_made_once_and_only_for_its_folder():
 		assert "not this folder" in refusal(form.prepare, copy)
 		Path(copy, "gist-id.txt").write_text("gist0", encoding="utf-8")
 		assert "temp folder" in refusal(form.prepare, copy)
+		real = tempfile.gettempdir
+		tempfile.gettempdir = lambda: str(copy)[:-1]
+		try:
+			assert form.gist_id(copy) == "gist0", "a folder whose name starts like the temp folder's is refused"
+		finally:
+			tempfile.gettempdir = real
+
+
+@case
+def an_open_form_outlives_the_folder_of_its_version():
+	page = form.PAGE
+	with form_folder() as (folder, _):
+		printed(form.prepare, folder)
+		port = serving(folder)
+		form.PAGE = page.with_name("gone.html")
+		try:
+			assert ask(port, "GET", "/")[0] == 200
+		finally:
+			form.PAGE = page
 
 
 @case
@@ -568,6 +598,17 @@ def up_refuses_a_port_that_somebody_else_holds():
 		done = host("up")
 		assert done.returncode != 0 and "already serves something else" in done.stdout + done.stderr
 		(store / "serve.json").unlink()
+
+
+@case
+def down_ends_the_share_of_a_port_that_somebody_else_took():
+	with pc() as (host, _, store, port):
+		(store / "serve.json").write_text(json.dumps({f"localhost:{port}": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{port}"}}}}), encoding="utf-8")
+		with socket.create_server(("0.0.0.0", port)):
+			done = host("down")
+			assert done.returncode == 0, done.stdout + done.stderr
+			assert json.loads((store / "serve.json").read_text(encoding="utf-8")) == {}
+			assert listening(port), "down stopped a program that is not the form"
 
 
 def verdict(fn):

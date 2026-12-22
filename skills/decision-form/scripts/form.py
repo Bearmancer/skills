@@ -82,7 +82,11 @@ def checked(path, check):
 		data = json.loads(path.read_text(encoding="utf-8-sig"))
 	except ValueError as error:
 		raise SystemExit(f"{path.name}: {error}") from None
-	if found := check(data):
+	try:
+		found = check(data)
+	except (AttributeError, KeyError, TypeError) as error:
+		raise SystemExit(f"{path.name}: something in it is not the list, object or text it should be ({error})") from None
+	if found:
 		raise SystemExit("\n".join(found))
 	return data
 

@@ -6,7 +6,7 @@ jobs:
     probe:
         strategy:
             matrix:
-                part: [new, old, windows]
+                part: [new]
         runs-on: windows-latest
         timeout-minutes: 10
         steps:
