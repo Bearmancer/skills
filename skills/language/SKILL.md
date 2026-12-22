@@ -24,13 +24,13 @@ uv run "<skill dir>/scripts/language.py" --attest "<word or phrase>"    # book p
 
 ## Read or not read
 
-| Output                                                              | Means                                                                                                                                                 |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `READ FAILED (<tag>)`, exit 1                                       | Not read. Report which source and which word; whether an entry or a passage exists is unknown.                                                        |
-| `DATAMUSE FAILED`, exit 1                                           | The candidates were not read, so there is no list to give. Report that with what was read of the word itself.                                         |
-| `[not rendered]`                                                    | A piece of that entry was not read. Read its page, or report the gap.                                                                                 |
-| `[…]`                                                               | More stands on the page: the script cut a candidate's entry, or left out a box such as a family tree.                                                 |
-| `(redirects to <word>)`                                             | The etymology is that word's. Name it.                                                                                                                |
+| Output                                                              | Means                                                                                                                      |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `READ FAILED (<tag>)`, exit 1                                       | Not read. Report which source and which word; whether an entry or a passage exists is unknown.                             |
+| `DATAMUSE FAILED`, exit 1                                           | The candidates were not read, so there is no list to give. Report that with what was read of the word itself.              |
+| `[not rendered]`                                                    | A piece of that entry was not read. Read its page, or report the gap.                                                      |
+| `[…]`                                                               | More stands on the page: the script cut a candidate's entry, or left out a box such as a family tree.                      |
+| `(redirects to <word>)`                                             | The etymology is that word's. Name it.                                                                                     |
 | `no Wiktionary entry`, `no English etymology`, `no etymology prose` | Read, and nothing there under that spelling and case. Answer for the word as typed: `perpend` is not a slip for `prepend`. |
 
 An entry's page is `https://en.wiktionary.org/wiki/<word>`. Where two sources disagree, report both.
