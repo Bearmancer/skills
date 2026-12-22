@@ -28,7 +28,7 @@ Effort scales with the bug; the steps stay. A one-line cause visible in a pasted
 | A binary without trustworthy source (stripped, closed, firmware, CTF)            | [native-binary.md](references/runtimes/native-binary.md)                       |
 | Slow code, a perf regression, or a slow test suite                               | [performance.md](references/performance.md); measure first                     |
 | A pytest suite that was always slow                                              | the `fast-tests` skill                                                         |
-| A shell command that hangs, misquotes or behaves oddly on Windows                | [windows-shell.md](references/windows-shell.md)                                |
+| A shell command that hangs, misquotes or behaves oddly on Windows                | the `shell-gotchas` skill                                                      |
 | A running service, web UI, daemon or tool misbehaves (HTTP 500, will not start)  | the loop below                                                                 |
 | Designing error types, retries or user-facing error messages (no bug to find)    | not this skill                                                                 |
 | Anything else that is broken                                                     | the loop below                                                                 |
