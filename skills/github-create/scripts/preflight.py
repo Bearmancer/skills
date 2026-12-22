@@ -269,9 +269,11 @@ def named_policies(clone):
 
 
 def policy_files(clone):
-	"""Every file that can hold a contribution rule, the owner's own policy files included: its `.github` repo speaks for all."""
+	"""Every file that can hold a contribution rule, those of the owner's `.github` repo included: it speaks for all its repos."""
 	defaults = owner_defaults(clone)
-	return list(dict.fromkeys(effective_files(clone, POLICY_FILES) + named_policies(clone) + (named_policies(defaults) if defaults else [])))
+	# GitHub hides the owner's CONTRIBUTING behind a repo's own, but the owner's rules still hold: pallets bans AI posts only there.
+	of_owner = files_matching(defaults, INHERITED[0]) + named_policies(defaults) if defaults else []
+	return list(dict.fromkeys(effective_files(clone, POLICY_FILES) + named_policies(clone) + of_owner))
 
 
 def effective_files(clone, patterns):
@@ -712,6 +714,31 @@ def latest():
 	print("latest: ok")
 
 
+def history(clone, paths):
+	"""Fetch every past version of the files in one go: a blobless clone otherwise downloads them one by one inside `git blame`."""
+	gone = "0" * 40
+	wanted, unknown = set(), []
+	for path in paths:
+		# -m adds the versions a merge took from either side, which blame also visits.
+		raw = git(clone, "log", "--follow", "-m", "--format=", "--raw", "--no-abbrev", "--", path)
+		changes = [line.split(None, 4) for line in raw.splitlines() if line.startswith(":")]
+		if not changes:
+			unknown.append(path)
+		for old_mode, new_mode, old, new, _ in changes:
+			wanted |= {sha for mode, sha in ((old_mode[1:], old), (new_mode, new)) if sha != gone and mode != "160000"}
+	if unknown:
+		refuse(f"no history for {', '.join(unknown)}; give paths as `git ls-files` prints them")
+	if not git(clone, "config", "--default", "", "--get", "remote.origin.partialclonefilter").strip():
+		print("history: the clone already holds every version")
+		return
+	fetch = ["git", "-C", str(clone), "-c", "fetch.negotiationAlgorithm=noop", "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head", "--recurse-submodules=no", "--filter=blob:none", "--stdin"]  # fmt: skip
+	# Bytes, because git reads the carriage return of a Windows line ending as part of the name.
+	res = subprocess.run(fetch, input="".join(f"{sha}\n" for sha in sorted(wanted)).encode(), capture_output=True, timeout=300)
+	if res.returncode != 0:
+		refuse(f"cannot fetch the history of {', '.join(paths)}: {res.stderr.decode('utf-8', 'replace').strip()[:200]}")
+	print(f"history: {len(wanted)} version(s) of {', '.join(paths)} fetched")
+
+
 LEARNINGS = "## Learnings (append with `learn`)"
 
 
@@ -964,6 +991,9 @@ def build_parser():
 		"--from-run",
 		help="run ID: record its failed jobs, also after a fix turned the PR green",
 	)
+	history_cmd = sub.add_parser("history", help="fetch every past version of files, before git blame, log -L or log -S")
+	history_cmd.add_argument("clone")
+	history_cmd.add_argument("paths", nargs="+", metavar="path")
 	contract_cmd = sub.add_parser("contract")
 	contract_cmd.add_argument("clone")
 	contract_cmd.add_argument("shape", choices=["issue", "pr"])
@@ -1006,6 +1036,8 @@ def main():
 		if sum(map(bool, (one_line(args.note or ""), args.from_pr, args.from_run))) != 1:
 			refuse("learn takes exactly one of a note, --from-pr N or --from-run N")
 		learn(args.slug, args.note, args.from_pr, run_id=args.from_run)
+	elif args.cmd == "history":
+		history(Path(args.clone), args.paths)
 	elif args.cmd == "contract":
 		contract(Path(args.clone), args.shape)
 	else:

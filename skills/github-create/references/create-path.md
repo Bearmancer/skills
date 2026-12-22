@@ -13,7 +13,16 @@ An existing-thread search, one shared setup, then two pipelines in order.
 
 1. **Name the target repo.** When the request names none (a bare issue number, or a product whose upstream and the user's own forks are all in reach), run `gh search issues --author <user> --sort updated`, open the top hits, and check author and subject against the request. Still ambiguous: ask with the question tool; never hunt through repos.
 2. **Search its issues and PRs by concept** in three phrasings (symptom, mechanism, capability): `gh search issues --repo <owner>/<repo> --include-prs --limit 100 <words>`. Pass the words unquoted, because `gh` searches a quoted phrase as an exact match. Leave `--state` out, because the default covers open and closed.
-3. **Open every candidate thread in full,** comments included ([Read in full](method.md#read-in-full-primary-sources-only)).
+3. **Search once more with alternative words.** A thread has to hold every word of a phrasing, so a duplicate in other words stays hidden. Keep one or two words that any report would use, and give the rest as alternatives:
+
+   ```powershell
+   foreach ($kind in 'issue', 'pr') {
+     gh api -X GET search/issues -f "q=repo:<owner>/<repo> is:$kind terminal (freezes OR hangs OR unresponsive)" -F advanced_search=true -F per_page=100 --jq '.items[] | [.number, .state, .title] | @tsv'
+   }
+   ```
+
+   A search takes at most five `AND`, `OR` and `NOT`. Run all searches one after another: GitHub blocks an account that sends many at once. An error is no answer: wait a minute and repeat that search.
+4. **Open every candidate thread in full,** comments included ([Read in full](method.md#read-in-full-primary-sources-only)).
 
 Any working `gh` does here; the latest-release rule starts at step 1.
 
