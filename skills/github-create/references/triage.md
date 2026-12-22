@@ -16,7 +16,7 @@ Every thread gets one category and one state.
 | `ready-for-human` | State: needs human judgement or access       |
 | `wontfix`         | State: will not be actioned                  |
 
-The repo's own labels decide the real strings. When it has no matching label, record the role in the report and invent no label. A label or comment lands only with TRIAGE or WRITE permission; otherwise the report records the recommended role. When a thread carries conflicting state labels, flag them in the report and leave them.
+The repo's own labels decide the real strings. When it has no matching label, record the role in the report and invent no label. A label lands only with TRIAGE or above; without it, the report records the recommended role. Who may comment is under [Permission](method.md#permission). When a thread carries conflicting state labels, flag them in the report and leave them.
 
 ## Verify before judging
 

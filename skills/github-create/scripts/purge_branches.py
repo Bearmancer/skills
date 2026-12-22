@@ -4,11 +4,12 @@ Deletes remote fork branches whose PRs are merged or closed and which carry 0 un
 commits vs upstream, or which have no PR and 0 unique commits vs upstream.
 A merged or closed PR alone never proves a branch divergence-free: squash merges leave
 the branch ahead, so every branch is compared before deletion.
-Never deletes branches of open PRs, default branches, branches with unmerged work,
+Never deletes branches that anyone has an open PR on, default branches, branches with unmerged work,
 or branches checked out in a local worktree (bounded scan of cwd and ~/Dev).
 
-Fail-closed: an incomplete PR census, unknown upstream, inconclusive compare or
-failed worktree scan (outside --dry-run) aborts or preserves; never guesses.
+Fail-closed: an unknown account, an incomplete PR census, unknown upstream, inconclusive
+compare or failed worktree scan (outside --dry-run) aborts or preserves; never guesses.
+Exit 0 means that every delete it tried went through.
 
 Compares run as batched GraphQL alias queries (50 branches per query) with a
 per-branch REST fallback, so thousand-branch mirrors cost dozens of calls, not
@@ -19,50 +20,16 @@ import argparse
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 from urllib.parse import quote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ci_checks import current_user, run_cmd  # noqa: E402
+
 
 def ref_path(name):
-	"""Percent-encode a ref name for a REST path; gh api cuts a raw path at '#' and '?'."""
-	return quote(name, safe="/")
-
-
-def run_cmd(cmd):
-	try:
-		res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-		if res.returncode != 0:
-			return None
-		return res.stdout.strip()
-	except Exception:
-		return None
-
-
-def get_current_user():
-	"""The authenticated login: gh first, then gh auth status, then git config or a remote URL."""
-	user = run_cmd(["gh", "api", "user", "--jq", ".login"])
-	if user:
-		return user
-	status = run_cmd(["gh", "auth", "status"])
-	for line in (status or "").splitlines():
-		if "account" in line:
-			parts = line.split("account")
-			if len(parts) > 1:
-				return parts[1].split()[0]
-	user = run_cmd(["git", "config", "--get", "github.user"])
-	if user:
-		return user
-	url = run_cmd(["git", "remote", "get-url", "origin"])
-	if url and "github.com" in url:
-		owner = url.split("github.com", 1)[1].lstrip(":/").split("/")[0]
-		if owner:
-			return owner
-	print(
-		"ERROR: cannot determine the GitHub user (gh api user, gh auth status and git all failed); refusing to guess.",
-		file=sys.stderr,
-	)
-	sys.exit(2)
+	"""Percent-encode a ref name for a REST path, slashes included, as GitHub asks; gh api cuts a raw path at '#' and '?'."""
+	return quote(name, safe="")
 
 
 def get_forks():
@@ -103,46 +70,69 @@ def get_all_prs():
 	return None
 
 
+def repo_of(url):
+	"""owner/repo from a remote URL, whatever its host: an SSH alias or ssh.github.com still names the fork."""
+	m = re.search(r"[:/]([^/:\s]+/[^/\s]+?)(?:\.git)?/?$", url)
+	return m.group(1).lower() if m else None
+
+
+def held_branch(worktree):
+	"""The branch a detached worktree is in the middle of rebasing, or None."""
+	for state in ("rebase-merge", "rebase-apply"):
+		path = run_cmd(["git", "-C", worktree, "rev-parse", "--path-format=absolute", "--git-path", f"{state}/head-name"])
+		if path and Path(path).is_file():
+			return Path(path).read_text(encoding="utf-8").strip().removeprefix("refs/heads/")
+	return None
+
+
 def get_worktree_branches():
 	"""(fork_full, branch) pairs checked out in local worktrees.
 
-	Bounded scan: cwd and ~/Dev, each plus immediate subdirectories. Linked
-	worktrees are covered by `git worktree list` on their parent repo.
+	Bounded scan: the repo around cwd, cwd and ~/Dev, the last two with their immediate subdirectories. Linked
+	worktrees are covered by `git worktree list` on their parent repo. A branch counts under its local name and under the
+	name it tracks on the remote.
 	Returns (pairs, scan_ok); scan_ok False means a git probe failed.
 	"""
 	pairs = set()
 	scan_ok = True
-	seen = set()
-	roots = [Path.cwd(), Path.home() / "Dev"]
-	url_re = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?\s")
-	for root in roots:
-		if not root.is_dir():
+	cwd = Path.cwd()
+	candidates = [p for p in (cwd, *cwd.parents) if (p / ".git").exists()][:1]
+	for root in (cwd, Path.home() / "Dev"):
+		if root.is_dir():
+			candidates += [p for p in (root, *root.iterdir()) if (p / ".git").exists()]
+	for c in dict.fromkeys(candidates):
+		remotes = run_cmd(["git", "-C", str(c), "remote", "-v"])
+		if remotes == "":
 			continue
-		candidates = [root] + [p for p in root.iterdir() if p.is_dir()]
-		for c in candidates:
-			if not (c / ".git").exists() or c in seen:
-				continue
-			seen.add(c)
-			remotes = run_cmd(["git", "-C", str(c), "remote", "-v"])
-			if not remotes:
-				continue
-			repos = set()
-			for line in remotes.splitlines():
-				m = url_re.search(line + " ")
-				if m:
-					repos.add(m.group(1))
-			if not repos:
-				continue
-			wt = run_cmd(["git", "-C", str(c), "worktree", "list", "--porcelain"])
-			if wt is None:
-				scan_ok = False
-				continue
-			for line in wt.splitlines():
-				if line.startswith("branch refs/heads/"):
-					branch = line[len("branch refs/heads/") :]
-					for repo in repos:
-						pairs.add((repo.lower(), branch))
+		wt = run_cmd(["git", "-C", str(c), "worktree", "list", "--porcelain"])
+		tracked = run_cmd(["git", "-C", str(c), "for-each-ref", "--format=%(refname) %(upstream:remoteref) %(push:remoteref)", "refs/heads"])
+		if remotes is None or wt is None or tracked is None:
+			print(f"WARNING: git could not read {c}", file=sys.stderr)
+			scan_ok = False
+			continue
+		repos = {repo_of(line.split()[1]) for line in remotes.splitlines()} - {None}
+		names = {line.split()[0]: line.split() for line in tracked.splitlines() if line}
+		worktree = None
+		for line in wt.splitlines():
+			if line.startswith("worktree "):
+				worktree = line.removeprefix("worktree ")
+			branch = line.removeprefix("branch refs/heads/") if line.startswith("branch refs/heads/") else held_branch(worktree) if line == "detached" else None
+			if branch:
+				refs = names.get(f"refs/heads/{branch}", []) + [branch]
+				pairs |= {(repo, ref.removeprefix("refs/heads/")) for repo in repos for ref in refs}
 	return pairs, scan_ok
+
+
+def open_pr_count(upstream_full, fork_full, branch):
+	"""Open PRs by anyone that use the branch, as head upstream or in the fork, or as base in the fork; None when unknown."""
+	owner = fork_full.split("/")[0]
+	total = 0
+	for repo, key, value in ((upstream_full, "head", f"{owner}:{branch}"), (fork_full, "head", f"{owner}:{branch}"), (fork_full, "base", branch)):
+		count = run_cmd(["gh", "api", "-X", "GET", f"repos/{repo}/pulls", "-f", "state=open", "-f", f"{key}={value}", "--jq", "length"])
+		if count is None or not count.isdigit():
+			return None
+		total += int(count)
+	return total
 
 
 def graphql_compare_batch(upstream_full, upstream_default, head_owner, branches):
@@ -208,8 +198,9 @@ def main():
 		help="Restrict the audit to these forks (owner/repo, repeatable)",
 	)
 	args = parser.parse_args()
+	sys.stdout.reconfigure(encoding="utf-8")
 
-	current_user = get_current_user()
+	user = current_user()
 	forks = get_forks()
 	if forks is None:
 		print(
@@ -220,6 +211,9 @@ def main():
 	if args.fork:
 		wanted = {f.lower() for f in args.fork}
 		forks = [f for f in forks if f["nameWithOwner"].lower() in wanted]
+		if unknown := wanted - {f["nameWithOwner"].lower() for f in forks}:
+			print(f"ERROR: not a fork of this account: {', '.join(sorted(unknown))}", file=sys.stderr)
+			sys.exit(2)
 
 	prs = get_all_prs()
 	if prs is None:
@@ -251,10 +245,11 @@ def main():
 			unknown_head_refs.add(ref)
 
 	purged = []
+	failed = []
 	preserved = []
 	upstream_defaults = {}
 
-	print(f"Auditing {len(forks)} forks for @{current_user} ({len(prs)} PRs censused)...")
+	print(f"Auditing {len(forks)} forks for @{user} ({len(prs)} PRs censused)...")
 
 	for f in forks:
 		fork_full = f["nameWithOwner"]
@@ -301,7 +296,7 @@ def main():
 				preserve(b, "Checked out in a local worktree")
 				continue
 
-			if not states and b in unknown_head_refs:
+			if b in unknown_head_refs:
 				preserve(b, "PR head repository unknown; fail closed")
 				continue
 
@@ -333,6 +328,14 @@ def main():
 				preserve(b, f"Unmerged work (ahead by {ahead})")
 				continue
 
+			open_prs = open_pr_count(upstream_full, fork_full, b)
+			if open_prs is None:
+				preserve(b, "Open PR check inconclusive")
+				continue
+			if open_prs:
+				preserve(b, "Open pull request by someone")
+				continue
+
 			if "MERGED" in states:
 				delete_reason = "PR was MERGED upstream"
 			elif "CLOSED" in states:
@@ -341,17 +344,12 @@ def main():
 				delete_reason = f"0 unmerged commits vs upstream ({status})"
 
 			if not args.dry_run:
-				del_res = subprocess.run(
-					["gh", "api", "-X", "DELETE", f"repos/{fork_full}/git/refs/heads/{ref_path(b)}"],
-					capture_output=True,
-					text=True,
-					encoding="utf-8",
-				)
-				if del_res.returncode == 0:
+				if run_cmd(["gh", "api", "-X", "DELETE", f"repos/{fork_full}/git/refs/heads/{ref_path(b)}"], show_error=True) is not None:
 					purged.append({"fork": fork_full, "branch": b, "reason": delete_reason})
 					print(f"  [PURGED] {fork_full}:{b} ({delete_reason})")
 				else:
-					print(f"  [FAILED] Could not delete {fork_full}:{b}: {del_res.stderr.strip()}")
+					failed.append(f"{fork_full}:{b}")
+					print(f"  [FAILED] Could not delete {fork_full}:{b}")
 			else:
 				purged.append({"fork": fork_full, "branch": b, "reason": f"[DRY-RUN] {delete_reason}"})
 				print(f"  [CANDIDATE] {fork_full}:{b} ({delete_reason})")
@@ -359,11 +357,14 @@ def main():
 	print("\n=== PURGE REPORT ===")
 	print(f"Branches purged: {len(purged)}")
 	print(f"Branches preserved: {len(preserved)}")
+	if failed:
+		print(f"Deletes that failed: {len(failed)}")
 	if not worktree_scan_ok:
 		print("WARNING: local worktree scan incomplete; candidates need a manual B4 check.")
 	if args.verbose:
 		for p in preserved:
 			print(f"  - Preserved: {p['fork']}:{p['branch']} ({p['reason']})")
+	sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

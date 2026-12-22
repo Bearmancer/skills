@@ -17,17 +17,17 @@ Repeat census, act, census again until one full pass finds zero actions. An acti
 2. **The census is complete:** every authored PR, every authored or assigned issue, every review request, every fork branch.
 3. **Look before changing.** Any PR or issue that needs code evaluated, rebased or changed is first checked against the upstream default branch's HEAD ([step 2](#2-workspace-per-repo)).
 4. **[The executed-fix gate](method.md#the-executed-fix-gate)** decides what counts as an update: no push, rebase or reply on one of the account's own PRs without a fix that ran green, except the comment that closes a superseded PR. An item that fails it stays in the ledger as not done.
-5. **Ship without asking, within limits.** A push to the account's own PRs needs no yes; mark a draft ready. Squash-merge one of them only where `viewerPermission` is WRITE or above, and only once the checks pass.
+5. **Ship without asking, within limits.** A push to the account's own PRs needs no yes; mark a draft ready. Squash-merge one of them only where `viewerPermission` is WRITE or above, `reviewDecision` is `APPROVED` and the checks pass, with `gh pr merge <n> --repo <owner>/<repo> --squash --match-head-commit <headRefOid>` and never `--admin`. An empty `reviewDecision` is not an approval.
 6. **One isolated branch per item,** in a temporary [workspace](method.md#workspace).
-7. **Clean teardown.** Delete each workspace on completion with the [guarded delete](method.md#delete-the-run-directory). One that holds unpushed commits or a dirty tree is resolved first: commit, rebase, push with `--force-with-lease`, all under invariant 4. If three attempts fail, keep it, and list its path and the reason as `BLOCKED`.
+7. **Clean teardown.** Delete each workspace on completion with the [guarded delete](method.md#delete-the-run-directory). One that holds unpushed commits or a dirty tree is resolved first: commit, rebase and push, all under invariant 4. If three attempts fail, keep it, and list its path and the reason as `BLOCKED`.
 
 ## 1. Census
 
 1. Run `sweep.py --json`. It covers authored PRs, authored issues and forks.
 2. Add what it does not cover: `gh search prs --review-requested "@me" --state open --limit 1000` and `gh search issues --assignee "@me" --state open --limit 1000`, the open review comments on each authored PR, and the fork branches with `purge_branches.py --dry-run --verbose`.
-3. **Gate.** Print the triage table and end when every open PR is green, mergeable and waiting for its maintainer, no review comment is unanswered, and no merged or closed fork branch is left. Otherwise go on.
+3. **Gate.** Print the triage table and end when every open PR is green, mergeable and waiting for its maintainer, no review comment is unanswered, and the purge's dry run lists no candidate. Otherwise go on.
 
-A truncation or failure warning, or a non-zero exit, means that the census is incomplete. `sweep.py` gives no warning when it fails to read a single PR, and counts a cancelled check or a failed external commit status as passed, so confirm that a PR is green with [`gh pr checks`](create-path.md#11-ci).
+A truncation or failure warning, or a non-zero exit, means that the census is incomplete. No checks at all is not green, and a run that waits for a maintainer's approval does not show in the counts: look for one as in [CI](create-path.md#11-ci).
 
 _Done when:_ the census is in hand, invariant 1 has kept or excluded each repo, and either the gate has ended the run or the repos for step 2 are named.
 
@@ -44,7 +44,7 @@ _Done when:_ `preflight latest` exited 0 once in this run, and each repo has a f
 - **Needs update:** an unanswered maintainer review, failing CI on new code, or a merge conflict with the base.
   1. `git remote add fork <fork-url>`, `git fetch fork <branch>`, `git switch -c fix-<n> fork/<branch>`. A local name of its own avoids a clash when the PR comes from a branch named like the default one.
   2. Make the fix under [the executed-fix gate](method.md#the-executed-fix-gate). Resolve conflicts so that the approved intent survives, and rerun any generator the repo requires.
-  3. Finish the rebase, the code, any regenerated assets and the test pass before you push with `git push --force-with-lease fork HEAD:<branch>`.
+  3. Finish the rebase, the code, any regenerated assets and the test pass before you push, with [the lease](method.md#the-executed-fix-gate).
   4. Post one resolution comment with the new SHA, the maintainer's points it addresses, and the local test command with its result. Post no interim updates.
 
   _Done when:_ the tests are green locally, the fix is pushed and the one comment is posted.
@@ -52,6 +52,11 @@ _Done when:_ `preflight latest` exited 0 once in this run, and each repo has a f
 - **Superseded:** the mechanism has landed upstream, or the maintainer closed the underlying issue. Close the PR and cite the upstream commit or PR, then purge its branch in step 4.
 
 For every issue and PR on one mechanism, [link the issue to its PR](method.md#link-the-issue-to-its-pr).
+
+Two kinds of item go in the report and get no post, push, label, approval, merge or close:
+
+- **A review request** waits on the user: give its link, author and age.
+- **An assigned issue** gets a category, a state and a verdict from [triage.md](triage.md). A fix or a comment for it is a [create run](create-path.md) that the user asks for.
 
 ## 4. Purge branches
 
@@ -69,15 +74,16 @@ Run step 1 again. With any action left, start the next pass. After one full pass
 | `<owner>/<repo>` | PR #`<n>`       | `AWAITING` | Mergeable and green; left as it was                                                              |
 | `<owner>/<repo>` | Issue #`<n>`    | `LINKED`   | Body names `Linked PR #<n>`, or a comment does                                                   |
 | `<user>/<fork>`  | Branch `<name>` | `PURGED`   | Merged in PR #`<n>`; ref deleted                                                                 |
+| `<owner>/<repo>` | PR or issue     | `YOURS`    | Review request, or an assigned issue with its verdict                                            |
 | `<owner>/<repo>` | PR #`<n>`       | `BLOCKED`  | The three attempts, the reason, the kept workspace                                               |
 
-Totals: third-party PRs audited, PRs updated with an executed fix, review points turned into tests, PRs awaiting a maintainer, issues linked to their PRs, fork branches purged, items blocked, personal repos excluded.
+Totals: third-party PRs audited, PRs updated with an executed fix, review points turned into tests, PRs awaiting a maintainer, review requests and assigned issues waiting on the user, issues linked to their PRs, fork branches purged, items blocked, personal repos excluded.
 
 ## Scripts
 
 These do the mechanical work; use them instead of writing a new one in chat.
 
-- **`sweep.py`:** the census. It stops at GitHub's search ceiling of 1000 results and warns when it hits it. A failed list call still prints the partial report and exits non-zero.
+- **`sweep.py`:** the census. It stops at GitHub's search ceiling of 1000 results and warns when it hits it. A read that fails, of a list or of one PR, is a warning in the report and a non-zero exit.
 - **`purge_branches.py`:** [the purge](branch-hygiene.md).
-- **`rebase.py <owner>/<repo> <pr> --keep-workspace`:** clones to a scratch directory, indexes the base and rebases the PR's branch. It prints the workspace's path, where you run the tests and the rebase gate and push by hand; without the flag a clean rebase is deleted. Never pass `--push`: it pushes at once, with no test between, so it cannot meet the executed-fix gate. Do not use the script when the PR's branch has the same name as the base branch, and read its output, because a failed fetch, a conflict and a failed push all exit 0.
-- **`ci_status.py <owner>/<repo> <pr>`:** a PR's failed and pending check runs. It leaves out external commit statuses and can still print that all checks are green, so take the verdict from [`gh pr checks`](create-path.md#11-ci).
+- **`rebase.py <owner>/<repo> <pr>`:** clones to a scratch directory, indexes the base and rebases the PR's branch. It never pushes: it prints the workspace's path, where you run the tests and the rebase gate, and the push command with the lease. Exit 3 means conflicts to resolve in that workspace; exit 1 means that a step failed and nothing was rebased. Delete the workspace with the [guarded delete](method.md#delete-the-run-directory).
+- **`ci_status.py <owner>/<repo> <pr>`:** a PR's failed and pending checks, external commit statuses included. It exits 0 whatever they say, so read its output.

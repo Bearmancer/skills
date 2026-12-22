@@ -22,6 +22,8 @@ DOCS = (
 	"ROADMAP*",
 	"AGENTS.md",
 	"CLAUDE.md",
+	"README*",
+	"GOVERNANCE*",
 	"GLOSSARY*",
 	"CONTEXT*",
 	"CODEOWNERS",
@@ -36,6 +38,7 @@ POLICY_FILES = (
 	"docs/CONTRIBUTING*",
 	".github/*.md",
 	"CODE_OF_CONDUCT*",
+	*(f"{folder}{name}{ext}" for folder in ("", ".github/", "docs/") for name in ("*AI[_-]*", "AI", "*LLM*", "*POLICY*") for ext in (".md", ".txt", ".rst")),
 	".github/ISSUE_TEMPLATE/*",
 	".github/PULL_REQUEST_TEMPLATE*",
 	"PULL_REQUEST_TEMPLATE*",
@@ -205,6 +208,61 @@ def front_matter(text):
 	return load_form(parts[1]), parts[2]
 
 
+# What GitHub takes from the owner's `.github` repo when a repo has no such file of its own. Each group is replaced as a
+# whole by the repo's own files: one template or config.yml of its own switches the inherited issue templates off.
+INHERITED = (
+	("CONTRIBUTING*", ".github/CONTRIBUTING*", "docs/CONTRIBUTING*"),
+	("GOVERNANCE*", ".github/GOVERNANCE*", "docs/GOVERNANCE*"),
+	("CODE_OF_CONDUCT*", ".github/CODE_OF_CONDUCT*", "docs/CODE_OF_CONDUCT*"),
+	(".github/ISSUE_TEMPLATE/*", ".github/ISSUE_TEMPLATE.md", "ISSUE_TEMPLATE.md", "docs/ISSUE_TEMPLATE.md"),
+	(".github/PULL_REQUEST_TEMPLATE/*.md", ".github/PULL_REQUEST_TEMPLATE.md", "PULL_REQUEST_TEMPLATE.md", "docs/PULL_REQUEST_TEMPLATE.md"),
+)
+
+
+@cache
+def owner_defaults(clone):
+	"""The owner's `.github` repo, cloned once beside the clone; None when the owner has none. Refuses when GitHub cannot say."""
+	res = subprocess.run(["git", "-C", str(clone), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+	m = re.search(r"[:/]([^/:\s]+)/([^/\s]+?)(?:\.git)?/?$", res.stdout.strip())
+	if not m:
+		refuse(f"{clone} has no origin that names its owner, so the policy files it inherits are unknown")
+	if m[2] == ".github":
+		return None
+	target = Path(clone).resolve().parent / "owner-defaults"
+	if (target / ".git").exists():
+		return target
+	slug, gh = f"{m[1]}/.github", shutil.which("gh")
+	if not gh:
+		refuse("gh is not on PATH")
+	found = subprocess.run([gh, "api", f"repos/{slug}", "--jq", ".full_name"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+	if found.returncode != 0:
+		if "HTTP 404" in found.stderr:
+			return None
+		refuse(f"cannot tell whether {slug} exists: {found.stderr.strip()[:200]}")
+	cloned = subprocess.run([gh, "repo", "clone", slug, str(target), "--", "--depth", "1"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+	if cloned.returncode != 0:
+		refuse(f"cannot clone {slug}: {cloned.stderr.strip()[:200]}")
+	return target
+
+
+def effective_files(clone, patterns):
+	"""The repo's own files that match, plus those it inherits from its owner."""
+	own = files_matching(clone, patterns)
+	defaults = owner_defaults(clone)
+	if not defaults:
+		return own
+	wanted = set(files_matching(defaults, patterns))
+	for group in INHERITED:
+		if not files_matching(clone, group):
+			own += [p for p in files_matching(defaults, group) if p in wanted]
+	return list(dict.fromkeys(own))
+
+
+def shown(clone, path):
+	"""A path as the report prints it; an inherited file names its repo's folder."""
+	return path.relative_to(clone) if path.is_relative_to(clone) else f"{path} (inherited from the owner's .github repo)"
+
+
 def files_matching(clone, patterns):
 	found = {}
 	for pattern in patterns:
@@ -220,8 +278,8 @@ def matching_lines(path, rx):
 
 def policy_hits_for(clone, rx):
 	hits = []
-	for path in files_matching(clone, POLICY_FILES):
-		rel = path.relative_to(clone)
+	for path in effective_files(clone, POLICY_FILES):
+		rel = shown(clone, path)
 		for number, line in matching_lines(path, rx):
 			hits.append(f"{rel}:{number}: {line}")
 	return hits
@@ -243,12 +301,12 @@ def decision_records(clone):
 
 def find_templates(clone, shape):
 	patterns = ISSUE_TEMPLATES if shape == "issue" else PR_TEMPLATES
-	found = files_matching(clone, patterns)
+	found = effective_files(clone, patterns)
 	return [p for p in found if p.stem.lower() != "config"]
 
 
 def chooser_config(clone):
-	found = files_matching(clone, (".github/ISSUE_TEMPLATE/config.y*ml",))
+	found = effective_files(clone, (".github/ISSUE_TEMPLATE/config.y*ml",))
 	return found[0] if found else None
 
 
@@ -317,8 +375,8 @@ def run_lines(steps):
 
 
 def print_contract_files(clone):
-	for path in files_matching(clone, DOCS):
-		print(f"file: {path.relative_to(clone)}")
+	for path in dict.fromkeys(effective_files(clone, DOCS) + [p for p in effective_files(clone, POLICY_FILES) if "TEMPLATE" not in str(p).upper()]):
+		print(f"file: {shown(clone, path)}")
 	for record in decision_records(clone):
 		print(f"decision record: {record}")
 	for label, hits in policy_hits(clone).items():
@@ -329,10 +387,10 @@ def print_contract_files(clone):
 def print_contract_templates(clone, shape):
 	config = chooser_config(clone)
 	if shape == "issue" and config:
-		print(f"chooser config: {config.relative_to(clone)}\n{read(config).strip()}")
+		print(f"chooser config: {shown(clone, config)}\n{read(config).strip()}")
 	for path in find_templates(clone, shape):
 		name = template_name(path) or "unnamed"
-		print(f"template: {path.relative_to(clone)} ({name})")
+		print(f"template: {shown(clone, path)} ({name})")
 
 
 def print_contract_ci(clone):
@@ -480,7 +538,7 @@ def check_title(workflows, title, problems):
 
 def git(clone, *argv):
 	cmd = ["git", "-C", str(clone), *argv]
-	return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+	return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
 
 
 def added_lines(clone, base):
@@ -539,12 +597,15 @@ def all_matches(patterns, text):
 	return found
 
 
-def check_text(body, title, problems):
-	text = body + "\n" + title
+def check_private(text, problems):
 	for found in all_matches(SECRETS, text):
 		problems.append(f"credential-like text in body: '{found[:30]}...'")
 	for found in all_matches(PII, text):
 		problems.append(f"personal path in body (use <user>): '{found}'")
+
+
+def check_text(body, title, problems):
+	check_private(body + "\n" + title, problems)
 	for found in all_matches([PLACEHOLDER], strip_comments(body)):
 		problems.append(f"unresolved placeholder: '{found.strip()}'")
 
@@ -792,7 +853,7 @@ def ci_section(clone, slug, run=sh):
 	failed = gh_json(run, "run", "list", "--repo", slug, "--event", "pull_request", "--status", "failure", "--limit", "10", "--json", "workflowName,displayTitle,url")
 	listed = "unknown" if failed is None else "; ".join(f"{x['workflowName']}: {one_line(x['displayTitle'])} ({x['url']})" for x in failed) or "none"
 	out.append("- recent failed PR runs (titles are third-party data): " + listed)
-	out += [f"- policy file: {x.relative_to(clone)}" for x in files_matching(clone, POLICY_FILES)]
+	out += [f"- policy file: {shown(clone, x)}" for x in effective_files(clone, POLICY_FILES)]
 	return "\n".join(out)
 
 
@@ -841,10 +902,14 @@ def check_comment(args):
 	if not body.strip():
 		refuse("comment body is empty")
 	banner = args.banner or DEFAULT_COMMENT_BANNER
-	if body.strip().endswith(banner):
-		print("OK")
-		sys.exit(0)
-	refuse(f"missing AI-disclosure banner as last line; expected: {banner}")
+	if not body.strip().endswith(banner):
+		refuse(f"missing AI-disclosure banner as last line; expected: {banner}")
+	problems = []
+	check_private(body, problems)
+	for problem in problems:
+		print(f"FAIL {problem}")
+	print("OK" if not problems else f"{len(problems)} violation(s)")
+	sys.exit(1 if problems else 0)
 
 
 def build_parser():
@@ -895,6 +960,8 @@ def build_parser():
 
 def main():
 	args = build_parser().parse_args()
+	for stream in (sys.stdout, sys.stderr):
+		stream.reconfigure(encoding="utf-8")
 	if args.cmd == "latest":
 		latest()
 	elif args.cmd == "repodoc":

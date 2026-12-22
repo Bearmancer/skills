@@ -19,15 +19,18 @@ A failed clone stops the block there, so nothing is written to the folder you ca
 
 ### Delete the run directory
 
-Leave the tree first, then delete it by its explicit path, never by a wildcard:
+Commit whatever you mean to keep, leave the tree, then delete it by its explicit path, never by a wildcard:
 
 ```powershell
 Set-Location $HOME
-if ([IO.Path]::GetFileName("$d") -clike 'gh-*') { Remove-Item -LiteralPath $d -Recurse -Force } else { Write-Error "refusing to delete '$d'" }
+$unpushed = if (Test-Path "$d/repo/.git") { git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' } }
+if ([IO.Path]::GetFileName("$d") -cnotlike 'gh-*') { Write-Error "refusing to delete '$d'" }
+elseif ($unpushed) { Write-Error "kept '$d', commits not on GitHub: $unpushed" }
+else { Remove-Item -LiteralPath $d -Recurse -Force }
 Test-Path -LiteralPath $d
 ```
 
-The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line must print `False`.
+The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line must print `False`. A folder kept for its commits is the only copy of them: push them if the run allows it, else list its path as `BLOCKED`.
 
 ### Long commands
 
@@ -72,8 +75,8 @@ Record each candidate as `path:line@SHA`, then open the file and quote the line 
 
 - **Edit rights:** `gh issue edit` or `gh pr edit` with `--body-file`. Labels need TRIAGE or above, even on your own thread.
 - **TRIAGE:** can label, assign and close, but only comments on another author's body.
-- **No edit rights:** comment; do not edit.
-- **Your own PR branch:** push commits, with `--force-with-lease` after a rebase.
+- **No edit rights:** comment; do not edit. A comment needs no role, except on a locked thread, where it needs WRITE.
+- **Your own PR branch:** push commits; after a rebase, with [the lease](#the-executed-fix-gate).
 - **Another author's PR:** comment the missing evidence; never push to its branch.
 
 ## Existing thread
@@ -84,11 +87,13 @@ Decide with the closure table, then record the verdict (new, comment, update #n 
 
 ### Closure table
 
+In create mode, [step 0](create-path.md#0-existing-thread-first) ends the run on a sound open thread before this table is read. The rows for sound threads apply to one that the request itself names, to one found after step 0, and to housekeeping.
+
 Pull the state and the timeline first:
 
 ```powershell
 gh issue view <n> --repo <owner>/<repo> --json state,stateReason
-gh api --paginate "repos/<owner>/<repo>/issues/<n>/timeline" --jq '.[] | [.event, .actor.login, .created_at] | @tsv' | Select-String '^(closed|cross-referenced)\t'
+gh api --paginate "repos/<owner>/<repo>/issues/<n>/timeline" --jq '.[] | [.event, .actor.login, .created_at] | @tsv' | Select-String '^(closed|cross-referenced|marked_as_duplicate)\t'
 ```
 
 A `not_planned` that a bot applied is the stale default, not a rejection: read who closed it in the timeline, never the label.
@@ -101,6 +106,7 @@ A `not_planned` that a bot applied is the stale default, not a rejection: read w
 | Open PR by another author, thin                                                       | Comment the missing evidence, or open a competing PR only with a materially stronger case                                          |
 | Open issue, no PR, fix confirmed                                                      | File the PR and link it; update the issue only if the fix direction is missing                                                     |
 | Closed `not_planned` by `github-actions[bot]`                                         | Stale close: new post citing the old number                                                                                        |
+| Closed as a duplicate (`stateReason` is `DUPLICATE`)                                  | Judge the thread that its "Duplicate of #<n>" comment names; none named: read the row on a close by a human                        |
 | Closed `completed`, or a merged PR, and it still reproduces                           | Regression: new post citing the old issue and PR                                                                                   |
 | Closed `not_planned` or unmerged by a human, or a matching record in `.out-of-scope/` | Refile only with a materially stronger case: new impact, new mechanism, narrower diff, working PR, fresh repro on the current base |
 | CONTRIBUTING says issue-only or proposals-only                                        | Issue only; say why                                                                                                                |
@@ -137,13 +143,15 @@ The issue pipeline uses steps 1 and 2 to make the repro credible. The PR pipelin
 
 This gate covers every change to one of the account's own open PRs, in both modes.
 
-- **An update is an executed fix.** The build and the repo's full test suite ran green in the clone, with the before and after captured verbatim. A push, a rebase or a reply without that is forbidden and does not count as an update.
-- **One review point, one new test.** Each point of a maintainer's review gets a test that is red at the pre-fix head and green after, run and captured before any push. A point answered in prose alone stays open.
-- **Rebase only to land a fix.** A rebase onto the latest upstream happens only inside the push that lands an executed fix, and only where the fix needs it to land; a rebase for freshness alone does not exist. Resolving a merge conflict counts as the fix only when the full local test gate runs green before the push. Retest after the rebase, run `rebase-gate check-rebase <clone> <base ref> --allow <file>` with one `--allow` per file the PR changes, then push with `--force-with-lease`, never a bare `--force`.
+- **An update is an executed fix.** The build and the repo's full test suite ran green in the clone, with the before and after captured verbatim. Where the base commit fails tests of its own, run the suite there too: the update passes only when every test that fails with it also fails on base, by name, and the comment lists them. A push, a rebase or a reply without that is forbidden and does not count as an update.
+- **One review point, one new test.** Each point of a maintainer's review gets a test that is red at the pre-fix head and green after, run and captured before any push. A point that no test can observe (wording, a name, a comment, docs) gets the change itself with the repo's own checks green, and the resolution comment says why it has no test. A point answered in prose alone stays open.
+- **Rebase only to land a fix.** A rebase onto the latest upstream happens only inside the push that lands an executed fix, and only where the fix needs it to land; a rebase for freshness alone does not exist. Resolving a merge conflict counts as the fix only when the full local test gate runs green before the push. Retest after the rebase, run `rebase-gate check-rebase <clone> <base ref> --allow <file>` with one `--allow` per file the PR changes, then push with the lease below.
+- **The lease names a commit.** `git push --force-with-lease=<branch>:<sha> <remote> HEAD:refs/heads/<branch>`, where the SHA is the PR's `headRefOid` from when you fetched the branch. Without the SHA, any fetch since then lets the push overwrite commits you never saw. Never use a bare `--force`.
+- **Look again before you push or comment.** When the PR's head or its comments have changed since you read them, a person or another run is working on it: start the item again from the new state.
 
 ## Redact
 
-Credentials, usernames, hostnames and home paths become `<REDACTED>` or `<user>` before output enters a body. Keep the credential in the environment, and quote only the lines that carry the signal. `preflight check` blocks on the credentials and home paths it recognises; hostnames and bare usernames are yours to catch.
+Credentials, usernames, hostnames and home paths become `<REDACTED>` or `<user>` before output enters a body. Keep the credential in the environment, and quote only the lines that carry the signal. `preflight check` and `check-comment` block on the credentials and home paths they recognise; hostnames and bare usernames are yours to catch.
 
 ## Corrections
 

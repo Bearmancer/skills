@@ -1,7 +1,54 @@
-"""CI-check reads for preflight: a check failed only when its bucket is fail or cancel, never by raw state."""
+"""CI-check reads shared by the scripts: a check failed only when its bucket is fail or cancel, never by raw state."""
 
 import json
 import re
+import subprocess
+import sys
+
+BUCKETS = {
+	"SUCCESS": "pass",
+	"SKIPPED": "skipping",
+	"NEUTRAL": "skipping",
+	"ERROR": "fail",
+	"FAILURE": "fail",
+	"TIMED_OUT": "fail",
+	"ACTION_REQUIRED": "fail",
+	"STARTUP_FAILURE": "fail",
+	"CANCELLED": "cancel",
+}
+
+
+def check_state(check):
+	"""The one state of an entry of `statusCheckRollup`: a check run has a status and a conclusion, a commit status only a state."""
+	if check.get("state"):
+		return str(check["state"]).upper()
+	status = str(check.get("status") or "").upper()
+	return str(check.get("conclusion") or "").upper() if status == "COMPLETED" else status
+
+
+def bucket(check):
+	"""The bucket `gh pr checks` would print, with a startup failure as a failure; an unknown state is pending, never passed."""
+	return BUCKETS.get(check_state(check), "pending")
+
+
+def run_cmd(cmd, show_error=False):
+	"""A command's output, or None when it failed."""
+	try:
+		res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+	except OSError:
+		return None
+	if res.returncode != 0 and show_error:
+		print(res.stderr.strip()[:500], file=sys.stderr)
+	return res.stdout.strip() if res.returncode == 0 else None
+
+
+def current_user():
+	"""The signed-in login, read live. No fallback: a guess could pass a personal repo off as someone else's."""
+	user = run_cmd(["gh", "api", "user", "--jq", ".login"])
+	if not user:
+		print("ERROR: `gh api user` did not answer, so the account is unknown; stopping.", file=sys.stderr)
+		sys.exit(2)
+	return user
 
 
 def gh_json(run, *argv):
