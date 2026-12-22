@@ -14,7 +14,10 @@ $parseErrors = $null
 [void][Management.Automation.Language.Parser]::ParseFile($wizard, [ref]$null, [ref]$parseErrors)
 if ($parseErrors.Count) { throw "$wizard does not parse: $($parseErrors[0].Message)" }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$desktop = Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object SessionId -NE 0 | Sort-Object { $_.UserName -ne $me } | Select-Object -First 1
+$desktop = Get-Process explorer -IncludeUserName -ErrorAction SilentlyContinue |
+	Where-Object SessionId -NE 0 |
+	Sort-Object { $_.UserName -ne $me } |
+	Select-Object -First 1
 if (-not $desktop) { throw 'No user desktop: nobody is logged on, so no window can be shown.' }
 
 $report = Join-Path ([IO.Path]::GetTempPath()) "open-wizard-$([guid]::NewGuid().ToString('N')).json"
