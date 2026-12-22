@@ -20,6 +20,7 @@ globalThis.fetch = async (url) => {
 	const answers = world[url] ?? world["*"] ?? [{ status: 404 }];
 	const a = answers[Math.min(asked[url] = (asked[url] ?? -1) + 1, answers.length - 1)];
 	log({ url, ahead });
+	if (a.crash) process.exit(9);
 	if (a.error) throw new Error(a.error);
 	const r = new Response(a.html ?? "", { status: a.status ?? 200, headers: a.headers });
 	Object.defineProperty(r, "url", { value: a.page ?? url });
@@ -141,19 +142,21 @@ test("babepedia: the url form, an alias, a note and the search page", () => {
 			babepedia("Lisa Ann", ["Bra/cup size", "36DDD show"], ["Boobs", "<a>Real</a> (Removed implants)"]),
 		],
 		[BP("De_Lite")]: [babepedia("De Lite", ["Bra/cup size", "B"], ["Boobs", "Real/Natural"])],
+		[BP("Unsized")]: [babepedia("Unsized", ["Bra/cup size", "N/A"])],
 		[BP("No_Body")]: [{
 			html:
 				"<title>Babepedia - Search results for 'No Body'</title><span class=\"label\">Boobs:</span> <span class=\"value\">Real</span>",
 			page: "https://www.babepedia.com/search/No%20Body",
 		}],
 	};
-	const r = fetchAll("babepedia", ["A.J. Applegate", "Lisa Ann", "de Lite", "No Body"], world);
+	const r = fetchAll("babepedia", ["A.J. Applegate", "Lisa Ann", "de Lite", "No Body", "Unsized"], world);
 	same(r.code, 0);
 	same(r.rows.map((x) => [x.found, x.boobs, x.boobsNote ?? null, x.bra]), [
 		[true, "fake", null, "34C"],
 		[true, "real", "Removed implants", "36DDD"],
 		[true, "real", null, "B"],
 		[false, null, null, null],
+		[true, null, null, null],
 	]);
 	same(r.rows[0].page, BP("AJ_Applegate"));
 });
@@ -252,6 +255,12 @@ test("a second run fetches only what is missing, and keeps the rest of the file"
 	const three = fetchAll("freeones", ["A A", "B B"], world, { dir: one.dir });
 	same([three.code, three.asked], [0, []]);
 	if (fs.readdirSync(one.out).join() !== "freeones.json") throw new Error(fs.readdirSync(one.out).join());
+});
+
+test("rows are saved on the way, not only at the end", () => {
+	const names = [..."ABCDEFGHIJKL"].map((c) => `${c} X`), world = { "*": [freeones("Any", ["Boobs", "fake"])] };
+	const r = fetchAll("freeones", names, { ...world, [FO("l-x")]: [{ crash: true }] });
+	same([r.code, r.rows.length], [9, 10]);
 });
 
 test("LIMIT, and a count of what is left", () => {

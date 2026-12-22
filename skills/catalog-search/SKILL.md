@@ -46,7 +46,7 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
    - A negative control, a series with the setting but not the arc, stays out.
    - You have opened and rated 20 new hits.
 
-   All hits from one maker means too narrow; hits that share only the setting mean too broad. A match from a single credit database is a _candidate_ until a release-date source for the last six months agrees, because those databases lag. Done when all three tests hold, or the report says which does not.
+   All hits from one maker means too narrow; hits that share only the setting mean too broad. A match from a single credit database is a _candidate_, never "found", until you have also searched a release-date source for the last six months: those databases lag, so a newer work that fits can be missing from them. Done when all three tests hold, or the report says which does not.
 
 5. **Crawl** from each match one hop at a time: series, label, maker, personnel. Those are the strong edges; tags and co-cast are weak and come last. A series with one entry is a one-off: keep its title pattern, not the series.
 
