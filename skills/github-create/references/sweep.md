@@ -17,7 +17,7 @@ Repeat census, act, census again until one full pass finds zero actions. An acti
 2. **The census is complete:** every authored PR, every authored or assigned issue, every review request, every fork branch.
 3. **Look before changing.** Any PR or issue that needs code evaluated, rebased or changed is first checked against the upstream default branch's HEAD ([step 2](#2-workspace-per-repo)).
 4. **[The executed-fix gate](method.md#the-executed-fix-gate)** decides what counts as an update: no push, rebase or reply on one of the account's own PRs without a fix that passed it, except the comment that closes a superseded PR. An item that fails it stays in the ledger as not done.
-5. **Ship without asking, within limits.** A push to the account's own PRs needs no yes; mark a draft ready. Squash-merge one of them only where `viewerPermission` is WRITE or above, `reviewDecision` is `APPROVED`, the checks pass, and an approving review is on the head commit itself (`gh pr view <n> --repo <owner>/<repo> --json headRefOid,reviewDecision,reviews`, where each review names its commit), because an approval can outlive a later push. Merge with `gh pr merge <n> --repo <owner>/<repo> --squash --match-head-commit <headRefOid>` and never `--admin`. An empty `reviewDecision` is no approval.
+5. **Ship without asking, within limits.** A push to the account's own PRs needs no yes; mark a draft ready. Squash-merge one of them only where `viewerPermission` is WRITE or above, `reviewDecision` is `APPROVED`, the checks pass, and one approving review is both on the head commit (`gh pr view <n> --repo <owner>/<repo> --json headRefOid,reviewDecision,reviews`, where each review names its commit) and from an account with write access (`gh api repos/<owner>/<repo>/collaborators/<login>/permission --jq .permission`), because an approval can outlive a later push. Merge with `gh pr merge <n> --repo <owner>/<repo> --squash --match-head-commit <headRefOid>` and never `--admin`. An empty `reviewDecision` is no approval.
 6. **One isolated branch per item,** in a temporary [workspace](method.md#workspace).
 7. **Clean teardown.** Delete each workspace on completion with the [guarded delete](method.md#delete-the-run-directory). One that holds unpushed commits or a dirty tree is resolved first: commit, rebase and push, all under invariant 4. If three attempts fail, keep it, and list its path and the reason as `BLOCKED`.
 
@@ -53,7 +53,7 @@ _Done when:_ `preflight latest` exited 0 once in this run, and each repo has a f
 
 For every issue and PR on one mechanism, [link the issue to its PR](method.md#link-the-issue-to-its-pr).
 
-Two kinds of item go in the report. Apart from that link they get no post, push, label, approval, merge or close:
+Two kinds of item only go in the report: no post, push, label, approval, merge or close, and on someone else's thread no link comment either:
 
 - **A review request** waits on the user: give its link, author and age.
 - **An assigned issue,** or an authored one with a question nobody has answered, gets a category, a state and a verdict from [triage.md](triage.md). A fix or a comment for it is a [create run](create-path.md) that the user asks for.

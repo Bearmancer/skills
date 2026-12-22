@@ -110,7 +110,7 @@ _Done when:_ the cause is confirmed, the regression test is red on base and gree
 
 ### 9. PR contract and draft
 
-1. `preflight contract "$d/repo" pr`, then read every file it lists in full, the PR template included. An AI rule that you first meet here changes the class from [step 2](#2-repo-doc-and-issue-contract), and `forbidden` files no PR: edit the issue filed in this run to `PR status: blocked by` that rule, and report it.
+1. `preflight contract "$d/repo" pr`, then read every file it lists in full, the PR template included. An AI rule that you first meet here changes the class from [step 2](#2-repo-doc-and-issue-contract), and `forbidden` files no PR and posts nothing more: report the rule, with the link of any issue this run filed.
 2. Draft `$d/pr.md` on that template, else on the [PR](bodies.md#pr) layout. It carries `Fixes #<n>` with step 6's number (`Related #<n>` when the issue is not fully fixed), the before and after, and the base SHA.
 
 _Done when:_ the draft has all of these.

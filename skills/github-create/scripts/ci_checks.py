@@ -32,16 +32,18 @@ def bucket(check):
 
 
 def current_checks(slug, pr, rollup):
-	"""The rollup without the runs that a later run replaced.
+	"""The rollup without the cancelled runs that a later run replaced.
 
-	`gh pr view` lists both and does not say which event started a run, so where a name comes up twice, ask `gh pr checks`,
-	which knows. When it cannot answer, the old runs stay: a check may then read as failed, never as passed.
+	`gh pr view` lists both. A cancelled run goes only when another check has its name and `gh pr checks`, which knows the
+	event behind each run, shows none of that name as cancelled. A failed run always stays: two jobs can share a name.
 	"""
-	keys = [(c.get("name"), c.get("workflowName"), c.get("context")) for c in rollup]
-	if len(set(keys)) == len(keys):
+	names = [c.get("name") for c in rollup]
+	doubled = {n for n, c in zip(names, rollup, strict=True) if n and bucket(c) == "cancel" and names.count(n) > 1}
+	latest = gh_json(run_cmd, "pr", "checks", str(pr), "--repo", slug, "--json", "name,bucket") if doubled else None
+	if not latest:
 		return rollup
-	latest = gh_json(run_cmd, "pr", "checks", str(pr), "--repo", slug, "--json", "name,state,link")
-	return [{"name": c["name"], "state": c["state"], "detailsUrl": c["link"]} for c in latest] if latest else rollup
+	replaced = doubled & {c["name"] for c in latest} - {c["name"] for c in latest if c["bucket"] == "cancel"}
+	return [c for c in rollup if bucket(c) != "cancel" or c.get("name") not in replaced]
 
 
 def run_cmd(cmd, show_error=False):

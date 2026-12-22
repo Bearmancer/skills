@@ -27,6 +27,7 @@ $left = if (Test-Path "$d/repo/.git") {
   git -C "$d/repo" log HEAD --branches --not --remotes --oneline; if ($LASTEXITCODE) { 'git log failed' }
   git -C "$d/repo" status --porcelain; if ($LASTEXITCODE) { 'git status failed' }
   git -C "$d/repo" stash list
+  git -C "$d/repo" worktree list | Select-Object -Skip 1
 }
 if ([IO.Path]::GetFileName("$d") -cnotlike 'gh-*') { Write-Error "refusing to delete '$d'" }
 elseif ($left) { Write-Error "kept '$d', it holds work that is not on GitHub: $($left -join '; ')" }
@@ -34,7 +35,7 @@ else { Remove-Item -LiteralPath $d -Recurse -Force }
 Test-Path -LiteralPath $d
 ```
 
-The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`, and push nothing only to empty it.
+The name guard refuses an unset `$d` and any folder whose name does not start with `gh-`. The last line prints `False` once the folder is gone. A folder that is kept may hold the only copy of its work: list its path and what it holds as `BLOCKED`. Emptying it is no reason for a push that its own step would not make.
 
 ### Long commands
 
@@ -156,8 +157,8 @@ This gate covers every change to one of the account's own open PRs, in both mode
 - **An update is an executed fix.** The build and the repo's full test suite ran green in the clone, with the before and after captured verbatim. Where the base commit fails tests of its own, run the suite there too. The update passes only when the suite runs to its end both times and every test that fails with the update also fails on base, by name; the resolution comment lists them. A push, a rebase or a reply without that is forbidden and does not count as an update.
 - **One review point, one new test.** Each point of a maintainer's review gets a test that is red at the pre-fix head and green after, run and captured before any push. A point that no test can observe (wording, a code comment, docs, the name of something private) gets the change itself with the repo's own checks green, and the resolution comment says why it has no test. A point answered in prose alone stays open.
 - **Rebase only to land a fix.** A rebase onto the latest upstream happens only inside the push that lands an executed fix, and only where the fix needs it to land; a rebase for freshness alone does not exist. Resolving a merge conflict counts as the fix only when the update passes the first rule here before the push. Retest after the rebase, run `rebase-gate check-rebase <clone> <base ref> --allow <file>` with one `--allow` per file the PR changes, then push with the lease below.
-- **The lease names a commit.** `git push --force-with-lease=<branch>:<sha> <remote> HEAD:refs/heads/<branch>`, where the SHA is the branch as you fetched it, read with `git rev-parse <remote>/<branch>` right after the fetch. Without the SHA, any fetch since then lets the push overwrite commits you never saw. Never use a bare `--force`.
-- **Look again before you push or comment.** When the PR has a commit or a comment that is new since you read it, and neither this run nor a bot made it, a person or another run is working on it: start the item again from the new state.
+- **The lease names a commit.** `git push --force-with-lease=<branch>:<sha> <remote> <local branch>:refs/heads/<branch>`, where the SHA is the commit that your work started from, read with `git rev-parse <remote>/<branch>` right after that first fetch. Never push `HEAD`: in the middle of a rebase it holds only part of the PR. Without the SHA, any fetch since then lets the push overwrite commits you never saw. Never use a bare `--force`.
+- **Look again before you push or comment.** When the PR has a commit that this run did not push, or a new comment from a person, start the item again from the new state. Another run may be working on it.
 
 ## Redact
 

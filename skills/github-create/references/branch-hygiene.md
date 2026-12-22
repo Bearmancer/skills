@@ -33,6 +33,8 @@ A delete that GitHub refuses prints `[FAILED]` and its reason; the script goes o
 ```powershell
 gh api --paginate "repos/<user>/<fork>/branches" --jq '.[].name'
 gh api "repos/<upstream owner>/<upstream repo>/compare/<default branch>...<user>:<branch>" --jq '{status: .status, ahead_by: .ahead_by}'
+gh api -X GET "repos/<upstream owner>/<upstream repo>/pulls" -f state=open -f head=<user>:<branch> --jq length
+gh api -X GET "repos/<user>/<fork>/pulls" -f state=open --jq '.[] | [.head.ref, .base.ref] | @tsv'
 gh api -X DELETE "repos/<user>/<fork>/git/refs/heads/<branch>"
 ```
 

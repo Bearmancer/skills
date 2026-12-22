@@ -28,7 +28,7 @@ The repo's template or issue form decides the headings and fields, verbatim. The
 - **Acceptance criteria:** `- [ ]` items, each checkable on its own and failing at base.
 - **Prior art:** two or more primary links, one line each.
 - **Workaround:** the one tried, and why it fails.
-- **PR status:** `planned in this pass` until the PR exists, then `#<n>`. `blocked by <reason>` only for: no push or fork rights, private code, a maintainer who wants proposals only, a rule against AI-written PRs, or a diff that cannot be cut to a reviewable size.
+- **PR status:** `planned in this pass` until the PR exists, then `#<n>`. `blocked by <reason>` only for: no push or fork rights, private code, a maintainer who wants proposals only, or a diff that cannot be cut to a reviewable size.
 
 ## PR
 

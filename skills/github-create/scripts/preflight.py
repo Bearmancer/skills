@@ -95,8 +95,8 @@ PII = [
 	re.compile(p)
 	for p in (
 		r"(?i)\b[a-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)(?!<|(?:public|runneradmin)(?:[\\/\s]|$))[^\\/\s]+",
-		r"(?<![\w.])/home/(?!runner\b|<)[^/\s]+",
-		r"(?<![\w.:])/Users/(?!<)[^/\s]+",
+		r"/home/(?!runner\b|<)[^/\s]+",
+		r"/Users/(?!<)[^/\s]+",
 	)
 ]
 PLACEHOLDER = re.compile(r"_No response_|\bTODO\b|<(owner|repo|n)>|^\s*\.\.\.\s*$", re.MULTILINE)
@@ -247,15 +247,24 @@ def owner_defaults(clone):
 	cloned = subprocess.run([gh, "repo", "clone", slug, str(partial), "--", "--depth", "1"], capture_output=True, text=True, encoding="utf-8", errors="replace")
 	if cloned.returncode != 0:
 		refuse(f"cannot clone {slug}: {cloned.stderr.strip()[:200]}")
-	partial.rename(target)
-	partial.parent.rmdir()
+	try:
+		partial.rename(target)
+		partial.parent.rmdir()
+	except OSError as e:
+		if not (target / ".git").exists():  # else another run got there first
+			refuse(f"cannot keep the clone of {slug}: {e}")
 	return target
+
+
+def is_deep_policy(rel):
+	"""One folder down, `docs/ai/` can be a product's own manual, so a name about AI counts only beside a word for rules."""
+	return bool(re.search(r"polic(y|ies)|guideline|governance", rel, re.IGNORECASE) or (re.search("contribut", rel, re.IGNORECASE) and POLICY_NAME.search(rel)))
 
 
 def named_policies(clone):
 	"""Files at the root, in .github and in docs named after AI, LLMs or a policy, except the llms.txt index some sites serve."""
 	near = [p for folder in ("*", ".github/*", "docs/*") for p in clone.glob(folder, case_sensitive=False) if POLICY_NAME.search(p.name)]
-	deep = [p for p in clone.glob("docs/*/*", case_sensitive=False) if re.search(r"polic(y|ies)", p.name, re.IGNORECASE)]
+	deep = [p for folder in (".github/*/*", "docs/*/*") for p in clone.glob(folder, case_sensitive=False) if is_deep_policy(p.relative_to(clone).as_posix())]
 	return [p for p in sorted(near + deep) if p.is_file() and p.suffix.lower() in POLICY_EXT and not re.fullmatch(r"llms(-\w+)?\.txt", p.name, re.IGNORECASE)]
 
 

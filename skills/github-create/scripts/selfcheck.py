@@ -575,7 +575,7 @@ CANCELLED = GREEN | {"conclusion": "CANCELLED"}
 
 @case
 def a_replaced_run_does_not_count(box):
-	box.gh(r"^gh pr checks", [{"name": "build", "state": "SUCCESS", "link": ""}])
+	box.gh(r"^gh pr checks", [{"name": "build", "bucket": "pass"}])
 	census(box, CANCELLED, GREEN)
 	res = box.run("sweep.py", "--json")
 	pr = json.loads(res.out)["prs"][0]
@@ -588,6 +588,20 @@ def a_replaced_run_does_not_count(box):
 @case
 def a_replaced_run_still_counts_when_gh_cannot_say(box):
 	res = status(box, CANCELLED, GREEN)
+	expect("GREEN" not in res.out, res)
+
+
+@case
+def a_cancelled_run_of_another_event_still_counts(box):
+	box.gh(r"^gh pr checks", [{"name": "build", "bucket": "pass"}, {"name": "build", "bucket": "cancel"}])
+	res = status(box, CANCELLED, GREEN)
+	expect("GREEN" not in res.out, res)
+
+
+@case
+def a_failed_job_is_not_hidden_by_a_passed_one_of_the_same_name(box):
+	box.gh(r"^gh pr checks", [{"name": "build", "bucket": "pass", "state": "SUCCESS", "link": ""}])
+	res = status(box, GREEN | {"conclusion": "FAILURE"}, GREEN)
 	expect("GREEN" not in res.out, res)
 
 
@@ -680,14 +694,14 @@ def comment_check_finds_a_token(box):
 
 @case
 def comment_check_finds_a_home_path(box):
-	for text in (r"C:\Users\someone\app.log", r"C:\\Users\\someone\\app.log", r"d:\users\someone", "C:/Users/someone", "/home/someone/x", "file:///home/someone", "/Users/someone/x"):
+	for text in (r"C:\Users\someone\app.log", r"C:\\Users\\someone\\app.log", r"d:\users\someone", "C:/Users/someone", "/home/someone/x", "file:///home/someone", "/Users/someone/x", "/c/Users/someone/x", "/var/home/someone", "PATH=/bin:/Users/someone"):
 		res = comment(box, f"log at {text} here")
 		expect(res.code == 1, (text, res))
 
 
 @case
 def comment_check_passes_a_path_that_names_nobody(box):
-	res = comment(box, r"see https://example.com/home/docs, C:\Users\<user>\x, C:\Users\Public\x and /home/runner/work")
+	res = comment(box, r"see C:\Users\<user>\x, C:\Users\Public\x and /home/runner/work")
 	expect(res.code == 0, res)
 
 
@@ -719,11 +733,11 @@ def contract_finds_a_policy_file_of_its_own(box):
 
 @case
 def contract_finds_a_policy_file_whatever_its_name(box):
-	names = ("GENERATIVE_AI.md", "AI Usage.md", "AI.adoc", "AI_POLICY", "docs/ai/policy.md", ".github/LLM-USE.markdown")
-	repo, _ = clone_of(box, **dict.fromkeys(names, "Ask first.\n"), **{"llms.txt": "x\n", "MAINTAINERS.md": "x\n"})
+	names = ("GENERATIVE_AI.md", "AI Usage.md", "AI.adoc", "AI_POLICY", "docs/ai/policy.md", "docs/policies/ai.md", "docs/contributing/ai.md", ".github/LLM-USE.markdown")
+	repo, _ = clone_of(box, **dict.fromkeys(names, "Ask first.\n"), **{"llms.txt": "x\n", "MAINTAINERS.md": "x\n", "docs/ai/models.md": "x\n"})
 	res = box.run("preflight.py", "contract", repo, "issue")
 	listed = {line.removeprefix("file: ").replace("\\", "/") for line in res.out.splitlines() if line.startswith("file: ")}
-	expect(set(names) <= listed and not {"llms.txt", "MAINTAINERS.md"} & listed, res)
+	expect(set(names) <= listed and not {"llms.txt", "MAINTAINERS.md", "docs/ai/models.md"} & listed, res)
 
 
 @case
@@ -793,14 +807,14 @@ def check_refuses_when_github_cannot_say(box):
 def pr_check_reads_any_diff(box):
 	repo, _ = clone_of(box)
 	box.git(repo, "switch", "-q", "-c", "fix")
-	(repo / "b.txt").write_bytes("caf\u00e9 \u201cquoted\u201d \u2192\n".encode())
+	(repo / "caf\u00e9.txt").write_bytes("caf\u00e9 \u201cquoted\u201d \u2192\n".encode())
 	box.git(repo, "add", "-A")
 	box.git(repo, "commit", "-q", "-m", "fix \N{RIGHTWARDS ARROW} it \u201dx\u201d")
 	body = box.root / "pr.md"
 	body.write_text("## Summary\n\na \N{RIGHTWARDS ARROW} b\n\n## Evidence\n\nx\n\n## Merge Danger\n\ny\n\n" + LAYOUT, encoding="utf-8")
 	res = box.run("preflight.py", "check", repo, "pr", "--body", body, "--title", "t", "--ai-policy", "none", "--base", "main")
 	expect(res.code == 0, res)
-	res = box.run("rebase-gate.py", "check-rebase", repo, "main", "--allow", "b.txt")
+	res = box.run("rebase-gate.py", "check-rebase", repo, "main", "--allow", "caf\u00e9.txt")
 	expect(res.code == 0, res)
 
 

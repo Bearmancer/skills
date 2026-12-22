@@ -65,6 +65,7 @@ def rebase(repo, pr, tmp_dir):
 
 	repo_dir = tmp_dir / "repo"
 	step("cloning", ["gh", "repo", "clone", repo, str(repo_dir), "--", "--filter=blob:none", "--branch", base])
+	(repo_dir / ".git" / "info").mkdir(exist_ok=True)
 	with open(repo_dir / ".git" / "info" / "exclude", "a", encoding="utf-8") as exclude:
 		exclude.write(".codegraph/\n")
 	index = run_cmd([shutil.which("codegraph") or "codegraph", "init", "-y"], cwd=repo_dir, env={**os.environ, "CODEGRAPH_PARSE_WORKERS": "2"}, timeout=900)
