@@ -258,7 +258,9 @@ function Assert-WizardPrerequisite {
 		[ValidateRange(0, 1000)][int]$MinimumFreeGB = 5,
 		[string[]]$NotUnder = @()
 	)
-	$above = Get-ProcessChain | Where-Object { ($_.Name -replace '\.exe$') -in ($NotUnder -replace '\.exe$') } | Select-Object -First 1
+	$above = Get-ProcessChain |
+		Where-Object { ($_.Name -replace '\.exe$') -in ($NotUnder -replace '\.exe$') } |
+		Select-Object -First 1
 	if ($above) { throw "This wizard was started by $($above.Name) ($($above.ProcessId)), which it changes. Open it with open-wizard.ps1 or from another terminal." }
 	$missing = @($Path | Where-Object { -not (Test-Path -LiteralPath $_) })
 	if ($missing) { throw "Missing required paths: $($missing -join ', ')" }

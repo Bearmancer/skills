@@ -149,7 +149,7 @@ try {
 		[void](New-Item -ItemType Directory -Path "$fake\$_\ps-wizard" -Force)
 		Copy-Item -LiteralPath $module -Destination "$fake\$_\ps-wizard" -PassThru
 	}
-		foreach ($new in $copies) {
+	foreach ($new in $copies) {
 		$copies | ForEach-Object { $_.LastWriteTime = (Get-Date).AddDays($_ -eq $new ? 0 : -1) }
 		Assert-Case "the import line takes the newest module, in $($new.Directory.Parent.Parent.Name)" { (& $pwsh -NoProfile -Command "Set-Variable HOME '$($fake.Replace("'", "''"))' -Force; $import; (Get-Module PsWizard).Path") -eq $new.FullName }
 	}
@@ -207,7 +207,8 @@ try {
 			Write-PersistedValue -Key N -Value 1 -Sink Registry -Path $key
 			Write-PersistedValue -Key '(default)' -Value 'whole key' -Sink Registry -Path $key
 			Write-PersistedValue -Key T -Value '1' -Sink Registry -Path $key
-			$kinds = 'N', 'Old', 'Long', 'Expand', 'KeepD', 'KeepQ' | ForEach-Object { (Get-Item -LiteralPath $key).GetValueKind($_) }
+			$kinds = 'N', 'Old', 'Long', 'Expand', 'KeepD', 'KeepQ' |
+				ForEach-Object { (Get-Item -LiteralPath $key).GetValueKind($_) }
 			"$kinds" -eq 'DWord DWord QWord ExpandString DWord QWord' -and (Get-ExistingValue -Key '(default)' -Sink Registry -Path $key) -eq 'whole key' -and (Get-Item -LiteralPath $key).GetValueKind('T') -eq 'String'
 		}
 		finally { Remove-Item -LiteralPath $key }

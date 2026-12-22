@@ -104,13 +104,13 @@ Without an elevated shell, give the owner one command for an elevated terminal: 
 
 Each run has a folder of its own, `Desktop\ps-wizard\<name>\<time>\`, with `wizard.log`, `transcript.log`, `backup\` and `output\`. Read `wizard.log`, and the transcript where the log stops early. No folder means that it ended before its first step: `open-wizard.ps1` prints the last lines of its window. Done when the log says that all checks passed, or you have told the owner which one failed.
 
-| Symptom | Cause |
-| --- | --- |
-| A prompt was answered in the second it appeared | An ENTER typed earlier. The module discards those: report it as a bug. |
-| Output froze until Esc | A click started a QuickEdit selection. The module turns that off: report it as a bug. |
-| `Class not registered` from a DISM cmdlet | The packaged PowerShell, whose `$PSHOME` is under `WindowsApps`. Use `Get-OptionalFeatureState` and `Disable-OptionalFeature`. |
-| Folders that were removed are back | An uninstaller put them there. Search again after it. |
-| `... is not a valid application for this OS platform` | The path is not a program. Find the `.exe`. |
+| Symptom                                               | Cause                                                                                                                          |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| A prompt was answered in the second it appeared       | An ENTER typed earlier. The module discards those: report it as a bug.                                                         |
+| Output froze until Esc                                | A click started a QuickEdit selection. The module turns that off: report it as a bug.                                          |
+| `Class not registered` from a DISM cmdlet             | The packaged PowerShell, whose `$PSHOME` is under `WindowsApps`. Use `Get-OptionalFeatureState` and `Disable-OptionalFeature`. |
+| Folders that were removed are back                    | An uninstaller put them there. Search again after it.                                                                          |
+| `... is not a valid application for this OS platform` | The path is not a program. Find the `.exe`.                                                                                    |
 
 ## Change this skill
 
