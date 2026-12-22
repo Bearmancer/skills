@@ -18,7 +18,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 /
 ├── GLOSSARY.md
 ├── docs/adr/
-└── <skill folders>/
+└── skills/<skill name>/
 ```
 
 ## Use the glossary's vocabulary

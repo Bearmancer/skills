@@ -1,4 +1,4 @@
 # Content is LF in the index and on checkout on every OS; byte budgets in the
 # skill guards are measured against these bytes (a CRLF checkout inflates them).
 * text=auto eol=lf
-rigorous-debugging/evals/files/crlf-misleading-trace/data/orders_win.csv -text
+skills/rigorous-debugging/evals/files/crlf-misleading-trace/data/orders_win.csv -text

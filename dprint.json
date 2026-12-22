@@ -41,9 +41,9 @@
 		"**/*-lock.json",
 		"**/node_modules",
 		"**/__pycache__",
-		"research-rigorously/references/routing.md",
+		"skills/research-rigorously/references/routing.md",
 		"**/evals/files",
-		"github-create/repos"
+		"skills/github-create/repos"
 	],
 	"plugins": [
 		"npm:@dprint/typescript@0.96.1",
