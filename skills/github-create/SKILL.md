@@ -13,9 +13,10 @@ Two modes, both for third-party repos only and both unattended:
 ## Rules for both modes
 
 - **Proof or no post.** A reviewer can check every claim against source, diff or demo alone. A claim without proof is cut; a post without proof is not filed.
-- **Every step runs in full.** The stops are mechanical and fail closed: a check that cannot answer counts as failed. When a stop fires, report the printed reason and do what that step says.
+- **Check before every post or edit:** [redact](references/method.md#redact) it, run the [URL audit](references/bodies.md#url-audit), then run `preflight check` on a body or `preflight check-comment` on a comment.
+- **Every step runs in full.** The stops (preflight, the URL audit, the loop limits) are mechanical and fail closed: a check that cannot answer counts as failed. When a stop fires, report the printed reason and do what that step says.
 - **With no user to ask,** create mode takes the smaller reversible option (narrower scope, fewer claims) and records it under Decisions; housekeeping decides by [its own rule](references/sweep.md#run-until-exhausted). A thread that needs a maintainer's decision stays `needs-triage`, with the question in the comment.
-- **Reviews and rebases on the account's own PRs** follow [the executed-fix gate](references/method.md#the-executed-fix-gate) in both modes.
+- **Reviews and rebases on the account's own PRs** follow [the executed-fix gate](references/method.md#the-executed-fix-gate) in both modes. Read it before the first push, rebase or reply on one.
 
 ## Shape of a create run
 
@@ -29,7 +30,9 @@ An existing thread on the same mechanism, or a CONTRIBUTING rule, can change the
 
 ## Commands
 
-A script name in these files means `uv run <skill dir>/scripts/<name>`; `preflight` is `preflight.py` and `rebase-gate` is `rebase-gate.py`. `--help` lists the flags. `repodoc`, `contract` and `check` read YAML: run `uv pip install ruamel.yaml` once.
+- **Scripts:** a script name in these files means `uv run --no-project <skill dir>/scripts/<name>`, and `preflight` and `rebase-gate` are the `.py` files of those names. `--no-project` keeps uv from using a Python project it finds in the clone and writing `.venv` and `uv.lock` there. `--help` lists the flags. `preflight`'s `repodoc`, `contract` and `check` need `uv pip install ruamel.yaml` once.
+- **Shell:** run the commands in PowerShell 7 (`pwsh`). Windows PowerShell 5.1 drops a double quote inside an argument and saves `>` output as UTF-16, which corrupts a body.
+- **Text you pass as an argument** (a title, a note) goes in single quotes, with any `'` in it doubled, because PowerShell rewrites backticks and `$` inside double quotes.
 
 ## Report
 

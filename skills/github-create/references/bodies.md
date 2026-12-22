@@ -1,6 +1,6 @@
 # Body layouts
 
-The repo's template or issue form decides the headings and fields, verbatim. The layouts here apply only when it has none. `preflight check` looks for the bold names of the ledger, the environment and the PR's three sections, so use them as headings.
+The repo's template or issue form decides the headings and fields, verbatim. The layouts here apply only when it has none, or when a PR template has no fitting heading. `preflight check` looks for the bold names of the ledger, the environment and the PR's three sections, so use them as headings.
 
 - **Cite code** as a permalink pinned to the indexed SHA, with the quoted lines beside it: `https://github.com/<owner>/<repo>/blob/<full 40-character sha>/<path>#L<a>-L<b>`. A short SHA or a `commit/` link does not count. Describe behaviour by type, function and contract, so that the text survives a rename.
 - **Depth:** prerequisites, mechanism, numbered repro, expected against actual, the tool's own diagnostics, raw logs, config, root cause with a suggested fix, OS and version.
@@ -40,7 +40,7 @@ Three sections, with no preamble and little prose:
 
 Every PR body, on the repo's template too, also carries:
 
-- `Fixes #<n>` or `Related #<n>` on its own line; `Closes` only when every acceptance item is met;
+- `Fixes #<n>` on its own line when every acceptance item is met, because it closes the issue on merge just as `Closes` does; otherwise `Related #<n>`;
 - scope: each file, why it is in, and what is left out;
 - test evidence: the command, its verbatim output, the red and green pair, and the [live test](create-path.md#8-confirm-the-cause-and-fix-it);
 - the short base SHA.
@@ -51,7 +51,7 @@ Append to a body; never rewrite the reporter's words.
 
 - Put the missing material (minimal repro, mechanism with its permalink, verbatim evidence, environment) under the template's own heading for it. With no such heading, add `## Update (<date>)` below the original.
 - For a PR, add commits, bring Evidence and the test evidence to the new head, and keep `Fixes #<n>`.
-- Before `gh issue edit` or `gh pr edit`, run `preflight check` and the [URL audit](#url-audit) on the edited body.
+- Before `gh issue edit` or `gh pr edit`, run `preflight check` (with `--base origin/HEAD` for a PR) and the [URL audit](#url-audit) on the edited body.
 
 ## Environment
 
@@ -67,4 +67,4 @@ Software facts only: never hardware, hostname, username or token.
 Audit every URL in a drafted body or comment with the `research-rigorously` skill's URL audit (its section of that name). It is a stop: nothing is filed or edited until every URL passes. Two additions:
 
 - **A GitHub URL that comes back `BLOCKED`** is checked again while signed in, with `gh api "repos/<owner>/<repo>/..."` or `gh issue view` or `gh pr view`, before it counts as broken, because GitHub limits plain fetches. The body still cites the `github.com` link.
-- **A missing permalink** is a warning from `preflight check` on a markdown template and a failure on the layouts here.
+- **A missing permalink** is a warning from `preflight check` on a markdown template and a failure on the layouts here. An issue form gets no such check, so look yourself.
