@@ -5,7 +5,7 @@ description: "Turn non-English song lyrics (Urdu, Hindi, Punjabi, Persian, Arabi
 
 # Lyric romanizer
 
-The sheet holds each different line of the song once, in the order sung: romanized, in its native script, in English, and with its uncommon Hindustani (Urdu and Hindi) words glossed.
+The sheet holds each different line of the song once, in the order sung: romanized, in its native script, in English, and with its uncommon Hindustani words (Urdu and Hindi, Braj and Bhojpuri included) glossed.
 
 `<skill dir>` is the folder that holds this file.
 
@@ -17,10 +17,10 @@ The sheet holds each different line of the song once, in the order sung: romaniz
    uv run "<skill dir>/scripts/dedupe_lyrics.py" "<absolute path of the file>"
    ```
 
-   It prints each line once and names on stderr every line it dropped on a judgment; put back any that is a lyric of its own. From what it printed, drop the credits (singer, writer, album) and any section label it left. Songs are deduped apart: a line that two songs share belongs in both. Done when every line left is a lyric.
+   It prints each line once. On stderr it names each line it dropped that was not written the same, and each it kept that may be a label: put back any that is a lyric of its own. Then clear what is not sung from the rest: credits (singer, writer, album), section labels, and repeat marks such as `(x2)`. Songs are deduped apart: a line that two songs share belongs in both. Done when every line on stderr is judged and every line left is a lyric.
 
 2. **Romanize** each line by its language's section of [`references/romanization.md`](references/romanization.md), and that section only. A line already in Latin script goes by the last section there.
-3. **Dedupe by ear.** Where two romanized lines now say the same words, in another spelling or accent, drop the later one.
+3. **Dedupe by ear.** Drop the later of two lines that are the same words in another spelling or accent. Judge by the native script too, since romanizing makes different words look alike (他 and 她 are both `ta`); in doubt, keep both.
 4. **Translate** each line into natural English, one line for one: idioms by their sense, poetic images kept, the register matched. English words in the lyric stay as they are.
 5. **Gloss** the uncommon words of a Hindustani song, as [below](#glosses). Another language gets glosses only when asked.
 6. **Write** the sheet in the format below, then delete the file from step 1. Done when every line from step 3 has its block.
@@ -48,15 +48,16 @@ One block per line, with a blank line between blocks. The romanized line starts 
 The native line is in the song's own script: Devanagari for Hindi, Urdu script for Urdu. A song pasted in Latin script gets one too:
 
 - Hindustani: Devanagari.
-- Another language: its script, when that is known; otherwise the block has no native line.
+- A language with a script of its own: that script, when it is known; otherwise no native line.
+- A language written in Latin script: no native line.
 
 Take that script from a published text of the song, found as [`references/lookups.md`](references/lookups.md#native-script) says.
 
 ## Glosses
 
-**The chai test:** gloss a word that a casual speaker would not use over chai: literary, poetic, or heavy Persian or Arabic (firaaq, wasl, hijr, saaqi, dasht, sabaa). A Persian or Arabic origin alone does not make a word uncommon: dil, ishq, zindagi, khwaab, yaad, waqt, intezaar, mohabbat, jaan, dost and duniya all pass unglossed.
+**The chai test:** gloss a word that a casual speaker would not use over chai: literary, poetic, or heavy Persian or Arabic (firaaq, wasl, hijr, saaqi, dasht, sabaa). A Persian or Arabic origin alone does not make a word uncommon: dil, pyaar, ishq, zindagi, khwaab, yaad, raat, waqt, intezaar, mohabbat, jaan, aankh, dost and duniya all pass unglossed.
 
 - About 25 words a song, fewer when the song is plain.
 - Each word once, where it first appears. An izafat compound (shab-e-hijr) is one entry that covers its parts.
 - The definition gives the sense this song uses, not the dictionary's list.
-- The etymology comes from a dictionary **read** in this run, never from memory, and `(unverified)` marks what was not confirmed. Shortlist the whole song's words first, then look them all up in one parallel batch, as [`references/lookups.md`](references/lookups.md#etymologies) says.
+- The etymology comes from a dictionary **read** in this run, and one that was not confirmed there is marked `(unverified)`. Shortlist the whole song's words first, then look them all up in one parallel batch, as [`references/lookups.md`](references/lookups.md#etymologies) says.

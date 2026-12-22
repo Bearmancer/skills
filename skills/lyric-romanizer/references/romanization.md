@@ -1,6 +1,6 @@
 # Romanization
 
-Write **what is sung**, so that someone who reads only English letters can sing along. Every sound is spelled in plain ASCII letters, by doubling, digraphs and, in some languages, capitals. Where a section leaves a choice open, make it once per song.
+Write **what is sung**, so that someone who reads only English letters can sing along. Every sound is spelled in plain ASCII letters, by doubling, digraphs and, in some languages, capitals. Where sound and spelling differ, the sound wins. Where a section leaves a choice open, make it once per song.
 
 ## Hindustani (Urdu, Hindi)
 
@@ -21,13 +21,12 @@ One scheme for both scripts, so a song reads the same from either.
 
 Double a vowel only where it is sung clearly long; a long vowel sung short or unstressed stays single (akela, kisi).
 
-- **Nasal vowels** take a trailing `n`: hoon, kahaan, nahin, aankhon. `main` is "I" (मैं, میں) and `mein` is "in" (में, میں).
+- **Nasals** (noon ghunna, anusvara, chandrabindu) are `n`, or `m` before a lip sound: hoon, kahaan, nahin, aankhon, kangan, manzil, sambhaal. `main` is "I" (मैं, میں) and `mein` is "in" (में, میں).
 - **Retroflex sounds are capitals**: T Th D Dh R Rh (ट ठ ड ढ ड़ ढ़; ٹ ٹھ ڈ ڈھ ڑ ڑھ), as in peeTh, Daali, baRa, dhaRkan. Dental t th d dh stay lowercase. A capital inside a line means nothing else, so names are lowercase too (ram, dilli); only the first letter of the line is raised.
 - **Aspirates** are the plain letters and h: kh gh chh jh th dh ph bh, as in kuchh and phool. Plain च, چ is `ch`.
 - **Persian and Arabic letters**: sh (ش, श ष), z (ز ذ ض ظ, ज़), f (ف, फ़), q (ق, क़), kh (خ, ख़), gh (غ, ग़). Ain and hamza are not written; their vowel is: ishq, aalam, maani.
 - **و and व** follow the script in front of you: و is `w` (waqt, wafa), व is `v` (vaqt, vaada). This is the one place where the two scripts differ.
-- **Noon ghunna and anusvara** are `n` or `m`, by the next sound: kangan, manzil, sambhaal.
-- **Drop the schwas that are not sung**: kamal, not kamala; samjhaa, not samajhaa.
+- **Drop the schwas that are not sung**: kamal, not kamala; samjha, not samajha.
 - **Compounds**: izafat is `-e-` (shab-e-firaaq, dil-e-naadaan) and the joining و is `-o-` (naam-o-nishaan). Hyphenate only these and compounds sung as one word.
 
 ## Punjabi, Bengali, Marathi, Gujarati, Tamil and other Indic languages

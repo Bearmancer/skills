@@ -68,12 +68,12 @@ def order_and_count():
 
 @case
 def punctuation_case_and_invisible_characters_do_not_count():
-	one_kept(("No, no!", "no no"), ("می\u200cروم", "میروم"), ("ＡＢＣ　ｄ", "abc d"), ("हाय", "हाय।"), ("한", "한"), ("जान\u0964", "जान"))
+	one_kept(("No, no!", "no no"), ("می\u200cروم", "میروم"), ("ＡＢＣ　ｄ", "abc d"), ("हाय", "हाय।"), ("한", "한"), ("जान\u0964", "जान"), ("کـہاں", "کہاں"), ("love ❤️", "love"))
 
 
 @case
 def a_mark_left_out_is_the_same_lyric():
-	one_kept(("دِل", "دل"), ("دل", "دِل"), ("أنا", "انا"), ("آئے", "آیے"), ("ज़रा", "जरा"), ("पढ", "पढ़"), ("Всё", "Все"))
+	one_kept(("دِل", "دل"), ("دل", "دِل"), ("أنا", "انا"), ("آئے", "آیے"), ("ज़रा", "जरा"), ("पढ", "पढ़"), ("Всё", "Все"), ("رحمٰن", "رحمن"), ("محمدؐ", "محمد"), ("قالۖ", "قال"))
 
 
 @case
@@ -88,22 +88,23 @@ def a_form_that_fits_two_kept_lines_does_not_merge_them():
 
 @case
 def letters_that_only_look_marked_are_two_lyrics():
-	all_kept(("یہ آم", "یہ ام"), ("й", "и"), ("мой", "мои"), ("か", "が"), ("Te amo", "Te amó"), ("ma", "má", "mà"), ("ano", "año"), ("कि", "की"))
+	all_kept(("یہ آم", "یہ ام"), ("й", "и"), ("мой", "мои"), ("か", "が"), ("Te amo", "Te amó"), ("ma", "má", "mà"), ("ano", "año"), ("naïve", "naive"), ("कि", "की"))
 
 
 @case
 def one_letter_under_several_code_points_is_one_letter():
-	one_kept(("ساقی", "ساقي", "ساقى"), ("کہاں", "كهاں"), ("سنة", "سنه"))
+	one_kept(("ساقی", "ساقي", "ساقى"), ("کہاں", "كهاں"), ("سنة", "سنه", "سنۃ"))
 
 
 @case
-def another_spelling_is_named():
-	same(run("राज़", "राज", "राज")[1], ["kept 1, dropped 2 repeats", "other spelling: राज = राज़"])
+def a_repeat_written_another_way_is_named():
+	for first, other in (("राज़", "राज"), ("لك علي", "لك على"), ("وردة", "ورده"), ("dos x 1", "dos x 2"), ("Te quiero", "Te quiero x 1000")):
+		same(run(first, other, other, first)[1], ["kept 1, dropped 3 repeats", f"dropped as a repeat: {other} = {first}"])
 
 
 @case
 def a_repeat_mark_does_not_count():
-	marks = ("(x2)", "[2x]", "{ x3 }", "(×2)", "x2", "x 2", "2x", "×2", "х2", "(repeat)", "(Repeat x2)", "(3 times)", "(2 раза)", "(2 बार)", "(2)", "(२)", "॥2॥", "।।२।।", "（x2）", "x2 (repeat)")
+	marks = ("(x2)", "[2x]", "{ x3 }", "(×2)", "x2", "x 2", "2x", "×2", "х2", "(repeat)", "(Repeat x2)", "(3 times)", "(2 раза)", "(2 बार)", "(2)", "(२)", "॥2॥", "।।२।।", "（x2）", "x2 (repeat)", "(x2).", "(x2),", "x2.", "(repeat 2 times)", "(repeat 3)", "(twice)", "(bis)", "(2 veces)", "(2 раз)", "(۲ بار)", "(2回)", "(2번)", "(2次)")
 	one_kept(*(("हाय", f"हाय {mark}") for mark in marks), ("la", "la(x2)"))
 
 
@@ -114,18 +115,27 @@ def words_that_end_a_lyric_are_not_a_repeat_mark():
 
 @case
 def section_labels_are_dropped():
-	dropped("[Chorus]", "[Chorus: Artist]", "[Verse 1 - A]", "[サビ]", "【サビ】", "[अंतरा]", "[Guitar Solo]", "[Chorus] x2", "(Chorus)", "{Chorus}", "(Chorus: All)", "(Repeat Chorus x2)")
-	dropped("Chorus:", "Verse 2", "Verse 2:", "Chorus x2", "Chorus (2x)", "Chorus: x2", "Chorus 1 x2:", "Chorus x2 (Repeat)", "Pre-Chorus:", "Repeat chorus", "repeat the chorus", "припев:", "Припев х2", "मुखड़ा:", "मुखडा 1", "サビ：")
+	dropped("[Chorus]", "[Chorus: Artist]", "[Verse 1 - A]", "[サビ]", "【サビ】", "[अंतरा]", "[Guitar Solo]", "[Chorus] x2", "[Verse II]", "(Verse II)", "(Chorus)", "{Chorus}", "(Chorus: All)", "(Repeat Chorus x2)")
+	dropped("Chorus:", "Verse 2", "Verse 2:", "Chorus x2", "Chorus (2x)", "Chorus: x2", "Chorus 1 x2:", "Chorus x2 (Repeat)", "Pre-Chorus:", "Repeat chorus", "repeat the chorus", "припев:", "Припев х2", "मुखड़ा:", "मुखडा 1", "サビ：", "Verse II", "1 куплет:", "2 куплет")
+	names = "Intro Verse Chorus Pre-Chorus Post-Chorus Bridge Hook Refrain Interlude Instrumental Outro Coro Estribillo Mukhda Antara Sthayi Pallavi Anupallavi Charanam मुखड़ा अंतरा अन्तरा स्थायी مکھڑا انترا Припев Куплет Бридж サビ 후렴 副歌 主歌"
+	out, err = run("la", *(f"{name}:" for name in names.split()))
+	same(out, ["la"])
+	same(len(err), 1 + len(names.split()))
 
 
 @case
 def a_lyric_that_holds_a_label_word_is_kept():
-	all_kept(("Bridge", "Hook", "Repeat after me", "repeat me", "Chorus: la la la", "(Hook me up)", "(ooh)", "[Chorus] la la", "Bridge over water"))
+	all_kept(("Bridge", "Hook", "Repeat after me", "repeat me", "Chorus: la la la", "(Hook me up)", "(Hook - me up tonight)", "(ooh)", "[Chorus] la la", "Bridge over water"))
+
+
+@case
+def a_kept_line_that_may_be_a_label_is_named():
+	same(run("Bridge", "Verse 1: Atif", "la")[1][1:], ["kept, maybe a label: Bridge", "kept, maybe a label: Verse 1: Atif"])
 
 
 @case
 def a_line_without_words_is_dropped():
-	dropped("♪", "...", "(x2)", "x2", "(Repeat)")
+	dropped("♪", "❤️", "...", "(x2)", "x2", "(Repeat)")
 
 
 @case

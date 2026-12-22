@@ -4,7 +4,12 @@ Every fetch goes through the `web-mcp-routing` skill, plain read first; it says 
 
 ## Native script
 
-Look for the song's own lyric page in its script, and copy the lines from there. Rekhta's pages need a route that renders JavaScript. A poem there is at `https://www.rekhta.org/nazms/<slug>?lang=ur`: without `?lang=ur` it is not in Urdu script, a guessed `/ghazals/<slug>` lands on the general index, and the couplet above the title belongs to another poem.
+Copy the lines from a page that has this song in the script the sheet needs.
+
+- A Rekhta poem is at `https://www.rekhta.org/nazms/<slug>`, with `?lang=ur` for Urdu script and `?lang=hi` for Devanagari; it needs a route that renders JavaScript. A guessed `/ghazals/<slug>` lands on the general index, and the couplet above the title belongs to another poem.
+- `gaana.com` and WordPress lyric pages answer a plain read; `hamariweb.com` and `smule.com` sit behind a JavaScript challenge.
+
+When no page has the song in that script, write the lines in it yourself.
 
 ## Etymologies
 
@@ -14,6 +19,7 @@ Look for the song's own lyric page in its script, and copy the lines from there.
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | Persian or Arabic, as most are | Platts, then Steingass; Lane's _Arabic-English Lexicon_ to state an Arabic root                                        |
 | Indic (Sanskrit or Prakrit)    | Turner's CDIAL or McGregor's _Oxford Hindi-English Dictionary_. Platts is out of date on this layer: use its sense only |
+| Turkic, or anything else       | Platts                                                                                                                 |
 | Disputed between the above     | _Urdu Lughat_ (Urdu Dictionary Board)                                                                                  |
 
 Wiktionary can point the way, but never stands as the only source.
@@ -40,9 +46,9 @@ The dictionaries at `dsal.uchicago.edu` share one host, and Hawramani copies Pla
 | -------------------------- | ------------------------------------------------------- |
 | Two sources that agree     | The clause                                              |
 | One source                 | The clause as that source has it, then `(unverified)`   |
-| None                       | `Etym: <language> (unverified)`                         |
+| None                       | `Etym: <language> (unverified)`, the language as you know it |
 
-State only the steps a source states. Most Arabic words reached Urdu through Persian, but write "via Persian" only when the source does. A root, an older form or a "from X meaning Y" that no source gives stays out: a bare language is worth more than a confident wrong chain.
+State only the steps a source states. Most Arabic words reached Urdu through Persian, but write "via Persian" only when the source does or the form itself is plainly Persian. A root, an older form or a "from X meaning Y" that no source gives stays out: a bare language is worth more than a confident wrong chain.
 
 ### The clause
 
@@ -50,4 +56,5 @@ One clause, in plain ASCII: source language, original form, then core sense or r
 
 - `Arabic firaaq, from root f-r-q "to separate"`
 - `Persian dasht "plain, wilderness"`
+- `Turkish/Chagatai <form> "<sense>"`
 - `Persian-Arabic compound: shab (Persian "night") + hijr (Arabic "separation")`
