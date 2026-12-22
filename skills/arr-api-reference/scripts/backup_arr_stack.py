@@ -1,6 +1,7 @@
 """Back up Sonarr, Radarr, Prowlarr, SABnzbd and qBittorrent to Google Drive: uv run backup_arr_stack.py
 
-Each app makes its own backup, except qBittorrent, which has none: its config folder is zipped. The five zips land in
+Each app makes its own backup, except qBittorrent, which has none: its config folder is zipped, which holds its
+settings and not its list of torrents. The five zips land in
 `My Drive\\Computer\\Configs`, on whichever drive letter holds that folder; it must exist already. One app that fails does
 not stop the others. Prints each zip written, then each failure, and exits 1 if there was one.
 Needs: uv pip install requests

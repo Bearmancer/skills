@@ -60,7 +60,11 @@ def secrets_env(service):
 
 def arr_config(app, key):
 	"""A value from the config.xml of this PC's Sonarr, Radarr or Prowlarr, or "" without it."""
-	return ET.parse(PROGRAMDATA / app / "config.xml").getroot().findtext(key) or ""
+	path = PROGRAMDATA / app / "config.xml"
+	try:
+		return ET.parse(path).getroot().findtext(key) or ""
+	except ET.ParseError as error:
+		raise ValueError(f"{path} is damaged: {error}") from None
 
 
 def get_arr_api_key(app):
@@ -231,6 +235,8 @@ def _info_dict(data):
 				i = end(i)
 			return i + 1
 		colon = data.index(b":", i)
+		if not data[i:colon].isdigit():
+			raise ValueError("bad length")
 		return colon + 1 + int(data[i:colon])
 
 	i = 1

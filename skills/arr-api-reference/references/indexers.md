@@ -6,7 +6,7 @@ An indexer in an app whose `baseUrl` points at another Prowlarr is **outside the
 
 ## Prowlarr's own rules
 
-- **Applications** (`/applications`, by schema) have the settings `prowlarrUrl`, `baseUrl`, `apiKey` and `syncCategories`. Turn one on or off with `syncLevel` (`fullSync`, `addOnly`, `disabled`). `enable` is derived from it: a `PUT` that changes only `enable` answers 202 and does nothing.
+- **Applications** (`/applications`, by schema) have the settings `prowlarrUrl`, `baseUrl`, `apiKey` and `syncCategories`. Turn one on or off with `syncLevel` (`fullSync`, `addOnly`, `disabled`). `enable` is derived from it: a `PUT` that changes only `enable` answers 202 and does nothing. `PUT /applications/bulk` changes only `syncLevel` and tags.
 - **A 429 that comes from Prowlarr's address** is Prowlarr's, not the site's. After a failure it answers 429 for that indexer until `disabledTill` in `GET /indexerstatus`; it does the same past a query or grab limit set on the indexer. `POST /indexer/test`, with the whole indexer object, brings the site's own answer: a bad key, a 403, a ban, a name that does not resolve.
 - **Turn off an indexer whose key is dead** (`enable: false`) before the next sync. Syncing it again and again got one PC's network banned by the site for a week.
 - **Saving an indexer logs in to its site,** and so does testing it: while the login fails, it cannot be saved.

@@ -1,6 +1,6 @@
 # Bazarr
 
-Header `X-API-KEY`. `bazarr_base()` gives the address, and `get_bazarr_api_key()` the key, which is under `auth:` in `config.yaml` and not under `general:`. It works with Sonarr and Radarr only; `wire_bazarr()` points it at both. Prowlarr and Emby are nothing to it.
+Header `X-API-KEY`, or `apikey` in the query or the form. `bazarr_base()` gives the address, and `get_bazarr_api_key()` the key, which is under `auth:` in `config.yaml` and not under `general:`. It works with Sonarr and Radarr only; `wire_bazarr()` points it at both. Prowlarr and Emby are nothing to it.
 
 - **Settings:** `GET /api/system/settings` gives all of them. `POST` takes **form fields** named `settings-<section>-<key>`, only those that change, and answers 204. A JSON body also answers 204, and saves nothing. The route is not in its API page, and neither is `POST /api/system?action=restart`.
 - **A list** takes the same field once per item. Joined with commas, it is stored as one item.

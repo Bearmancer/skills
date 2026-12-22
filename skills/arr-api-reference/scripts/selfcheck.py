@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zipfile
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,7 +71,8 @@ def raises(call, *words, never=()):
 	except Exception as error:
 		text = str(error)
 		assert all(w in text for w in words), f"{words} not all in: {text}"
-		assert not any(w in text for w in never), f"leaked: {text}"
+		trace = "".join(traceback.format_exception(error))
+		assert not any(w in trace for w in never), f"leaked: {trace}"
 		return text
 	raise AssertionError(f"no error, but {result!r}")
 
@@ -125,8 +127,8 @@ def client(name, implementation, **fields):
 
 
 @contextlib.contextmanager
-def servarr(app, clients=(), backup_ends="completed", root=""):
-	"""One Servarr app. Yields its state: `clients`, and the `saved` bodies of POST and PUT."""
+def servarr(app, clients=(), backup_ends="completed", makes=True, damaged=False, root=""):
+	"""One Servarr app, whose backup `makes` a zip or only says so. Yields its state: `clients`, and the `saved` bodies of POST and PUT."""
 	state = {"clients": [dict(c, id=i) for i, c in enumerate(clients, 1)], "saved": []}
 	folder = arr.PROGRAMDATA / app
 	category = {"Sonarr": "tvCategory", "Radarr": "movieCategory", "Prowlarr": "category"}[app]
@@ -155,11 +157,13 @@ def servarr(app, clients=(), backup_ends="completed", root=""):
 			case "GET", ["config", "host"]:
 				return 200, {"backupFolder": "Backups"}
 			case "POST", ["command"]:
-				if backup_ends == "completed":
+				if backup_ends == "completed" and makes:
 					made = folder / "Backups" / "manual" / f"{app.lower()}_backup_{time.time_ns()}.zip"
 					made.parent.mkdir(parents=True, exist_ok=True)
 					with zipfile.ZipFile(made, "w") as zf:
 						zf.writestr("config.xml", app)
+					if damaged:
+						made.write_bytes(made.read_bytes().replace(app.encode(), b"?" * len(app)))
 				return 201, {"id": 7}
 			case "GET", ["command", "7"]:
 				return 200, {"status": backup_ends}
@@ -410,7 +414,7 @@ def a_torrent_that_did_not_land_is_named():
 @case
 def a_file_that_is_no_torrent_stops_the_upload():
 	with qbittorrent() as state:
-		for name, raw in {"page": b"<html>", "empty": b"", "cut": b"d4:info5:ab"}.items():
+		for name, raw in {"page": b"<html>", "empty": b"", "cut": b"d4:info5:ab", "backwards": b"d-3:xxe"}.items():
 			page = ROOT / f"{name}.torrent"
 			page.write_bytes(raw)
 			raises(lambda page=page: arr.add_qbt_torrents([*torrents(ROOT / "ok", 1), page]), page.name, "nothing was sent")
@@ -572,6 +576,9 @@ def an_app_that_is_down_is_not_a_pass():
 		write(arr.APPDATA / "qBittorrent" / "qBittorrent.ini", "[WebUI]\nPort=1\n")
 		problems, seen = wiring.check()
 		assert len(seen) == 4 and len(problems) == 1 and "not checked: QBittorrent" in problems[0], problems
+		write(arr.PROGRAMDATA / "Sonarr" / "config.xml", "<Config>")
+		problems, seen = wiring.check()
+		assert len(seen) == 2 and any("Sonarr" in p and "damaged" in p for p in problems), problems
 
 
 # Backup
@@ -585,8 +592,8 @@ def stack_backup(**down):
 		patched(backup, configs_dir=lambda: configs),
 		patched(backup.time, sleep=lambda _: None),
 		servarr("Sonarr", backup_ends=down.get("Sonarr", "completed")),
-		servarr("Radarr"),
-		servarr("Prowlarr"),
+		servarr("Radarr", makes="Radarr" not in down),
+		servarr("Prowlarr", damaged="Prowlarr" in down),
 		sabnzbd(backup_works="SABnzbd" not in down),
 		qbittorrent(),
 	):
@@ -611,6 +618,17 @@ def one_app_that_fails_costs_the_others_nothing():
 	written, failed = stack_backup(Sonarr="failed", SABnzbd=True)
 	assert sorted(failed) == ["SABnzbd", "Sonarr"] and "'failed'" in failed["Sonarr"], failed
 	assert [p.name.split(" - ")[0] for p in written] == ["Radarr", "Prowlarr", "qBittorrent"]
+
+
+@case
+def an_old_or_damaged_zip_is_no_backup():
+	for old in (ROOT / "drive").glob("*.zip"):
+		old.unlink()
+	stack_backup()
+	before = set((ROOT / "drive").iterdir())
+	written, failed = stack_backup(Radarr=True, Prowlarr=True)
+	assert "no new zip" in failed["Radarr"] and "Prowlarr" in failed and len(failed) == 2, failed
+	assert set((ROOT / "drive").iterdir()) - before == set(written), "a failed zip stayed in the Drive folder"
 
 
 @case
@@ -691,7 +709,7 @@ def the_emby_log_is_grouped_and_shows_no_token():
 
 @case
 def bazarr_is_wired_with_form_fields_and_read_back():
-	saved = {}
+	saved, kept = {}, set()
 
 	def answer(method, path, query, headers, body):
 		if headers.get("X-API-KEY") != KEYS["Bazarr"]:
@@ -700,13 +718,17 @@ def bazarr_is_wired_with_form_fields_and_read_back():
 			return 200, saved
 		for k, (v,) in parse_qs(body.decode(), keep_blank_values=True).items():
 			_, section, key = k.split("-", 2)
-			saved.setdefault(section, {})[key] = {"true": True, "false": False}.get(v, int(v) if v.isdigit() else v)
+			if key not in kept:
+				saved.setdefault(section, {})[key] = {"true": True, "false": False}.get(v, int(v) if v.isdigit() else v)
 		return 204, ""
 
 	with App(answer) as served, servarr("Sonarr"), servarr("Radarr", root="/films"):
 		write(arr.PROGRAMDATA / "Bazarr" / "config" / "config.yaml", f"addic7ed:\n  password: ünï\nauth:\n  apikey: {KEYS['Bazarr']}\n  type: null\ngeneral:\n  base_url: ''\n  enabled_providers:\n  - x\n  ip: '*'\n  port: {served.port}\nsonarr:\n  apikey: wrong\n  ip: 192.0.2.1\n")
 		assert arr.wire_bazarr() == {"sonarr": True, "radarr": True}
 		assert saved["radarr"]["base_url"] == "/films" and saved["sonarr"]["port"] == arr.arr_port("Sonarr")
+		saved["radarr"]["ip"] = "192.0.2.9"
+		kept.add("ip")
+		assert arr.wire_bazarr() == {"sonarr": True, "radarr": False}, "a value that Bazarr dropped went unseen"
 
 
 # The Servy check

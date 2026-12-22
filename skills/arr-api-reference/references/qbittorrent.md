@@ -7,7 +7,7 @@ Base `http://<host>:<port>/api/v2`; `qbt_base()` gives this PC's. Each PC and ea
 | List torrents               | `GET /torrents/info`                                                                                              |
 | Add `.torrent` files        | `POST /torrents/add`, multipart, a `torrents` part per file, with `savepath`, `category`, `stopped`               |
 | Stop, start                 | `POST /torrents/stop`, `/start` with `hashes`                                                                     |
-| Move the files of a torrent | `POST /torrents/setSavePath` with `id=<torrent hash>&path=<folder>`                                               |
+| Move the files of a torrent | `POST /torrents/setSavePath` with `id=<torrent hash>&path=<folder>`; it answers 200 and moves nothing while the torrent has automatic management (`auto_tmm`)                                               |
 | Make or change a category   | `POST /torrents/createCategory`, `/editCategory` with `category`, `savePath`                                      |
 | Read or change settings     | `GET /app/preferences`; `POST /app/setPreferences` with the form field `json={"<name>": <value>}`                 |
 
