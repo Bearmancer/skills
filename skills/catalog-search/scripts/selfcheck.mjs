@@ -323,6 +323,7 @@ test("few pages, or few flags, get a warning and still exit 0", () => {
 		const [pages, clue] of [
 			[world(full, 5), "few names have a page"],
 			[{ ...world(noFlag, 12), ...world(full, 5) }, "few names have a real-or-fake flag"],
+			[world(noFlag, 6), "few names have a real-or-fake flag"],
 			[world(full, 6), ""],
 		]
 	) {

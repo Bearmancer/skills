@@ -5,7 +5,7 @@
 //   300 ms with 2 to 4 at once, and Babepedia gave nothing to a retry at that rate. The defaults did over a thousand
 //   pages with no failure.
 // Row: name, url (asked), page (where it landed), ok, found, then the site's fields. found false is the site saying that
-//   it has no such page; ok false is no answer. A row that is not ok, is for another url or has no page is fetched again.
+//   it has no such page; ok false is no answer. A row that is not ok, is for another url or lacks `page` is fetched again.
 // Exit: 0 every name in this run answered; 1 some failed, or nothing at all came back, which points at a changed site
 //   (stderr and the summary say which); 2 wrong call, setting or input. Read stderr after a 0 too: it warns when few
 //   names have a value.
@@ -35,7 +35,7 @@ function field(html, label, re) {
 	}
 	return null;
 }
-/** The real-or-fake flag, and whatever else its row says. A wording that is not known goes into the note, never away. */
+/** The real-or-fake flag, and whatever else its value says. A wording that is not known goes into the note, never away. */
 function flag(html, label) {
 	const text = field(html, label, /^.+$/)?.[0] ?? "";
 	if (/^(n\/a|unknown|-)?$/i.test(text)) return { boobs: null, boobsNote: null };
@@ -184,7 +184,7 @@ const changed = have.length >= 10 && !found.length
 	: "";
 if (changed) console.error(changed);
 // Fewer than half can be true, for a Japanese roster on FreeOnes for one, so this only warns.
-const flagged = found.filter((r) => r.boobs), few = (some, all) => all.length >= 10 && some.length * 2 < all.length;
+const flagged = found.filter((r) => r.boobs), few = (some, all) => have.length >= 10 && some.length * 2 < all.length;
 const thin = few(found, have) ? "a page" : few(flagged, found) ? "a real-or-fake flag" : "";
 if (thin && !changed) {
 	console.error(`few names have ${thin}: open two of the others by hand to see whether the site has changed`);

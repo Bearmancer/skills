@@ -31,7 +31,7 @@ Men are left out of the check. When the roster has trans performers, ask the use
 
 ## Scenes
 
-Use scene records tied to the work: StashDB scenes, or the Scene Breakdowns table of an IAFD title page, which most studio titles have. An entry such as `girl` or `Unknown Female` in a breakdown is someone unnamed. With no breakdown, a work with exactly one female performer is one scene; any other is scenes unknown.
+Use scene records tied to the work: StashDB scenes, or the Scene Breakdowns table of an IAFD title page, which most studio titles have. An entry such as `girl` or `Unknown Female` in a breakdown is someone unnamed. With no breakdown, a work with exactly one female performer is one scene; any other is scenes unknown. So is a work whose list has gaps: a woman of the cast who is in no listed scene, or fewer scenes listed than the work has.
 
 ## Where the flag comes from, most trusted first
 
@@ -53,8 +53,8 @@ The two sites disagree on the flag for about 1 name in 20 and on the cup far mor
 
 1. Read the studio's title list on IAFD, then each title's cast and scene breakdown.
 2. Settle each performer's gender and drop the men. Write the rest as `roster.json`, an array of `{ "name": ... }`.
-3. From this skill's folder, run `bun scripts/fetch-resumable.mjs freeones <roster.json> <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing, and settle a warning that few names have a page or a flag before you go on: with one site gone quiet, the other's word stands unchecked. The warning needs ten names, so open one page by hand for a shorter roster. A name that has failed three times stays unknown: list it. Run one process per site's file at a time.
-4. Run `bun scripts/cups.mjs <roster.json> <outdir>`. It prints each input's row count and modified time: check that both are from this run. Read the conflicts, the notes and the names that landed on another name in `cups-report.md`: they are worth settling by hand. A page of another name counts for the roster's name only when that name is among the page's aliases; then take the values from that row's own columns and cite the page.
+3. From this skill's folder, run `bun scripts/fetch-resumable.mjs freeones <roster.json> <outdir>`, then the same with `babepedia`. Repeat each until it exits 0 with nothing missing, and settle a warning that few names have a page or a flag before you go on: with one site gone quiet, the other's word stands unchecked. The warnings need ten names, so open one page by hand for a shorter roster. A name that has failed three times stays unknown: list it. Run one process per site's file at a time.
+4. Run `bun scripts/cups.mjs <roster.json> <outdir>`. It prints each input's row count and modified time: check that both are from this run. Read the conflicts, the notes and the names that landed on another name in `cups-report.md`: they are worth settling by hand. A page of another name counts only when the roster's name is among its aliases. Then put the page's name in the roster, run steps 3 and 4 again, and use the new row's `final_boobs` for both names.
 5. With a StashDB key, look every name up there too and note where it fills an unknown or contradicts the sites.
 
 Done when every name has an answer or is listed as unknown, and no value was guessed.
