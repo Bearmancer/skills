@@ -62,6 +62,10 @@ def can_be_final(m, text):
 	return True
 
 
+def not_own(m, text):
+	return not re.search(rf"\bfun\s+(?:<[^\n]*>\s*)?(?:[\w.]+(?:<[^()\n]*>)?\??\.)?(?:{'|'.join(re.findall(r'\w+', m[0]))})\(", text)
+
+
 def outside_annotation(m, text):
 	depth = 0
 	for i in range(m.start() - 1, max(-1, m.start() - 5000), -1):
@@ -84,11 +88,11 @@ rule("javaclass-reference", {"2.5.0": "warn"}, KT, r"::javaClass\b", "`::javaCla
 rule("suppress-deprecation-file", {"2.4.0": "info"}, KT, r"@file:Suppress\([^)]*\"DEPRECATION\"", "File-wide DEPRECATION suppression; an import of a deprecated name no longer warns.", "Remove it and replace the deprecated calls.", strings=True)
 rule("value-class-no-jvminline", {"1.5.0": "error"}, KT, r"^[ \t]*(?:@[\w.:]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)*(?:(?:public|internal|private|actual)\s+)*(?P<at>value\s+class)\s+\w+\s*(?:<[^()]*>)?\s*(?:(?:(?:private|internal|public)\s+)?constructor\s*)?\(\s*(?:@[\w.:]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)*(?:(?:private|internal|public)\s+)?val\s+\w+\s*:(?:[^,()<>]|<[^()]*>|\([^()]*\)|->)+,?\s*\)", "`value class` without `@JvmInline` does not compile for the JVM.", "`@JvmInline value class Name(val raw: T)`.", unless="-Xfull-value-classes", keep=lambda m, _: "@JvmInline" not in m[0])
 rule("inline-class", {"1.5.0": "warn"}, KT, r"\binline\s+class\b", "`inline class` is the old spelling.", "`@JvmInline value class`.")
-rule("builder-inference", {"2.4.0": "warn", "2.5.0": "error"}, KT, r"@BuilderInference\b", "`@BuilderInference` must not be used; the inference is automatic.", "Delete the annotation.")
+rule("builder-inference", {"2.3.20": "warn", "2.5.0": "error"}, KT, r"@BuilderInference\b", "`@BuilderInference` must not be used; the inference is automatic.", "Delete the annotation.")
 rule("array-literal-outside-annotation", {"2.3.0": "error"}, KT, r"(?<![=!<>+\-*/])=\s*(?P<at>\[)[^\[\]{}]{0,400}\]|(?<=\()\s*\[[^\[\]{}]{0,400}\](?!\s*(?:in\b|=|->|:))", "Bracket literal outside an annotation.", "`arrayOf(..)` or `listOf(..)`.", unless="-Xcollection-literals", keep=outside_annotation)
 rule("when-values-entries", {"1.9.0": "modernize"}, KT, r"\b[A-Z]\w*\.values\(\)|\benumValues<", "`Enum.values()` and `enumValues<T>()` build a new array on each call.", "`Enum.entries`, `enumEntries<T>()`.")
 
-rule("readline", {"2.4.0": "warn"}, KT, r"(?<![.\w])readLine\(\)|\bkotlin\.io\.readLine\(\)", "`readLine()` is deprecated.", "`readln()` for `readLine()!!`, `readlnOrNull()` for `readLine()`.", keep=lambda _, text: not re.search(r"\bfun\s+(?:\w+\.)?readLine\(", text))
+rule("readline", {"2.4.0": "warn"}, KT, r"(?<![.\w])readLine\(\)|\bkotlin\.io\.readLine\(\)", "`readLine()` is deprecated.", "`readln()` for `readLine()!!`, `readlnOrNull()` for `readLine()`.", keep=not_own)
 rule("char-to-number", {"1.5.0": "warn"}, KT, r"'(?:[^'\\\n]|\\[^\n]{1,5})'\s*\.to(?:Int|Long|Byte|Short|Double|Float)\(\)", "`Char.toInt()` and its siblings are deprecated.", "`c.code` for the code, `c.digitToInt()` or `digitToIntOrNull()` for the digit.")
 rule("char-to-int-var", {"1.5.0": "info"}, KT, r"\b(?:ch|char|c|chr|letter|symbol)\.to(?:Int|Long|Byte|Short)\(\)", "Perhaps a `Char` turned into a number.", "`c.code` or `c.digitToInt()` if it is a Char.")
 rule("number-to-char", {"2.3.0": "error"}, KT, r"\.to(?:Double|Float|Long|Short|Byte)\(\)\.toChar\(\)", "`toChar()` exists on `Int` only.", "`Char(n.toInt())`, or `n.toInt().toChar()` to wrap around.")
@@ -102,10 +106,30 @@ rule("sorted-equality", {"2.4.0": "modernize"}, KT, r"(?<![\w.])(?P<a>\w+(?:\.\w
 rule("sorted-zipwithnext", {"2.4.0": "modernize"}, KT, r"\bzipWithNext\(\)\s*\.all\s*\{[^}]*[<>]=[^}]*\}", "Hand-written sorted check.", "`xs.isSorted()`, `isSortedBy { }`, `isSortedDescending()`, `isSortedByDescending { }`, `isSortedWith(comparator)`.")
 rule("distinct-size-check", {"2.4.20": "modernize"}, KT, r"\.(?:distinct|toSet)\(\)\.size\s*(?:==|!=|<=|>)\s*(?:\w+\.)?size\b|\bsize\s*==\s*[\w.]+\.(?:distinct|toSet)\(\)\.size\b|\.(?:distinct|toSet)\(\)\.size\s*(?:<=\s*1|<\s*2)\b", "Uniqueness or equality checked through the size of a copy.", "`xs.allDistinct()`, `xs.allEqual()`, with `@OptIn(ExperimentalStdlibApi::class)`.", experimental=True)
 rule("test-eager-message", {"2.4.20": "modernize"}, KT, r"\bassert(?:True|False|Equals|NotEquals|Null|Same|NotSame|Contains|ContentEquals)\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*,\s*\"[^\"\n]*\$[^\"\n]*\"\s*\)", "The message is built even when the assertion passes.", 'Lazy message: `assertEquals(a, b) { "msg $x" }`, with `@OptIn(ExperimentalKotlinTestApi::class)`.', experimental=True, strings=True)
-rule("legacy-case-api", {"1.5.0": "warn", "2.1.0": "error"}, KT, r"\.(?:toUpperCase|toLowerCase)\(\s*(?:[\w.]*\bLocale\b[\w.()]*|US|ROOT|ENGLISH)?\s*\)|\bString::(?:toUpperCase|toLowerCase)\b|\.appendln\(", "`toUpperCase()`, `toLowerCase()` and `appendln()` are gone.", "`uppercase()`, `lowercase()`, with the same locale if there is one; `appendLine()`.")
-rule("legacy-text-api", {"1.5.0": "warn"}, KT, r"\.(?:capitalize|decapitalize)\(\)|\bString::(?:capitalize|decapitalize)\b|\.sumBy(?:Double)?\s*[({]", "`capitalize()`, `decapitalize()` and `sumBy` are deprecated.", "`replaceFirstChar { it.titlecase() }`, `replaceFirstChar { it.lowercase() }`, `sumOf { }`.")
+rule("legacy-case-api", {"1.5.0": "warn", "2.1.0": "error"}, KT, r"\.(?:toUpperCase|toLowerCase)\(\s*(?:[\w.]*\bLocale\b[\w.()]*|US|ROOT|ENGLISH)?\s*\)|\bString::(?:toUpperCase|toLowerCase)\b|\.appendln\(", "`toUpperCase()`, `toLowerCase()` and `appendln()` are gone.", "`uppercase()`, `lowercase()`, with the same locale if there is one; `appendLine()`.", keep=not_own)
+rule("legacy-text-api", {"1.5.0": "warn"}, KT, r"\.(?:capitalize|decapitalize)\(\)|\bString::(?:capitalize|decapitalize)\b|\.sumBy(?:Double)?\s*[({]", "`capitalize()`, `decapitalize()` and `sumBy` are deprecated.", "`replaceFirstChar { it.titlecase() }`, `replaceFirstChar { it.lowercase() }`, `sumOf { }`.", keep=not_own)
 rule("jvmoverloads", {"2.5.0": "info"}, KT, r"@JvmOverloads\b", "`@JvmOverloads` on a published API cannot record when a parameter was added.", '`@IntroducedAt("x.y")` on each parameter added later. In an application, keep `@JvmOverloads`.')
 rule("tau", {"2.5.0": "modernize"}, KT, r"(?<![\w.])2(?:\.0)?\s*\*\s*(?:Math\.|kotlin\.math\.)?PI\b(?!\s*\.)|\bPI\s*\*\s*2(?:\.0)?(?![\w.])", "Hand-written full turn.", "`kotlin.math.TAU`.", keep=lambda m, text: not re.search(r"[/%]\s*(?:Math\.|kotlin\.math\.)?$", text[max(0, m.start() - 30) : m.start()]))
+
+rule("global-scope", {"1.3.0": "modernize"}, KT, r"\bGlobalScope\s*\.\s*(?:launch|async|produce|actor|future|promise)\b", "`GlobalScope` work that nothing cancels or waits for.", "`coroutineScope { }`, or a `CoroutineScope` that its owner cancels.")
+rule("run-catching-suspend", {"1.3.0": "modernize"}, KT, r"\brunCatching\s*\{[^{}]*\b(?:delay|await|awaitAll|joinAll|withContext|withTimeout|collect|emit)\s*(?:<[^<>]*>)?[({]", "`runCatching` round a suspend call swallows cancellation.", "`try { .. } catch (e: Exception) { currentCoroutineContext().ensureActive(); .. }`.")
+rule("run-blocking-in-suspend", {"1.3.0": "modernize"}, KT, r"\bsuspend\s+fun\b[^\n={]*(?:=\s*|\{\s*)(?P<at>runBlocking)\b", "`runBlocking` in a suspend function blocks the thread.", "Make the call directly, or in `withContext(..) { }`.")
+rule("async-await-at-once", {"1.3.0": "modernize"}, KT, r"\basync\s*(?:\([^()]*\))?\s*\{[^{}]*\}\s*\.await\(\)", "`async` awaited on the spot runs one after the other.", "Drop both, or start them all and then `awaitAll()`.")
+rule("stateflow-lost-update", {"1.5.0": "modernize"}, KT, r"\b(?P<f>\w+(?:\.\w+)*)\.value\s*=\s*(?P=f)\.value\s*(?:\.copy\(|[+\-*/])|\b\w+\.value\s*(?:[+\-*/]=|\+\+|--)", "A read and a write of `.value` lose an update made between them.", "`x.update { it + 1 }`, `x.update { it.copy(..) }`.", keep=lambda _, text: re.search(r"StateFlow|[Aa]tomic", text))
+rule("filter-terminal", {"1.0.0": "modernize"}, KT, r"\.filter\s*\{[^{}]*\}\s*\.(?:(?:first|last|single|firstOrNull|lastOrNull|singleOrNull|count|any|none)\(\)|size\b(?!\s*\()|isNotEmpty\(\)|isEmpty\(\))", "A filtered copy built for one answer.", "`first { }`, `count { }`, `any { }`, `none { }`.")
+rule("map-filternotnull", {"1.0.0": "modernize"}, KT, r"\.map\s*\{[^{}]*\}\s*\.filterNotNull\(\)", "Two passes and a copy.", "`mapNotNull { }`.")
+rule("sorted-first", {"1.7.0": "modernize"}, KT, r"\.sorted(?:Descending)?\(\)\s*\.(?:first|last)(?:OrNull)?\(\)|\.sortedBy(?:Descending)?\s*\{[^{}]*\}\s*\.(?:first|last)(?:OrNull)?\(\)", "A sorted copy built for its first or last item.", "`min()`, `max()`, `minBy { }`, `maxBy { }`, with `OrNull` where the old form had it. Of equal items these take the first, where `last()` took the last.")
+rule("number-parse-catch", {"1.1.0": "modernize"}, KT, r"\btry\s*\{\s*[\w.()\[\]]+\.to(?:Int|Long|Double|Float|Short|Byte)\(\)\s*\}\s*catch|\brunCatching\s*\{\s*[\w.()\[\]]+\.to(?:Int|Long|Double|Float|Short|Byte)\(\)\s*\}\s*\.getOr(?:Null|Default|Else)\b", "An exception used to test whether text is a number.", "`s.toIntOrNull() ?: default`.")
+rule("regex-in-lambda", {"1.0.0": "modernize"}, KT, r"\.(?:map|filter|filterNot|forEach|any|all|none|count|mapNotNull|flatMap|sumOf|firstOrNull|first|find|associate\w*|groupBy)\s*\{[^{}]*(?P<at>\bRegex\(|\.toRegex\()", "A `Regex` compiled for each item.", "Keep it in a `val` outside.")
+rule("lines-first", {"1.0.0": "modernize"}, KT, r"\.(?:lines|readLines)\(\)\s*\.(?:asSequence\(\)|first\w*\s*[({]|take\(|any\s*\{)", "Every line read for a few of them.", "`lineSequence()` on text, `useLines { }` on a file.")
+rule("hex-format", {"2.2.0": "modernize"}, KT, r"joinToString\(\s*(?:separator\s*=\s*)?\"[^\"]*\"\s*\)\s*\{[^{}]*\"%02[xX]\"\.format\(", "Hexadecimal by hand.", "`bytes.toHexString()`; for capitals or a separator, pass a `HexFormat { }`.", strings=True)
+rule("mutable-state-boxed", {"1.0.0": "modernize"}, KT, r"\bmutableStateOf\(\s*-?\d+(?:[Lf]|\.\d+f?)?\s*\)", "Compose state that boxes a number.", "`mutableIntStateOf`, `mutableLongStateOf`, `mutableFloatStateOf`, `mutableDoubleStateOf`.")
+rule("kapt", {"2.0.0": "modernize"}, BUILD | TOML, r"\bkotlin\(\s*\"kapt\"\s*\)|\bkapt\s*(?:\(|['\"])|['\"]kotlin-kapt['\"]|\borg\.jetbrains\.kotlin\.kapt\b", "kapt generates Java stubs before each run.", "The KSP plugin and `ksp(..)`, for each processor that supports it.", strings=True)
+rule("elapsed-by-clock", {"1.9.0": "info"}, KT, r"\bSystem\.(?:currentTimeMillis|nanoTime)\(\)\s*-\s*\w+", "Perhaps a duration measured with a clock.", "`measureTime { }`, `measureTimedValue { }`, `TimeSource.Monotonic.markNow()`.")
+rule("lazy-items-no-key", {"1.0.0": "info"}, KT, r"\bitems(?:Indexed)?\(\s*(?:items\s*=\s*)?[A-Za-z_][\w.]*\s*\)\s*\{", "Lazy list items without a key.", "`items(xs, key = { it.id })`, where items move, come in between or hold state.")
+rule("collect-as-state", {"1.0.0": "info"}, KT, r"\.collectAsState\(", "Collects while the Android app is in the background.", "`collectAsStateWithLifecycle()` in an Android screen; keep it in common code and Glance.")
+rule("java-base64", {"2.2.0": "info"}, KT, r"\bimport\s+java\.util\.Base64\b|\bBase64\.get(?:Url|Mime)?(?:En|De)coder\(\)", "The JDK's Base64.", "`kotlin.io.encoding.Base64`: `Base64.encode(b)`, `Base64.UrlSafe`.")
+rule("delay-millis", {"1.6.0": "info"}, KT, r"\b(?:delay|withTimeout|withTimeoutOrNull|debounce|sample|WhileSubscribed)\(\s*\d[\d_]*L?\s*[),]", "Milliseconds as a bare number.", "`delay(1.seconds)`.")
 
 rule("kotlinoptions", {"2.0.0": "warn", "2.2.0": "error"}, BUILD, r"\bkotlinOptions\b", "The `kotlinOptions` DSL is gone.", "`kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_21); freeCompilerArgs.add(..) } }`.")
 rule("testapi", {"2.3.0": "warn"}, BUILD, r"(?P<at>\btestApi\b\s*[('\"])|\b\w*Test\b[^{}\n]*\{[^{}]*(?:\bdependencies\s*\{[^{}]*)?(?P<at2>\bapi\s*[('\"])", "`api` dependencies in a test source set are deprecated.", "`testImplementation(..)`, or `implementation(..)` in a multiplatform test source set. To share test code on the JVM, Gradle test fixtures.")
@@ -122,9 +146,16 @@ rule("abi-legacy-dsl", {"2.4.0": "error"}, BUILD, r"\blegacyDump\s*\{|\bklib\s*\
 rule("native-cachekind", {"2.3.20": "warn"}, PROPS | BUILD, r"\bkotlin\.native\.cacheKind\b", "`kotlin.native.cacheKind` has no effect.", "Delete it. For a cache bug, `disableNativeCache(..)` in the binary, with the reason and the issue.", strings=True)
 rule("swift-export-dsl", {"2.5.0": "warn", "2.5.20": "error"}, BUILD, r"\bswiftExport\s*\{", "The `swiftExport { }` DSL is deprecated.", "`export { swift { } }`; `flattenPackage` becomes `rootPackage`.")
 rule("npm-in-configuration", {"2.5.0": "warn"}, BUILD, r"\b(?:implementation|api|compileOnly|runtimeOnly)\s*\(?\s*(?:npm|devNpm|optionalNpm|peerNpm)\(|\b(?:devNpm|optionalNpm|peerNpm)\(", "npm dependency inside a Gradle configuration, or an old function name.", "Call `npm(..)`, `npmDev(..)`, `npmOptional(..)` or `npmPeer(..)` directly in `dependencies { }`.")
-rule("dropped-native-target", {"2.5.0": "error"}, BUILD, r"\b(?:macosX64|tvosX64|watchosX64|watchosArm32)\b", "Native target that no longer compiles.", "Delete it. The Apple silicon targets stay.")
+for name, names, since in (("dropped-native-target", "macosX64|tvosX64|watchosX64", "2.3.20"), ("watchos-arm32", "watchosArm32", "2.4.20")):
+	rule(name, {since: "warn", "2.5.0": "error"}, BUILD, rf"\b(?:{names})\b", "Native target that no longer compiles.", "Delete it. The Apple silicon targets stay.")
 rule("android-native-target", {"2.5.0": "warn"}, BUILD, r"\bandroidNative(?:Arm32|Arm64|X86|X64)\b", "Android NDK targets are deprecated, with removal planned.", "Plan without it.")
-rule("removed-gradle-properties", {"2.3.0": "warn"}, PROPS, r"^\s*kotlin\.(?:mpp\.enableKotlinToolingMetadataArtifact|publishJvmEnvironmentAttribute|kmp\.isolated-projects\.support|mpp\.import\.enableKgpDependencyResolution|compiler\.preciseCompilationResultsBackup|compiler\.keepIncrementalCompilationCachesInMemory|mpp\.resourcesResolutionStrategy)\s*[=:]", "Gradle property without effect.", "Delete it.")
+for since, names in (
+	("2.2.0", r"incremental\.useClasspathSnapshot"),
+	("2.3.0", r"mpp\.import\.enableKgpDependencyResolution|compiler\.preciseCompilationResultsBackup|compiler\.keepIncrementalCompilationCachesInMemory|mpp\.resourcesResolutionStrategy"),
+	("2.3.20", r"mpp\.enableKotlinToolingMetadataArtifact|publishJvmEnvironmentAttribute|kmp\.isolated-projects\.support"),
+	("2.5.0", r"compiler\.runViaBuildToolsApi"),
+):
+	rule(f"removed-gradle-properties-{since.replace('.', '-')}", {since: "warn"}, PROPS, rf"^\s*kotlin\.(?:{names})\s*[=:]", "Gradle property without effect.", "Delete it.")
 rule("out-of-process-compiler", {"2.3.20": "warn", "2.4.0": "error"}, PROPS, r"^\s*kotlin\.compiler\.execution\.strategy\s*[=:]\s*out-of-process", "The out-of-process compiler is gone.", "Delete the property, or use `in-process`.")
 rule("source-set-compiler-args", {"2.5.0": "warn"}, PROPS, r"^\s*kotlin\.mpp\.freeCompilerArgsForSourceSet\b", "Compiler arguments for a source set as a Gradle property are deprecated.", "`compilerOptions.freeCompilerArgs` in the build script.")
 for name, number, stages in (

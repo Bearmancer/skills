@@ -1,0 +1,19 @@
+# The ruff rules that check_python.py runs. `preview` lets the few preview rules named in `select` run, and no others.
+preview = true
+
+[lint]
+explicit-preview-rules = true
+select = ["ASYNC", "B", "B909", "C4", "DTZ003", "DTZ004", "DTZ005", "DTZ006", "E71", "E72", "F", "FURB", "PERF", "PIE", "PLW0603", "PLW1508", "PLW1510", "PLW1514", "PTH", "RET504", "RET505", "RET506", "RET507", "RET508", "RUF005", "RUF006", "RUF007", "RUF015", "RUF017", "RUF069", "S102", "S110", "S112", "S113", "S306", "S307", "S602", "S605", "S608", "SIM105", "SIM115", "TID251", "TRY203", "UP", "W605"]
+# B028: a level for a warning nobody imports. FURB167: long names for regex flags.
+ignore = ["B028", "FURB167"]
+
+[lint.flake8-tidy-imports.banned-api]
+"__future__".msg = "Not needed."
+dataclasses.msg = "A namedtuple, or a dict when it changes."
+typing.msg = "No type annotations."
+"shutil.copy".msg = "Path"
+"shutil.copy2".msg = "Path"
+"shutil.copyfile".msg = "Path"
+"shutil.copytree".msg = "Path"
+"shutil.move".msg = "Path"
+"shutil.rmtree".msg = "Path"

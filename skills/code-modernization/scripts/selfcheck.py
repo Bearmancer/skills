@@ -1,25 +1,25 @@
-"""The check bar of scan_kotlin_antipatterns.py: `uv run selfcheck.py [name part]`.
+"""The check bar of scan_kotlin_antipatterns.py and check_python.py: `uv run selfcheck.py [name part]`. It needs ruff.
 
-Each case writes files to a fresh folder, runs the scanner on them as a user would and compares what it reports.
-Each text of a `hit` must fire its rule, and no text of a `miss` may. Exit 0 only when every case passes and every rule has
-a hit.
+Each case writes files to a fresh folder, runs the script on them as a user would and compares what it reports.
+Each text of a `hit` must fire its rule, and no text of a `miss` may. Exit 0 only when every case passes and every Kotlin
+rule has a hit.
 """
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json, os, subprocess, sys, tempfile
 
-SCANNER = Path(__file__).with_name("scan_kotlin_antipatterns.py")
+SCANNER, PYTHON = (Path(__file__).with_name(f"{name}.py") for name in ("scan_kotlin_antipatterns", "check_python"))
 HIT, MISS, CASES = {}, {}, []
 
 
-def scan(files, *args, env=None):
+def scan(files, *args, env=None, script=SCANNER):
 	with tempfile.TemporaryDirectory(prefix="kotlin-scan-") as tmp:
 		for name, text in files.items():
 			path = Path(tmp, name)
 			path.parent.mkdir(parents=True, exist_ok=True)
 			path.write_text(text, encoding="utf-8")
-		r = subprocess.run([sys.executable, str(SCANNER), *(a.replace("{}", tmp) for a in args)], capture_output=True, env=os.environ | (env or {}), timeout=30)
+		r = subprocess.run([sys.executable, str(script), *(a.replace("{}", tmp) for a in args)], capture_output=True, env=os.environ | (env or {}), timeout=30, check=False)
 	out, err = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 	assert "Traceback" not in err, err[-400:]
 	return r.returncode, out, err
@@ -128,13 +128,54 @@ miss("distinct-size-check", "a.kt", "xs.distinct().size == 12")
 hit("test-eager-message", "a.kt", 'assertEquals(a, b, "bad: $c")')
 miss("test-eager-message", "a.kt", 'assertEquals(a, b, "bad")', 'assertEquals(a, b) { "bad: $c" }')
 hit("legacy-case-api", "a.kt", "s.toUpperCase()", 'println("${s.toLowerCase()}")', 'sb.appendln("x")', "s.toLowerCase(Locale.ROOT)", "xs.map(String::toUpperCase)")
-miss("legacy-case-api", "a.kt", "s.uppercase()", "Character.toLowerCase(c)")
+miss("legacy-case-api", "a.kt", "s.uppercase()", "Character.toLowerCase(c)", "fun String.toUpperCase() = uppercase()\nval a = s.toUpperCase()")
 hit("legacy-text-api", "a.kt", "s.capitalize()", "xs.map(String::capitalize)", "xs.sumBy { it.n }")
-miss("legacy-text-api", "a.kt", "xs.sumOf { it.n }")
+miss("legacy-text-api", "a.kt", "xs.sumOf { it.n }", "private fun String.capitalize() = replaceFirstChar { it.titlecase() }\nval a = s.capitalize()", "fun <T> List<T>.sumBy(f: (T) -> Int) = 1\nval a = xs.sumBy { 1 }")
 hit("jvmoverloads", "a.kt", "@JvmOverloads fun f(a: Int = 1) {}")
 miss("jvmoverloads", "a.kt", '@IntroducedAt("1.1") a: Int = 1')
 hit("tau", "a.kt", "val a = 2 * PI * r", "val a = Math.PI * 2")
 miss("tau", "a.kt", "val a = 12 * PI", "val a = PI / 2", "val a = PI * 25", "val a = x / 2 * Math.PI", "val a = x / PI * 2", "val a = x % 2 * PI")
+hit("global-scope", "a.kt", "GlobalScope.launch { }")
+miss("global-scope", "a.kt", "scope.launch { }", "GlobalScope.toString()")
+hit("run-catching-suspend", "a.kt", "runCatching { delay(1) }", "runCatching {\n\tapi.x().await()\n}", "runCatching { withContext(IO) { a } }")
+miss("run-catching-suspend", "a.kt", "runCatching { s.toInt() }", "runCatching { s.toInt() }.also { delay(1) }")
+hit("run-blocking-in-suspend", "a.kt", "suspend fun f() = runBlocking { }", "suspend fun f(): Int {\n\trunBlocking { }\n}")
+miss("run-blocking-in-suspend", "a.kt", "fun main() = runBlocking { }", "suspend fun f() = g()\nfun h() = runBlocking { }")
+hit("async-await-at-once", "a.kt", "async { f() }.await()", "xs.map { async(IO) { g(it) }.await() }")
+miss("async-await-at-once", "a.kt", "xs.map { async { g(it) } }.awaitAll()")
+FLOW = "val s = MutableStateFlow(0)\n"
+hit("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = s.value.copy(a = 1)", "s.value = s.value + 1", "s.value++", "s.value += 1", "vm.s.value = vm.s.value + 1")))
+miss("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = other.value.copy()", "s.update { it.copy() }", "s.value = 1")), "val n = mutableIntStateOf(0)\nn.value += 1")
+hit("filter-terminal", "a.kt", "xs.filter { it > 1 }.first()", "xs.filter { it.a }.size", "xs.filter { it > 1 }\n\t.isEmpty()")
+miss("filter-terminal", "a.kt", "xs.first { it > 1 }", "xs.filter { it > 1 }.first { it < 9 }", "xs.filter { a }.map { b }")
+hit("map-filternotnull", "a.kt", "xs.map { it.a }.filterNotNull()")
+miss("map-filternotnull", "a.kt", "xs.mapNotNull { it.a }")
+hit("sorted-first", "a.kt", "xs.sorted().first()", "xs.sortedByDescending { it.n }.firstOrNull()")
+miss("sorted-first", "a.kt", "xs.sorted().take(3)", "xs.min()", "xs.sorted().first { it > 1 }")
+hit("number-parse-catch", "a.kt", "try { s.toInt() } catch (e: Exception) { 0 }", "runCatching { it.toInt() }.getOrNull()")
+miss("number-parse-catch", "a.kt", "s.toIntOrNull()", "try { f() } catch (e: Exception) { }")
+hit("regex-in-lambda", "a.kt", 'xs.map { Regex("a").replace(it, "") }', 'xs.count { it.matches("a".toRegex()) }')
+miss("regex-in-lambda", "a.kt", 'val r = Regex("a")\nxs.map { r.replace(it, "") }', 'xs.map { it }.size; Regex("a")')
+hit("lines-first", "a.kt", "text.lines().first()", "p.readLines().take(3)", 'f.readLines().any { it == "" }')
+miss("lines-first", "a.kt", "text.lineSequence().first()", "p.useLines { it.first() }", "text.lines().map { }")
+hit("hex-format", "a.kt", 'b.joinToString("") { "%02x".format(it) }')
+miss("hex-format", "a.kt", "b.toHexString()", 'b.joinToString("") { "%03d".format(it) }')
+hit("mutable-state-boxed", "a.kt", "mutableStateOf(0)", "mutableStateOf(1f)", "mutableStateOf(-0.5)", "mutableStateOf(1L)")
+miss("mutable-state-boxed", "a.kt", "mutableIntStateOf(0)", 'mutableStateOf("")', "mutableStateOf<Int?>(0)")
+hit("kapt", "build.gradle.kts", 'kotlin("kapt")', "kapt(libs.room.compiler)")
+hit("kapt", "build.gradle", "kapt 'a:b:1'", "apply plugin: 'kotlin-kapt'")
+hit("kapt", "libs.versions.toml", 'kapt = { id = "org.jetbrains.kotlin.kapt" }')
+miss("kapt", "build.gradle.kts", "ksp(libs.room.compiler)")
+hit("elapsed-by-clock", "a.kt", "val d = System.currentTimeMillis() - start")
+miss("elapsed-by-clock", "a.kt", "measureTime { }", "val a = System.currentTimeMillis()")
+hit("lazy-items-no-key", "a.kt", "items(notes) { NoteRow(it) }")
+miss("lazy-items-no-key", "a.kt", "items(notes, key = { it.id }) { }")
+hit("collect-as-state", "a.kt", "vm.state.collectAsState()")
+miss("collect-as-state", "a.kt", "vm.state.collectAsStateWithLifecycle()")
+hit("java-base64", "a.kt", "Base64.getEncoder().encodeToString(b)", "import java.util.Base64")
+miss("java-base64", "a.kt", "Base64.encode(b)")
+hit("delay-millis", "a.kt", "delay(1000)", "withTimeout(5_000L) { }", "SharingStarted.WhileSubscribed(5_000)")
+miss("delay-millis", "a.kt", "delay(1.seconds)", "delay(ms)")
 hit("kotlinoptions", "build.gradle.kts", 'kotlinOptions { jvmTarget = "21" }')
 miss("kotlinoptions", "build.gradle.kts", "compilerOptions { }", 'val note = "no kotlinOptions here"')
 hit("testapi", "build.gradle", "testApi 'x'")
@@ -170,11 +211,16 @@ hit("npm-in-configuration", "build.gradle", "implementation npm('a', '1')")
 hit("npm-in-configuration", "build.gradle.kts", 'implementation(npm("a", "1"))', 'devNpm("a", "1")')
 miss("npm-in-configuration", "build.gradle.kts", 'npm("a", "1")\nnpmDev("b", "1")')
 hit("dropped-native-target", "build.gradle.kts", "macosX64()")
+hit("watchos-arm32", "build.gradle.kts", "watchosArm32()")
+miss("watchos-arm32", "build.gradle.kts", "watchosArm64()")
 miss("dropped-native-target", "build.gradle.kts", "macosArm64()")
 hit("android-native-target", "build.gradle.kts", "androidNativeArm64()")
 miss("android-native-target", "build.gradle.kts", "linuxArm64()")
-hit("removed-gradle-properties", "gradle.properties", "kotlin.publishJvmEnvironmentAttribute=false")
-miss("removed-gradle-properties", "gradle.properties", "kotlin.code.style=official")
+hit("removed-gradle-properties-2-2-0", "gradle.properties", "kotlin.incremental.useClasspathSnapshot=true")
+hit("removed-gradle-properties-2-3-0", "gradle.properties", "kotlin.mpp.import.enableKgpDependencyResolution=true")
+hit("removed-gradle-properties-2-3-20", "gradle.properties", "kotlin.publishJvmEnvironmentAttribute=false")
+hit("removed-gradle-properties-2-5-0", "gradle.properties", "kotlin.compiler.runViaBuildToolsApi=true")
+miss("removed-gradle-properties-2-3-20", "gradle.properties", "kotlin.code.style=official")
 hit("out-of-process-compiler", "gradle.properties", "kotlin.compiler.execution.strategy=out-of-process")
 miss("out-of-process-compiler", "gradle.properties", "kotlin.compiler.execution.strategy=in-process")
 hit("source-set-compiler-args", "gradle.properties", "kotlin.mpp.freeCompilerArgsForSourceSet.commonMain=-Xa")
@@ -300,6 +346,100 @@ def experimental_only_on_request():
 def output_survives_a_legacy_code_page():
 	code, out, err = scan({"a.kt": 'val s = "音楽 →"; readLine()'}, "{}", env={"PYTHONIOENCODING": "cp1252"})
 	assert code == 0 and "音楽" in out, (code, err[-300:])
+
+
+PY_HIT = {
+	"annotation": ["def f(a: int): ...", "def f(*a: int): ...", "def f() -> int: ...", "x: int = 1"],
+	"docstring": ['def f():\n\t"doc"', 'class A:\n\t"doc"'],
+	"sqlite3-with": ["import sqlite3\nwith sqlite3.connect(p) as c:\n\tc.execute(q)"],
+	"not-awaited": ["async def f(): ...\nasync def g():\n\tf()", "class A:\n\tasync def f(self): ...\n\tasync def g(self):\n\t\tself.f()"],
+	"script-header": ["# /// script\n# ///"],
+	"mutable-argument-default": ["def f(a=[]): ..."],
+	"function-uses-loop-variable": ["fs = []\nfor i in range(3):\n\tfs.append(lambda: i)"],
+	"loop-iterator-mutation": ["d = {}\nfor k in d:\n\td.pop(k)"],
+	"float-equality-comparison": ["x = 1\ny = x == 0.3"],
+	"unspecified-encoding": ["from pathlib import Path\nPath('a').read_text()"],
+	"zip-without-explicit-strict": ["for a, b in zip(xs, ys): ..."],
+	"subprocess-run-without-check": ["import subprocess\nsubprocess.run(['a'])"],
+	"subprocess-popen-with-shell-equals-true": ["import subprocess\nsubprocess.run('a' + b, shell=True, check=True)"],
+	"hardcoded-sql-expression": ["c.execute(f'select * from t where a = {x}')"],
+	"asyncio-dangling-task": ["import asyncio\nasync def f():\n\tasyncio.create_task(g())"],
+	"blocking-sleep-in-async-function": ["import time\nasync def f():\n\ttime.sleep(1)"],
+	"try-except-pass": ["try:\n\tf()\nexcept Exception:\n\tpass"],
+	"call-datetime-utcnow": ["import datetime\ndatetime.datetime.utcnow()"],
+	"banned-api": ["import shutil\nshutil.move(a, b)", "from dataclasses import dataclass"],
+	"os-path-join": ["import os\nos.path.join(a, b)"],
+	"superfluous-else-return": ["def f(a):\n\tif a:\n\t\treturn 1\n\telse:\n\t\treturn 2"],
+}
+PY_CLEAN = """from contextlib import closing, suppress
+from datetime import UTC, datetime
+from pathlib import Path
+import asyncio, sqlite3, sys
+
+# A comment with a: colon.
+async def f(xs, done=None):
+	async with asyncio.TaskGroup() as tg:
+		tasks = [tg.create_task(asyncio.sleep(x, x)) for x in xs]
+	return [t.result() for t in tasks]
+
+
+def f2():
+	return f"{", ".join(sys.argv[1:])} {datetime.now(UTC)}"
+
+
+with closing(sqlite3.connect("x")) as c, c:
+	c.execute("select ?", (1,))
+with suppress(FileNotFoundError):
+	Path("a").write_text(f2(), encoding="utf-8")
+asyncio.run(f([1]))
+"""
+
+
+def python(text, *args, name="a.py"):
+	code, out, _ = scan({name: text}, "{}", *args, script=PYTHON)
+	return code, out
+
+
+def python_case(rule, text):
+	def check():
+		code, out = python(text)
+		assert code == 1 and f": {rule}: " in out, out
+
+	return check
+
+
+CASES += [(f"python {rule} {i}", python_case(rule, text)) for rule, texts in PY_HIT.items() for i, text in enumerate(texts, 1)]
+
+
+@case
+def python_house_style_is_clean():
+	same(python(PY_CLEAN), (0, "1 files checked: 0 found\n"))
+
+
+@case
+def python_calls_that_only_look_unawaited_are_clean():
+	same(python("import asyncio\nasync def f(): ...\ndef g(): ...\nasync def h():\n\tawait f()\n\tg()\nasyncio.run(f())")[0], 0)
+
+
+@case
+def python_ignores_the_settings_of_the_project():
+	same(scan({"a.py": "def f(a=[]): ...", "ruff.toml": 'exclude = ["*.py"]'}, "{}", script=PYTHON)[0], 1)
+
+
+@case
+def python_target_decides_which_syntax_exists():
+	text = "try:\n\tint('a')\nexcept ValueError, TypeError:\n\tprint(1)\n"
+	code, out = python(text)
+	assert code == 1 and "invalid-syntax" in out, out
+	code, out = python(text, "--target", "3.14")
+	assert code == 0 and ("ruff only" in out) == (sys.version_info < (3, 14)), out
+
+
+@case
+def python_nothing_checked_exits_2():
+	same(scan({"a.txt": "x"}, "{}", script=PYTHON)[0], 2)
+	same(scan({"a.py": "x = 1"}, "{}/nowhere", script=PYTHON)[0], 2)
+	same(scan({"a.py": "x = 1"}, "{}", "--target", "latest", script=PYTHON)[0], 2)
 
 
 def verdict(fn):
