@@ -39,7 +39,7 @@ The best structure of the Japanese catalogs: maker, label and series pages in re
 
 ## JAVBus (javbus.com)
 
-The site for tag intersection: `/genre/<id>-<id>`, with any number of ids, lists the works that have all of them. Ids that share a cell of the facet table are therefore alternatives: open one address for each combination and join the lists by code. Pages give codes, dates and two totals, works with a download link and all works.
+The site for tag intersection: `/genre/<id>-<id>`, with any number of ids, lists the works that have all of them. Two ids whose labels name the same facet, such as `8` and `hv`, are therefore alternatives: open one address for each combination and join the lists by code. Pages give codes, dates and two totals, works with a download link and all works.
 
 - **Route:** `firecrawl/interact`, keeping the `scrapeId` of the first answer, because the session is lost without it. Readers and plain scrapes get the gate or an empty shell, and the Bright Data browser refuses the site.
 - **Gate:** an adult confirmation (checkbox 我已經成年, button 確認), then sometimes a region question or a short driving-law quiz with 送出答案. It can come back within a session, so answer it in the session that reads the page. After it, a combination URL opens directly.
