@@ -4,7 +4,8 @@ Needs: uv pip install reportlab
 Usage: uv run build_letter.py <letter.md> [police]
 Exit 1 and no PDF if any check fails. The second argument `police` skips the threat check,
 because a letter to the police or a Magistrate states an offence and carries no threat.
-The PDF step runs on Windows only: it loads the Nirmala fonts from the Windows fonts folder."""
+The PDF step runs on Windows only: it loads the Nirmala fonts from the Windows fonts folder.
+Change `checks`, references/letter-template.md and tests/run_tests.py together: the template's example must pass the scan."""
 
 import re
 import sys

@@ -1,25 +1,26 @@
 # Law map
 
-Verified reference sections for laws that come up often. This is not a list of what the skill may use: for any other Act, rule or regulation, find it (indiacode.gov.in, egazette.gov.in, the regulator) as in `case-law.md` section 2, read the section, and cite it on the same standard. Add what proves useful here.
+The sections, limits and values this skill uses, each read in its official text. For anything else, or for a section listed below as only partly covered, read the official text as [case-law.md](case-law.md#reading-an-act) says.
 
-Section numbers and thresholds used by the skill. Every item below was read on the date named beside it from the official text named (Gazette or ministry PDFs of BNS, BNSS, BSA and the Consumer Protection Act; India Code for the Limitation Act). Anything not listed here must be read the same way before it goes into a letter: find it as in `case-law.md` section 2, read the section, cite it with the date read. Never cite a section that has not been read.
+Contents: [Consumer Protection Act](#consumer-protection-act-2019), [forum](#forum-values-and-place), [limitation](#limitation), [criminal ingredients](#criminal-ingredients), [electronic evidence](#electronic-evidence), [the complainant's own risks](#the-complainants-own-risks), [old to new codes](#old-to-new-codes).
 
-Contents: 1 Consumer Protection Act 2019, 2 Forum values and place, 3 Limitation, 4 Criminal ingredients (BNS, BNSS), 5 Electronic evidence, 6 The complainant's own risks, 7 Old to new code map, 8 Where to read the text.
+## Consumer Protection Act 2019
 
-## 1. Consumer Protection Act 2019 (35 of 2019)
+Act 35 of 2019.
 
-Read 2 December 2026 at consumeraffairs.gov.in (Act PDF):
+- s.2(7) "consumer": buys goods, or hires or avails a service, for consideration paid, promised or part-paid; includes online transactions, and anyone who uses the goods or benefits from the service with the buyer's approval; excludes resale and any commercial purpose. For goods only, use exclusively to earn a livelihood by self-employment is not a commercial purpose (Explanation (a)); a service bought for a business has no such exception. The test of a commercial purpose is whether the main purpose was to make a profit, not who bought it (Supreme Court, National Insurance v Harsolia Motors, 13 April 2023).
+- s.2(11) "deficiency": any fault, imperfection, shortcoming or inadequacy in the quality, nature and manner of performance required by law or undertaken by contract; includes negligence and deliberate withholding of relevant information.
+- s.2(42) "service": includes banking, financing, insurance, transport, energy, telecom, boarding, housing and entertainment; excludes a service free of charge and a contract of personal service. A hospital that charges some patients also serves its free patients under the Act (Supreme Court, Indian Medical Association v V.P. Shantha, 13 November 1995).
+- s.2(47) "unfair trade practice": a false statement of standard, quality or grade; a false claim of approval or benefits; and the other listed practices.
+- s.39(1): what the Commission can order, including refund of the price "along with such interest on such price or charges as may be decided" (clause (c)), compensation for loss caused by negligence (clause (d)) and costs (clause (m)). So claim interest on a refund even where no contract or rule gives a rate.
+- s.100: the Act is in addition to other laws, not in derogation of them. A sector regulator or ombudsman does not close the Commission.
+- Where to look for the rest: s.2(6) complaint, s.2(9) consumer rights, s.2(10) defect, s.2(46) unfair contract, s.34 District Commission, s.35 who may file, s.37 mediation, s.69 limitation, s.89 false or misleading advertisement.
+- Partly covered here: s.38 procedure and the product liability chapter. Read them in full before citing them.
+- Rules under the Act: Consumer Protection (E-Commerce) Rules 2020; Consumer Protection (Consumer Commission Procedure) Regulations 2020.
 
-- s.2(7) "consumer": buys goods or hires or avails a service for consideration paid, promised or part-paid; includes online transactions; excludes resale or any commercial purpose; a livelihood by self-employment is not a commercial purpose.
-- s.2(11) "deficiency": any fault, imperfection, shortcoming or inadequacy in the quality, nature or manner of performance required by law or undertaken by contract; includes negligence and deliberate withholding of relevant information.
-- s.2(42) "service": includes banking, financing, insurance, transport, energy, telecom, boarding, housing, entertainment; excludes service free of charge and contracts of personal service.
-- s.2(47) "unfair trade practice": false statement of standard, quality, grade; false claim of approval or benefits; and the other listed practices.
+## Forum values and place
 
-Also read in the Act text on 2 December 2026: s.2(6) complaint, s.2(9) consumer rights, s.2(10) defect, s.2(46) unfair contract, s.34 District Commission, s.35 who may file a complaint, s.37 mediation, s.69 limitation, s.89 false or misleading advertisement. Read only in part so far: s.38 procedure, s.39 relief and the product liability chapter; read them in full before citing them. Rules under the Act, not in the index: the Consumer Protection (E-Commerce) Rules 2020 and the Consumer Protection (Consumer Commission Procedure) Regulations 2020.
-
-## 2. Forum values and place
-
-Consumer Protection (Jurisdiction of the District Commission, the State Commission and the National Commission) Rules 2021, G.S.R. 912(E) of 30 December 2021, read 2 December 2026: the value is the consideration paid for goods and services, not the compensation claimed.
+The value is the consideration paid for the goods or services, not the compensation claimed: Consumer Protection (Jurisdiction of the District Commission, the State Commission and the National Commission) Rules 2021, G.S.R. 912(E) of 30 December 2021.
 
 | Forum               | Consideration paid                 |
 | ------------------- | ---------------------------------- |
@@ -27,42 +28,58 @@ Consumer Protection (Jurisdiction of the District Commission, the State Commissi
 | State Commission    | above Rs 50 lakh, up to Rs 2 crore |
 | National Commission | above Rs 2 crore                   |
 
-Place, s.34(2) read 2 December 2026: the District Commission where the opposite party resides, carries on business, has a branch office or personally works for gain (clause (a)); or, in clause (d), where the complainant resides or personally works for gain. A complainant may file where they live.
+A complaint against an [unfair contract](#consumer-protection-act-2019) (s.2(46)) never goes to the District Commission: the State Commission takes it up to Rs 10 crore and the National Commission above that (s.47(1)(a)(ii) and s.58(1)(a)(ii)).
 
-## 3. Limitation
+Place, s.34(2): the District Commission where the opposite party resides, carries on business, has a branch office or personally works for gain (clause (a)); where any one of several does so, with the Commission's permission (clause (b)); where the cause of action arises, wholly or partly (clause (c)); or where the complainant resides or personally works for gain (clause (d)). A complainant may file where they live.
 
-- Consumer complaint: s.69(1), read 2 December 2026, bars admission unless filed within two years from the date the cause of action arose; s.69(2) allows a later complaint if the complainant shows sufficient cause for the delay. A continuing deficiency has a continuing cause: ask the user for the last date of the default.
-- Contract claim in a civil court: three years, from when the contract is broken, from the breach sued on where there are successive breaches, or from when a continuing breach ceases (Limitation Act 1963, Act 36 of 1963, Schedule, article 55, read 20 December 2026 on India Code, text as on 30 August 2026). Carriage by air: two years, no extension (see `escalation-maps.md` section 4).
-- RBI Ombudsman: file within 90 days of the entity's reply or the end of the 30-day wait (see `escalation-maps.md` section 3).
-- Compute the days left from the date of the cause of action to today and say the number to the user.
+## Limitation
 
-## 4. Criminal ingredients (BNS, BNSS)
+Compute the days left from the date of the cause of action and tell the user the number.
 
-Section numbers read 2 December 2026 in the Gazette text of Act 45 of 2023: 229 false evidence in a judicial proceeding (old IPC 193), 303 theft, 308 extortion, 316 criminal breach of trust, 318 cheating, 336 forgery, 351 criminal intimidation, 356 defamation.
+- **Consumer complaint:** two years from the date the cause of action arose (s.69(1)); later if the complainant shows sufficient cause for the delay (s.69(2)). Section 69 has no exclusion for time spent before an ombudsman or a grievance door. A continuing deficiency has a continuing cause: ask for the last date of the default.
+- **Contract claim in a civil court:** three years from the breach, from the breach sued on where breaches are successive, or from when a continuing breach ceases (Limitation Act 1963, Act 36 of 1963, Schedule, article 55).
+- **Carriage by air** and the **ombudsmen** have their own periods: [travel](escalation-maps.md#airlines-railways-and-travel), [banking and insurance](escalation-maps.md#banking-payments-and-other-finance).
 
-A police or Magistrate complaint is a separate document. Before drafting it, the user must be able to show each ingredient with an exhibit:
+## Criminal ingredients
 
-- Cheating (BNS 318): deception, and a dishonest intention at the time the promise was made. A failure to perform a contract, a delay or a poor product is not cheating by itself. A refund dispute usually fails this test and belongs before the Consumer Commission.
-- Criminal breach of trust (BNS 316): property entrusted, then dishonestly misused. A price paid for a product is not "entrusted".
-- Extortion and criminal intimidation (BNS 308, 351): these describe the conduct to avoid, not a route to use against a company.
+Before a police or Magistrate complaint is drafted, the user must be able to show each ingredient with an exhibit.
 
-BNSS, read 2 December 2026 in Act 46 of 2023: s.173(1) information of a cognizable offence (old CrPC 154); s.173(3) for an offence punishable with three years or more but less than seven, the officer may, with prior permission of an officer not below Deputy Superintendent of Police, hold a preliminary enquiry; s.173(4) a person refused registration may send the substance in writing by post to the Superintendent of Police; s.175(3) a Magistrate empowered under s.210, on an application supported by an affidavit and after such inquiry as he thinks necessary, may order an investigation (old CrPC 156(3)); s.223 a Magistrate taking cognizance on a complaint examines the complainant and witnesses on oath (old CrPC 200).
+- **Cheating (BNS 318):** deception, and a dishonest intention at the time the promise was made. A failure to perform a contract, a delay or a poor product is not cheating by itself. A refund dispute usually fails this test and belongs before the Consumer Commission.
+- **Criminal breach of trust (BNS 316):** property entrusted, then dishonestly misused. A price paid for a product is not "entrusted".
+- **Extortion and criminal intimidation (BNS 308, 351):** conduct for the user to avoid, not a route to use against a company.
 
-## 5. Electronic evidence
+Other BNS sections (Act 45 of 2023): 217 false information to a public servant, 229 false evidence in a judicial proceeding, 248 false charge of an offence, 303 theft, 336 forgery, 356 defamation.
 
-Bharatiya Sakshya Adhiniyam 2023, s.63 (old Evidence Act s.65B): read 2 December 2026 in the Gazette text: an electronic record is admissible with a certificate in the form in the Schedule. Read the Schedule form on egazette.gov.in (Act 47 of 2023) before filling it. Plan it with the first exhibit, not after the company objects.
+The route under the BNSS (Act 46 of 2023):
 
-## 6. The complainant's own risks
+- s.173(1): information of a cognizable offence.
+- s.173(3): for an offence punishable with three years or more but less than seven, the officer may hold a preliminary enquiry, with prior permission of an officer not below Deputy Superintendent of Police.
+- s.173(4): a person refused registration may send the substance in writing by post to the Superintendent of Police, and, failing action there, may apply to the Magistrate. The Superintendent comes first.
+- s.175(3): a Magistrate empowered under s.210 may order an investigation, on that application supported by an affidavit, after such inquiry as the Magistrate thinks necessary and after considering the police officer's submission.
+- s.223: on a private complaint the Magistrate examines the complainant and witnesses on oath, and takes cognizance only after giving the accused an opportunity of being heard.
 
-- Defamation (BNS 356): a public post, tag or mass email naming a person or a company with an accusation of crime. Truth for public good is a defence only if provable.
-- Criminal intimidation (BNS 351) and extortion (BNS 308): "pay or I will file an FIR" is the shape of both.
-- False evidence in a judicial proceeding (BNS 229, old IPC 193) and forgery (BNS 336): an invented fact or a forged exhibit in a complaint. Each fact in the letter must have an exhibit.
-- Section 38(10) of the Consumer Protection Act, read 2 December 2026, still says every proceeding before the District Commission is a judicial proceeding "within the meaning of section 193 and 228 of the Indian Penal Code": quote it as enacted and add the Sanhita equivalents in brackets (BNS 229 and 267).
-- No provision on costs for a frivolous complaint was found in the Act text read; do not state one.
+Sections 173 and 175 are for a cognizable offence: check the First Schedule for the one alleged.
 
-## 7. Old to new code map
+## Electronic evidence
 
-Only mappings verified in project memory on 1 December 2026 or read from the Acts on 2 December 2026:
+Bharatiya Sakshya Adhiniyam 2023 (Act 47 of 2023), s.63: an electronic record is admissible with a certificate in the form in the Schedule. Section 63(4) needs both signatures: Part A by the party, as the person in charge of the device, and Part B by an expert, each with the hash value. The original device, or a file produced from proper custody and not disputed, is primary evidence (s.57) and needs no certificate. Read the Schedule form in the Gazette before filling it. Plan it with the first exhibit: after the company objects it is harder.
+
+## The complainant's own risks
+
+- **Defamation (BNS 356):** a public post, tag or mass email that accuses a person or a company of a crime. Truth for the public good is a defence only if provable. A complaint made in good faith to someone with lawful authority over the matter is protected (Exceptions 8 and 9), so a factual letter to a regulator is far safer than a public post.
+- **Criminal intimidation (BNS 351) and extortion (BNS 308):** "pay or I will file an FIR" is not automatically either, but it invites the counter-complaint.
+- **False evidence (BNS 229), forgery (BNS 336), false information to a public servant (BNS 217) and a false charge (BNS 248):** an invented fact or a forged exhibit, in a complaint to a Commission, a regulator or the police.
+- Consumer Protection Act s.38(10) still says that every proceeding before the District Commission is a judicial proceeding "within the meaning of sections 193 and 228 of the Indian Penal Code": quote it as enacted and add the BNS equivalents in brackets (229 and 267).
+- The Act has no penalty for a frivolous complaint: do not state one. The Commission can still award costs (s.39(1)(m)).
+
+## Old to new codes
+
+The BNS, BNSS and BSA came into force on 1 July 2024. Two questions pick the code:
+
+- **Which offence?** The date of the act decides: the IPC before 1 July 2024, the BNS from then on (BNS s.358). Ask the user the date.
+- **Which procedure and evidence rules?** The date of the proceeding decides. Anything filed now uses the BNSS and BSA, whatever the date of the act. The CrPC and the Evidence Act (IEA) survive only for matters pending on 1 July 2024 (BNSS s.531(2)(a); BSA s.170(2)).
+
+Each pair below was checked against both texts; [check any other pair the same way](case-law.md#reading-an-act).
 
 | Old                            | New                            |
 | ------------------------------ | ------------------------------ |
@@ -77,13 +94,3 @@ Only mappings verified in project memory on 1 December 2026 or read from the Act
 | CrPC 156(3), 200               | BNSS 175(3), 223               |
 | IEA 65B                        | BSA 63                         |
 | IEA 91, 92, 106, 114, 115, 165 | BSA 94, 95, 109, 119, 121, 168 |
-
-The three Sanhitas came into force on 1 July 2024. Conduct before that date is judged under the old Acts: ask the user the date of the act before choosing which set to cite. For anything not listed, follow `case-law.md` section 2 and confirm in the bare Act.
-
-## 8. Where to read the text
-
-- Any Central Act, including BNS, BNSS, BSA and the Consumer Protection Act: indiacode.gov.in (`case-law.md` section 2).
-- Gazette notifications and rules: egazette.gov.in.
-- Consumer rules and regulations: consumeraffairs.gov.in.
-- Regulator directions: trai.gov.in, rbi.org.in, dgca.gov.in, irdai.gov.in, sebi.gov.in.
-- No API is used: the eCourtsIndia IndiaCode API answered "gone" on 2 December 2026.
