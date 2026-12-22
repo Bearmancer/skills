@@ -145,7 +145,7 @@ hit("async-await-at-once", "a.kt", "async { f() }.await()", "xs.map { async(IO) 
 miss("async-await-at-once", "a.kt", "externalScope.async { f() }.await()", "xs.map { async { g(it) } }.awaitAll()")
 FLOW = "val s = MutableStateFlow(0)\n"
 hit("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = s.value.copy(a = 1)", "s.value = s.value + 1", "s.value++", "s.value += 1", "vm.s.value = vm.s.value + 1")))
-miss("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = other.value.copy()", "s.update { it.copy() }", "s.value = 1")), "val n = mutableIntStateOf(0)\nn.value += 1")
+miss("stateflow-lost-update", "a.kt", *(FLOW + x for x in ("s.value = other.value.copy()", "s.update { it.copy() }", "s.value = 1")), "val n = mutableIntStateOf(0)\nn.value += 1", FLOW + "val n = mutableStateOf(1)\nvm.n.value++", FLOW + "val n = remember { mutableStateOf(1) }\nn.value = n.value + 1")
 hit("filter-terminal", "a.kt", "xs.filter { it > 1 }.first()", "xs.filter { it.a }.size", "xs.filter { it > 1 }\n\t.isEmpty()")
 miss("filter-terminal", "a.kt", "xs.first { it > 1 }", "xs.filter { it > 1 }.first { it < 9 }", "xs.filter { a }.map { b }")
 hit("map-filternotnull", "a.kt", "xs.map { it.a }.filterNotNull()")
@@ -426,8 +426,8 @@ def python_calls_that_only_look_unawaited_are_clean():
 @case
 def python_guarded_processes_are_clean():
 	pool = "from concurrent.futures import ProcessPoolExecutor\ndef g():\n\treturn ProcessPoolExecutor()\n"
-	rest = ['if __name__ == "__main__":\n\tg()\n', "print(1)\n", "import multiprocessing, psutil\nprint(multiprocessing.cpu_count(), psutil.Process())\n", "from multiprocessing.dummy import Pool\nwith Pool() as p:\n\tprint(p)\n"]
-	same([python(pool + x)[0] for x in rest], [0] * 4)
+	rest = ['if __name__ == "__main__":\n\tg()\n', "print(1)\n", "import multiprocessing, psutil\nprint(multiprocessing.cpu_count(), psutil.Process())\n", "from multiprocessing.dummy import Pool\nwith Pool() as p:\n\tprint(p)\n", "class A:\n\tdef run(self):\n\t\treturn ProcessPoolExecutor()\ndef run(): ...\nrun()\n"]
+	same([python(pool + x)[0] for x in rest], [0] * 5)
 
 
 @case

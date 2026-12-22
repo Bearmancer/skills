@@ -21,7 +21,7 @@ def calls(node):
 	return {ast.unparse(n.func) for n in ast.walk(node) if isinstance(n, ast.Call)}
 
 
-def starters(everywhere):
+def starters(everywhere, methods):
 	names = set()
 	for n in everywhere:
 		if isinstance(n, ast.Import):
@@ -30,7 +30,7 @@ def starters(everywhere):
 			names |= {f"{a.asname or a.name}.ProcessPoolExecutor" for a in n.names}
 		if isinstance(n, ast.ImportFrom) and n.module in PROCESSES:
 			names |= {a.asname or a.name for a in n.names if a.name in PROCESSES[n.module]}
-	functions = [n for n in everywhere if isinstance(n, FUNCTIONS)] if names else []
+	functions = [n for n in everywhere if isinstance(n, FUNCTIONS) and n not in methods] if names else []
 	while more_names := {f.name for f in functions if calls(f) & names} - names:
 		names |= more_names
 	return names
@@ -53,10 +53,10 @@ def more(tree, text, cell):
 			yield n.body[0].lineno, "docstring: delete it"
 		if isinstance(n, ast.With | ast.AsyncWith) and any(ast.unparse(i.context_expr).startswith("sqlite3.connect(") for i in n.items):
 			yield n.lineno, "sqlite3-with: it commits and leaves the connection open -> `with contextlib.closing(sqlite3.connect(p)) as c, c:`"
-	pools = set() if cell else starters(everywhere)
+	pools = set() if cell else starters(everywhere, methods)
 	for n in tree.body:
 		if not isinstance(n, FUNCTIONS | ast.ClassDef) and not (isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)) and calls(n) & pools:
-			yield n.lineno, "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them"
+			yield n.lineno, "unguarded-processes: each worker runs the script again -> `if __name__ == \"__main__\":` round what starts them, unless this file is only imported"
 	for m in re.finditer(r"^# /// script", text, re.MULTILINE):
 		yield text.count("\n", 0, m.start()) + 1, "script-header: PEP 723 -> `requirements.txt`"
 
