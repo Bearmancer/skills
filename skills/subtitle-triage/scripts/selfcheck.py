@@ -159,9 +159,9 @@ def another_video_is_not_a_late_one():
 
 @case
 def cues_past_the_end_are_counted_and_cover_nothing():
-	promo = [(RUNTIME + 5 + 3 * i, RUNTIME + 7 + 3 * i, "next week on this channel") for i in range(12)]
+	promo = [(RUNTIME + 5 + 3 * i, RUNTIME + 7 + 3 * i, "next week on this channel") for i in range(60)]
 	found, failed, _ = measured(SPOKEN + promo, SPOKEN)
-	assert not failed and found.beyond == 12 and found.coverage == measured(SPOKEN, SPOKEN)[0].coverage, found
+	assert not failed and found.beyond == 60 and found.coverage == measured(SPOKEN, SPOKEN)[0].coverage, found
 
 
 @case
@@ -265,9 +265,11 @@ def the_running_time_is_the_picture_s():
 	clip = video((srt([*SPOKEN[:10], (200, 260, "a cue long after the end")]), "eng", None), runtime=60)
 	assert abs(fit.probe(clip)[0] - 60) < 1.1, fit.probe(clip)[0]
 	real = fit.run
-	fit.run = lambda *command: real(*command).replace(b'"DURATION"', b'"DURATION-eng"')
+	fit.run = lambda *command: real(*command).replace(b'"DURATION"', b'"DURATION-eng"').replace(b'"streams": [', b'"streams": [{"index": 9},')
 	try:
-		assert abs(fit.probe(clip)[0] - 60) < 1.1, "mkvmerge adds a language to the tag's name"
+		runtime, streams = fit.probe(clip)
+		assert abs(runtime - 60) < 1.1, "mkvmerge adds a language to the tag's name"
+		assert [s["codec_type"] for s in streams] == ["video", "subtitle"], "a stream of no known kind"
 	finally:
 		fit.run = real
 
@@ -280,6 +282,12 @@ def what_cannot_be_measured_says_so():
 	for args, word in (((clip, empty), "no cues"), ((clip, ROOT / "gone.srt"), "no such file"), ((ROOT / "gone.mkv", sub), "no such file"), ((clip, sub), "no audio"), ((empty, sub), "ffprobe"), ((clip, sub, "--stream", 7), "--stream 7")):
 		code, said = cli(*args)
 		assert code == 2 and word in said and "Traceback" not in said, (word, code, said)
+
+
+@case
+def a_crash_is_not_a_verdict():
+	code = f"import sys, runpy; sys.argv = ['fit.py', {str(srt(SPOKEN))!r}, 'x.srt']; import pathlib; pathlib.Path.is_file = None; runpy.run_path({fit.__file__!r}, run_name='__main__')"
+	assert subprocess.run([sys.executable, "-c", code], check=False, capture_output=True).returncode == 2
 
 
 def verdict(fn):

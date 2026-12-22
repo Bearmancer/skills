@@ -17,6 +17,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 # A SUB is GOOD only when all four hold. The line can be blunt: files that fit measured about 0.92, 0.79 and 0.2 s, and
@@ -68,6 +69,7 @@ def run(*command):
 def probe(video):
 	"""(running time in seconds, streams). The time is the picture's: a longer subtitle track stretches the file's."""
 	found = json.loads(run("ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", video))
+	found["streams"] = [s for s in found["streams"] if "codec_type" in s]  # a broadcast capture can hold data of no known kind
 	for stream in found["streams"]:
 		if stream["codec_type"] == "video" and not stream["disposition"].get("attached_pic"):
 			# Matroska keeps each track's own length in a tag, DURATION or DURATION-eng, and ffprobe's `duration` is then the file's.
@@ -291,8 +293,8 @@ def measure(cues, reference, runtime, reach=120.0, translated=False):
 	as_is, best, late, speed = alignment(cues, reference, reach)
 	near, realigned, pairs = content(cues, reference, late, speed, translated)
 	buckets = []
-	for start in range(0, int(cues[-1].start) + 1, BUCKET):
-		inside = lambda time: start <= time < start + BUCKET
+	for start in range(0, int(min(cues[-1].start, runtime)) + 1, BUCKET):
+		inside = lambda time: start <= time < min(start + BUCKET, runtime)
 		here = [c for c in cues if inside(c.start)]
 		if translated:  # names repeat, so the nearest one hides a jump
 			drift = late_by_times(here, reference, reach) if len(here) >= FEWEST else None
@@ -423,4 +425,7 @@ if __name__ == "__main__":
 		raise SystemExit(main())
 	except CannotMeasure as error:
 		print(error, file=sys.stderr)
+		raise SystemExit(2) from None
+	except Exception:  # noqa: BLE001 - Python's own exit code for a crash is 1, which here means NOT GOOD
+		traceback.print_exc()
 		raise SystemExit(2) from None

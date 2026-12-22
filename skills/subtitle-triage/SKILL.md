@@ -57,7 +57,7 @@ uv run scripts/fit.py VIDEO SUB [SUB ...]
 
 It compares each file with a reference that is in sync with the picture, prints four figures with their limits, and says GOOD or NOT GOOD. The top of the script says what each figure means and what the exit codes are; `--help` lists the options.
 
-- **The reference** is the video's own text track. When there is none, as in most WEB-DLs, the script writes the audio to a WAV file and stops. Transcribe that with the user's Speech-To-Text repo, `uv run speech_to_text.py transcribe WAV -l en -p <provider> -o <temp folder>`, where a local provider costs nothing, and pass the `.srt` back with `--reference`.
+- **The reference** is the video's own text track. When there is none, as in most WEB-DLs, the script writes the audio to a WAV file and stops. Transcribe that with the user's Speech-To-Text repo, `uv run speech_to_text.py transcribe WAV -l <language> -p <provider> -o <temp folder>`, in the language of the track that the script names; a local provider costs nothing. Then pass the `.srt` back with `--reference`.
 - **Check the track that it names.** It picks by language tag, because the default track can be a dub, and a transcript of the wrong language scores every line as a miss. Give `--stream` when a tag is missing or wrong.
 - **Read the drift figures along the file.** Flat is one constant offset. Growing by about 2.5 s a minute is 23.976 against 25 frames a second. A jump is another cut, such as an ad break, and no single offset repairs that. `-` is a stretch with no words to compare.
 - **Check by hand** when the four figures disagree by a little: files that fit and files that don't lie far apart, so one in between is unusual. A quiet film fails on coverage alone.
