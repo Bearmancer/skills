@@ -81,6 +81,12 @@ def video(*tracks, audio=(), runtime=RUNTIME):
 	return path
 
 
+def file_in(suffix, cues):
+	path = new(f"sub.{suffix}")
+	ffmpeg("-i", srt(cues), path)
+	return path
+
+
 def cli(*args):
 	done = subprocess.run([sys.executable, fit.__file__, *map(str, args)], check=False, capture_output=True, encoding="utf-8")
 	return done.returncode, done.stdout + done.stderr
@@ -92,6 +98,7 @@ def measured(cues, reference, runtime=RUNTIME, **options):
 
 
 SPOKEN = talk(1)
+FOREIGN = [(s, e, " ".join(re.sub(r"^[a-z]+$", lambda m: m[0][::-1] + "x", w) for w in t.split())) for s, e, t in SPOKEN]
 
 
 @case
@@ -116,7 +123,7 @@ def a_frame_rate_mismatch_is_named():
 	for speed in (25 / fit.NTSC, fit.NTSC / 25, 25 / 24, 24 / 25):
 		found, failed, story = measured(moved(SPOKEN, 1.0, speed), SPOKEN)
 		assert failed and abs(found.speed * speed - 1) < 1e-6 and "frame rate" in story, (speed, story, found)
-		steps = [b - a for a, b in itertools.pairwise(found.buckets[:5])]
+		steps = [b.drift - a.drift for a, b in itertools.pairwise(found.buckets[:5])]
 		assert all(abs(abs(step) / 4 - 60 * abs(speed - 1)) < 0.3 for step in steps), found.buckets
 	assert measured(moved(SPOKEN, 0.1, jitter=0.4), SPOKEN)[0].speed == 1
 
@@ -124,7 +131,21 @@ def a_frame_rate_mismatch_is_named():
 @case
 def a_stretch_without_anchors_keeps_its_place():
 	found, *_ = measured([c for c in moved(SPOKEN, 1.0, 25 / fit.NTSC) if not 230 < c[0] < 490], SPOKEN)
-	assert found.buckets[1] is None and found.buckets[2] > 20 and " - " in fit.report("sub", found), found.buckets
+	assert found.buckets[1].drift is None and found.buckets[2].drift > 20 and " - " in fit.report("sub", found), found.buckets
+
+
+@case
+def a_jump_part_way_is_never_good():
+	for share, jump, by in itertools.product((0.3, 0.6, 0.8), (6, 30, -10), (0, 0.3)):
+		for spoken, translated in ((SPOKEN, False), (FOREIGN, True)):
+			found, failed, story = measured([(s + by + (jump if s > share * RUNTIME else 0), e + by + (jump if s > share * RUNTIME else 0), t) for s, e, t in spoken], SPOKEN, translated=translated)
+			assert "drift" in failed and "another cut" in story, (share, jump, story, found)
+
+
+@case
+def other_words_part_way_are_never_good():
+	found, failed, story = measured([c for c in SPOKEN if c[0] < 960] + [c for c in talk(9) if c[0] >= 960], SPOKEN)
+	assert found.anchors > 0.6 and failed == ["anchors"] and "not from 16 to 20 min, 20 to 24 min" in story, (failed, story, found)
 
 
 @case
@@ -146,12 +167,11 @@ def cues_past_the_end_are_counted_and_cover_nothing():
 @case
 def a_translation_is_matched_on_names_and_numbers():
 	other = talk(4)
-	translated = [(s, e, " ".join(re.sub(r"^[a-z]+$", lambda m: m[0][::-1] + "x", w) for w in t.split())) for s, e, t in SPOKEN]
-	found, failed, _ = measured(moved(translated, 0.3), SPOKEN, translated=True)
+	found, failed, _ = measured(moved(FOREIGN, 0.3), SPOKEN, translated=True)
 	assert not failed and found.counted >= 100 and abs(found.drift - 0.3) < 0.1, found
-	found, failed, story = measured(moved(translated, 20), SPOKEN, translated=True)
+	found, failed, story = measured(moved(FOREIGN, 20), SPOKEN, translated=True)
 	assert failed and abs(found.late - 20) < 0.11 and abs(found.drift - 20) < 0.2 and "late" in story, (found, story)
-	assert "anchors" in measured(translated, SPOKEN)[1], "without --translated the words cannot match"
+	assert "anchors" in measured(FOREIGN, SPOKEN)[1], "without --translated the words cannot match"
 	assert {"cosine", "drift"} & set(measured(other, SPOKEN, translated=True)[1])
 
 
@@ -185,11 +205,12 @@ def every_encoding_and_format_reads_the_same():
 	for encoding, newline in (("utf-8-sig", "\r\n"), ("utf-16", "\r\n"), ("cp1252", "\n")):
 		assert fit.read_cues(srt(lines, encoding=encoding, newline=newline)) == plain, encoding
 	for suffix in ("ass", "vtt"):
-		file = new(f"sub.{suffix}")
-		ffmpeg("-i", srt(lines), file)
-		again = fit.read_cues(file)
+		again = fit.read_cues(file_in(suffix, lines))
 		assert len(again) == 40 and all(abs(a.start - b.start) < 0.011 for a, b in zip(again, plain, strict=True)), suffix
 		assert [w.text for w in fit.words(again)] == [w.text for w in fit.words(plain)], suffix
+	old = new("old.ass")
+	old.write_bytes(file_in("ass", lines).read_bytes().decode("utf-8").encode("cp1252"))
+	assert len(fit.read_cues(old)) == 40 and fit.read_cues(old)[3].text.endswith("café"), "ffmpeg drops lines that are not UTF-8"
 	assert fit.read_cues(srt([(1, 2, "in\n1987"), (3, 4, "42")])) == [(1, 2, "in\n1987"), (3, 4, "42")], "a line that is only a number"
 
 

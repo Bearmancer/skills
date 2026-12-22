@@ -23,14 +23,15 @@ from pathlib import Path
 # a trailer's subtitles on a full episode 0.27, 0.08 and 10% coverage.
 COVERAGE = 0.60  # share of the running time with a cue on screen
 COSINE = 0.85  # overlap of the two files' cue times, with SUB as it is
-ANCHORS = 0.50  # share of SUB's cues whose words the reference says near the same time
-DRIFT = 1.5  # seconds, the median distance between the same words in both
+ANCHORS = 0.50  # share of SUB's cues whose words the reference says near the same time; half of that in each BUCKET
+DRIFT = 1.5  # seconds, the median distance between the same words in both, over the file and in each BUCKET of it
 
 NEAR = 5.0  # seconds that count as "near the same time"
 RUN = 3  # words in a row that make a match: one or two match by chance
 STEP = 0.05  # seconds, the grid that cue times are laid on
-BUCKET = 240  # seconds, one drift figure for each
-FEWEST = 10  # anchors below which a share or a median says nothing
+BUCKET = 240  # seconds
+FEWEST = 10  # anchors or cues below which a figure says nothing
+BETTER = 0.10  # by how much another offset must beat the cosine of a BUCKET as it is, to be more than chance
 NTSC = 24000 / 1001
 SPEEDS = (1, 25 / NTSC, NTSC / 25, 25 / 24, 24 / 25, 24 / NTSC, NTSC / 24)
 TEXT_CODECS = {"subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"}
@@ -45,6 +46,7 @@ SENTENCE_START = re.compile(r"(?:^|[.!?…:]|\n)[\s\"'“‘¿¡-]*$")
 
 Cue = collections.namedtuple("Cue", "start end text")
 Word = collections.namedtuple("Word", "time text name")
+Bucket = collections.namedtuple("Bucket", "start share drift")
 Fit = collections.namedtuple("Fit", "coverage spoken cosine best late speed anchors counted realigned drift matched buckets beyond reach")
 
 
@@ -139,12 +141,24 @@ def decode(data):
 		return data.decode("cp1252", errors="replace")
 
 
+def as_srt(path):
+	"""The text of a subtitle file as SRT. ffmpeg converts the other formats, from UTF-8: it drops every line that is not."""
+	data = path.read_bytes()
+	if path.suffix.lower() != ".srt":
+		with tempfile.TemporaryDirectory() as folder:
+			source = path
+			if data[:2] in (b"\xff\xfe", b"\xfe\xff") or b"\0" not in data:  # else it holds pictures
+				source = Path(folder) / f"utf8{path.suffix}"
+				source.write_text(decode(data), encoding="utf-8", newline="")
+			data = run("ffmpeg", "-v", "error", "-i", source, "-f", "srt", "-")
+	return decode(data).replace("\r\n", "\n").replace("\r", "\n")
+
+
 def read_cues(path, may_be_empty=False):
-	"""The cues of a subtitle file in time order. ffmpeg turns any format but SRT into SRT first."""
+	"""The cues of a subtitle file in time order."""
 	if not path.is_file():
 		raise CannotMeasure(f"no such file: {path}")
-	data = path.read_bytes() if path.suffix.lower() == ".srt" else run("ffmpeg", "-v", "error", "-i", path, "-f", "srt", "-")
-	text = decode(data).replace("\r\n", "\n").replace("\r", "\n")
+	text = as_srt(path)
 	found = list(TIMING.finditer(text))
 	cues = []
 	for timing, following in itertools.zip_longest(found, found[1:]):
@@ -216,20 +230,24 @@ def said_once(found):
 	return {run: time for time, run in found if count[run] == 1}
 
 
-def share_near(cues, marks_of, there):
-	"""(share of the cues whose marks the reference has within NEAR of them, how many cues have a mark)."""
+def heard(cues, marks_of, there):
+	"""[(start, whether the reference has one of its marks within NEAR)] of each cue that has a mark."""
 	times = [t for t, _ in there]
-	hits = counted = 0
+	found = []
 	for cue in cues:
 		if marks := marks_of(cue):
-			counted += 1
 			window = there[bisect.bisect_left(times, cue.start - NEAR) : bisect.bisect_right(times, cue.end + NEAR)]
-			hits += not marks.isdisjoint(m for _, m in window)
-	return (hits / counted if counted >= FEWEST else None), counted
+			found.append((cue.start, not marks.isdisjoint(m for _, m in window)))
+	return found
+
+
+def figure(values, how=statistics.fmean):
+	"""One figure for many, or None for too few."""
+	return how(values) if len(values) >= FEWEST else None
 
 
 def content(cues, reference, late, speed, translated):
-	"""What the words say: (share near, cues counted, share once realigned, [(time, seconds late)] of the same words)."""
+	"""What the words say: ([(start, heard)] per cue, the same once realigned, [(time, seconds late)] of the same words)."""
 	here, there = words(cues), words(reference)
 	realigned = [Cue(c.start * speed - late, c.end * speed - late, c.text) for c in cues]
 	if translated:
@@ -250,26 +268,61 @@ def content(cues, reference, late, speed, translated):
 		marks_of = lambda cue: {run for _, run in runs(words([cue]))}
 		places = said_once(marks)
 		pairs = [(time, time - places[run]) for run, time in said_once(runs(here)).items() if run in places]
-	share, counted = share_near(cues, marks_of, marks)
-	return share, counted, share_near(realigned, marks_of, marks)[0], pairs
+	return heard(cues, marks_of, marks), heard(realigned, marks_of, marks), pairs
+
+
+def late_by_times(cues, reference, reach):
+	"""How late a few minutes of cues are, from their times alone: 0 unless another offset fits clearly better."""
+	origin = max(cues[0].start - reach, 0)
+	part, fixed = (grid([Cue(c.start - origin, c.end - origin, "") for c in some if c.end > origin]) for some in (cues, reference))
+	span = ((1 << part.bit_length()) - 1) ^ ((part & -part) - 1)
+
+	def scored(shift):
+		moved, within = (bits << shift if shift >= 0 else bits >> -shift for bits in (part, span))
+		return (moved & fixed).bit_count() / max(part.bit_count() * (within & fixed).bit_count(), 1) ** 0.5
+
+	steps = round(reach / STEP)
+	best = max(sorted(range(-steps, steps + 1), key=abs), key=scored)
+	return -best * STEP if scored(best) > scored(0) + BETTER else 0.0
 
 
 def measure(cues, reference, runtime, reach=120.0, translated=False):
 	as_is, best, late, speed = alignment(cues, reference, reach)
-	share, counted, realigned, pairs = content(cues, reference, late, speed, translated)
-	groups = {int(place): statistics.median(d for _, d in group) for place, group in itertools.groupby(sorted(pairs), key=lambda p: p[0] // BUCKET)}
-	buckets = [groups.get(place) for place in range(max(groups, default=-1) + 1)]
-	drift = statistics.median(d for _, d in pairs) if len(pairs) >= FEWEST else None
-	return Fit(coverage(cues, runtime), coverage(reference, runtime), as_is, best, late, speed, share, counted, realigned, drift, len(pairs), buckets, sum(c.start >= runtime for c in cues), reach)
+	near, realigned, pairs = content(cues, reference, late, speed, translated)
+	buckets = []
+	for start in range(0, int(cues[-1].start) + 1, BUCKET):
+		inside = lambda time: start <= time < start + BUCKET
+		here = [c for c in cues if inside(c.start)]
+		if translated:  # names repeat, so the nearest one hides a jump
+			drift = late_by_times(here, reference, reach) if len(here) >= FEWEST else None
+		else:
+			drift = figure([d for time, d in pairs if inside(time)], statistics.median)
+		buckets.append(Bucket(start, figure([hit for time, hit in near if inside(time)]), drift))
+	return Fit(
+		coverage=coverage(cues, runtime),
+		spoken=coverage(reference, runtime),
+		cosine=as_is,
+		best=best,
+		late=late,
+		speed=speed,
+		anchors=figure([hit for _, hit in near]),
+		counted=len(near),
+		realigned=figure([hit for _, hit in realigned]),
+		drift=figure([d for _, d in pairs], statistics.median),
+		matched=len(pairs),
+		buckets=buckets,
+		beyond=sum(c.start >= runtime for c in cues),
+		reach=reach,
+	)
 
 
 def tests(fit):
-	"""Which of the four hold. A figure that could not be measured does not."""
+	"""Which of the four hold. A figure for the whole file that could not be measured does not."""
 	return {
 		"coverage": fit.coverage >= COVERAGE,
 		"cosine": fit.cosine >= COSINE,
-		"anchors": fit.anchors is not None and fit.anchors >= ANCHORS,
-		"drift": fit.drift is not None and abs(fit.drift) <= DRIFT,
+		"anchors": fit.anchors is not None and fit.anchors >= ANCHORS and all(b.share is None or b.share >= ANCHORS / 2 for b in fit.buckets),
+		"drift": fit.drift is not None and all(d is None or abs(d) <= DRIFT for d in (fit.drift, *(b.drift for b in fit.buckets))),
 	}
 
 
@@ -280,12 +333,17 @@ def reading(fit):
 	same_words = fit.realigned is not None and fit.realigned >= ANCHORS
 	if fit.speed != 1 and same_words:
 		return f"made for another frame rate: times need x{fit.speed:.4f}, then {-fit.late:+.1f} s"
+	for before, after in itertools.pairwise(b for b in fit.buckets if b.drift is not None):
+		if abs(after.drift - before.drift) > DRIFT:
+			return f"another cut: from {before.drift:+.1f} s to {after.drift:+.1f} s late between {before.start // 60} and {(after.start + BUCKET) // 60} min, which no single offset repairs"
 	if abs(fit.late) > DRIFT / 3 and same_words:
 		return f"the right words, {abs(fit.late):.1f} s {'late' if fit.late > 0 else 'early'} throughout"
 	if fit.drift is not None and abs(fit.drift) > fit.reach:
 		return f"the right words, about {abs(fit.drift):.0f} s {'late' if fit.drift > 0 else 'early'}: run again with a larger --max-offset"
 	if fit.realigned is not None and fit.realigned < ANCHORS / 2:
 		return "the words are not this video's: another video, another cut or another language"
+	if same_words and (strange := [b for b in fit.buckets if b.share is not None and b.share < ANCHORS / 2]):
+		return "this video's words, but not from " + ", ".join(f"{b.start // 60} to {(b.start + BUCKET) // 60} min" for b in strange)
 	return ""
 
 
@@ -298,12 +356,15 @@ def report(name, fit):
 	def shown(value, form):
 		return "none" if value is None else format(value, form)
 
+	def along(values, form):
+		return f"every {BUCKET // 60} min: {' '.join('-' if v is None else format(v, form) for v in values)}"
+
 	lines = [
 		f"{name}: {'GOOD' if all(held.values()) else 'NOT GOOD'}",
 		line("coverage", f"{fit.coverage:.0%}", f"needs {COVERAGE:.0%}"),
 		line("cosine", f"{fit.cosine:.3f}", f"needs {COSINE}; best {fit.best:.3f} at {fit.late:+.2f} s late, speed x{fit.speed:.4f}"),
-		line("anchors", shown(fit.anchors, ".3f"), f"needs {ANCHORS}; {fit.counted} cues counted; {shown(fit.realigned, '.3f')} at the best offset"),
-		line("drift", shown(fit.drift, "+.2f"), f"needs {DRIFT} s at most; {fit.matched} anchors; every {BUCKET // 60} min: {' '.join('-' if b is None else f'{b:+.1f}' for b in fit.buckets) or 'none'}"),
+		line("anchors", shown(fit.anchors, ".3f"), f"needs {ANCHORS}; {fit.counted} cues counted; {shown(fit.realigned, '.3f')} at the best offset; {along([b.share for b in fit.buckets], '.2f')}"),
+		line("drift", shown(fit.drift, "+.2f"), f"needs {DRIFT} s at most, throughout; {fit.matched} anchors; {along([b.drift for b in fit.buckets], '+.1f')}"),
 	]
 	if fit.beyond:
 		lines.append(f"  {fit.beyond} cues start after the video ends")

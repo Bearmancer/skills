@@ -58,8 +58,9 @@ It compares each file with a reference that is in sync with the picture, prints 
 
 - **The reference** is the video's own text track. When there is none, as in most WEB-DLs, the script writes the audio to a WAV file and stops. Transcribe that with the user's Speech-To-Text repo, `uv run speech_to_text.py transcribe WAV -l en -p <provider> -o <temp folder>`, where a local provider costs nothing, and pass the `.srt` back with `--reference`.
 - **Check the track that it names.** It picks by language tag, because the default track can be a dub, and a transcript of the wrong language scores every line as a miss. Give `--stream` when a tag is missing or wrong.
-- **Read the drift figures along the file.** Flat is one constant offset. Growing by about 2.5 s a minute is 23.976 against 25 frames a second. A jump is another cut, such as an ad break, and no single offset repairs that.
+- **Read the drift figures along the file.** Flat is one constant offset. Growing by about 2.5 s a minute is 23.976 against 25 frames a second. A jump is another cut, such as an ad break, and no single offset repairs that. `-` is a stretch with no words to compare.
 - **Check by hand** when the four figures disagree by a little: files that fit and files that don't lie far apart, so one in between is unusual. A quiet film fails on coverage alone.
+- **A reference in another language proves less.** Only names and numbers can match there, and some match by chance, so read a few lines in each part of the file beside the reference before you call it GOOD.
 - **On-screen text** is settled by looking: `ffmpeg -v error -y -ss <seconds> -i VIDEO -frames:v 1 -vf scale=560:-1 frame.png`, then view the picture.
 
 These have each given a wrong verdict, so use none of them instead:
