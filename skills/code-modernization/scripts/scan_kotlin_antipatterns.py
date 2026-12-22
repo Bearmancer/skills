@@ -1,239 +1,273 @@
-"""Scan Kotlin sources and build files for superseded patterns.
+"""Scan Kotlin sources and build files for superseded forms, and print the replacement for each.
 
-Rules come from the Kotlin 2.3.0 - 2.5.0-Beta2 release notes, compatibility guides and
-changelogs (plus a few `baseline` modernizations). Heuristic, regex-based: it reports likely
-antipatterns with file:line, a replacement, and the version where the old form changed state.
+  uv run scan_kotlin_antipatterns.py PATH [PATH...] [--target VERSION] [--min-severity LEVEL] [--include-experimental]
+                                     [--strict] [--json]
+  uv run scan_kotlin_antipatterns.py --list-rules [--target VERSION]
 
-Usage:
-  scan_kotlin_antipatterns.py PATH [PATH...] [--target 2.4.21] [--json] [--min-severity warn]
-                       [--include-experimental] [--list-rules]
+--target is the project's Kotlin version; without it, the newest release the rules were checked against. Severity on it:
 
-Severity:
-  error      the old form does not compile (or the build fails) on the target version
-  warn       deprecated, still compiles, scheduled to break
-  modernize  still valid, superseded by a stable replacement
-  info       needs human judgement (library vs app code, opt-in required, ...)
+  error      does not compile, or fails the build
+  warn       compiles with a deprecation warning
+  upcoming   silent on the target, a warning or an error in a later version
+  modernize  valid, superseded by a stable form that the target already has
+  info       needs judgement; shown with --min-severity info
 
-Rules that only bite in a version newer than --target are reported as `info` with an UPCOMING
-prefix, so code written today does not need migrating again.
+A form whose replacement is still experimental is reported only with --include-experimental.
 
-Rules whose replacement is experimental (tier E) are only reported with --include-experimental,
-because writing them unasked would force compiler flags on the project.
+Exit code: 0 clean, 1 an error was found (with --strict also a warn or upcoming), 2 nothing could be scanned.
 
-Exit status: 1 if any `error` finding, else 0 (use --strict to fail on `warn` too).
+The scan reads text, not types: it skips comments and string contents, and can still mistake a namesake for the real API.
+
+To add a rule, take its stages (from which version, which severity) from what `kotlinc` or Gradle of that version prints,
+because the compatibility guides differ from it in places. `strings` lets it match inside string literals, `unless` names
+the compiler flag that makes the form valid, `keep` is a last test, and a group named `at` marks the line to report. Give
+it a case in selfcheck.py.
 """
 
-import argparse
-import json
-import re
-import sys
 from pathlib import Path
-from types import SimpleNamespace
+import argparse, json, re, sys
 
-SEVERITY_ORDER = {"info": 0, "modernize": 1, "warn": 2, "error": 3}
-KT = {".kt", ".kts"}
-BUILD = {".kts", ".gradle"}
-PROPS = {".properties"}
-TOML = {".toml"}
-XML = {".xml"}
-SKIP_DIRS = {".git", ".gradle", "build", "node_modules", ".idea", "out", "target", ".kotlin"}
+LEVELS = ["info", "modernize", "upcoming", "warn", "error"]
+KT, BUILD, PROPS, TOML, XML, JS = {".kt", ".kts"}, {".kts", ".gradle"}, {".properties"}, {".toml"}, {".xml"}, {".js", ".mjs", ".ts"}
+NEWEST = "2.5.0"
+ALWAYS_SKIP = {".git", ".gradle", ".idea", ".kotlin", "node_modules"}
+OUTPUT_DIRS = {"build", "out", "target"}
+RULES = []
 
 
-def parse_version(text):
-	m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", text)
+def version(text):
+	m = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-[\w.]+)?", text)
 	if not m:
-		raise ValueError(f"bad version: {text!r}")
-	return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+		raise argparse.ArgumentTypeError(f"not a Kotlin version: {text!r}")
+	return tuple(int(n or 0) for n in m.groups())
 
 
-class Rule:
-	# severity: error | warn | modernize | info; source: notes | changelog | baseline
-	# keep: optional post-filter (match, full_text) -> bool (True keeps the finding)
-	def __init__(self, id, severity, since, exts, pattern, message, fix, source="notes", experimental=False, flags=re.MULTILINE, keep=None):
-		self.id, self.severity, self.since, self.exts = id, severity, since, exts
-		self.message, self.fix, self.source = message, fix, source
-		self.experimental, self.keep = experimental, keep
-		self.rx = re.compile(pattern, flags)
+def rule(id, stages, exts, pattern, message, fix, experimental=False, strings=False, unless=None, keep=None):
+	RULES.append({"id": id, "stages": [(version(v), v, level) for v, level in stages.items()], "exts": exts, "rx": re.compile(pattern, re.MULTILINE), "message": message, "fix": fix, "experimental": experimental, "strings": strings, "unless": unless, "keep": keep})
 
 
-def _prev_lines(text, pos, n):
-	chunk_start = pos
-	for _ in range(n):
-		chunk_start = text.rfind("\n", 0, max(chunk_start - 1, 0))
-		if chunk_start == -1:
-			chunk_start = 0
-			break
-	return text[chunk_start:pos]
+def has_backing_property(m, text):
+	return re.search(rf"\bprivate\s+val\s+_{m['name']}\b(?![^\n=]*\bby\b)[^\n=]*=", text)
 
 
-def _not_annotated_jvminline(m, text):
-	line_start = text.rfind("\n", 0, m.start()) + 1
-	return "@JvmInline" not in text[line_start : m.end()] and "@JvmInline" not in _prev_lines(text, m.start(), 2)
+def can_be_final(m, text):
+	if "override" not in m[0] or "final" in m[0]:
+		return True
+	depth = 0
+	for i in range(m.start() - 1, -1, -1):
+		depth += (text[i] == "}") - (text[i] == "{")
+		if depth < 0:
+			header = re.findall(r"^.*\bclass\b", text[max(0, i - 2000) : i], re.MULTILINE)
+			return not header or not re.search(r"\b(?:open|abstract|sealed)\b", header[-1])
+	return True
 
 
-def _not_kdoc_or_comment(m, text):
-	line_start = text.rfind("\n", 0, m.start()) + 1
-	prefix = text[line_start : m.start()].lstrip()
-	return not prefix.startswith(("//", "*", "/*"))
+def outside_annotation(m, text):
+	depth = 0
+	for i in range(m.start() - 1, max(-1, m.start() - 5000), -1):
+		if text[i] in ")}":
+			depth += 1
+		elif text[i] in "({":
+			if depth:
+				depth -= 1
+			elif text[i] == "{":
+				return True
+			elif re.search(r"(?:@[\w.:]+|\bannotation\s+class\s+\w+)\s*(?:<[^<>()]*>)?\s*$", text[max(0, i - 300) : i]):
+				return False
+	return True
 
 
-RULES = [
-	# ---------------- Language ----------------
-	Rule("context-receivers", "error", "2.3.20", KT, r"\bcontext\(\s*[A-Z][\w.<>?]*(?:\s*,\s*[A-Z][\w.<>?]*)*\s*\)\s*(?:(?:public|private|internal|protected|inline|suspend|operator|override|open|abstract|final|data|sealed|const|tailrec|infix)\s+)*(?:fun|val|var|class|interface|object)\b", "Context receivers `context(Type)` are no longer supported.", "Use named context parameters: `context(logger: Logger)` and access `logger.` explicitly (stable 2.4.0).", flags=re.MULTILINE | re.DOTALL),
-	Rule("backing-property", "modernize", "2.4.0", KT, r"private\s+val\s+_(\w+)\s*(?::[^=\n]+)?=\s*[^\n]*\n\s*(?:public\s+)?val\s+\1\s*:[^\n=]*?(?:\bget\(\)\s*=\s*_\1\b|=\s*_\1\b(?:\.as\w+\(\))?)[ \t]*(?://[^\n]*)?$", "Backing-property boilerplate (`_x` private mutable + public read-only `x`).", "Explicit backing field (stable 2.4.0):\n    val x: StateFlow<T>\n        field = MutableStateFlow(..)"),
-	Rule("return-in-expression-body", "error", "2.4.0", KT, r"^[^\n/]*\bfun\b[^\n=]*\)\s*=[^\n]*\breturn\b(?!@)", "`return` inside an expression body without a declared return type (error since 2.4.0).", "Declare the return type (`fun f(): T = ... return ...`) or drop the `return`.", keep=_not_kdoc_or_comment),
-	Rule("javaclass-reference", "warn", "2.4.0", KT, r"::javaClass\b", "Property reference to `javaClass` is deprecated.", "Use `x.javaClass` for the runtime class or `X::class.java` for a class literal."),
-	Rule("suppress-deprecation-file", "info", "2.4.0", KT, r"@file:Suppress\([^)]*\"DEPRECATION\"", "File-wide DEPRECATION suppression (often added to dodge import warnings, which 2.4.0 no longer reports).", "Remove it and migrate the deprecated calls; import the symbol explicitly."),
-	Rule("value-class-no-jvminline", "warn", "2.5.20", KT, r"^[ \t]*(?:(?:public|internal|private)\s+)?value\s+class\s+\w+\s*(?:<[^>(]*>)?\s*\(\s*(?:(?:private|internal|public)\s+)?(?:val|var)\s+\w+\s*:[^,)]+\)", "Single-field `value class` without `@JvmInline` (plain `value class` stops meaning inline; warning planned 2.5.20).", "`@JvmInline value class Name(val raw: T)`", keep=_not_annotated_jvminline),
-	Rule("builder-inference", "warn", "2.5.0", KT, r"@BuilderInference\b", "`@BuilderInference` is deprecated (changelog KT-52400).", "Rely on regular type inference; follow the compiler's deprecation hint.", source="changelog"),
-	Rule("array-literal-outside-annotation", "error", "2.4.0", KT, r"(?<![@\w)\]])\s*=\s*\[[^\]\n]*\]\s*$", "Bracket literal assigned outside an annotation (array literals outside annotations are errors since 2.4.0; `[..]` collection literals need `-Xcollection-literals`).", "Use `arrayOf(..)` / `listOf(..)` (collection literals are experimental).", keep=lambda m, t: "@" not in t[t.rfind("\n", 0, m.start()) + 1 : m.start()] and "-Xcollection-literals" not in t),
-	Rule("when-values-entries", "modernize", "1.9", KT, r"\b[A-Z]\w*\.values\(\)|\benumValues<", "`Enum.values()` / `enumValues<T>()` are superseded.", "`Enum.entries` / `enumEntries<T>()`.", source="baseline"),
-	# ---------------- Standard library ----------------
-	Rule("readline", "warn", "2.4.0", KT, r"(?<![.\w])readLine\(\)", "`kotlin.io.readLine()` is deprecated.", "`readln()` instead of `readLine()!!`; `readlnOrNull()` instead of `readLine()`."),
-	Rule("char-to-number", "error", "2.3.0", KT, r"'(?:[^'\\]|\\.)'\s*\.to(?:Int|Long|Byte|Short|Double|Float)\(\)", "`Char.toX()` numeric conversion is an error since 2.3.0.", "`c.code` for the code, `c.digitToInt()` / `digitToIntOrNull()` for digit values, `Char(code)` for the reverse."),
-	Rule("char-to-int-var", "info", "2.3.0", KT, r"\b(?:ch|char|c|chr|letter|symbol)\.to(?:Int|Long|Byte|Short)\(\)", "Possible `Char.toInt()`-style conversion (error since 2.3.0 when the receiver is a Char).", "`.code`, `.digitToInt()`, `Char(code)`."),
-	Rule("number-to-char", "error", "2.3.0", KT, r"\.to(?:Double|Float|Long|Short|Byte)\(\)\.toChar\(\)", "`Number.toChar()` (non-Int) is an error since 2.3.0.", "`Char(n.toInt())` or `n.toInt().toChar()`."),
-	Rule("kotlin-io-tempfile", "error", "2.3.0", KT, r"\bimport\s+kotlin\.io\.createTemp(?:File|Directory)\b|\bkotlin\.io\.createTemp(?:File|Directory)\(", "`kotlin.io.createTempFile/createTempDirectory` are errors since 2.3.0.", "`kotlin.io.path.createTempFile` / `createTempDirectory` (returns `Path`)."),
-	Rule("string-subsequence-named", "error", "2.3.0", KT, r"\.subSequence\(\s*start\s*=", "`String.subSequence(start, end)` is an error since 2.3.0.", "`subSequence(startIndex = .., endIndex = ..)`."),
-	Rule("abstract-coroutine-context-key", "warn", "2.4.0", KT, r"\bAbstractCoroutineContextKey\b|\bgetPolymorphicElement\b|\bminusPolymorphicKey\b", "`AbstractCoroutineContextKey` and polymorphic key helpers are deprecated.", "Use plain `CoroutineContext.Key` keys."),
-	Rule("uuid-parse-try-catch", "modernize", "2.4.0", KT, r"try\s*\{[^{}]*\bUuid\.parse(?:HexDash|Hex)?\([^{}]*\}\s*catch", "try/catch around `Uuid.parse`.", "`Uuid.parseOrNull(..)` / `parseHexDashOrNull` / `parseHexOrNull` (stable 2.4.0).", flags=re.MULTILINE | re.DOTALL),
-	Rule("java-uuid", "info", "2.4.0", KT, r"\bUUID\.randomUUID\(\)", "`java.util.UUID.randomUUID()`; in common/multiplatform code prefer the stdlib type.", "`kotlin.uuid.Uuid.random()` (stable 2.4.0). Keep `java.util.UUID` only where a Java API requires it."),
-	Rule("sorted-equality", "modernize", "2.4.0", KT, r"(\b\w+(?:\.\w+)*)\s*==\s*\1\.sorted(?:Descending)?\(\)", "Equality-with-sorted-copy used to test sort order.", "`xs.isSorted()` / `isSortedDescending()` / `isSortedBy {}` (stable 2.4.0)."),
-	Rule("sorted-zipwithnext", "modernize", "2.4.0", KT, r"zipWithNext\(\)\s*\.all\s*\{[^}]*<=?[^}]*\}", "Hand-rolled sorted check with `zipWithNext().all { a <= b }`.", "`xs.isSorted()` / `isSortedBy {}` (stable 2.4.0).", flags=re.MULTILINE | re.DOTALL),
-	Rule("distinct-size-check", "modernize", "2.4.20", KT, r"\.(?:distinct|toSet)\(\)\.size\s*(?:==|!=|<=|>)\s*(?:\w+\.)?size\b|\.distinct\(\)\.size\s*(?:<=|<)\s*[12]\b", "Uniqueness/equality check via `distinct().size`.", "`allDistinct()` / `allEqual()` (experimental 2.4.20, `@OptIn(ExperimentalStdlibApi::class)`).", experimental=True),
-	Rule("test-eager-message", "modernize", "2.4.20", KT, r"\bassert(?:True|False|Equals|NotEquals|Null|Same|NotSame|Contains|ContentEquals)\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*,\s*\"[^\"\n]*\$[^\"\n]*\"\s*\)", "`kotlin.test` assertion with an eagerly built message string.", 'Lazy message: `assertEquals(a, b) { "msg $x" }` (experimental 2.4.20, `@OptIn(ExperimentalKotlinTestApi::class)`).', experimental=True),
-	Rule("legacy-case-api", "modernize", "1.5", KT, r"\.(?:toUpperCase|toLowerCase|capitalize|decapitalize)\(\)|\.(?:appendln)\(|\.sumBy(?:Double)?\s*[({]", "Removed/deprecated text and collection helpers.", "`uppercase()` / `lowercase()`, `replaceFirstChar { it.titlecase() }`, `appendLine`, `sumOf`.", source="baseline"),
-	Rule("jvmoverloads", "info", "2.5.0", KT, r"@JvmOverloads\b", "`@JvmOverloads`: fine for app code, but in a published library prefer version-aware overloads.", '`@IntroducedAt("x.y")` on newly added optional parameters (stable 2.5.0-Beta2; experimental in 2.4.0).', experimental=True),
-	# ---------------- Build and tooling ----------------
-	Rule("kotlinoptions", "error", "2.3.0", BUILD, r"\bkotlinOptions\b", "`kotlinOptions {}` DSL: all properties are errors since 2.3.0.", "`kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_21); freeCompilerArgs.add(..) } }`."),
-	Rule("testapi", "warn", "2.3.0", BUILD, r"\btestApi\s*\(|\bcommon(?:Test)\b[^\n]*\bapi\s*\(", "`testApi` configuration is deprecated.", "`testImplementation(..)` (or `implementation` in KMP test source sets)."),
-	Rule("androidtarget", "warn", "2.3.0", BUILD, r"\bandroidTarget\s*[({]", "`androidTarget` is deprecated; configuration error with AGP 9.0.0+.", "Google's `com.android.kotlin.multiplatform.library` plugin and `android { }`."),
-	Rule("kotlin-android-plugin", "info", "2.3.0", BUILD, r"kotlin\(\s*\"android\"\s*\)|org\.jetbrains\.kotlin\.android\b", "`kotlin-android` plugin: unnecessary and an error with AGP 9.0.0+ (built-in Kotlin).", "Remove it when on AGP 9+; AGP provides Kotlin support."),
-	Rule("kotlinartifacts", "error", "2.4.0", BUILD, r"\bkotlinArtifacts\b", "`kotlinArtifacts` API was removed in 2.4.0.", "Use the binaries DSL (`binaries.framework { }`) to build native artifacts."),
-	Rule("target-hierarchy", "error", "2.4.0", BUILD, r"\btargetHierarchy\b", "`targetHierarchy` was removed in 2.4.0.", "Use the default hierarchy template (applied automatically) or the current hierarchy DSL."),
-	Rule("with-java", "error", "2.5.0", BUILD, r"\bwithJava\(\)", "`withJava()` deprecation is raised to error in 2.5.0-Beta2 (changelog KT-89878).", "Follow the compiler's deprecation hint.", source="changelog"),
-	Rule("js-compiler-type", "warn", "2.4.0", BUILD, r"\bjs\(\s*(?:IR|LEGACY|BOTH)\b|\bKotlinJsCompilerType\b", "Legacy Kotlin/JS compiler type selection was removed/deprecated in 2.4.0.", "`js { .. }` with no compiler type argument."),
-	Rule("compose-legacy-flags", "error", "2.4.0", BUILD, r"\b(?:generateFunctionKeyMetaClasses|enableIntrinsicRemember|enableNonSkippingGroupOptimization|enableStrongSkippingMode)\b|\bstabilityConfigurationFile\b(?!s)|ComposeFeatureFlag\.(?:StrongSkipping|IntrinsicRemember)\b", "Obsolete Compose compiler Gradle plugin options are errors since 2.4.0.", "`featureFlags` and `stabilityConfigurationFiles`; strong skipping/intrinsic remember are default-on."),
-	Rule("abi-legacy-tasks", "warn", "2.3.20", BUILD | PROPS, r"\b(?:check|update|dump)LegacyAbi\b|\blegacyDump\s*\{", "Legacy ABI-validation task names / DSL.", "`checkKotlinAbi`, `updateKotlinAbi`, `internalDumpKotlinAbi`; configure reports directly in `abiValidation {}`."),
-	Rule("native-cachekind", "warn", "2.3.20", PROPS | BUILD, r"\bkotlin\.native\.cacheKind\b", "`kotlin.native.cacheKind` property is deprecated.", "Remove it; if the cache truly must be disabled use `disableNativeCache(version = .., reason = .., issue = ..)` in `binaries {}`."),
-	Rule("removed-gradle-properties", "warn", "2.4.0", PROPS, r"^\s*kotlin\.(?:mpp\.enableKotlinToolingMetadataArtifact|publishJvmEnvironmentAttribute|kmp\.isolated-projects\.support|mpp\.import\.enableKgpDependencyResolution|compiler\.preciseCompilationResultsBackup|compiler\.keepIncrementalCompilationCachesInMemory|mpp\.resourcesResolutionStrategy)\s*=", "Gradle property removed or deprecated (2.3.0 to 2.4.0).", "Delete the property; the behavior is now fixed."),
-	Rule("language-version-1-8", "error", "2.3.0", BUILD | TOML | PROPS, r"-language-version[= ]1\.[0-8]\b|KOTLIN_1_[0-8]\b|(?:languageVersion|apiVersion)\s*(?:=|\.set\()[^\n]*\"1\.[0-8]\"", "Language version 1.8 and older is unsupported since 2.3.0.", "Use language version 2.0 or newer (default = the compiler's own)."),
-	Rule("language-version-1-9", "error", "2.4.0", BUILD | TOML | PROPS, r"-language-version[= ]1\.9\b|KOTLIN_1_9\b|(?:languageVersion|apiVersion)\s*(?:=|\.set\()[^\n]*\"1\.9\"", "Language version 1.9 is unsupported on JVM since 2.4.0 (non-JVM since 2.3.0); K1 is gone.", "Use language version 2.0 or newer (default = the compiler's own)."),
-	Rule("language-version-2-1", "warn", "2.4.0", BUILD | TOML | PROPS, r"KOTLIN_2_1\b|-language-version[= ]2\.1\b", "Language version 2.1 is deprecated (changelog KT-85062, 2.4.0).", "Drop the pin and use the default language version.", source="changelog"),
-	Rule("language-version-2-2", "warn", "2.5.0", BUILD | TOML | PROPS, r"KOTLIN_2_2\b|-language-version[= ]2\.2\b", "Language version 2.2 is deprecated (changelog KT-86131, 2.5.0-Beta1).", "Drop the pin and use the default language version.", source="changelog"),
-	Rule("maven-no-extensions", "modernize", "2.3.20", XML, r"<artifactId>kotlin-maven-plugin</artifactId>(?:(?!</plugin>).)*</plugin>", "`kotlin-maven-plugin` without `<extensions>true</extensions>` (hand-maintained source roots and stdlib dependency).", "Add `<extensions>true</extensions>` to the plugin (stable 2.3.20); drop the manual `kotlin-stdlib` dependency and source roots.", flags=re.MULTILINE | re.DOTALL, keep=lambda m, t: "<extensions>true</extensions>" not in m.group(0)),
-	Rule("maven-jpa-allopen", "info", "2.3.20", XML, r"<artifactId>kotlin-maven-allopen</artifactId>", "Explicit `kotlin-maven-allopen`: with `kotlin-maven-noarg` JPA setups it is now implied.", "Remove it from the plugin's `<dependencies>` if it was only there for JPA."),
-	Rule("kotlin-script-mojo", "error", "2.4.0", XML, r"KotlinScriptMojo|kotlin-maven-plugin[^<]*</artifactId>\s*(?:(?!</plugin>).)*<goal>script</goal>", "Kotlin script execution through the Maven plugin was removed in 2.4.0.", "Run scripts outside the Maven Kotlin plugin.", flags=re.MULTILINE | re.DOTALL),
-	# ---------------- JS / Wasm ----------------
-	Rule("js-default-hack", "modernize", "2.3.0", KT, r"@JsName\(\s*\"default \"\s*\)", '`@JsName("default ")` trailing-space hack for default exports.', "`@JsExport.Default` (stable 2.3.0)."),
-	Rule("wasm-exports", "warn", "2.4.20", KT | {".js", ".mjs", ".ts"}, r"\bwasmExports\.(?!memory\b)\w+", "Generated `wasmExports` JS API is deprecated (only `wasmExports.memory` is temporarily allowed).", "Use `kotlin.wasm.unsafe.wasmMemory` for `WebAssembly.Memory`."),
-]
+rule("context-receivers", {"2.3.20": "error"}, KT, r"\bcontext\(\s*[A-Z][\w.<>?]*(?:\s*,\s*[A-Z][\w.<>?]*)*\s*\)\s*(?:@[\w.:]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)*(?:(?:public|private|internal|protected|inline|suspend|operator|override|open|abstract|final|data|sealed|const|tailrec|infix)\s+)*(?:fun|val|var|class|interface|object)\b", "Context receivers `context(Type)` are gone.", "Named context parameter: `context(logger: Logger)`, used as `logger.info(..)`.")
+rule("backing-property", {"2.4.0": "modernize"}, KT, r"^[ \t]*(?:(?:public|internal|protected|override|final)[ \t]+)*val[ \t]+(?P<name>\w+)\b[^\n={]*?(?:\s*\bget\(\)\s*)?(?:=\s*_(?P=name)\b(?:\.as(?:State|Shared)Flow\(\))?|\{\s*return\s+_(?P=name)\s*\})[ \t]*;?[ \t]*$", "Private `_x` behind a public read-only `x`.", "Explicit backing field, for a property that nothing overrides:\n    val x: StateFlow<T>\n        field = MutableStateFlow(..)", keep=lambda m, text: has_backing_property(m, text) and can_be_final(m, text))
+rule("return-in-expression-body", {"2.3.0": "error"}, KT, r"\bfun\b[^\n(={]*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*=\s*(?:(?!\bfun\b|\breturn\b)[^\n;]|\n\s*(?=\?[:.]|\.)|\breturn@)*(?P<at>\breturn\b)(?!@)", "`return` in an expression body without a declared return type.", "Drop the `return` (`?: -1`), or declare the return type.")
+rule("javaclass-reference", {"2.5.0": "warn"}, KT, r"::javaClass\b", "`::javaClass` is a property reference, not the class.", "`x.javaClass` for the runtime class, `X::class.java` for a literal.")
+rule("suppress-deprecation-file", {"2.4.0": "info"}, KT, r"@file:Suppress\([^)]*\"DEPRECATION\"", "File-wide DEPRECATION suppression; an import of a deprecated name no longer warns.", "Remove it and replace the deprecated calls.", strings=True)
+rule("value-class-no-jvminline", {"1.5.0": "error"}, KT, r"^[ \t]*(?:@[\w.:]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)*(?:(?:public|internal|private|actual)\s+)*(?P<at>value\s+class)\s+\w+\s*(?:<[^()]*>)?\s*(?:(?:(?:private|internal|public)\s+)?constructor\s*)?\(\s*(?:@[\w.:]+(?:\((?:[^()]|\([^()]*\))*\))?\s+)*(?:(?:private|internal|public)\s+)?val\s+\w+\s*:(?:[^,()<>]|<[^()]*>|\([^()]*\)|->)+,?\s*\)", "`value class` without `@JvmInline` does not compile for the JVM.", "`@JvmInline value class Name(val raw: T)`.", unless="-Xfull-value-classes", keep=lambda m, _: "@JvmInline" not in m[0])
+rule("inline-class", {"1.5.0": "warn"}, KT, r"\binline\s+class\b", "`inline class` is the old spelling.", "`@JvmInline value class`.")
+rule("builder-inference", {"2.4.0": "warn", "2.5.0": "error"}, KT, r"@BuilderInference\b", "`@BuilderInference` must not be used; the inference is automatic.", "Delete the annotation.")
+rule("array-literal-outside-annotation", {"2.3.0": "error"}, KT, r"(?<![=!<>+\-*/])=\s*(?P<at>\[)[^\[\]{}]{0,400}\]|(?<=\()\s*\[[^\[\]{}]{0,400}\](?!\s*(?:in\b|=|->|:))", "Bracket literal outside an annotation.", "`arrayOf(..)` or `listOf(..)`.", unless="-Xcollection-literals", keep=outside_annotation)
+rule("when-values-entries", {"1.9.0": "modernize"}, KT, r"\b[A-Z]\w*\.values\(\)|\benumValues<", "`Enum.values()` and `enumValues<T>()` build a new array on each call.", "`Enum.entries`, `enumEntries<T>()`.")
+
+rule("readline", {"2.4.0": "warn"}, KT, r"(?<![.\w])readLine\(\)|\bkotlin\.io\.readLine\(\)", "`readLine()` is deprecated.", "`readln()` for `readLine()!!`, `readlnOrNull()` for `readLine()`.", keep=lambda _, text: not re.search(r"\bfun\s+(?:\w+\.)?readLine\(", text))
+rule("char-to-number", {"1.5.0": "warn"}, KT, r"'(?:[^'\\\n]|\\[^\n]{1,5})'\s*\.to(?:Int|Long|Byte|Short|Double|Float)\(\)", "`Char.toInt()` and its siblings are deprecated.", "`c.code` for the code, `c.digitToInt()` or `digitToIntOrNull()` for the digit.")
+rule("char-to-int-var", {"1.5.0": "info"}, KT, r"\b(?:ch|char|c|chr|letter|symbol)\.to(?:Int|Long|Byte|Short)\(\)", "Perhaps a `Char` turned into a number.", "`c.code` or `c.digitToInt()` if it is a Char.")
+rule("number-to-char", {"2.3.0": "error"}, KT, r"\.to(?:Double|Float|Long|Short|Byte)\(\)\.toChar\(\)", "`toChar()` exists on `Int` only.", "`Char(n.toInt())`, or `n.toInt().toChar()` to wrap around.")
+rule("kotlin-io-tempfile", {"2.3.0": "error"}, KT, r"\bimport\s+kotlin\.io\.createTemp(?:File|Directory)\b|\bkotlin\.io\.createTemp(?:File|Directory)\(", "`kotlin.io.createTempFile` and `createTempDirectory` are gone.", "`kotlin.io.path.createTempFile` and `createTempDirectory`, which return a `Path`.")
+rule("string-subsequence-named", {"2.3.0": "error"}, KT, r"\.subSequence\(\s*start\s*=", "`subSequence(start = .., end = ..)` is gone.", "`subSequence(startIndex = .., endIndex = ..)`.")
+rule("append-obj", {"1.4.0": "warn", "2.5.0": "error"}, KT, r"\.append\(\s*obj\s*=", "`append(obj = ..)` names the parameter of a removed extension.", "`append(..)` without the name.")
+rule("abstract-coroutine-context-key", {"2.4.0": "warn"}, KT, r"\bAbstractCoroutineContextKey\b|\bgetPolymorphicElement\b|\bminusPolymorphicKey\b", "Polymorphic coroutine context keys are deprecated.", "A plain `CoroutineContext.Key`.")
+rule("uuid-parse-try-catch", {"2.4.0": "modernize"}, KT, r"\btry\s*\{[^{}]*\bUuid\.parse(?:HexDash|Hex)?\([^{}]*\}\s*catch", "try/catch around `Uuid.parse`.", "`Uuid.parseOrNull(..)`, `parseHexDashOrNull`, `parseHexOrNull`.")
+rule("java-uuid", {"2.4.0": "info"}, KT, r"\bUUID\.randomUUID\(\)", "`java.util.UUID` away from a Java API.", "`kotlin.uuid.Uuid.random()`; keep `java.util.UUID` where a Java API takes one.")
+rule("sorted-equality", {"2.4.0": "modernize"}, KT, r"(?<![\w.])(?P<a>\w+(?:\.\w+)*)\s*==\s*(?P=a)\.sorted(?:Descending)?\(\)|(?<![\w.])(?P<b>\w+(?:\.\w+)*)\.sorted(?:Descending)?\(\)\s*==\s*(?P=b)\b(?![.(\[])", "Comparison with a sorted copy.", "`xs.isSorted()`, `isSortedDescending()`.")
+rule("sorted-zipwithnext", {"2.4.0": "modernize"}, KT, r"\bzipWithNext\(\)\s*\.all\s*\{[^}]*[<>]=[^}]*\}", "Hand-written sorted check.", "`xs.isSorted()`, `isSortedBy { }`, `isSortedDescending()`, `isSortedByDescending { }`, `isSortedWith(comparator)`.")
+rule("distinct-size-check", {"2.4.20": "modernize"}, KT, r"\.(?:distinct|toSet)\(\)\.size\s*(?:==|!=|<=|>)\s*(?:\w+\.)?size\b|\bsize\s*==\s*[\w.]+\.(?:distinct|toSet)\(\)\.size\b|\.(?:distinct|toSet)\(\)\.size\s*(?:<=\s*1|<\s*2)\b", "Uniqueness or equality checked through the size of a copy.", "`xs.allDistinct()`, `xs.allEqual()`, with `@OptIn(ExperimentalStdlibApi::class)`.", experimental=True)
+rule("test-eager-message", {"2.4.20": "modernize"}, KT, r"\bassert(?:True|False|Equals|NotEquals|Null|Same|NotSame|Contains|ContentEquals)\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*,\s*\"[^\"\n]*\$[^\"\n]*\"\s*\)", "The message is built even when the assertion passes.", 'Lazy message: `assertEquals(a, b) { "msg $x" }`, with `@OptIn(ExperimentalKotlinTestApi::class)`.', experimental=True, strings=True)
+rule("legacy-case-api", {"1.5.0": "warn", "2.1.0": "error"}, KT, r"\.(?:toUpperCase|toLowerCase)\(\s*(?:[\w.]*\bLocale\b[\w.()]*|US|ROOT|ENGLISH)?\s*\)|\bString::(?:toUpperCase|toLowerCase)\b|\.appendln\(", "`toUpperCase()`, `toLowerCase()` and `appendln()` are gone.", "`uppercase()`, `lowercase()`, with the same locale if there is one; `appendLine()`.")
+rule("legacy-text-api", {"1.5.0": "warn"}, KT, r"\.(?:capitalize|decapitalize)\(\)|\bString::(?:capitalize|decapitalize)\b|\.sumBy(?:Double)?\s*[({]", "`capitalize()`, `decapitalize()` and `sumBy` are deprecated.", "`replaceFirstChar { it.titlecase() }`, `replaceFirstChar { it.lowercase() }`, `sumOf { }`.")
+rule("jvmoverloads", {"2.5.0": "info"}, KT, r"@JvmOverloads\b", "`@JvmOverloads` on a published API cannot record when a parameter was added.", '`@IntroducedAt("x.y")` on each parameter added later. In an application, keep `@JvmOverloads`.')
+rule("tau", {"2.5.0": "modernize"}, KT, r"(?<![\w.])2(?:\.0)?\s*\*\s*(?:Math\.|kotlin\.math\.)?PI\b(?!\s*\.)|\bPI\s*\*\s*2(?:\.0)?(?![\w.])", "Hand-written full turn.", "`kotlin.math.TAU`.", keep=lambda m, text: not re.search(r"[/%]\s*(?:Math\.|kotlin\.math\.)?$", text[max(0, m.start() - 30) : m.start()]))
+
+rule("kotlinoptions", {"2.0.0": "warn", "2.2.0": "error"}, BUILD, r"\bkotlinOptions\b", "The `kotlinOptions` DSL is gone.", "`kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_21); freeCompilerArgs.add(..) } }`.")
+rule("testapi", {"2.3.0": "warn"}, BUILD, r"(?P<at>\btestApi\b\s*[('\"])|\b\w*Test\b[^{}\n]*\{[^{}]*(?:\bdependencies\s*\{[^{}]*)?(?P<at2>\bapi\s*[('\"])", "`api` dependencies in a test source set are deprecated.", "`testImplementation(..)`, or `implementation(..)` in a multiplatform test source set. To share test code on the JVM, Gradle test fixtures.")
+rule("androidtarget", {"2.3.0": "warn"}, BUILD, r"\bandroidTarget\s*[({]", "`androidTarget` is deprecated, and fails with AGP 9 or later.", "The `com.android.kotlin.multiplatform.library` plugin and `android { }`.")
+rule("kotlin-android-plugin", {"2.3.0": "info", "2.5.0": "warn"}, BUILD | TOML, r"kotlin\(\s*\"android\"\s*\)|org\.jetbrains\.kotlin\.android\b|['\"]kotlin-android['\"]", "The `kotlin-android` plugin is deprecated; AGP 9 and later bring Kotlin themselves.", "Update to AGP 9 or later and delete the plugin.", strings=True)
+rule("kotlinartifacts", {"2.2.0": "warn", "2.3.0": "error"}, BUILD, r"\bkotlinArtifacts\b", "`kotlinArtifacts` is gone.", "The target's `binaries { framework { } }`.")
+rule("target-hierarchy", {"2.4.0": "error"}, BUILD, r"\btargetHierarchy\b", "`targetHierarchy` is gone.", "Delete it: the default hierarchy template applies by itself. For a custom one, `applyHierarchyTemplate { }`.")
+rule("with-java", {"2.5.0": "error"}, BUILD, r"\bwithJava\(\)", "`withJava()` is gone.", "Delete it: a JVM target compiles Java sources by default.")
+rule("js-compiler-type", {"2.4.0": "warn", "2.6.0": "error"}, BUILD, r"\bjs\(\s*(?:[^()\n]*,\s*)?(?:IR|LEGACY|BOTH)\b|\bKotlinJsCompilerType\b", "The Kotlin/JS compiler type is no longer a choice.", "`js { }`.")
+rule("compose-legacy-flags", {"2.0.20": "warn", "2.4.0": "error"}, BUILD, r"\b(?:generateFunctionKeyMetaClasses|enableIntrinsicRemember|enableNonSkippingGroupOptimization|enableStrongSkippingMode)\b|\bstabilityConfigurationFile\b|\bComposeFeatureFlag\.(?:StrongSkipping|IntrinsicRemember)\b", "Compose compiler option that is gone.", "Delete the feature switches, which are on by default (turn one off through `featureFlags`); `stabilityConfigurationFiles` for the file.")
+rule("compose-default-flags", {"2.4.0": "warn", "2.5.0": "error"}, BUILD, r"\bComposeFeatureFlag\.(?:OptimizeNonSkippingGroups|PausableComposition)\b", "Compose feature flag that is on by default.", "Delete it.")
+rule("abi-legacy-tasks", {"2.3.20": "warn"}, BUILD | PROPS, r"\b(?:check|update|dump)LegacyAbi\b", "Old names of the ABI validation tasks.", "`checkKotlinAbi`, `updateKotlinAbi`, `internalDumpKotlinAbi`.", strings=True)
+rule("abi-legacy-dsl", {"2.4.0": "error"}, BUILD, r"\blegacyDump\s*\{|\bklib\s*\{\s*enabled\b|\bkeepUnsupportedTargets\b", "Old settings of `abiValidation { }`.", "Move what `legacyDump { }` holds one level up, delete `klib { enabled }`, and write `keepLocallyUnsupportedTargets`.")
+rule("native-cachekind", {"2.3.20": "warn"}, PROPS | BUILD, r"\bkotlin\.native\.cacheKind\b", "`kotlin.native.cacheKind` has no effect.", "Delete it. For a cache bug, `disableNativeCache(..)` in the binary, with the reason and the issue.", strings=True)
+rule("swift-export-dsl", {"2.5.0": "warn", "2.5.20": "error"}, BUILD, r"\bswiftExport\s*\{", "The `swiftExport { }` DSL is deprecated.", "`export { swift { } }`; `flattenPackage` becomes `rootPackage`.")
+rule("npm-in-configuration", {"2.5.0": "warn"}, BUILD, r"\b(?:implementation|api|compileOnly|runtimeOnly)\s*\(?\s*(?:npm|devNpm|optionalNpm|peerNpm)\(|\b(?:devNpm|optionalNpm|peerNpm)\(", "npm dependency inside a Gradle configuration, or an old function name.", "Call `npm(..)`, `npmDev(..)`, `npmOptional(..)` or `npmPeer(..)` directly in `dependencies { }`.")
+rule("dropped-native-target", {"2.5.0": "error"}, BUILD, r"\b(?:macosX64|tvosX64|watchosX64|watchosArm32)\b", "Native target that no longer compiles.", "Delete it. The Apple silicon targets stay.")
+rule("android-native-target", {"2.5.0": "warn"}, BUILD, r"\bandroidNative(?:Arm32|Arm64|X86|X64)\b", "Android NDK targets are deprecated, with removal planned.", "Plan without it.")
+rule("removed-gradle-properties", {"2.3.0": "warn"}, PROPS, r"^\s*kotlin\.(?:mpp\.enableKotlinToolingMetadataArtifact|publishJvmEnvironmentAttribute|kmp\.isolated-projects\.support|mpp\.import\.enableKgpDependencyResolution|compiler\.preciseCompilationResultsBackup|compiler\.keepIncrementalCompilationCachesInMemory|mpp\.resourcesResolutionStrategy)\s*[=:]", "Gradle property without effect.", "Delete it.")
+rule("out-of-process-compiler", {"2.3.20": "warn", "2.4.0": "error"}, PROPS, r"^\s*kotlin\.compiler\.execution\.strategy\s*[=:]\s*out-of-process", "The out-of-process compiler is gone.", "Delete the property, or use `in-process`.")
+rule("source-set-compiler-args", {"2.5.0": "warn"}, PROPS, r"^\s*kotlin\.mpp\.freeCompilerArgsForSourceSet\b", "Compiler arguments for a source set as a Gradle property are deprecated.", "`compilerOptions.freeCompilerArgs` in the build script.")
+for name, number, stages in (
+	("1-8", r"1\.[0-8]", {"2.2.0": "warn", "2.3.0": "error"}),
+	("1-9", r"1\.9", {"2.2.0": "warn", "2.4.0": "error"}),
+	("2-0", r"2\.0", {"2.3.0": "warn", "2.5.0": "error"}),
+	("2-1", r"2\.1", {"2.4.0": "warn", "2.5.0": "error"}),
+	("2-2", r"2\.2", {"2.5.0": "warn"}),
+):
+	rule(f"language-version-{name}", stages, BUILD | PROPS | XML, rf"-(?:language|api)-version[\"',= ]+{number}\b|\bKOTLIN_{number.replace(r'\.', '_')}\b|\b(?:languageVersion|apiVersion)\b\s*(?:=|\.set\()[^\n]*[\"']{number}[\"']|<(?:kotlin\.compiler\.)?(?:languageVersion|apiVersion)>\s*{number}\s*<", "Language or API version that the compiler drops.", "Delete the pin and fix what the default version reports.", strings=True)
+
+rule("maven-no-extensions", {"2.3.20": "modernize"}, XML, r"<plugin>(?:(?!</plugin>)[\s\S])*?(?P<at><artifactId>kotlin-maven-plugin</artifactId>)(?:(?!</plugin>)[\s\S])*</plugin>", "`kotlin-maven-plugin` without extensions.", "`<extensions>true</extensions>`, then delete the listed Kotlin source roots and the `kotlin-stdlib` dependency.", keep=lambda m, text: not re.search(r"<extensions>\s*true\s*</extensions>", m[0]) and text.count("<pluginManagement>", 0, m.start()) == text.count("</pluginManagement>", 0, m.start()))
+rule("maven-jpa-allopen", {"2.3.20": "info"}, XML, r"<artifactId>kotlin-maven-allopen</artifactId>", "`kotlin-maven-noarg` already brings all-open for JPA.", "Delete it if it was there only for JPA.")
+rule("kotlin-script-mojo", {"2.4.0": "error"}, XML, r"KotlinScriptMojo|<artifactId>kotlin-maven-plugin</artifactId>(?:(?!</plugin>)[\s\S])*<goal>script</goal>", "The Maven plugin no longer runs scripts.", "Run the script with `kotlinr`.")
+
+rule("js-default-hack", {"2.3.0": "modernize"}, KT, r"@JsName\(\s*\"default \"\s*\)", '`@JsName("default ")` as a default export.', "`@JsExport.Default`.", strings=True)
+rule("wasm-exports", {"2.4.20": "error"}, KT | JS, r"\bwasmExports\.(?!memory\b)\w+", "`wasmExports` gives access to nothing but `memory`.", "Export the function with `@JsExport` and import it.")
+rule("wasm-exports-memory", {"2.4.20": "warn"}, KT | JS, r"\bwasmExports\.memory\b", "`wasmExports.memory` is deprecated.", "`kotlin.wasm.unsafe.wasmMemory`.")
 
 
-def iter_files(paths):
-	exts = KT | BUILD | PROPS | TOML | XML | {".js", ".mjs", ".ts"}
-	for raw in paths:
-		p = Path(raw)
-		if p.is_file():
-			yield p
-		elif p.is_dir():
-			for f in sorted(p.rglob("*")):
-				if f.is_file() and f.suffix in exts and not (set(f.parts) & SKIP_DIRS):
-					yield f
-		else:
-			print(f"warning: {raw} not found", file=sys.stderr)
+def blank(text):
+	return re.sub(r"[^\n]", " ", text)
 
 
-def effective_exts(path):
-	name = path.name
-	if name.endswith(".gradle.kts"):
-		return {".kts", ".gradle"}
-	if name == "pom.xml":
-		return {".xml"}
-	if name == "gradle.properties":
-		return {".properties"}
-	return {path.suffix}
-
-
-def scan_file(path, rules, target, include_experimental):
-	try:
-		text = path.read_text(encoding="utf-8", errors="replace")
-	except OSError as e:
-		print(f"warning: cannot read {path}: {e}", file=sys.stderr)
-		return []
-	exts = effective_exts(path)
-	lines = text.splitlines()
-	out = []
-	for rule in rules:
-		if not (rule.exts & exts):
-			continue
-		if rule.experimental and not include_experimental:
-			continue
-		upcoming = target is not None and parse_version(rule.since) > target
-		for m in rule.rx.finditer(text):
-			if rule.keep and not rule.keep(m, text):
+def views(text, ext):
+	if ext in XML | PROPS | TOML:
+		pattern = {".xml": r"<!--[\s\S]*?-->", ".properties": r"^[ \t]*[#!].*", ".toml": r"\"(?:\\.|[^\"\\\n])*\"|'[^'\n]*'|#.*"}[ext]
+		plain = re.sub(pattern, lambda m: m[0] if m[0][0] in "\"'" else blank(m[0]), text, flags=re.MULTILINE)
+		return plain, plain
+	code = re.compile(r"""\"\"\"|"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`|//[^\n]*|/\*|[{}]""")
+	inside = {'"': re.compile(r'\\.|\$\{|"|\n'), '"""': re.compile(r'\$\{|"{3,}')}
+	comments, strings, stack, at = [], [], [["{", 0]], 0
+	while m := (inside.get(stack[-1][0]) or code).search(text, at):
+		token, start, at = m[0], at, m.end()
+		if stack[-1][0] != "{":
+			if token[0] == "\\":
+				strings.append((start, at))
 				continue
-			found = m.group(0)
-			ln = text.count("\n", 0, m.start() + len(found) - len(found.lstrip("\n\t "))) + 1
-			snippet = lines[ln - 1].strip() if 0 < ln <= len(lines) else ""
-			# skip commented-out lines
-			if snippet.startswith(("//", "*", "/*", "#", "<!--")):
+			strings.append((start, m.start()))
+			if token == "${":
+				stack.append(["{", 0])
+			else:
+				stack.pop()
+		elif token[0] == '"':
+			stack.append([token, 0])
+		elif token[0] == "'" and ext not in KT:
+			strings.append((m.start() + 1, at - 1))
+		elif token == "/*":
+			depth = 1
+			while depth and (edge := re.compile(r"/\*|\*/").search(text, at)):
+				depth += -1 if edge[0] == "*/" else ext in KT
+				at = edge.end()
+			at = len(text) if depth else at
+			comments.append((m.start(), at))
+		elif token[0] == "/":
+			comments.append((m.start(), at))
+		elif token == "{":
+			stack[-1][1] += 1
+		elif token == "}":
+			if stack[-1][1]:
+				stack[-1][1] -= 1
+			elif len(stack) > 1:
+				stack.pop()
+
+	def without(spans):
+		parts, end = [], 0
+		for start, stop in sorted(spans):
+			parts += text[end:start], blank(text[start:stop])
+			end = stop
+		return "".join(parts) + text[end:]
+
+	return without(comments), without(comments + strings)
+
+
+def files(root):
+	if root.is_file():
+		yield root
+		return
+	for folder, dirs, names in root.walk():
+		in_sources = "src" in folder.relative_to(root).parts or root.name == "src"
+		dirs[:] = sorted(d for d in dirs if d not in ALWAYS_SKIP and (in_sources or d not in OUTPUT_DIRS))
+		yield from (folder / name for name in sorted(names))
+
+
+def severity(rule, target):
+	reached = [s for s in rule["stages"] if s[0] <= target]
+	later = [s for s in rule["stages"] if s not in reached]
+	if reached:
+		return reached[-1][2], reached[-1][1], f"{later[0][2]} from {later[0][1]}" if later else ""
+	if later[0][2] in ("warn", "error"):
+		return "upcoming", later[0][1], f"{later[0][2]} from {later[0][1]}"
+
+
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("paths", nargs="*", type=Path)
+ap.add_argument("--target", type=version, default=NEWEST)
+ap.add_argument("--min-severity", default="modernize", choices=LEVELS)
+ap.add_argument("--include-experimental", action="store_true")
+ap.add_argument("--strict", action="store_true")
+ap.add_argument("--json", action="store_true")
+ap.add_argument("--list-rules", action="store_true")
+args = ap.parse_intermixed_args()
+sys.stdout.reconfigure(encoding="utf-8")
+
+active = [(r, *found) for r in RULES if (found := severity(r, args.target))]
+if args.list_rules:
+	for r, level, since, later in active:
+		print(f"{r['id']}: {level} since {since}{f', {later}' if later and level != 'upcoming' else ''}{', experimental' if r['experimental'] else ''}\n    {r['message']}\n    -> {r['fix'].replace('\n', '\n       ')}")
+	raise SystemExit(0)
+if not args.paths:
+	ap.error("no path given")
+if missing := [str(p) for p in args.paths if not p.exists()]:
+	ap.error(f"not found: {', '.join(missing)}")
+
+exts = set().union(*(r["exts"] for r in RULES))
+sources = {f: f.read_text(encoding="utf-8-sig", errors="replace") for root in args.paths for f in files(root) if f.suffix in exts}
+if not sources:
+	ap.error("no Kotlin or build file in the given paths")
+
+flags = {r["unless"] for r in RULES if r["unless"] and any(r["unless"] in views(text, f.suffix)[0] for f, text in sources.items() if r["unless"] in text)}
+findings = []
+for f, source in sources.items():
+	lines, (plain, code) = source.split("\n"), views(source, f.suffix)
+	for r, level, since, later in active:
+		if f.suffix not in r["exts"] or r["experimental"] and not args.include_experimental or r["unless"] in flags:
+			continue
+		text = plain if r["strings"] else code
+		for m in r["rx"].finditer(text):
+			if r["keep"] and not r["keep"](m, text):
 				continue
-			sev, msg = rule.severity, rule.message
-			if upcoming:
-				# Not a problem on the target yet, but writing it now guarantees a later migration.
-				sev = "info"
-				msg = f"UPCOMING (becomes {rule.severity} in {rule.since}): {msg}"
-			out.append(SimpleNamespace(file=str(path), line=ln, rule=rule.id, severity=sev, since=rule.since, source=rule.source, message=msg, fix=rule.fix, snippet=snippet[:160]))
-	return out
+			start = next((m.start(g) for g, hit in m.groupdict().items() if g.startswith("at") and hit), m.start() + len(m[0]) - len(m[0].lstrip()))
+			line = text.count("\n", 0, start) + 1
+			findings.append({"file": str(f), "line": line, "rule": r["id"], "severity": level, "since": since, "later": later, "message": r["message"], "fix": r["fix"], "snippet": lines[line - 1].strip()[:160]})
 
-
-def main(argv=None):
-	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	ap.add_argument("paths", nargs="*", help="files or directories")
-	ap.add_argument("--target", default=None, help="Kotlin version of the project (e.g. 2.4.21); rules that only bite in a later version are reported as info 'UPCOMING' instead of error/warn")
-	ap.add_argument("--json", action="store_true", help="machine-readable output")
-	ap.add_argument("--min-severity", default="modernize", choices=list(SEVERITY_ORDER), help="lowest severity to report (default: modernize)")
-	ap.add_argument("--include-experimental", action="store_true", help="also report rules whose replacement needs an experimental opt-in")
-	ap.add_argument("--strict", action="store_true", help="exit 1 on warn as well as error")
-	ap.add_argument("--list-rules", action="store_true", help="print the rule table and exit")
-	args = ap.parse_args(argv)
-
-	if args.list_rules:
-		for r in RULES:
-			flag = " [E]" if r.experimental else ""
-			print(f"{r.id:34} {r.severity:9} since {r.since:7} {r.source:9}{flag}  {r.message}")
-		return 0
-	if not args.paths:
-		ap.error("no paths given")
-
-	target = parse_version(args.target) if args.target else None
-	floor = SEVERITY_ORDER[args.min_severity]
-	findings = []
-	for f in iter_files(args.paths):
-		findings += scan_file(f, RULES, target, args.include_experimental)
-	findings = [f for f in findings if SEVERITY_ORDER[f.severity] >= floor]
-	findings.sort(key=lambda f: (-SEVERITY_ORDER[f.severity], f.file, f.line))
-
-	if args.json:
-		print(json.dumps([f.__dict__ for f in findings], indent=2))
-	else:
-		for f in findings:
-			tag = "" if f.source == "notes" else f" [{f.source}]"
-			print(f"{f.file}:{f.line}: {f.severity.upper()} {f.rule} (since {f.since}){tag}")
-			print(f"    {f.snippet}")
-			print(f"    {f.message}")
-			print(f"    -> {f.fix.replace('\n', '\n       ')}")
-		counts = {s: sum(1 for f in findings if f.severity == s) for s in SEVERITY_ORDER}
-		summary = ", ".join(f"{counts[s]} {s}" for s in ("error", "warn", "modernize", "info"))
-		tgt = f" (target {args.target})" if args.target else ""
-		print(f"\n{len(findings)} finding(s){tgt}: {summary}")
-
-	worst = max((SEVERITY_ORDER[f.severity] for f in findings), default=-1)
-	if worst >= SEVERITY_ORDER["error"] or (args.strict and worst >= SEVERITY_ORDER["warn"]):
-		return 1
-	return 0
-
-
-if __name__ == "__main__":
-	sys.exit(main())
+shown = [x for x in findings if LEVELS.index(x["severity"]) >= LEVELS.index(args.min_severity)]
+shown.sort(key=lambda x: (-LEVELS.index(x["severity"]), x["file"], x["line"]))
+if args.json:
+	print(json.dumps(shown, indent=2, ensure_ascii=False))
+else:
+	for x in shown:
+		note = x["later"] if x["severity"] == "upcoming" else f"since {x['since']}{f', {x["later"]}' if x['later'] else ''}"
+		print(f"{x['file']}:{x['line']}: {x['severity']} {x['rule']} ({note})\n    {x['snippet']}\n    {x['message']}\n    -> {x['fix'].replace('\n', '\n       ')}")
+	counts = ", ".join(f"{sum(x['severity'] == level for x in findings)} {level}" for level in reversed(LEVELS))
+	print(f"{len(sources)} files scanned: {counts}")
+bar = LEVELS.index("upcoming" if args.strict else "error")
+raise SystemExit(any(LEVELS.index(x["severity"]) >= bar for x in findings))
