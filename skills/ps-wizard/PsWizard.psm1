@@ -80,7 +80,7 @@ function Get-ProcessChain {
 	while ($id) {
 		$proc = Get-CimInstance Win32_Process -Filter "ProcessId=$id"
 		# Windows reuses ids: a "parent" that started after its child is another process.
-		if (-not $proc -or ($child -and $proc.CreationDate -gt $child.CreationDate) -or $proc.ProcessId -eq $child?.ProcessId) { return }
+		if (-not $proc -or ($child -and $proc.CreationDate -gt $child.CreationDate) -or $proc.ProcessId -eq ${child}?.ProcessId) { return }
 		$proc
 		$child = $proc
 		$id = $proc.ParentProcessId
