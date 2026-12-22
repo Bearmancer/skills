@@ -16,6 +16,7 @@ jobs:
         outputs:
             rr: ${{ steps.match.outputs.rr }}
             rotation: ${{ steps.match.outputs.rotation }}
+            embed: ${{ steps.match.outputs.embed }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -45,6 +46,7 @@ jobs:
                   hit() { if [ -n "$all" ] || grep -qE "$1" <<<"$files"; then echo true; else echo false; fi; }
                   echo "rr=$(hit '^(skills/(research-rigorously|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "rotation=$(hit '^(skills/(web-mcp-routing|mcp-key-rotation)/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "embed=$(hit '^(skills/embed-video-dl/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -111,11 +113,28 @@ jobs:
               shell: bash
               run: '"$UV_PYTHON" -I skills/mcp-key-rotation/rotate.py selfcheck'
 
+    embed-video-dl:
+        name: embed-video-dl selfcheck
+        needs: changes
+        if: needs.changes.outputs.embed == 'true'
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+            - name: Install dependencies
+              run: |
+                  uv pip install curl_cffi
+                  choco install ffmpeg --yes --no-progress
+            - name: Run the full selfcheck
+              run: uv run skills/embed-video-dl/scripts/selfcheck.py
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled

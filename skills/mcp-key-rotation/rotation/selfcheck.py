@@ -974,7 +974,7 @@ def _():
 			script = Path(tmp) / name
 			script.write_text(f'@echo off\r\necho x > "{marker}"\r\n', encoding="utf-8")
 			try:
-				core.spawn([str(script)], dict(os.environ), subprocess.DEVNULL, windows=True)
+				core.spawn([str(script)], dict(os.environ), subprocess.DEVNULL)
 			except OSError as exc:
 				assert "only .exe" in str(exc), exc
 			else:
@@ -982,12 +982,12 @@ def _():
 		time.sleep(0.3)
 		assert not marker.exists()
 	try:
-		core.spawn(["definitely-not-a-program-xyz"], dict(os.environ), subprocess.DEVNULL, windows=False)
+		core.spawn(["definitely-not-a-program-xyz"], dict(os.environ), subprocess.DEVNULL)
 	except FileNotFoundError:
 		pass
 	else:
 		raise AssertionError("a missing program was accepted")
-	proc = core.spawn([sys.executable, "-I", "-c", "pass"], dict(os.environ), subprocess.DEVNULL, windows=False)
+	proc = core.spawn([sys.executable, "-I", "-c", "pass"], dict(os.environ), subprocess.DEVNULL)
 	assert proc.wait() == 0
 
 

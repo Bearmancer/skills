@@ -3,72 +3,113 @@ name: embed-video-dl
 description: "Download video from an embed-based tube site when yt-dlp fails (Unsupported URL): find the embed, m3u8 or encrypted stream, then fetch it. Needs a shell with yt-dlp, N_m3u8DL-RE or ffmpeg."
 ---
 
-# embed-video-dl
+# Embed video download
 
-Chain: **page URL → embed URL → manifest URL → downloader**. Evidence at every hop: quote the HTTP status or the matched snippet. Never download the full video unless asked; verify with `--simulate` / `-g` and curl. Manifest tokens rotate per page fetch: extract fresh immediately before downloading; hosts rotate too (observed `apiraw1`/`api` × `streamplay.win`/`videplay.us`).
+A tube page hides its video behind a chain of **hops**: page → embed → manifest → file. Take one hop at a time, starting from what the user already has: with a manifest in hand, start at step 3.
 
-## 1. Static recon (no browser)
+`<skill dir>` is the folder that holds this file. The `.mjs` scripts run on `bun`. In PowerShell, write `curl.exe` for `curl`.
 
-- Fetch page HTML (`curl -A "Mozilla/5.0"`; zenrows scrape for bot-protected pages). Hunt in this order:
-  1. Plain manifest literal: `/https:\/\/[^"']*?[\w-]+\.m3u8\/[A-Za-z0-9+\/=]+/` — player scripts often embed a fallback URL in source (videplay `realembed()`); usually enough alone.
-  2. `data:text/javascript;base64,` script attrs (wp-rocket lazy-load) → atob → `var defaultUrl = "https://host/x/<id>"` (retrotube click-to-load embed).
-  3. `<video>`, `<source>`, iframe srcs — drop ad domains (whitetrafsa, magsrv, tybacog, tsyndicate, histats, jwpsrv).
-  4. Encrypted payloads: `let pox = '<b64>'; let dp = '<b64>'` pair, or `data-mpu="..."` on `#video-player`.
-- Tool: `scripts/m3u8-hunt.mjs <url>` prints all candidates + markers.
+## Rules
 
-## 2. videplay/videplay.us decrypt (SOLVED)
+1. **Evidence for every hop.** Quote the HTTP status or the matched snippet. Report a hop you could not verify as unverified.
+2. **Resolve fresh.** Payloads, manifest hosts and tokens change on every page load, and a token works only on the host that issued it. Extract again right before each download.
+3. **Proof first.** A **proof** is a few seconds of video that pass step 5. Download the full video only when the user asked for the file, and after a proof. When they asked only for the link, step 3 is enough.
+4. **Stop and report at DRM or DASH** (an `.mpd` manifest).
 
-`bun scripts/videplay-decrypt.mjs <embed-url>` — recipe if hand-rolling:
+## 1. Take a known route
 
-1. `pass = pox.split("+")[1].slice(1)` (10-char passphrase; pr() transform).
-2. EVP_BytesToKey-MD5 (CryptoJS passphrase mode): D1 = MD5(pass‖salt), Dn = MD5(Dn-1‖pass‖salt); salt = hex `s`; take key 32 B + iv 16 B.
-3. AES-256-CBC decrypt ct (base64). Plaintext = JSON string containing the m3u8 URL. Provided hex iv also works as iv.
-4. pitfall: a global `var CryptoJS=...` bypasses a `defineProperty` setter hook; to capture site crypto at runtime, inject the hook as a **defer script directly after the CryptoJS script tag** (defer order = DOM order), and never before the 50 ms-poll — ply decrypts on DOMContentLoaded.
-5. pitfall: `BAD_DECRYPT` = wrong variant, not corrupt data. If both KDF shapes fail, capture the real call: wrap `CryptoJS.AES.decrypt` in the page and read `arguments[1]` (may be a plain string passphrase, not a WordArray) + `arguments[2]` cfg + `.toString(enc.Utf8)` of the result.
-6. pitfall: stream segments are MPEG-TS wrapped in a 70-byte PNG stub (`89 50 4e 47` magic, content-type image/png) to defeat magic-byte scrapers — strip the first 70 bytes before demux or yt-dlp/ffmpeg produce garbage (`--download-sections` fails on it). `scripts/videplay-dl.mjs` handles decrypt + strip + concat + ffmpeg remux in one command and accepts either the embed URL or the javcc page URL. The stub rule differs on purpose: `videplay-dl.mjs` strips 70 bytes from any segment starting with the PNG magic; `missav-dl.py` strips only when byte 70 is the MPEG-TS sync byte `0x47` (missav segments are plain TS under a `.jpeg` name).
-7. pitfall: the passphrase and pox/dp AND the manifest host rotate per embed fetch; tokens are host-bound — replaying a videplay-issued token on a streamplay host = 502. Re-extract instead of reusing.
-8. `videplay-decrypt.mjs` and `videplay-dl.mjs` each carry their own EVP_BytesToKey and AES-256-CBC decrypt: change both, and this section.
+| Site                                      | Route                                                                                                                                    |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `javcc.me`, or a videplay embed elsewhere | `bun <skill dir>/scripts/videplay-dl.mjs <javcc.me page URL, or the embed URL> <new folder> [max segments]`                              |
+| `missav.ws`                               | `uv run <skill dir>/scripts/missav-dl.py <page URL> <new folder> [max segments] [height]`, after `uv pip install curl_cffi` once         |
+| `bestjavporn.com`                         | [Server-encrypted player](references/browser-capture.md#server-encrypted-players). The same film on `javcc.me` is the shorter way to it. |
 
-## 3. Browser capture (when static fails)
+For a proof, set max segments to 3; `0`, or leaving it out, means all. Each script writes `stream.ts`, and `stream.mp4` when ffmpeg is present.
 
-- browse CLI (drives the real Vivaldi): `browse navigate <url>` → tab id; `browse execute --tab <id> --code '<js>'` runs Playwright-style `page`. Start Vivaldi first; `browse status` must show `Relay: running http://127.0.0.1:19988` + `Extension: connected`.
-- `browse navigate` opens only web pages (http, https, about:blank, data:, blob:, file:, view-source:); `chrome-extension:` URLs open another app, so browse never follows them.
-- `yt-dlp --cookies-from-browser vivaldi` fails while Vivaldi runs (`Could not copy Chrome cookie database`, PermissionError 13 on its `Cookies` file); without cookies the run hits the account limit.
-- Video DownloadHelper pages live on `v10.downloadhelper.net`; `video-downloadhelper.com` does not resolve (ENOTFOUND).
-- Click-to-load: overlay ads block real clicks ("X is on top of it") → click via JS: `page.evaluate(() => document.querySelector(".play-button").click())`.
-- Manifest discovery: wait ~8 s, then `performance.getEntriesByType("resource")` filtered to `m3u8|mp4|mpd` — top-level page resources are readable; JWPlayer with hlsjs fetches the manifest on init.
-- Sandboxed/cross-origin blob iframe (`contentDocument` null): open the embed URL as its OWN top-level tab and read there.
-- blob: URLs die after revoke and are dead cross-tab — read inside the creating page immediately, or skip.
-- No browse extension / needs automation or stealth → Playwright route: `addInitScript` hooks recover blob bytes even after revoke, and requests made from inside blob: docs are visible on the page session (verified). Stealth forks (patchright, nodriver, Camoufox) untested here. Matrix: `references/downloaders-and-transport.md`.
+- **Folder:** each run needs a new or empty one.
+- **Quality:** both take the best variant. For another, give `missav-dl.py` a height such as `720p`.
+- **Result:** exit 0 means that every segment asked for is in the video. Otherwise the last line names the hop that failed.
+- **`guess:`** means that `missav-dl.py` found no address of the site's own: check that it is the right film.
+- **Manifest URL**, for a videplay link or the report: `bun <skill dir>/scripts/videplay-decrypt.mjs "<javcc.me page URL, or the embed URL>"`.
 
-## 4. Isolated-world gotcha
+After a download, go to step 5. After a failure, act on the first row that matches:
 
-`page.evaluate` runs in an ISOLATED world: shared DOM, separate JS. Window patches (fetch/XHR/createObjectURL/CryptoJS) set from evaluate are invisible to page scripts. To hook page-side code: inject a `<script>` element (main world) that writes findings into the DOM (e.g. `div#capdump` setAttribute), then read the attribute back from evaluate. Never pass ciphertext/key material as shell argv (secret-ban guard) — fetch such values inside page.evaluate.
+| Last line                           | Next                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------- |
+| `stopped at DRM`                    | Stop and report.                                                          |
+| `stopped: this script cannot join`  | Take the URL it names to step 3.                                          |
+| `failed at the remux`               | Probe `stream.ts` as in step 5 and report what it holds.                  |
+| `failed at segment`                 | Run the script again for a fresh token. The second time, report the line. |
+| HTTP 401, 403, 429 or 503           | [Get past a block](#get-past-a-block).                                    |
+| `0 variants at` a height, or exit 2 | Change what the line says and run it again.                               |
+| anything else                       | The site has probably changed: go to step 2.                              |
 
-## 5. Server-encrypted players (bestjavporn pattern)
+## 2. Hunt for the manifest
 
-`#video-player` `data-mpu` + POST `/api/play/` (GET = 405) → `{status,data,ver,lo,reserve}` all encrypted; client decryptor is an obfuscated external script (cast.js, ~184 KB). Static extraction has no shortcut: either (a) browser hop — click play, read JWPlayer/video sources or performance entries in the player context, or (b) reverse the decryptor (runtime key capture per §2.5, applied to cast.js). Budget a browser hop first. Blob bytes: hook `createObjectURL`/`SourceBuffer`/`fetch` via `addInitScript` before load (works after revoke); CDP `Network.getResponseBody` returns no bytes for binary or revoked blobs — URL discovery only.
+```
+bun <skill dir>/scripts/m3u8-hunt.mjs "<url>"
+```
 
-## 6. Downloader choice + verification
+Act on the first row that matches its output:
 
-- HLS m3u8, no DRM → yt-dlp (native HLS; ffmpeg present for merge). Verify: `curl -sS <m3u8>` → 200 + `#EXTM3U`; then `yt-dlp --simulate <m3u8>`.
-- Headers usually NOT needed (streamplay.win serves bare); add `-e <referer>` / `--add-headers` only on 403. TLS-fingerprint blocks → `--impersonate chrome`.
-- AES-128-encrypted HLS (`#EXT-X-KEY`) needs no manual work: native and ffmpeg downloaders fetch keys automatically.
-- Per-protocol downloader: `--downloader "m3u8:native"`, `-N 4` concurrent fragments, `--fragment-retries inf`.
-- In PowerShell, yt-dlp templates take one `%`: `-o 'subs/name.%(ext)s'`. `%%` wrote files named with a literal `%(ext)s`. Test one item and list its filename first.
-- mp4 → yt-dlp or aria2c. DASH/DRM → stop and report.
-- yt-dlp has NO page-decrypt option: JS-level payload decryption is extraction-stage work (§2/§5), never a yt-dlp flag.
-- **Key in hand, playlist local** (URI-less `EXT-X-KEY` or a key you already decrypted) → `N_m3u8DL-RE <playlist|url> --custom-hls-method AES_128 --custom-hls-key <32-hex> [--custom-hls-iv 0x...]` — the only mainstream CLI that takes a local playlist plus an external key (verified 0.6.0: local m3u8 + CLI key → clean 6 s TS). Also `-H`, `--auto-select`, `--custom-range`, single exe; no TLS impersonation.
-- ffmpeg decrypts only when the key is reachable from the playlist URI (`rc 183` otherwise) — muxer/fallback, not key injector.
-- No downloader does page crypto, and only yt-dlp impersonates TLS (`--impersonate chrome`): CF/TLS-gated sites → `curl_cffi` fetch first (§7 missav), then hand the manifest to a downloader; blob:-iframe bytes → in-page capture only (§3/§5).
-- Both downloaders write `seg-NNNNN.ts` into the output folder, then delete every `seg-*.ts` there after concatenating: use a fresh folder. `missav-dl.py` needs `uv pip install curl_cffi` once.
-- Scripts end every failure with a `0 ...` line (`0 candidates`, `0 manifests`, `0 variants`, `0 segments`) and a non-zero exit where they exit. Keep that: an empty run is never silent. `m3u8-hunt.mjs` reports a Cloudflare challenge page instead of `0 candidates`.
-- Decision tables, tested capability matrix, composition rule, unverified list: `references/downloaders-and-transport.md`. Source-cited evidence behind them: `references/alternatives-verdict.md` (read first), `hls-alternatives-cli.md`, `hls-alternatives-runtime.md`, `decrypt-mechanisms.md`; reading rules in `references/findings-guide.md`.
+| Output                                                         | Next                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BLOCKED`                                                      | [Get past a block](#get-past-a-block).                                                                                                                                                                                                                   |
+| `HTTP` and a status                                            | The page did not load: check its address, and report the status when it is right.                                                                                                                                                                        |
+| `marker> pox`                                                  | A videplay embed: use its route in step 1. When that route has already failed, take the URL that `videplay-decrypt.mjs` prints to step 3; if it prints `0 candidates`, [capture the decrypt call](references/browser-capture.md#capture-a-decrypt-call). |
+| an `.m3u8` URL                                                 | Step 3.                                                                                                                                                                                                                                                  |
+| `embed>`                                                       | A click-to-load player: hunt that URL.                                                                                                                                                                                                                   |
+| `marker> data-mpu=` or `api/play/`                             | [Server-encrypted player](references/browser-capture.md#server-encrypted-players).                                                                                                                                                                       |
+| an `.mpd` URL                                                  | DASH: stop and report.                                                                                                                                                                                                                                   |
+| an `.mp4` URL, or `video>`                                     | Step 4. When its name or length says preview or trailer, read on down the table.                                                                                                                                                                         |
+| `iframe>`                                                      | Hunt each one. An ad frame shows no player marker.                                                                                                                                                                                                       |
+| `0 candidates`, another marker, or nothing a row above settles | Read the source, `curl -sS -L -A "Mozilla/5.0" "<url>"`, for an address the script does not know, and hunt a `b64>` URL that looks like a player. With none left, [use a browser](references/browser-capture.md).                                        |
 
-## 7. Known site recipes (evidence 2026-12-07)
+Done when you hold a manifest or `.mp4` URL and the snippet it came from.
 
-For per-site recipes (javcc.me, bestjavporn.com, missav.ws) and the Cloudflare bypass ranking, read `references/sites.md`.
+## 3. Check the manifest
 
-## 8. Report format
+1. **It answers:** `curl -sS -i <manifest>` shows 200 and `#EXTM3U`. On a 403, add `-e <embed URL>`; if that fails too, go to [downloaders.md](references/downloaders.md).
+2. **It is not DRM:** `yt-dlp -g <manifest>` prints the best variant's playlist, on two lines when the audio is separate, or an error that says `DRM protected`. A printed URL does not rule DRM out: fetch it and read its `#EXT-X-KEY` line. Go on with no such line, or with `METHOD=AES-128` and no `KEYFORMAT` or `KEYFORMAT="identity"`. An `skd://` key or any other `KEYFORMAT` is DRM: stop. `yt-dlp --simulate` passes some DRM streams, so it does not settle this. For any other method, see [the limits](references/downloaders.md#limits-that-cost-time).
+3. **Its segments are video:** probe the first segment of that playlist:
 
-Per site: extractor (static / browser / decrypt), manifest URL, verification line (status + `#EXTM3U` first lines + `--simulate` result). Flag or drop unverifiable steps; never hedge.
+   ```
+   ffprobe -v error -show_entries stream=codec_name -of csv=p=0 <segment URL>
+   ```
+
+   An image codec such as `png` means [disguised segments](references/downloaders.md#disguised-segments), which yt-dlp saves as an unplayable file with exit code 0. With an `#EXT-X-KEY` or `#EXT-X-MAP` line, one segment cannot be probed alone: rely on the proof.
+4. **yt-dlp accepts it:** `yt-dlp --simulate <manifest>` passes.
+
+## 4. Download
+
+- **HLS**, plain or with an AES-128 key the playlist links to; yt-dlp fetches the key itself:
+
+  ```
+  yt-dlp -N 4 --abort-on-unavailable-fragments -o "<new folder>/<name>.%(ext)s" <manifest>
+  ```
+
+  Without the abort option, yt-dlp skips a segment it cannot fetch and still exits 0. A segment that keeps failing usually means an expired token: extract again.
+- **MP4:** `yt-dlp <url>`, or `aria2c`.
+- **Anything else** (a key you hold, a 403, disguised segments): [downloaders.md](references/downloaders.md).
+
+For a proof, add `--download-sections "*0-10"` and name the file `<name>-proof`: yt-dlp skips a name that already exists. If the option fails on segments with an odd extension, see [disguised segments](references/downloaders.md#disguised-segments).
+
+## 5. Verify and report
+
+```
+ffprobe -v error -show_entries format=duration:stream=codec_name,height <file>
+```
+
+Done when the downloader reported success, and the file shows a video codec and a duration that matches the `#EXTINF` values you downloaded. Both halves count: a segment lost in the middle leaves the duration as it was, and only the downloader knows of it.
+
+Report for each site: how the manifest was found (known route, hunt, browser or decrypt), the manifest URL, its status and first lines, the `--simulate` result, and the file's duration and height. For a link only, leave out the file; for a stop, name the hop and the line that stopped you.
+
+## Get past a block
+
+A page that answers 403 or a Cloudflare challenge usually judges the client's TLS fingerprint. Go down this list and report the level that worked:
+
+1. `curl_cffi`, installed as in step 1, from a script run with `uv run`: `requests.get(url, impersonate="chrome", headers={"referer": page_url})`, after `from curl_cffi import requests`.
+2. `zenrows/scrape`; the web-mcp-routing skill covers that server.
+3. [A real browser](references/browser-capture.md).
+
+Save the HTML that 1 or 2 returns and give `m3u8-hunt.mjs` its path; a relative address it prints belongs to the page's own URL. A blocked manifest or segment is a case in [downloaders.md](references/downloaders.md).
