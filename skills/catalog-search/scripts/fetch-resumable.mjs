@@ -18,7 +18,9 @@ const [site, ROSTER, OUT] = process.argv.slice(2);
 /** A whole number from the environment. Anything else would skip names or drop the pause without a word. */
 const setting = (key, otherwise, least) => {
 	const n = Number(process.env[key] || otherwise);
-	return Number.isInteger(n) && n >= least ? n : stop(`${key}=${process.env[key]}: give a whole number from ${least}`);
+	return Number.isInteger(n) && n >= least
+		? n
+		: stop(`${key}=${process.env[key]}: give a whole number from ${least}`);
 };
 const CONC = setting("CONC", 1, 1), DELAY = setting("DELAY", 1500, 0), LIMIT = setting("LIMIT", 0, 0);
 const TRIES = 10, MAX_WAIT = 120_000, GIVE_UP_AFTER = 3;

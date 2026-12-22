@@ -318,7 +318,10 @@ test("few pages, or few flags, get a warning and still exit 0", () => {
 });
 
 test("a setting that is no whole number stops the run before the first page", () => {
-	const wrong = [["CONC", "0"], ["CONC", "two"], ["DELAY", "1.5s"], ["DELAY", "-1"], ["LIMIT", "-1"], ["LIMIT", "2.5"]];
+	const wrong = [["CONC", "0"], ["CONC", "two"], ["DELAY", "1.5s"], ["DELAY", "-1"], ["LIMIT", "-1"], [
+		"LIMIT",
+		"2.5",
+	]];
 	for (const [key, value] of wrong) {
 		const r = fetchAll("freeones", ["A A"], { "*": [freeones("Any")] }, { env: { [key]: value } });
 		same([r.code, r.asked.length, r.err.includes(`${key}=${value}`)], [2, 0, true], `${key}=${value}`);

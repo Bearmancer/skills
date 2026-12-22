@@ -2,19 +2,19 @@
 
 ## Which source answers what
 
-| Question                                        | First                                                 | Then                                                                       |
-| ----------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| Identity, agency, credited total                | AVBASE talent page; IAFD person page for Western work | techno-db, AVDBS                                                           |
-| All names                                       | JavCup and Boobpedia                                  | techno-db, AVDBS, IAFD                                                     |
-| Debut work, maker share, co-stars               | Scenedex                                              | AVBASE, oldest work first                                                  |
-| Body facts                                      | Babepedia and Boobpedia                               | FreeOnes; for natural or fake, the trust order in `performer-filter.md`    |
-| A filmography to browse by tag                  | JAVSimilar                                            | JAVDatabase                                                                |
-| Newest and announced works                      | AVBASE                                                | releaseindex.app for Western studios                                       |
-| One scene                                       | Scenedex                                              | StashDB with a key                                                         |
-| One work's official tags, sample and rating     | NUKIPICK                                              | FANZA                                                                      |
-| Solo against compilation, by genre, by year     | AVJOYU or shutsuen                                    | JAVBus genre pages for the genre                                           |
-| By studio                                       | Scenedex for maker share                              | AVJOYU or shutsuen                                                         |
-| By scene type                                   | Scenedex                                              | StashDB with a key; if neither lists the scenes, the split is not measured |
+| Question                                    | First                                                 | Then                                                                       |
+| ------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| Identity, agency, credited total            | AVBASE talent page; IAFD person page for Western work | techno-db, AVDBS                                                           |
+| All names                                   | JavCup and Boobpedia                                  | techno-db, AVDBS, IAFD                                                     |
+| Debut work, maker share, co-stars           | Scenedex                                              | AVBASE, oldest work first                                                  |
+| Body facts                                  | Babepedia and Boobpedia                               | FreeOnes; for natural or fake, the trust order in `performer-filter.md`    |
+| A filmography to browse by tag              | JAVSimilar                                            | JAVDatabase                                                                |
+| Newest and announced works                  | AVBASE                                                | releaseindex.app for Western studios                                       |
+| One scene                                   | Scenedex                                              | StashDB with a key                                                         |
+| One work's official tags, sample and rating | NUKIPICK                                              | FANZA                                                                      |
+| Solo against compilation, by genre, by year | AVJOYU or shutsuen                                    | JAVBus genre pages for the genre                                           |
+| By studio                                   | Scenedex for maker share                              | AVJOYU or shutsuen                                                         |
+| By scene type                               | Scenedex                                              | StashDB with a key; if neither lists the scenes, the split is not measured |
 
 ## The card
 
