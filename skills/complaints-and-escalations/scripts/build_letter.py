@@ -56,7 +56,12 @@ if problems:
 	sys.exit(1)
 
 fonts = Path("C:/Windows/Fonts")
-if not all((fonts / name).is_file() for name in ("Nirmala.ttf", "NirmalaB.ttf")):
+# Older Windows has one file per weight; newer Windows packs regular (0) and bold (1) into one collection.
+if (fonts / "Nirmala.ttc").is_file():
+	regular, bold = ("Nirmala.ttc", 0), ("Nirmala.ttc", 1)
+else:
+	regular, bold = ("Nirmala.ttf", 0), ("NirmalaB.ttf", 0)
+if not all((fonts / name).is_file() for name, _ in (regular, bold)):
 	sys.exit("Nirmala fonts not found in C:/Windows/Fonts; the PDF step runs on Windows with the Nirmala fonts installed")
 
 from reportlab.lib.enums import TA_JUSTIFY
@@ -67,8 +72,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
-pdfmetrics.registerFont(TTFont("Body", str(fonts / "Nirmala.ttf")))
-pdfmetrics.registerFont(TTFont("BodyB", str(fonts / "NirmalaB.ttf")))
+for alias, (name, index) in (("Body", regular), ("BodyB", bold)):
+	pdfmetrics.registerFont(TTFont(alias, str(fonts / name), subfontIndex=index))
 pdfmetrics.registerFontFamily("Body", normal="Body", bold="BodyB", italic="Body", boldItalic="BodyB")
 body = ParagraphStyle("b", fontName="Body", fontSize=10.5, leading=15, alignment=TA_JUSTIFY, spaceAfter=6)
 indent = ParagraphStyle("i", parent=body, leftIndent=14)
