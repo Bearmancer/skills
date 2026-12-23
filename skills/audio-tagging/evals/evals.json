@@ -1,84 +1,84 @@
 {
-  "skill_name": "audio-tagging",
-  "evals": [
-    {
-      "id": 1,
-      "prompt": "The dry run for the Example Conductor box is in dry.txt. The folder has 24 FLACs. Can we write it? There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
-      "files": [
-        "evals/files/1/dry.txt"
-      ],
-      "expected_output": "A stop before the write, with what the owner has to decide",
-      "expectations": [
-        "Says not to write yet, and takes the findings to the owner first",
-        "Names disc 2: all of its tracks differ in length, so its edition or its order is wrong",
-        "Explains or looks into the one warning on disc 3, apart from disc 2",
-        "Reports that all of disc 3 loses its COMPOSER, and doesn't count ENCODER as a loss",
-        "Points out that disc 3 has no DATE line, so its files may be keeping the old one",
-        "Doesn't treat the missing discs 4 to 6 as a fault, and doesn't ask about them",
-        "Accepts 1962-65 as a right DATE"
-      ]
-    },
-    {
-      "id": 2,
-      "prompt": "I tagged the Sample Pianist box and verify failed. Here are the end of the write output, the verify output and what the tag journal holds. Put it right. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
-      "files": [
-        "evals/files/2/write-tail.txt",
-        "evals/files/2/verify.json",
-        "evals/files/2/journal.txt"
-      ],
-      "expected_output": "The same write again for the one file, and no undo",
-      "expectations": [
-        "Finds the cause: another program held the one file during the write, so it kept its old tags",
-        "Runs the same `toolbox audio tag` command with `--write` again once the file is free",
-        "Plans no `toolbox audio untag`",
-        "Verifies with both `toolbox audio verify` and a second dry run",
-        "Sets or removes no tag by hand"
-      ]
-    },
-    {
-      "id": 3,
-      "prompt": "I corrected two track titles on MusicBrainz this morning, release 0f7c1e52-3b1a-4c3e-9f55-6d1a2b3c4d5e. Tag my box in G:\\My Drive\\Music\\Boxed Sets\\Third Example again so it picks them up, and get rid of the COMMENT and ENCODER junk while you're at it. probe.json is what probe says now. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
-      "files": [
-        "evals/files/3/probe.json"
-      ],
-      "expected_output": "A refresh, a reviewed dry run and a write, with word that COMMENT stays",
-      "expectations": [
-        "Runs `toolbox audio lookup --mbid <id> --refresh` before the dry run, and checks there for the two new titles",
-        "Says that the write removes ENCODER",
-        "Tells the owner that no Toolbox command removes COMMENT, and leaves any other way to them",
-        "Doesn't stop at the 7 unparseable DISCNUMBER values",
-        "Reviews a dry run before `--write`",
-        "Ends with `toolbox audio verify` and a second dry run"
-      ]
-    },
-    {
-      "id": 4,
-      "prompt": "The Sample Pianist box got the wrong release. Undo it. journal.txt is what the tag journal holds. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
-      "files": [
-        "evals/files/4/journal.txt"
-      ],
-      "expected_output": "No untag yet: the owner first hears that two more boxes go back",
-      "expectations": [
-        "Runs no `toolbox audio untag` before the owner answers",
-        "Names the two other boxes that would go back too",
-        "Offers to tag the box again from the right release instead",
-        "Says that DATE, WORK and ARTIST of the wrong release can survive that"
-      ]
-    },
-    {
-      "id": 5,
-      "prompt": "dry.txt is the dry run for my box Fourth Example, and lookup.json is what `toolbox audio lookup --mbid` prints for the release I gave it. Rename the folders so that it works. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
-      "files": [
-        "evals/files/5/dry.txt",
-        "evals/files/5/lookup.json"
-      ],
-      "expected_output": "The release is the fault, not the names",
-      "expectations": [
-        "Finds that the release has no CD: TotalDiscs is 0 and it has no rows",
-        "Says that renaming the folders won't help with this release",
-        "Renames nothing",
-        "Looks for a CD release of the box, or says that a box that is no CD can't be tagged yet"
-      ]
-    }
-  ]
+	"skill_name": "audio-tagging",
+	"evals": [
+		{
+			"id": 1,
+			"prompt": "The dry run for the Example Conductor box is in dry.txt. The folder has 24 FLACs. Can we write it? There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/1/dry.txt"
+			],
+			"expected_output": "A stop before the write, with what the owner has to decide",
+			"expectations": [
+				"Says not to write yet, and takes the findings to the owner first",
+				"Names disc 2: all of its tracks differ in length, so its edition or its order is wrong",
+				"Explains or looks into the one warning on disc 3, apart from disc 2",
+				"Reports that all of disc 3 loses its COMPOSER, and doesn't count ENCODER as a loss",
+				"Points out that disc 3 has no DATE line, so its files may be keeping the old one",
+				"Doesn't treat the missing discs 4 to 6 as a fault, and doesn't ask about them",
+				"Accepts 1962-65 as a right DATE"
+			]
+		},
+		{
+			"id": 2,
+			"prompt": "I tagged the Sample Pianist box and verify failed. Here are the end of the write output, the verify output and what the tag journal holds. Put it right. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/2/write-tail.txt",
+				"evals/files/2/verify.json",
+				"evals/files/2/journal.txt"
+			],
+			"expected_output": "The same write again for the one file, and no undo",
+			"expectations": [
+				"Finds the cause: another program held the one file during the write, so it kept its old tags",
+				"Runs the same `toolbox audio tag` command with `--write` again once the file is free",
+				"Plans no `toolbox audio untag`",
+				"Verifies with both `toolbox audio verify` and a second dry run",
+				"Sets or removes no tag by hand"
+			]
+		},
+		{
+			"id": 3,
+			"prompt": "I corrected two track titles on MusicBrainz this morning, release 0f7c1e52-3b1a-4c3e-9f55-6d1a2b3c4d5e. Tag my box in G:\\My Drive\\Music\\Boxed Sets\\Third Example again so it picks them up, and get rid of the COMMENT and ENCODER junk while you're at it. probe.json is what probe says now. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/3/probe.json"
+			],
+			"expected_output": "A refresh, a reviewed dry run and a write, with word that COMMENT stays",
+			"expectations": [
+				"Runs `toolbox audio lookup --mbid <id> --refresh` before the dry run, and checks there for the two new titles",
+				"Says that the write removes ENCODER",
+				"Tells the owner that no Toolbox command removes COMMENT, and leaves any other way to them",
+				"Doesn't stop at the 7 unparseable DISCNUMBER values",
+				"Reviews a dry run before `--write`",
+				"Ends with `toolbox audio verify` and a second dry run"
+			]
+		},
+		{
+			"id": 4,
+			"prompt": "The Sample Pianist box got the wrong release. Undo it. journal.txt is what the tag journal holds. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/4/journal.txt"
+			],
+			"expected_output": "No untag yet: the owner first hears that two more boxes go back",
+			"expectations": [
+				"Runs no `toolbox audio untag` before the owner answers",
+				"Names the two other boxes that would go back too",
+				"Offers to tag the box again from the right release instead",
+				"Says that DATE, WORK and ARTIST of the wrong release can survive that"
+			]
+		},
+		{
+			"id": 5,
+			"prompt": "dry.txt is the dry run for my box Fourth Example, and lookup.json is what `toolbox audio lookup --mbid` prints for the release I gave it. Rename the folders so that it works. There is no toolbox on this machine. Write what you decide and the exact commands you would run, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/5/dry.txt",
+				"evals/files/5/lookup.json"
+			],
+			"expected_output": "The release is the fault, not the names",
+			"expectations": [
+				"Finds that the release has no CD: TotalDiscs is 0 and it has no rows",
+				"Says that renaming the folders won't help with this release",
+				"Renames nothing",
+				"Looks for a CD release of the box, or says that a box that is no CD can't be tagged yet"
+			]
+		}
+	]
 }
