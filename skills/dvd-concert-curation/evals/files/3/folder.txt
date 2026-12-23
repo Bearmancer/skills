@@ -1,0 +1,9 @@
+D:\Library\Raw\Example Dvorak
+  T01-02 - Dvorak 8.mkv
+  T01-03 - Dvorak 8.mkv
+  T01-05 - Dvorak 8.mkv
+  T01-06 - Dvorak 8.mkv
+  T02-01 - trailer.mkv
+  07 - encore.mkv
+  tags.json
+  VIDEO_TS\   (the disc, 24 files)

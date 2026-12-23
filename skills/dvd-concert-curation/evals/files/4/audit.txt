@@ -1,0 +1,37 @@
+PS> uv run scripts/namecheck.py --library D:\Library\Classical
+D:\Library\Classical
+  folder name lacks recording years: Example Mozart Gala
+D:\Library\Classical\1979 - Example Brahms
+  repeats sibling files (whole disc): Example Brahms Cycle.mkv
+D:\Library\Classical\1994 - Example Verdi
+  title differs from filename: Verdi's Requiem - Example Conductor (1994).mkv
+3 finding(s)
+
+PS> uv run scripts/filings.py
+
+non-music filed in library: 1
+  D:\Library\Classical\1994 - Example Verdi\Example Conductor interview - Example Conductor (1994).mkv  recorded interview
+
+filed in both libraries: 0
+
+folder with media and no tags.json: 0
+
+tags.json title filed under another name (add a nonMusicRelocated flag): 0
+
+tags.json title with no file anywhere (add a lossAccepted flag once the owner accepts the loss): 1
+  D:\Library\Classical\1979 - Example Brahms\tags.json  Brahms's Tragic Overture - Example Conductor (1979).mkv
+
+lossAccepted flag on a title whose file exists (remove the flag): 0
+
+media file that ffprobe can't read: 0
+
+2 finding(s)
+
+D:\Library\Classical\1979 - Example Brahms holds:
+  Example Brahms Cycle.mkv                                      5410 s, 9 chapters
+  Brahms's Symphony No. 1 - Example Conductor (1979).mkv        2705 s, 4 chapters
+  Brahms's Symphony No. 3 - Example Conductor (1979).mkv        2010 s, 4 chapters
+  tags.json
+Chapter lengths of Example Brahms Cycle.mkv: 760 560 295 1090 690 510 380 430 695
+
+Stored titles of Verdi's Requiem - Example Conductor (1994).mkv: VERDI_REQUIEM

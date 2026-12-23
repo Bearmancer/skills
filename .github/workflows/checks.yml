@@ -28,6 +28,7 @@ jobs:
             subs: ${{ steps.match.outputs.subs }}
             catalog: ${{ steps.match.outputs.catalog }}
             music: ${{ steps.match.outputs.music }}
+            discs: ${{ steps.match.outputs.discs }}
         steps:
             - id: match
               name: Match changed paths to selfchecks
@@ -69,6 +70,7 @@ jobs:
                   echo "subs=$(hit '^(skills/subtitle-triage/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "catalog=$(hit '^(skills/catalog-search/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "music=$(hit '^(skills/music-lookup-artists/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
+                  echo "discs=$(hit '^(skills/dvd-concert-curation/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
     plugin:
@@ -303,11 +305,29 @@ jobs:
             - name: Run the full selfcheck
               run: uv run skills/music-lookup-artists/scripts/selfcheck.py
 
+    dvd-concert-curation:
+        name: dvd-concert-curation selfcheck
+        needs: changes
+        if: needs.changes.outputs.discs == 'true'
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+            - *setup-uv
+            - *setup-python
+            - name: Install dependencies
+              shell: bash
+              run: |
+                  choco install ffmpeg mkvtoolnix --yes --no-progress
+                  cygpath -w "$PROGRAMFILES/MKVToolNix" >> "$GITHUB_PATH"
+            - name: Run the full selfcheck
+              run: uv run skills/dvd-concert-curation/scripts/selfcheck.py
+
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
-        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard, decision-form, arr-api-reference, subtitle-triage, catalog-search, music-lookup-artists]
+        needs: [changes, plugin, research-rigorously, web-mcp-routing, embed-video-dl, code-modernization, language, lyric-romanizer, fast-tests, github-create, ps-wizard, decision-form, arr-api-reference, subtitle-triage, catalog-search, music-lookup-artists, dvd-concert-curation]
         runs-on: ubuntu-latest
         steps:
             - name: Fail if any check failed or was cancelled

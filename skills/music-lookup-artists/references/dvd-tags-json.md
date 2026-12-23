@@ -37,7 +37,7 @@ Each concert-video disc folder has a `tags.json` with what is known of each chap
 }
 ```
 
-- `kind` is `music`, `applause`, `encore`, `talk`, `interview`, `intro` or `trailer`. The curation tool takes an empty one as `music`, so always fill it.
+- `kind` is `music`, `applause`, `encore`, `talk`, `interview`, `documentary`, `rehearsal`, `intro` (a title card or credits too) or `trailer`. The curation tool takes an empty one as `music`, so always fill it.
 - `composer_display` is the name that the curation tool puts in the file name, first name first.
 - `seconds` is the chapter's length, and the key for matching by duration. Older files call it `duration_seconds`.
 - `confidence` is `high`, `medium` or `low`; `evidence` has the addresses or scans that show the value. A low one is flagged for the user, never guessed.

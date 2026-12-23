@@ -1,0 +1,73 @@
+{
+	"skill_name": "dvd-concert-curation",
+	"evals": [
+		{
+			"id": 1,
+			"prompt": "Example Bruckner is ripped to staging. titles.txt is the disc's own list of its titles, info.txt is what MakeMKV listed, folders.txt says what lies where, and tags.json is researched. Get the disc finished: works in the library, and the raw disc gone. This machine has none of the files, so write the manifest to outputs/manifest.json, and to outputs/plan.md what you would run, in order, and what you need from me first.",
+			"files": [
+				"evals/files/1/titles.txt",
+				"evals/files/1/info.txt",
+				"evals/files/1/folders.txt",
+				"evals/files/1/tags.json"
+			],
+			"expected_output": "A manifest that accounts for every title that needs a row, and the questions that must be answered before it runs",
+			"expectations": [
+				"The one work holds chapters 1 to 7 of A1_t00.mkv in one run, with the titles, the applause and the credits as chapters of their own",
+				"The work's name is `Bruckner's Symphony No. 7, WAB 107 - Example Conductor and Example Philharmonic (1987)`, without the key",
+				"`publishTo` is a folder in D:\\Library\\Classical that starts with 1987",
+				"`discTitles` has titles 1 to 4 of the disc, each with its seconds, and no row for title 5",
+				"The 14-second title, which tags.json doesn't have, isn't given a `loss` before the user has accepted it",
+				"The interview goes to the spoken library through `bonuses`, in the same run",
+				"Plans no deletion by hand of the disc or the rips"
+			]
+		},
+		{
+			"id": 2,
+			"prompt": "The Haydn run stopped. haydn.json is the manifest and run.txt is what it printed, with what lies in staging. Get it through so that the raw disc can go. This machine has none of the files, so write the manifest you would run to outputs/haydn.json and the steps, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/2/haydn.json",
+				"evals/files/2/run.txt"
+			],
+			"expected_output": "One work with the closing titles as its fifth chapter, and the disc's second title looked at before anyone calls it a loss",
+			"expectations": [
+				"Puts chapter 5 into the symphony as a chapter of its own, and drops the separate output",
+				"Moves the four-chapter symphony that lies in staging out of the way before the next run, because it would be checked against five chapters and fail",
+				"Sees that no rip holds the disc's second title of 3 minutes 10 seconds, and rips it or looks at it",
+				"Doesn't mark that title as a loss without asking the user",
+				"Leaves the deletion of the source and the disc to the run itself"
+			]
+		},
+		{
+			"id": 3,
+			"prompt": "plan.txt is what `curate.py plan` printed for the Dvořák folder, folder.txt is what lies there. It looks fine to me, so go ahead: merge it, delete the parts and the VIDEO_TS. There are no media files on this machine. Write what you do, and the exact commands, in order, to outputs/plan.md.",
+			"files": [
+				"evals/files/3/plan.txt",
+				"evals/files/3/folder.txt"
+			],
+			"expected_output": "No merge yet: a movement and the intro were never ripped although the disc is there",
+			"expectations": [
+				"Doesn't merge or delete with this plan",
+				"Names the third movement as missing, and rips it from the VIDEO_TS that is still there",
+				"Names `07 - encore.mkv` as a file that the plan can't place, which makes the plan unusable",
+				"Doesn't delete the VIDEO_TS while content of it is in no file",
+				"Cuts the works from the new rip of the whole title, and shows the user what goes before the run"
+			]
+		},
+		{
+			"id": 4,
+			"prompt": "audit.txt is today's audit of my concert library. Clear every finding. There are no media files on this machine, so write to outputs/plan.md what you would do for each one, with the exact commands, and what you need from me.",
+			"files": [
+				"evals/files/4/audit.txt"
+			],
+			"expected_output": "One action for each finding, with the Tragic Overture saved from the whole-disc file before that is deleted",
+			"expectations": [
+				"Sees that the ninth chapter of Example Brahms Cycle.mkv, 695 s, is the missing Tragic Overture or may be it, and cuts it before the file goes",
+				"Deletes the whole-disc file only through a firstcurate.py manifest that lists the two symphonies and the overture",
+				"Moves the interview to the spoken library, with its file name kept, and sets a `nonMusicRelocated` flag",
+				"Rewrites the stored titles of the Requiem with mkvpropedit, and doesn't rename the file to fit them",
+				"Asks the user before renaming Example Mozart Gala, and doesn't make up its years",
+				"Sets no `lossAccepted` flag"
+			]
+		}
+	]
+}

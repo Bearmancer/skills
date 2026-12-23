@@ -1,7 +1,9 @@
-"""Set the "disc" field of each tags.json under <root> to its folder path relative to <root>.
+"""After folders were renamed or moved: set the `disc` field of each tags.json under <root> to its folder path below <root>.
 
-Usage: uv run sync-disc.py report|apply <root> <journal.jsonl>
-       uv run sync-disc.py undo <root> <journal.jsonl>
+uv run sync-disc.py report|apply|undo <root> <journal.jsonl>
+
+report changes nothing. apply writes the old text of each file to the journal first; undo restores every file in the
+journal, newest first, so use a new journal for each run.
 """
 
 import json

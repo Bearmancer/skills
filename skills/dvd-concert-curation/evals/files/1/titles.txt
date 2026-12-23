@@ -1,0 +1,6 @@
+PS> uv run scripts/disc.py 'D:\Library\Raw\Example Bruckner'
+{"title": 1, "seconds": 4061.0, "files": []}  7 chapters, 1 sound tracks
+{"title": 2, "seconds": 1290.2, "files": []}  1 chapters, 1 sound tracks
+{"title": 3, "seconds": 95.1, "files": []}  1 chapters, 1 sound tracks
+{"title": 4, "seconds": 14.0, "files": []}  1 chapters, 1 sound tracks
+title 5 only plays what is in title 1: no row

@@ -1,41 +1,39 @@
-"""List MKVs that keep a MakeMKV default name, carry a modal key or nickname in the filename,
-whose titles differ from the filename once a key, quoted nickname or listed nickname is removed from
-the title, or that repeat what two or more sibling files already hold (a whole-disc file under any name),
-VIDEO_TS folders and disc image files (.vob .ifo .bup .iso .m2ts) left behind, paths over 240
-characters, and folders holding only images outside a named art folder (Scans, Booklet, ...).
-A child folder of a root holding tags.json must start with its recording years; with --library
-(roots are library genre folders) every child folder with content must.
+"""List what is misnamed or left over under a folder. Reads only.
 
-uv run scripts/namecheck.py [--library] <folder> [<folder> ...]
+uv run namecheck.py [--library] <folder> [<folder> ...]
 
-Exit 0 = clean, 1 = findings, 2 = a folder does not exist. Reads only.
+- An MKV with a MakeMKV default name, or with a key or nickname in its name.
+- An MKV whose stored titles differ from its name, once key and nickname are taken out of the titles.
+- An MKV whose chapters are for the most part those of files beside it: a whole-disc file under any name. This needs chapters.
+- A VIDEO_TS folder, or a disc file (.vob .ifo .bup .iso .m2ts).
+- A path over 240 characters.
+- A folder that holds only images, unless its name says art (Scans, Booklet, ...).
+- A folder directly under a given one that has a tags.json and doesn't start with its recording years. With --library
+  (for a genre folder of the library), every such folder with content.
+
+Exit 0 = clean, 1 = findings, 2 = a folder does not exist.
 """
 
-import json
+import os
 import re
 import sys
 from pathlib import Path
 
-from curate import KEY_RX, NICKNAME_RX, QUOTED_RX, global_title, plain, probe_header, run, run_out, title_atoms
+import mkv as M
+from names import MAX_PATH, plain
 
 DEFAULT_RX = re.compile(r"(?i)^(?:title[ _]?t?\d+|.+_t\d{1,3})$")
 DATE = r"\d{4}(?:-\d{2}(?:-\d{2})?)?"
 YEARS_RX = re.compile(rf"^{DATE}(?: to {DATE})? - \S")
-PATH_BUDGET = 240
 DISC_EXT = {".vob", ".ifo", ".bup", ".iso", ".m2ts"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".pdf"}
 ART_DIRS = {"scans", "booklet", "images", "posters", "covers", "artwork"}
 
 
-def titles(path):
-	_, text = run(["mkvmerge", "-J", path], check=True)
-	return json.loads(text)["container"].get("properties", {}).get("title"), global_title(path)
-
-
 def reason(path, read):
 	if DEFAULT_RX.match(path.stem):
 		return "default name"
-	if KEY_RX.search(path.stem) or QUOTED_RX.search(path.stem) or NICKNAME_RX.search(path.stem):
+	if plain(path.stem) != path.stem:
 		return "filename carries a key or nickname"
 	try:
 		return None if tuple(plain(t) for t in read(path)) == (path.stem, path.stem) else "title differs from filename"
@@ -44,15 +42,15 @@ def reason(path, read):
 
 
 def chapter_lengths(path):
-	starts = [a["start"] for a in title_atoms(path)]
-	ends = [*starts[1:], probe_header(path)["seconds"]]
-	return [e - s for s, e in zip(starts or [0.0], ends)]
+	starts = [t for t, _ in M.chapters(path)] or [0.0]
+	return [e - s for s, e in zip(starts, [*starts[1:], M.seconds(path)])]
 
 
 def repeats(folder, slack=2.0):
+	"""Files whose chapters, by length, are for the most part those of files beside them. One such file is enough when it has two chapters or more."""
 	whole = set()
 	for name, own in folder.items():
-		used, held = set(), 0
+		used, held, longest = set(), 0, 0
 		for other, part in folder.items():
 			if other == name or not 0 < len(part) < len(own):
 				continue
@@ -60,15 +58,24 @@ def repeats(folder, slack=2.0):
 				run_ = set(range(i, i + len(part)))
 				if not run_ & used and all(abs(own[i + k] - v) <= slack for k, v in enumerate(part)):
 					used |= run_
-					held += 1
+					held, longest = held + 1, max(longest, len(part))
 					break
-		if len(own) > 2 and held > 1 and sum(own[i] for i in used) >= 0.6 * sum(own):
+		if len(own) > 2 and (held > 1 or longest > 1) and sum(own[i] for i in used) >= 0.6 * sum(own):
 			whole.add(name)
 	return whole
 
 
-def fd(root, *args):
-	return sorted(Path(l) for l in run_out(["fd", "-u", "-a", "-i", *args, root])[1].splitlines() if l)
+def walk(root):
+	"""Every folder and file under root. A folder that can't be read is a stop, never an empty one."""
+
+	def stop(error):
+		raise error
+
+	dirs, files = [], []
+	for here, subs, names in os.walk(root, onerror=stop):
+		dirs += [Path(here, d) for d in subs]
+		files += [Path(here, n) for n in names]
+	return sorted(dirs), sorted(files)
 
 
 def image_only(root, files):
@@ -83,14 +90,15 @@ def image_only(root, files):
 	return [d for d in hits if not any(o in d.parents for o in hits)]
 
 
-def census(roots, read=titles, lengths=chapter_lengths, library=False):
-	folders = {}
-	for p in (p for root in roots for p in fd(root, ".", "-t", "f", "-e", "mkv")):
+def census(roots, read=M.titles, lengths=chapter_lengths, library=False):
+	folders, below, every = {}, {}, {}
+	for root in roots:
+		below[root], every[root] = walk(root)
+	for p in (p for files in every.values() for p in files if p.suffix.lower() == ".mkv"):
 		folders.setdefault(p.parent, []).append(p)
-	every = {root: fd(root, ".", "-t", "f") for root in roots}
-	found = [(p, "disc structure left") for root in roots for p in (root, *fd(root, "^video_ts$", "-t", "d")) if p.name.upper() == "VIDEO_TS" and p.is_dir()]
+	found = [(p, "disc structure left") for root in roots for p in (root, *below[root]) if p.name.upper() == "VIDEO_TS"]
 	found += [(d, "folder name lacks recording years") for root in roots for d in sorted(root.iterdir()) if d.is_dir() and ((d / "tags.json").is_file() or (library and any(d in p.parents for p in every[root]))) and not YEARS_RX.match(d.name)]
-	found += [(p, f"path over {PATH_BUDGET} characters") for files in every.values() for p in files if len(str(p)) > PATH_BUDGET]
+	found += [(p, f"path over {MAX_PATH} characters") for files in every.values() for p in files if len(str(p)) > MAX_PATH]
 	found += [(p, "disc image file left") for files in every.values() for p in files if p.suffix.lower() in DISC_EXT]
 	found += [(d, "folder holds only images") for root, files in every.items() for d in image_only(root, files)]
 	for files in folders.values():
@@ -108,7 +116,7 @@ def census(roots, read=titles, lengths=chapter_lengths, library=False):
 
 def main(argv):
 	library = "--library" in argv
-	roots = [Path(a) for a in argv if a != "--library"]
+	roots = [Path(a).absolute() for a in argv if a != "--library"]
 	missing = [str(r) for r in roots if not r.is_dir()]
 	if missing or not roots:
 		print("missing folder: " + ", ".join(missing) if missing else __doc__)
