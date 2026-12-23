@@ -152,6 +152,24 @@ def in_one_folder(root):
 		expect("works never stay in staging", "would stay in staging" in str(e) and names(c.folder) == c.before, e)
 	finally:
 		P.STAGING = real
+	real = P.emit
+
+	def emit(log, row):
+		real(log, row)
+		if row["rowType"] == "deleted":
+			raise KeyboardInterrupt
+
+	P.emit = emit
+	try:
+		C.merge(type("Args", (), {"plan": str(c.plan), "approved_by": "test", "delete_sources": True, "accept_faults": None}))
+	except KeyboardInterrupt:
+		pass
+	finally:
+		P.emit = real
+	left = names(c.folder)
+	(c.work / NAME).write_bytes(b"x")
+	code, out = c.merge("--delete-sources")
+	expect("a work that stays where it is and was damaged since stops the next run", code == 1 and "missing or changed since" in out and names(c.folder) == left != c.before, out)
 
 
 def refusals(root):

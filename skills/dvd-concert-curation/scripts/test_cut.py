@@ -299,10 +299,13 @@ def unproven(root):
 
 	def early_yes():
 		c = Case(root, "early yes")
+		gap("A1_t00.mkv", 80, 90, "v", "a")(c)
+		c.go()
+		shutil.copyfile(root / "rip.mkv", c.stage / "A1_t00.mkv")
 		gap("A1_t00.mkv", 40, 50, "v", "a")(c)
 		reason = {"A1_t00.mkv": "a scratch at the start; the owner"}
 		code, out = c.go(acceptedFaults=reason)
-		expect("a yes from before the finding stops the run", code == 1 and "no video from 0:00:40" in out and "given before a run had found this" in out and c.untouched(), out)
+		expect("a yes from before the finding, to another gap, stops the run", code == 1 and "no video from 0:00:40" in out and "given before a run had found this" in out and c.untouched(), out)
 		code, out = c.go(acceptedFaults=reason, discTitles=[{**c.titles[0], "short": "pending"}, *c.titles[1:]])
 		expect("a reason that is a question is refused", code == 1 and "disc title 1: needs files, or a loss" in out, out)
 		code, out = c.go(discTitles=c.titles)
@@ -355,7 +358,7 @@ def unproven(root):
 			pool.submit(doubled),
 			pool.submit(bad, "a work that is there and ends early", "is in no work", made("-t", "66")),
 			pool.submit(bad, "a work that is there and holds another part", "it holds 0:00:", made("-ss", "45", "-t", "70")),
-			pool.submit(bad, "a work that is there without its middle", "no piece of the source", altered("mkvmerge", "--split", "parts:00:00:00-00:00:20,+00:00:40-00:01:08")),
+			pool.submit(bad, "a work that is there without four seconds of its middle", "isn't there", altered("mkvmerge", "--split", "parts:00:00:00-00:00:40,+00:00:44-00:01:08")),
 			pool.submit(bad, "a work that is there without its sound", "its tracks are", made("-t", "69", "-map", "0:v")),
 			pool.submit(bad, "a work that is there and was made from something else", "no piece of the source", lambda c: (encode(c.stage / ONE, 69, 300), label(c))),
 			pool.submit(bad, "a work that is there and is damaged", "no piece of the source", lambda c: (made("-t", "69")(c), damage(ONE)(c))),
