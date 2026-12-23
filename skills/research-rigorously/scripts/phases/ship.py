@@ -55,7 +55,7 @@ def live_check_until(fetch, base, expected, removed=(), sleep=None):
 def render_pages(ctx, d):
 	ctx.ledger.save()
 	claims_doc, sources_doc = ctx.ledger.claims_doc, ctx.ledger.sources_doc
-	site.sync_assets(ctx.site_root)
+	site.sync_assets(ctx.site_root, ctx.main_root)
 	record = {"answered_by": list(d.state.context.get("answered_by") or []), "date": ctx.stamp()}
 	pages = []
 	if d.state.mode == "verify":

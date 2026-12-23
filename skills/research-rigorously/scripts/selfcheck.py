@@ -2141,7 +2141,6 @@ def _publish_state():
 	stage("topic-c/index.html", "index", "RENDER")
 	stage("topic-c/lessons/01-ch1-a.html", "p1", "RENDER")
 	stage("topic-c/lessons/02-ch2-b.html", "p2", "RENDER")
-	stage("topic-c/assets/course-index.js", "[]")
 	(ctx.site_root / "index.html").write_text("<html>PARTIAL ONLY C</html>", encoding="utf-8")
 	(ctx.site_root / "assets").mkdir(exist_ok=True)
 	(ctx.site_root / "assets" / "course-index.js").write_text("DECOY", encoding="utf-8")
@@ -2155,10 +2154,34 @@ def _():
 	state = _publish_state()
 	clone = state["clone"]
 	touched = set(git(clone, "show", "--name-only", "--pretty=format:", "HEAD").splitlines())
-	assert touched == {"topic-c/index.html", "topic-c/lessons/01-ch1-a.html", "topic-c/lessons/02-ch2-b.html", "topic-c/assets/course-index.js", "index.html", "assets/course-index.js"}, touched
+	assert touched == {"topic-c/index.html", "topic-c/lessons/01-ch1-a.html", "topic-c/lessons/02-ch2-b.html", "index.html", "assets/course-index.js"}, touched
 	html = (clone / "index.html").read_text(encoding="utf-8")
 	assert "topic-a/index.html" in html and "topic-c/index.html" in html
 	assert "PARTIAL" not in html
+
+
+@check("publish.site-theme-kept", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		clone, render_dir = Path(tmp) / "clone", Path(tmp) / "site"
+		(clone / "assets").mkdir(parents=True)
+		(clone / "assets" / "shell.js").write_text("the site's own", encoding="utf-8")
+		assert site.sync_assets(render_dir, clone) == ["lesson.css"]
+		assert not (render_dir / "assets" / "shell.js").exists()
+
+
+@check("render.menu-comes-from-the-site-shell", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		root = Path(tmp)
+		(root / "topic-c" / "lessons").mkdir(parents=True)
+		site.write_topic_index(root, "topic-c", "Topic C")
+		site.regenerate_index(root)
+		for rel, up in (("topic-c/index.html", "../"), ("index.html", "")):
+			text = (root / rel).read_text(encoding="utf-8")
+			assert '<header class="A-bar"></header>' in text, rel
+			assert f'<script src="{up}assets/course-index.js"></script>' in text, rel
+		assert not (root / "topic-c" / "assets").exists()
 
 
 @check("publish.date-stamp", "new")

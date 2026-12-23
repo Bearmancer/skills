@@ -26,6 +26,8 @@
 	--d4: #7a3fa0;
 	--d5: #6b6b00;
 	--d6: #0b7270;
+	--d7: #a84700;
+	--d8: #b0206f;
 	--d-neutral: #2b2724;
 
 	/* verification status: text holds >= 4.5:1 on --paper and on its own -bg */
@@ -70,6 +72,8 @@
 		--d4: #cf9cf0;
 		--d5: #e6d040;
 		--d6: #4fc9c6;
+		--d7: #f2a65a;
+		--d8: #f58ac4;
 		--d-neutral: #e6e0d6;
 		--st-true: #6fd09a;
 		--st-true-bg: #17301f;
@@ -100,6 +104,8 @@
 	--d4: #cf9cf0;
 	--d5: #e6d040;
 	--d6: #4fc9c6;
+	--d7: #f2a65a;
+	--d8: #f58ac4;
 	--d-neutral: #e6e0d6;
 	--st-true: #6fd09a;
 	--st-true-bg: #17301f;
@@ -455,6 +461,7 @@ ol.tight li {
 
 .A-bar .row {
 	max-width: 46rem;
+	min-width: 0;
 	margin: 0 auto;
 	padding: 0.45rem 2.5rem;
 	display: flex;
@@ -469,6 +476,8 @@ ol.tight li {
 	display: flex;
 	align-items: center;
 	gap: 0.4rem;
+	min-width: 0;
+	max-width: 100%;
 }
 
 .A-bar .grp[hidden] {
@@ -479,6 +488,7 @@ ol.tight li {
 	font-size: var(--size-kicker);
 	letter-spacing: 0.07em;
 	color: var(--ink-soft);
+	white-space: nowrap;
 }
 
 .A-bar .sep {
@@ -491,6 +501,9 @@ ol.tight li {
 	display: flex;
 	align-items: center;
 	gap: 0.4rem;
+	flex-wrap: wrap;
+	min-width: 0;
+	max-width: 100%;
 	margin-left: auto;
 }
 
@@ -519,6 +532,7 @@ button {
 [data-theme-toggle] {
 	font-family: var(--font-ui);
 	font-size: var(--size-nav);
+	white-space: nowrap;
 }
 
 /* Diagram: legend rows, node text */
@@ -555,7 +569,7 @@ figure.diagram svg text {
 	font-size: var(--size-nav);
 }
 
-/* ---- Layout components ---- */
+/* ---- Layout components (ADR 0005) ---- */
 
 .s {
 	display: inline;
@@ -728,7 +742,173 @@ figure.diagram .elabel {
 	font-size: 11px;
 }
 
-/* Status pills and boxes: status words appear only in verify cards, debate blocks and errata. */
+/* Mega diagram (answer pages): country columns x time rows, coloured relationship lines. */
+figure.diagram.mega svg {
+	min-width: 1000px;
+}
+
+@media (min-width: 1380px) {
+	figure.diagram.mega {
+		width: 1260px;
+		margin-left: calc(50% - 630px);
+	}
+}
+
+figure.diagram.mega .node {
+	stroke-width: 2;
+}
+
+figure.diagram.mega .node.dash {
+	stroke-dasharray: 7 5;
+}
+
+figure.diagram.mega .fam-col {
+	stroke: var(--d2);
+}
+
+figure.diagram.mega .fam-vic {
+	stroke: var(--d1);
+}
+
+figure.diagram.mega .fam-sony {
+	stroke: var(--d4);
+}
+
+figure.diagram.mega .fam-emi {
+	stroke: var(--d5);
+}
+
+figure.diagram.mega .fam-oth {
+	stroke: var(--d-neutral);
+}
+
+figure.diagram.mega .chip {
+	fill: var(--paper);
+	stroke: var(--ink-soft);
+	stroke-width: 1;
+}
+
+figure.diagram.mega .chipt {
+	fill: var(--ink-soft);
+	font-size: 10px;
+	font-weight: 700;
+}
+
+figure.diagram.mega .lane {
+	fill: var(--ink-soft);
+	font-size: 11px;
+	letter-spacing: 0.08em;
+}
+
+figure.diagram.mega .year {
+	fill: var(--accent);
+	font-size: 12px;
+	font-weight: 700;
+}
+
+figure.diagram.mega .band {
+	fill: var(--note-bg);
+	opacity: 0.55;
+}
+
+figure.diagram.mega .box {
+	fill: none;
+	stroke-dasharray: none;
+}
+
+figure.diagram.mega .e {
+	fill: none;
+	stroke-width: 2.4;
+	stroke-linejoin: round;
+}
+
+figure.diagram.mega .el {
+	fill: var(--ink);
+	font-size: 10.5px;
+	stroke: var(--paper);
+	stroke-width: 3px;
+	paint-order: stroke;
+}
+
+figure.diagram.mega .e-acq {
+	stroke: var(--d-neutral);
+	stroke-width: 3;
+}
+figure.diagram.mega .e-ren {
+	stroke: var(--d3);
+}
+figure.diagram.mega .e-jv {
+	stroke: var(--d7);
+	stroke-width: 3;
+}
+figure.diagram.mega .e-tm {
+	stroke: var(--d6);
+	stroke-dasharray: 9 3 2 3;
+}
+figure.diagram.mega .e-lic {
+	stroke: var(--d4);
+	stroke-dasharray: 7 4;
+}
+figure.diagram.mega .e-riv {
+	stroke: var(--d8);
+	stroke-dasharray: 3 3;
+	stroke-width: 3;
+}
+figure.diagram.mega .e-fmt {
+	stroke: var(--d2);
+	stroke-dasharray: 2 4;
+	stroke-width: 3;
+	stroke-linecap: round;
+}
+figure.diagram.mega .e-spin {
+	stroke: var(--ink-soft);
+	stroke-dasharray: 1 5;
+	stroke-width: 2.4;
+	stroke-linecap: round;
+}
+figure.diagram.mega .mk-acq {
+	fill: var(--d-neutral);
+}
+figure.diagram.mega .mk-ren {
+	fill: var(--d3);
+}
+figure.diagram.mega .mk-jv {
+	fill: var(--d7);
+}
+figure.diagram.mega .mk-tm {
+	fill: var(--d6);
+}
+figure.diagram.mega .mk-lic {
+	fill: var(--d4);
+}
+figure.diagram.mega .mk-riv {
+	fill: var(--d8);
+}
+figure.diagram.mega .mk-fmt {
+	fill: var(--d2);
+}
+figure.diagram.mega .mk-spin {
+	fill: var(--ink-soft);
+}
+
+figure.diagram.mega .legbox {
+	fill: var(--paper);
+	stroke: var(--rule);
+	stroke-width: 1;
+}
+
+figure.diagram.mega .lg {
+	fill: var(--ink);
+	font-size: 11px;
+}
+
+figure.diagram.mega .lglab {
+	fill: var(--ink-soft);
+	font-size: 10px;
+	letter-spacing: 0.08em;
+}
+
+/* Status pills and boxes: status words appear only in verify cards, debate blocks and errata (ADR 0014). */
 .pill {
 	display: inline-block;
 	font-family: var(--font-mono);

@@ -2,7 +2,6 @@ import re
 
 from .footnotes import Notes, esc, safe_url
 
-FONTS = ("Literata", "Source Serif 4", "Newsreader", "Crimson Pro", "EB Garamond", "Merriweather", "Lora", "Libre Baskerville", "Atkinson Hyperlegible", "Inter", "IBM Plex Sans", "Charter")
 LINK = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
 THEME_INIT = "<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
 STATUS_ORDER = ("true", "untrue", "interpretive", "not-found", "unchecked")
@@ -47,53 +46,13 @@ def inline(text, terms=None):
 	return "".join(out)
 
 
-def type_panel():
-	fonts = "".join(f"<option{' selected' if f == 'Charter' else ''}>{esc(f)}</option>" for f in FONTS)
-	sizes = "".join(f"<option{' selected' if s == 'M' else ''}>{s}</option>" for s in ("S", "M", "L", "XL"))
-	return f'<span class="sep" aria-hidden="true"></span><div class="type-panel"><span class="aa" aria-hidden="true">Aa</span><select aria-label="Font" data-font-select>{fonts}</select><select aria-label="Size" data-size-select>{sizes}</select><button type="button" data-theme-toggle aria-label="Colour theme: auto. Activate to change." aria-pressed="false">Theme: auto</button></div>'
-
-
-def _options(entries, base, current, placeholder=None):
-	opts = [f'<option value="">{esc(placeholder)}</option>'] if placeholder else []
-	for e in entries:
-		sel = " selected" if current and e.get("id") == current else ""
-		opts.append(f'<option value="{esc(base + e["href"])}"{sel}>{esc(e["label"])}</option>')
-	return "".join(opts)
-
-
-def _topic_select(current, feed, base):
-	cur = f' data-current="{esc(current)}"' if current else ""
-	feed_attr = f' data-feed="{esc(feed)}"' if feed else ""
-	return f'<label class="grp"><span class="lbl">Topic</span><select aria-label="Topic" data-topic{cur}{feed_attr} data-base="{esc(base)}"></select></label>'
-
-
-def bar_chapter(topic, topic_feed, base, current, chapters):
-	cur = f' data-current="{esc(current)}"' if current else ""
-	return f'<header class="A-bar"><div class="row">{_topic_select(topic, topic_feed, base)}<select aria-label="Chapter" data-index{cur}>{_options(chapters or [], "", current)}</select>{type_panel()}</div></header>'
-
-
-def bar_answer(home_href, current=None):
-	base = home_href.rsplit("index.html", 1)[0]
-	return f'<header class="A-bar"><div class="row">{_topic_select(current, None, base)}{type_panel()}</div></header>'
-
-
-def bar_home(current_topic, feed, base, chapter_base=None):
-	cur = f' data-current="{esc(current_topic)}"' if current_topic else ""
-	feed_attr = f' data-feed="{esc(feed)}"' if feed else ""
-	if chapter_base is None:
-		chapter = '<select aria-label="Chapter" data-index data-placeholder="Select a chapter" data-follows-topic></select>'
-	else:
-		chapter = f'<select aria-label="Chapter" data-index data-placeholder="Select a chapter" data-base="{esc(chapter_base)}"></select>'
-	return f'<header class="A-bar" data-state="home"><div class="row"><label class="grp"><span class="lbl">Topic</span><select aria-label="Topic" data-topic{cur}{feed_attr} data-base="{esc(base)}" data-placeholder="Select a topic"></select></label><label class="grp"><span class="lbl">Chapter</span>{chapter}</label>{type_panel()}</div></header>'
-
-
 def _anchor_rel(href, label):
 	return f'<a href="{esc(href)}">{esc(label)}</a>'
 
 
-def page_shell(title, body, *, asset_prefix, bar, feed_src=None, head_extra=""):
-	feed = f'\t\t<script src="{esc(feed_src)}"></script>\n' if feed_src else ""
-	return f'<!DOCTYPE html>\n<html lang="en" data-size="M">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n{head_extra}{THEME_INIT}\n<title>{esc(title)}</title>\n<link rel="stylesheet" href="{esc(asset_prefix)}assets/lesson.css">\n</head>\n<body>\n{bar}\n{body}\n{feed}\t\t<script src="{esc(asset_prefix)}assets/shell.js"></script>\n</body>\n</html>\n'
+def page_shell(title, body, *, asset_prefix, head_extra=""):
+	"""One page. The site's shell.js fills the empty A-bar from the site's course index."""
+	return f'<!DOCTYPE html>\n<html lang="en" data-size="M">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n{head_extra}{THEME_INIT}\n<title>{esc(title)}</title>\n<link rel="stylesheet" href="{esc(asset_prefix)}assets/lesson.css">\n</head>\n<body>\n<header class="A-bar"></header>\n{body}\n\t\t<script src="{esc(asset_prefix)}assets/course-index.js"></script>\n\t\t<script src="{esc(asset_prefix)}assets/shell.js"></script>\n</body>\n</html>\n'
 
 
 def _sources(sources_doc):
@@ -315,10 +274,9 @@ def _glossary_terms(lesson):
 	return {e["term"].lower(): slug(e["term"]) for e in lesson["body"]["entries"]}
 
 
-def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, chapters=None, topics_feed=None, nav=None, bar=None, record=None):
+def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, nav=None, record=None):
 	ctx = _Ctx(claims_doc, sources_doc, _glossary_terms(lesson))
 	mode, layout = lesson["mode"], lesson["layout"]
-	current = f"ch{lesson['chapter']}" if lesson.get("chapter") else None
 	head = f'<meta name="research-rigorously-mode" content="{esc(mode)}">\n<meta name="research-rigorously-layout" content="{esc(layout)}">\n'
 	if lesson.get("subject"):
 		head += f'<meta name="subject" content="{esc(lesson["subject"])}">\n'
@@ -333,8 +291,7 @@ def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, chapters=Non
 	unchecked = unchecked_claims(claims_doc)
 	unchecked_section = f'<section class="unchecked-claims">{unchecked}</section>\n' if unchecked else ""
 	body = f'<h1>{esc(lesson["title"])}</h1>\n<p class="answer">{answer}</p>\n<section class="layout layout-{esc(layout)}">{layout_html}</section>\n{extra}{errata}\n{unchecked_section}{ctx.notes.render()}\n{appendix(sources_doc)}\n{footer}'
-	the_bar = bar if bar is not None else bar_chapter(lesson["topic"], asset_prefix + "assets/course-index.js", asset_prefix, current, chapters)
-	return page_shell(lesson["title"], body, asset_prefix=asset_prefix, bar=the_bar, feed_src=topics_feed, head_extra=head)
+	return page_shell(lesson["title"], body, asset_prefix=asset_prefix, head_extra=head)
 
 
 def _count(claims_doc):
@@ -381,7 +338,7 @@ def render_verify(claims_doc, sources_doc, meta, *, asset_prefix, record=None):
 	nf_html = f'<h3>Claims not found</h3><ul class="claims-not-found">{nf}</ul>' if nf else ""
 	unchecked_html = unchecked_claims(claims_doc)
 	body = f'<h1>{esc(meta["title"])}</h1>\n<p class="surtitle">{esc(meta.get("date", ""))} &middot; {esc(meta.get("input_ref", ""))}</p>\n{header}\n{listing}\n{ctx.notes.render()}\n{appendix(sources_doc, nf_html + unchecked_html)}'
-	return page_shell(meta["title"], body, asset_prefix=asset_prefix, bar=bar_answer(asset_prefix + "index.html"), feed_src=asset_prefix + "assets/course-index.js", head_extra='<meta name="robots" content="noindex">\n' + record_meta(record, claims_doc))
+	return page_shell(meta["title"], body, asset_prefix=asset_prefix, head_extra='<meta name="robots" content="noindex">\n' + record_meta(record, claims_doc))
 
 
 def _card(ctx, c):
