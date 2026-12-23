@@ -1,6 +1,6 @@
 # Names
 
-What a name may not contain is enforced by `name_violations` and `plain` in `scripts/curate.py` and listed by `scripts/namecheck.py`. The merge plan makes these names from `tags.json`; for a cut you write them.
+`scripts/names.py` refuses what a name may not contain, and `scripts/namecheck.py` lists it. A nickname without quotes passes both unless `NICKNAMES` there has it. The merge plan makes these names from `tags.json`; for a cut you write them.
 
 | File              | Name                                             |
 | ----------------- | ------------------------------------------------ |
@@ -9,25 +9,25 @@ What a name may not contain is enforced by `name_violations` and `plain` in `scr
 | Talk or interview | `<Subject> interview - <Person> (<Year>).mkv`    |
 | Unidentified clip | What is visible in it                            |
 
-- **Work:** the composer by surname alone, with `'s`. No key, no nickname, no track number.
+- **Work:** the composer by surname alone, with `'s`, then the title with its opus number. No key, no nickname, no track number.
 - **Performers:** soloists, conductor, orchestra, from `tags.json` and never from a file name. Two are joined by `and`, more by commas. A soloist belongs only to the works they play in.
 - **Year:** the performance's, never the release's. When it is unknown, leave it out and flag it.
 - **Accents** stay, in the name, the titles and the chapters.
 - **`"` becomes `“ ”` and `:` becomes `꞉`** (U+A789) in names and titles. Chapter names keep the original characters.
 - **Too long a path:** drop the opus number, then the orchestra, then whole words of the work. The surname and the year stay.
 
-At the cut, the file name, the segment title and the global title are one text. A later rename to these rules is a plain rename: the stored titles and chapters stay as they are.
+At the cut, the file name, the segment title and the global title are one text.
 
 ## Chapters
 
-One per movement, with the number as `tags.json` has it (`1. Allegro con brio`), so a gap in the numbers shows a movement that is missing. Marks come from the source, never from lengths.
+One per movement, with the number as `tags.json` has it (`1. Allegro con brio`), so a gap in the numbers shows a movement that is missing. The order is the film's. Marks come from the source, never from lengths.
 
-| `kind`                                   | Goes                                       |
-| ---------------------------------------- | ------------------------------------------ |
-| applause, encore                         | Into the work before it, as a chapter      |
-| intro, title card, credits               | Into the work after it, or else before it  |
-| talk, interview, documentary, rehearsal  | A file of its own, in `<spoken>`           |
-| trailer                                  | Nowhere                                    |
+| `kind`                                  | Goes                                      |
+| --------------------------------------- | ----------------------------------------- |
+| applause, encore                        | Into the work before it, as a chapter     |
+| intro, title card, credits              | Into the work after it, or else before it |
+| talk, interview, documentary, rehearsal | A file of its own, in `<spoken>`          |
+| trailer                                 | Nowhere                                   |
 
 ## Disc folders
 

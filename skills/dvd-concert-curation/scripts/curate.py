@@ -169,13 +169,13 @@ def make_plan(folder, work_in, publish_to, spoken_to, research, songs):
 			else:
 				members.setdefault(i if first is None else first, []).append((t, c, file))
 		for ms in members.values():
-			there = [f for _, _, f in ms if f]
 			if any(f and (c["kind"] == "music" or len(ms) == 1) for _, c, f in ms):
 				own = ms[0][1]["kind"] != "music" and len(ms) == 1
 				home = spoken_to if own and spoken_to else publish_to
 				outputs.append({**describe(ms, [d for d in (work_in, home) if d], songs), "to": str(home) if home else None})
-				continue
-			unclassified += [{"file": f, "why": "the music that it belongs to has no file"} for f in there]
+				ms = [m for m in ms if m[1]["kind"] != "music"]
+			else:
+				unclassified += [{"file": f, "why": "the music that it belongs to has no file"} for _, _, f in ms if f]
 			stays += [{"titleFile": t["title_file"], "chapter": c["chapter"], "kind": c["kind"], "file": f, "why": "not ripped"} for t, c, f in ms if not f]
 	violations, taken = {}, [o["name"].casefold() for o in outputs]
 	for o in outputs:

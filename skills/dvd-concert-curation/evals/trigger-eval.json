@@ -50,5 +50,13 @@
 	{
 		"query": "which conductor and year is this YouTube upload of Bruckner 7",
 		"should_trigger": false
+	},
+	{
+		"query": "rip this concert DVD with MakeMKV and split it into the pieces",
+		"should_trigger": true
+	},
+	{
+		"query": "rename the folders of my opera videos so that they start with the recording year",
+		"should_trigger": true
 	}
 ]

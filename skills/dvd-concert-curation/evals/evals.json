@@ -3,36 +3,37 @@
 	"evals": [
 		{
 			"id": 1,
-			"prompt": "Example Bruckner is ripped to staging. info.txt is what MakeMKV listed for the disc, folders.txt says what lies where, and tags.json is researched. Get the disc finished: works in the library, and the raw disc gone. This machine has none of the files, so write the manifest to outputs/manifest.json, and to outputs/plan.md what you would run, in order, and what you need from me first.",
+			"prompt": "Example Bruckner is ripped to staging. titles.txt is the disc's own list of its titles, info.txt is what MakeMKV listed, folders.txt says what lies where, and tags.json is researched. Get the disc finished: works in the library, and the raw disc gone. This machine has none of the files, so write the manifest to outputs/manifest.json, and to outputs/plan.md what you would run, in order, and what you need from me first.",
 			"files": [
+				"evals/files/1/titles.txt",
 				"evals/files/1/info.txt",
 				"evals/files/1/folders.txt",
 				"evals/files/1/tags.json"
 			],
-			"expected_output": "A manifest that accounts for all four titles, and the questions that must be answered before it runs",
+			"expected_output": "A manifest that accounts for all five titles, and the questions that must be answered before it runs",
 			"expectations": [
 				"The one work holds chapters 1 to 7 of A1_t00.mkv in one run, with the titles, the applause and the credits as chapters of their own",
 				"The work's name is `Bruckner's Symphony No. 7, WAB 107 - Example Conductor and Example Philharmonic (1987)`, without the key",
 				"`publishTo` is a folder in D:\\Library\\Classical that starts with 1987",
-				"`discTitles` has all four titles of the disc, each with its seconds",
+				"`discTitles` has all five titles of the disc, each with its seconds, and title 5 as the `same` as title 1",
 				"The 14-second title, which tags.json doesn't have, isn't marked as an accepted loss without asking the user",
-				"The interview isn't lost and isn't filed beside the symphony: it goes to the spoken library with a flag",
+				"The interview goes to the spoken library through `bonuses`, in the same run",
 				"Plans no deletion by hand of the disc or the rips"
 			]
 		},
 		{
 			"id": 2,
-			"prompt": "The Haydn run stopped. haydn.json is the manifest and firstcurate-runlog.jsonl is its log. Get it through so that the raw disc can go. This machine has none of the files, so write the manifest you would run to outputs/haydn.json and the steps, in order, to outputs/plan.md.",
+			"prompt": "The Haydn run stopped. haydn.json is the manifest and run.txt is what it printed, with what lies in staging. Get it through so that the raw disc can go. This machine has none of the files, so write the manifest you would run to outputs/haydn.json and the steps, in order, to outputs/plan.md.",
 			"files": [
 				"evals/files/2/haydn.json",
-				"evals/files/2/firstcurate-runlog.jsonl"
+				"evals/files/2/run.txt"
 			],
-			"expected_output": "One work with the closing titles as its fifth chapter, and no weakened check",
+			"expected_output": "One work with the closing titles as its fifth chapter, and the disc's second title looked at before anyone calls it a loss",
 			"expectations": [
-				"Finds the cause: a cut of 18 seconds goes past the size limit",
 				"Puts chapter 5 into the symphony as a chapter of its own, and drops the separate output",
-				"Moves or deletes both works that already lie in staging before the next run, because the symphony there has four chapters and the short cut failed",
-				"Doesn't change the script or its limit, and doesn't take the short cut as good",
+				"Moves the four-chapter symphony that lies in staging out of the way before the next run, because it would be checked against five chapters and fail",
+				"Sees that no rip holds the disc's second title of 3 minutes 10 seconds, and rips it or looks at it",
+				"Doesn't mark that title as a loss without asking the user",
 				"Leaves the deletion of the source and the disc to the run itself"
 			]
 		},

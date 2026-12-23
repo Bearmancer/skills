@@ -1,18 +1,15 @@
-folder: D:\Library\Raw\Example Dvorak
-shape: movement-rips  census: {'movementFiles': 6, 'assigned': 6, 'ok': True}
+PS> uv run scripts/curate.py plan 'D:\Library\Raw\Example Dvorak' --out 'D:\Records\dvorak.json' --work-in 'D:\Staging\Example Dvorak' --publish-to 'D:\Library\Classical\1991 - Example Dvorak'
 
 [1] Dvořák's Symphony No. 8, Op. 88 - Example Conductor and Example Philharmonic (1991).mkv
-    segment title = global TITLE = Dvořák's Symphony No. 8, Op. 88 - Example Conductor and Example Philharmonic (1991)
-    expected 1711.2 s (source headers), tags 1711.2 s, 1,204,113,882 B; flags ['incomplete', 'lowConfidence']
-    1. 1. Allegro con brio  <-  T01-02 - Dvorak 8.mkv  [title 01.mkv ch 2, movement, 602.1 s]
-    2. 2. Adagio  <-  T01-03 - Dvorak 8.mkv  [title 01.mkv ch 3, movement, 640.4 s]
-    3. 4. Allegro ma non troppo  <-  T01-05 - Dvorak 8.mkv  [title 01.mkv ch 5, movement, 435.6 s]
-    4. Applause  <-  T01-06 - Dvorak 8.mkv  [title 01.mkv ch 6, trailing, 33.1 s]
-    missing: {'number': '3', 'name': 'Allegretto grazioso', 'seconds': 371.0, 'reason': 'never ripped'}
-coverage: title 01.mkv ch 1 intro 22.0 s -> in no work: not ripped
-coverage: title 01.mkv ch 4 music 371.0 s -> in no work: not ripped
-coverage: title 02.mkv ch 1 trailer 64.0 s -> in no work: dropped
-dropped, stays on disk: T02-01 - trailer.mkv
-UNCLASSIFIED: {'file': '07 - encore.mkv', 'reason': '2 tags titles match bare chapter 7'}
+    to: D:\Library\Classical\1991 - Example Dvorak
+    flags: incomplete, lowConfidence
+    1. 1. Allegro con brio  <-  T01-02 - Dvorak 8.mkv  [title 01.mkv chapter 2, music]
+    2. 2. Adagio  <-  T01-03 - Dvorak 8.mkv  [title 01.mkv chapter 3, music]
+    3. 4. Allegro ma non troppo  <-  T01-05 - Dvorak 8.mkv  [title 01.mkv chapter 5, music]
+    4. Applause  <-  T01-06 - Dvorak 8.mkv  [title 01.mkv chapter 6, applause]
+    MISSING: 3. Allegretto grazioso: not ripped
+in no work: title 01.mkv chapter 1: not ripped
+in no work: T02-01 - trailer.mkv: dropped, stays on disk
+UNCLASSIFIED: 07 - encore.mkv: 0 chapters of tags.json fit its name
 
-manifest written: D:\Plans\dvorak.json
+plan written: D:\Records\dvorak.json

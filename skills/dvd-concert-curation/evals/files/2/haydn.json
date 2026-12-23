@@ -3,7 +3,6 @@
 	"outputs": [
 		{
 			"name": "Haydn's Symphony No. 88 - Example Conductor and Example Orchestra (1983).mkv",
-			"title": "Haydn's Symphony No. 88 - Example Conductor and Example Orchestra (1983)",
 			"source": "A1_t00.mkv",
 			"chapters": [
 				1,
@@ -20,7 +19,6 @@
 		},
 		{
 			"name": "Closing titles - Example Orchestra (1983).mkv",
-			"title": "Closing titles - Example Orchestra (1983)",
 			"source": "A1_t00.mkv",
 			"chapters": [
 				5

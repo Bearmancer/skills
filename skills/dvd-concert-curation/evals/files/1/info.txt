@@ -1,5 +1,5 @@
 MSG:1005,0,1,"MakeMKV started","%1 started","MakeMKV"
-MSG:3309,16777216,2,"Title 00003.mpls is equal to title 00001.mpls and was skipped","Title %1 is equal to title %2 and was skipped","00003.mpls","00001.mpls"
+MSG:3309,16777216,2,"Title 5 is equal to title 1 and was skipped","Title %1 is equal to title %2 and was skipped","5","1"
 TCOUNT:4
 CINFO:2,0,"EXAMPLE_BRUCKNER"
 TINFO:0,8,0,"7"

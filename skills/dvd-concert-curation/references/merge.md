@@ -1,31 +1,23 @@
 # Merge movement files into works
 
-`curate.py` does this in two runs. The plan joins each file to its chapter in `tags.json` by name: `T<tt>-<cc> - …` is chapter `cc` of `title <tt>.mkv`, and a bare `NN - …` is chapter NN of the one title that has it. MakeMKV files with one movement each (`A1_t00.mkv`, …) have no such name: once research has said which chapter each one is, rename them to `NN - <movement>.mkv`.
+`curate.py` does this in two runs. The plan joins each file to its chapter in `tags.json`: `T<tt>-<cc> - …` is chapter `cc` of `title <tt>.mkv`, a bare `NN - …` is chapter NN of the one title that has it, and a file that is a title of one chapter (`A1_t00.mkv`, …) is that chapter. Titles of one chapter that follow each other can be the movements of one work.
 
 ```powershell
-uv run scripts/curate.py plan  "<folder>" --publish-to "<library>\Classical\<disc folder>" --out plan.json
-uv run scripts/curate.py merge "<folder>" --manifest plan.json --out-dir "<staging>\<disc>" --approved-by "<who said yes>" --delete-sources
+uv run scripts/curate.py plan '<folder>' --out '<records>\<disc>\plan.json' --work-in '<staging>\<disc>' --publish-to '<library>\Classical\<disc folder>' --spoken-to '<spoken>\Extras\<person>'
+uv run scripts/curate.py merge '<records>\<disc>\plan.json' --approved-by '<who said yes>' --delete-sources
 ```
 
-Keep `plan.json` outside `<staging>`: its run log lands beside it and is the proof of the run.
+1. **Read the plan with the user:** each work's name and chapters, every `MISSING`, the flags, where each file goes, and what is `in no work`. `UNCLASSIFIED` and `VIOLATION` lines make it unusable.
+2. **Correct a wrong value** with `--research overrides.json`, never in `tags.json`: `{"title 01.mkv|2": {"performance_year": 1975}}`, keyed by title file and chapter. Plan again.
+3. **Merge.** Without `--delete-sources` nothing is deleted. A plan holds only as long as the files and `tags.json` are what it was made from; otherwise plan again and ask again.
 
-1. **Read the plan with the user:** each work's name and chapters, `missing`, the flags, and what it leaves in no work. `UNCLASSIFIED` and `VIOLATION` lines make it unusable.
-2. **Correct a wrong value** with `--research overrides.json`, keyed `"<title_file>|<chapter>"`, never in `tags.json`. Plan again.
-3. **Merge.** The works go to the library folder that the plan names. Without `--delete-sources` nothing is deleted. A plan holds only as long as the files and `tags.json` are what it was made from; otherwise plan again and ask again.
+- **A movement is missing** and the disc is still there: MakeMKV rips whole titles, so rip that title and cut all of its works from it, as [cut.md](cut.md) says.
+- **Songs:** `--songs` names each by its artist.
+- **A trailer** is dropped: the plan names it and it stays on disk until the user says that it goes.
 
-Trailers are dropped: the plan names them and they stay on disk. Delete them on the user's word.
+## Then the disc
 
-## Re-cut from the kept title rip
+The merge leaves the disc, a trailer and a whole-title rip where they are.
 
-When `title NN.mkv` is still there, its single cut replaces the joins of a merged work. Plan with `--strategy b --manifest plan.json --out plan-b.json`, then merge into another folder with `plan-b.json`. Each cut must match the merged work in name, chapters, titles and length. This deletes nothing.
-
-## Leftover clips
-
-MakeMKV leaves short titles (`A1_t00.mkv`) beside finished works.
-
-```powershell
-uv run scripts/curate.py vacuum plan  "<folder>" --manifest <plan of its works> --out vacuum.json
-uv run scripts/curate.py vacuum apply "<folder>" --plan vacuum.json --approved-by "<who said yes>"
-```
-
-Show the user the list first: a clip can be the only copy of a bonus. It keeps a clip that the plan names, and a folder that holds nothing but clips. `apply` stops when a file is new since the list, or when a work of the plan has no passing row in the run log or another size than there.
+- **The disc and the trailer** go with one more manifest of [cut.md](cut.md#the-manifest): `folder` is the folder of the rips, `outputs` is empty, `preVerifiedNote` names the merge's run log, the trailer stands in `deleteAfterVerify` with a `loss` for its title, and `discTitles` names the works by their full paths in the library.
+- **A whole-title rip** is a source: move it beside its works and prove it there, as [Finished works](cut.md#finished-works) says.

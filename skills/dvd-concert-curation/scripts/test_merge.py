@@ -61,8 +61,9 @@ def plans(root):
 	plan = plan_of(root / "twice", *each, *[(n.replace("A1", "C1"), c) for n, c in each], files=[f"{d}1_t0{i}.mkv" for d in "AC" for i in range(3)])
 	expect("a second performance is a second work", [len(o["sources"]) for o in plan["outputs"]] == [3, 3] and "another file has this name" in str(plan["violations"]), plan)
 
-	plan = plan_of(root / "gap", ("title 00.mkv", spoken[:1] + [chapter(2, movement="Andante", number="2")]), files=["T00-01 - x.mkv"])
+	plan = plan_of(root / "gap", ("title 00.mkv", spoken[:1] + [chapter(2, movement="Andante", number="2"), chapter(3, "applause")]), files=["T00-01 - x.mkv"])
 	expect("a movement that wasn't ripped is named", plan["outputs"][0]["missing"] == [{"chapter": "2. Andante", "why": "not ripped"}] and "incomplete" in plan["outputs"][0]["flags"], plan)
+	expect("applause that wasn't ripped is named too", [(x["chapter"], x["why"]) for x in plan["stays"]] == [(3, "not ripped")], plan["stays"])
 	plan = plan_of(root / "unknown", ("title 00.mkv", spoken[:1]), ("title 01.mkv", spoken[:1]), files=["01 - x.mkv", "T00-09 - x.mkv"])
 	expect("a file that fits two chapters or none is not guessed", [u["why"] for u in plan["unclassified"]] == ["2 chapters of tags.json fit its name", "0 chapters of tags.json fit its name"], plan)
 	song = chapter(1, work="Yesterday", composer_display="John Lennon", soloists=["Paul McCartney"], conductor=None, orchestra=None, performance_year=1976)
