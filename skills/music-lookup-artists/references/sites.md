@@ -25,7 +25,10 @@ A plain fetch of the MusicBrainz API gets a 503, which says nothing about the re
 - The exact dates: it writes a session of March and April 1974 as `1974`. `mb_release.py` keeps both ends.
 - Names as credited: it gives sort names, `Solti, Georg`.
 
-**What `--work` leaves out:** `Venue` is empty for every recording, instrumental and vocal soloists are missing from `Performers`, and `SessionBegin` is empty where only the place or a soloist is dated. Take all three from the release, with `mb_release.py`.
+**What `--work` leaves out**
+
+- Every session after the first, though `Venue` names each hall, and a date that only a singer, the area or the work carries. `mb_release.py` reads both from the release.
+- Singers, narrators and choirs, and who plays or conducts: `Performers` is names alone. `mb_release.py --json` saves every credit.
 
 A work that its composer revised can have an entry for each version, as Bruckner's symphonies do: give `--work` the title, which takes in every entry that matches, or each version's MBID.
 
