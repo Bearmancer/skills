@@ -221,7 +221,9 @@ def forks(names: list[str]) -> int:
 			print(f"No fork has {name} as a path or in its question. `forks` alone lists the questions, `skills <word>` finds a skill's name.")
 		shown += [table for table in hits if table not in shown]
 	for table in shown:
-		print(f"[{table['file']}]\n{table['text']}\n")
+		# The formatter pads the columns, which would double what the reader has to load.
+		text = re.sub(r"^\|.*", lambda row: re.sub(r" {2,}", " ", re.sub(r"-{4,}", "---", row[0])), table["text"], flags=re.M)
+		print(f"[{table['file']}]\n{text}\n")
 	if not names:
 		try:
 			skills = {name.removeprefix("skill ") for name in json.loads(read(CHECKED))["files"]}

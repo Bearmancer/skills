@@ -14,7 +14,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent
 CASES = []
-FORK = "# Forks\n\n## Keep going?\n\n| How | When |\n| --- | --- |\n| No skill | Now |\n| `ralph --x` ⛔, or `/launch <a>` ⌨ | Later |\n\n## Which plan?\n\n| How | When |\n| --- | --- |\n| `omc-plan` → `ralph` | A |\n| `ralph`, not `omc`; the `oh-my-claudecode:critic` agent | Uses `launch` |\n"
+FORK = "# Forks\n\n## Keep going?\n\n| How | When |\n| --- | --- |\n| No skill    | Now |\n| `ralph --x` ⛔, or `/launch <a>` ⌨ | Later |\n\n## Which plan?\n\n| How | When |\n| --- | --- |\n| `omc-plan` → `ralph` | A |\n| `ralph`, not `omc`; the `oh-my-claudecode:critic` agent | Uses `launch` |\n"
 
 
 def case(fn):
@@ -197,6 +197,7 @@ def prints_the_forks_of_a_skill_or_a_word(tmp):
 	same(run("forks", script=script).splitlines(), ["Keep going?  ralph", "Which plan?  ralph"])
 	for names, questions in ((["omc-plan"], ["## Which plan?"]), (["/oh-my-claudecode:launch"], ["## Keep going?"]), (["GOING"], ["## Keep going?"]), (["launch", "ralph"], ["## Keep going?", "## Which plan?"])):
 		same([line for line in run("forks", *names, script=script).splitlines() if line.startswith("##")], questions)
+	assert "| No skill | Now |\n" in run("forks", "launch", script=script)
 	same([line for line in run("forks", "plan", script=script).splitlines() if line.startswith("##")], ["## Which plan?"])
 	for name in ("critic", "zebra", "/", "hic"):
 		assert "No fork has" in run("forks", name, script=script, code=1)
