@@ -6,3 +6,4 @@
 - **`${value}` is one argument, and `${array}` one for each item.** A string of several arguments therefore arrives as one: make it an array.
 - **`bun -e` in double quotes** loses backslashes to Bash and then to JavaScript. Put the code in a file.
 - **`text.replace(from, to)` expands `$` patterns in `to`**: a dollar sign and a backtick insert all the text before the match. Pass a function: `text.replace(from, () => to)`.
+- **`Bun.spawn` children get the environment Bun started with.** Pass anything set since then in `env`.
