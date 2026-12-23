@@ -27,8 +27,8 @@ A plain fetch of the MusicBrainz API gets a 503, which says nothing about the re
 
 **What `--work` leaves out**
 
-- Every session after the first, though `Venue` names each hall, and a date that only the area or the work carries. `mb_release.py` reads both from the release.
-- Who plays, sings or conducts: `Performers` is names alone. `mb_release.py --json` saves every credit.
+- Every session after the first, though `Venue` names each hall, and a date that only a singer, the area or the work carries. `mb_release.py` reads both from the release.
+- Singers, narrators and choirs, and who plays or conducts: `Performers` is names alone. `mb_release.py --json` saves every credit.
 
 A work that its composer revised can have an entry for each version, as Bruckner's symphonies do: give `--work` the title, which takes in every entry that matches, or each version's MBID.
 
