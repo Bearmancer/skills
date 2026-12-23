@@ -28,7 +28,12 @@ For an image, the source is `iso:<file>`. In the `TINFO` lines, attribute 9 is t
 			"title": "Brahms's Symphony No. 1 - Karl Böhm and Vienna Philharmonic (1975)",
 			"source": "A1_t00.mkv",
 			"chapters": [2, 3, 4, 5],
-			"chapterNames": ["1. Un poco sostenuto", "2. Andante sostenuto", "3. Un poco allegretto e grazioso", "4. Adagio"]
+			"chapterNames": [
+				"1. Un poco sostenuto",
+				"2. Andante sostenuto",
+				"3. Un poco allegretto e grazioso",
+				"4. Adagio"
+			]
 		}
 	],
 	"publishTo": "<library>\\Classical\\1975 - <disc title>",

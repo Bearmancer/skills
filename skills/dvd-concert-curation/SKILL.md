@@ -20,7 +20,7 @@ The library keeps one MKV per work, with its movements as chapters, and nothing 
 
 | Name        | Where                                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<library>` | `DVD_LIBRARY`. Works in `Classical\` or `Pop\`, sources that wait for their split in `Raw\`, nothing loose at the root                             |
+| `<library>` | `DVD_LIBRARY`. Works in `Classical\` or `Pop\`, sources that wait for their split in `Raw\`, nothing loose at the root                            |
 | `<spoken>`  | `DVD_SPOKEN`, the spoken-word library                                                                                                             |
 | `<staging>` | `DVD_STAGING`, else `%TEMP%\dvd-staging`. One subfolder per disc, named like the disc's folder. All heavy work happens here, never in the library |
 
@@ -35,12 +35,12 @@ Scripts run as `uv run scripts/<name>`; each one's header says what it takes and
 3. **Research.** The folder's `tags.json` says what each chapter is; the music-lookup-artists skill fills it. It comes before file names and the web. Nobody edits it by hand except its `flags`. _Done when_ every chapter of every title has an entry, or a flag for the user.
 4. **Plan** by the shape of the rip, with names from [naming.md](references/naming.md):
 
-   | The folder holds                                           | Read                              |
-   | ---------------------------------------------------------- | --------------------------------- |
-   | Whole-disc or whole-title files                            | [cut.md](references/cut.md)       |
-   | One file per movement (`Ttt-cc - …`, `NN - …`)             | [merge.md](references/merge.md)   |
-   | Finished works, and beside them the file they came out of  | [cut.md](references/cut.md)       |
-   | Finished works, and beside them small `_t0N` clips         | [merge.md](references/merge.md#leftover-clips) |
+   | The folder holds                                          | Read                                           |
+   | --------------------------------------------------------- | ---------------------------------------------- |
+   | Whole-disc or whole-title files                           | [cut.md](references/cut.md)                    |
+   | One file per movement (`Ttt-cc - …`, `NN - …`)            | [merge.md](references/merge.md)                |
+   | Finished works, and beside them the file they came out of | [cut.md](references/cut.md)                    |
+   | Finished works, and beside them small `_t0N` clips        | [merge.md](references/merge.md#leftover-clips) |
 
    _Done when_ every chapter is in one work and the user has settled each open question.
 

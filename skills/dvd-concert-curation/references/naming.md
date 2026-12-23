@@ -22,12 +22,12 @@ At the cut, the file name, the segment title and the global title are one text. 
 
 One per movement, with the number as `tags.json` has it (`1. Allegro con brio`), so a gap in the numbers shows a movement that is missing. Marks come from the source, never from lengths.
 
-| `kind`                                   | Goes                                       |
-| ---------------------------------------- | ------------------------------------------ |
-| applause, encore                         | Into the work before it, as a chapter      |
-| intro, title card, credits               | Into the work after it, or else before it  |
-| talk, interview, documentary, rehearsal  | A file of its own, in `<spoken>`           |
-| trailer                                  | Nowhere                                    |
+| `kind`                                  | Goes                                      |
+| --------------------------------------- | ----------------------------------------- |
+| applause, encore                        | Into the work before it, as a chapter     |
+| intro, title card, credits              | Into the work after it, or else before it |
+| talk, interview, documentary, rehearsal | A file of its own, in `<spoken>`          |
+| trailer                                 | Nowhere                                   |
 
 ## Disc folders
 

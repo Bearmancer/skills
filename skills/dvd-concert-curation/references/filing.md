@@ -2,22 +2,22 @@
 
 There are two classes, music and spoken. An intro or outro is part of its work. Anything spoken that stands alone leaves the concert library and keeps its file name:
 
-| File                             | Folder                        |
-| -------------------------------- | ----------------------------- |
-| A whole programme                | `<spoken>\Video\<person>\`      |
-| A disc's bonus                   | `<spoken>\Extras\<person>\`     |
-| An interview                     | `<spoken>\Interviews\<person>\` |
-| A rehearsal film                 | `<spoken>\Rehearsals\`          |
+| File              | Folder                          |
+| ----------------- | ------------------------------- |
+| A whole programme | `<spoken>\Video\<person>\`      |
+| A disc's bonus    | `<spoken>\Extras\<person>\`     |
+| An interview      | `<spoken>\Interviews\<person>\` |
+| A rehearsal film  | `<spoken>\Rehearsals\`          |
 
 ## Flags
 
 `flags` in a disc's `tags.json` is the only part written by hand. A changed `tags.json` makes an open plan void, so set flags before you plan or after you delete.
 
-| `key`                                          | When                                              | `detail`                                         |
-| ---------------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
-| `nonMusicRelocated`                            | A spoken file was moved                           | Its new path below `<spoken>`, and the proof     |
-| `nonMusicDupesRemoved`, `nonMusicOutputAbsent` | A copy was removed, or a title was never kept     | The path of the copy that stays, or the reason   |
-| `lossAccepted`                                 | The user accepted that a title of the list is lost | `<title_file>; <who accepted it>`                |
+| `key`                                          | When                                               | `detail`                                       |
+| ---------------------------------------------- | -------------------------------------------------- | ---------------------------------------------- |
+| `nonMusicRelocated`                            | A spoken file was moved                            | Its new path below `<spoken>`, and the proof   |
+| `nonMusicDupesRemoved`, `nonMusicOutputAbsent` | A copy was removed, or a title was never kept      | The path of the copy that stays, or the reason |
+| `lossAccepted`                                 | The user accepted that a title of the list is lost | `<title_file>; <who accepted it>`              |
 
 ## Audit
 

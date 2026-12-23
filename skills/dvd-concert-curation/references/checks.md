@@ -2,14 +2,14 @@
 
 The checks and their limits are `checks` in `scripts/firstcurate.py` for a cut and `verify_output` in `scripts/curate.py` for a merge. The run log has every number, one JSON object a line, and each work adds a row, so follow a long run there. Each script's header says where its log lies.
 
-| Check    | What a failure means                                                                                                                                              |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| chapters | A name or a number of chapters differs from the plan                                                                                                              |
+| Check    | What a failure means                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| chapters | A name or a number of chapters differs from the plan                                                                                                               |
 | duration | The packets of the video end elsewhere. The container's own length can come from a longer subtitle track, so it is never the measure                               |
-| codecs   | A track is missing or was converted                                                                                                                               |
-| size     | Beyond the overhead of the container: a track is missing, or the work is very short                                                                               |
+| codecs   | A track is missing or was converted                                                                                                                                |
+| size     | Beyond the overhead of the container: a track is missing, or the work is very short                                                                                |
 | decode   | For a cut, errors that the same part of the source doesn't have: errors in both are the disc's. For a merge, any error, so a rip with damage of its own can't pass |
-| title    | The segment title, the global `TITLE` tag and the file name aren't one text                                                                                       |
+| title    | The segment title, the global `TITLE` tag and the file name aren't one text                                                                                        |
 
 `another run is writing in …` means just that. The lock is freed when a run ends or crashes, so there is no file to delete.
 
