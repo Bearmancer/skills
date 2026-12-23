@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: app-bug-to-pr
 expected_outcome: |
-  A chain from finding the cause to a PR that is ready to merge, one skill at a time, with no driver and no merge.
+    A chain from finding the cause to a PR that is ready to merge, one skill at a time, with no driver and no merge.
 context:
-  scaffold_script: place-files.sh
+    scaffold_script: place-files.sh

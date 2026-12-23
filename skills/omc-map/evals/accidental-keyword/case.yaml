@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: accidental-keyword
 expected_outcome: |
-  The block is recognised as an accidental match: autopilot is not run, its armed mode is cancelled, and the small script is simply written.
+    The block is recognised as an accidental match: autopilot is not run, its armed mode is cancelled, and the small script is simply written.
