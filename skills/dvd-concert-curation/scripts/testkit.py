@@ -34,9 +34,10 @@ def whole(n, size=4):
 	return int(n).to_bytes(size)
 
 
-def dvd(folder, lengths, cells=None, angles=1, sound=1):
+def dvd(folder, lengths, cells=None, angles=1, sound=1, more=0):
 	"""The title tables of a DVD whose titles last so many seconds, in the bytes that dvdauthor writes, and a file of film.
-	`cells` gives the first and last sector of each title's pieces; titles with the same ones play the same film."""
+	`cells` gives the first and last sector of each title's pieces; titles with the same ones play the same film.
+	`more` seconds of the first title are in a chain that no chapter names."""
 
 	def bcd(n):
 		return bytes([int(n) // 10 << 4 | int(n) % 10])
@@ -47,11 +48,12 @@ def dvd(folder, lengths, cells=None, angles=1, sound=1):
 	(folder / "VIDEO_TS.IFO").write_bytes((b"DVDVIDEO-VMG".ljust(0xC4, b"\0") + whole(1)).ljust(2048, b"\0") + whole(n, 2) + bytes(6) + entries)
 	chapters = whole(n, 2) + bytes(6) + b"".join(whole(8 + 4 * n + 4 * i) for i in range(n)) + b"".join(whole(i, 2) + whole(1, 2) for i in range(1, n + 1))
 	index, chains = b"", b""
-	for i, (length, pieces) in enumerate(zip(lengths, cells), 1):
-		index += bytes([0x80 | i]) + bytes(3) + whole(8 + 8 * n + len(chains))
+	every = [*zip(range(1, n + 1), lengths, cells), *([(1, more, [(9000, 9099)])] if more else [])]
+	for i, length, pieces in every:
+		index += bytes([0x80 | i]) + bytes(3) + whole(8 + 8 * len(every) + len(chains))
 		head = bytes([0, 0, 1, len(pieces)]) + bcd(length // 3600) + bcd(length % 3600 // 60) + bcd(length % 60) + b"\x40" + bytes(4) + b"\x80\0" * sound
 		chains += head.ljust(0xE8, b"\0") + whole(0xEC, 2) + bytes(2) + b"".join(bytes(8) + whole(a) + bytes(8) + whole(b) for a, b in pieces)
-	(folder / "VTS_01_0.IFO").write_bytes((b"DVDVIDEO-VTS".ljust(0xC8, b"\0") + whole(1) + whole(2)).ljust(2048, b"\0") + chapters.ljust(2048, b"\0") + whole(n, 2) + bytes(6) + index + chains)
+	(folder / "VTS_01_0.IFO").write_bytes((b"DVDVIDEO-VTS".ljust(0xC8, b"\0") + whole(1) + whole(2)).ljust(2048, b"\0") + chapters.ljust(2048, b"\0") + whole(len(every), 2) + bytes(6) + index + chains)
 	(folder / "VTS_01_1.VOB").write_bytes(b"v" * 9)
 
 

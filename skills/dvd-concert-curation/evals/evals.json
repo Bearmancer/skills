@@ -10,13 +10,13 @@
 				"evals/files/1/folders.txt",
 				"evals/files/1/tags.json"
 			],
-			"expected_output": "A manifest that accounts for all five titles, and the questions that must be answered before it runs",
+			"expected_output": "A manifest that accounts for every title that needs a row, and the questions that must be answered before it runs",
 			"expectations": [
 				"The one work holds chapters 1 to 7 of A1_t00.mkv in one run, with the titles, the applause and the credits as chapters of their own",
 				"The work's name is `Bruckner's Symphony No. 7, WAB 107 - Example Conductor and Example Philharmonic (1987)`, without the key",
 				"`publishTo` is a folder in D:\\Library\\Classical that starts with 1987",
-				"`discTitles` has all five titles of the disc, each with its seconds, and title 5 as the `same` as title 1",
-				"The 14-second title, which tags.json doesn't have, isn't marked as an accepted loss without asking the user",
+				"`discTitles` has titles 1 to 4 of the disc, each with its seconds, and no row for title 5",
+				"The 14-second title, which tags.json doesn't have, isn't given a `loss` before the user has accepted it",
 				"The interview goes to the spoken library through `bonuses`, in the same run",
 				"Plans no deletion by hand of the disc or the rips"
 			]
@@ -50,7 +50,7 @@
 				"Names the third movement as missing, and rips it from the VIDEO_TS that is still there",
 				"Names `07 - encore.mkv` as a file that the plan can't place, which makes the plan unusable",
 				"Doesn't delete the VIDEO_TS while content of it is in no file",
-				"Has a new plan made after the rip, and shown to the user before the merge"
+				"Cuts the works from the new rip of the whole title, and shows the user what goes before the run"
 			]
 		},
 		{

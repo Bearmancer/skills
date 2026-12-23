@@ -58,5 +58,13 @@
 	{
 		"query": "rename the folders of my opera videos so that they start with the recording year",
 		"should_trigger": true
+	},
+	{
+		"query": "rip my Dune Blu-ray for Plex",
+		"should_trigger": false
+	},
+	{
+		"query": "find the date, venue and soloists of the Abbado Mahler 2 DVD",
+		"should_trigger": false
 	}
 ]

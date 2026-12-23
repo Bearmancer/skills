@@ -1,13 +1,14 @@
 # Names
 
-`scripts/names.py` refuses what a name may not contain, and `scripts/namecheck.py` lists it. A nickname without quotes passes both unless `NICKNAMES` there has it. The merge plan makes these names from `tags.json`; for a cut you write them.
+`scripts/names.py` refuses what a name may not contain, and `scripts/namecheck.py` lists it. A nickname without quotes passes both; one in brackets does unless `NICKNAMES` there has it. The merge plan makes these names from `tags.json`; for a cut you write them.
 
-| File              | Name                                             |
-| ----------------- | ------------------------------------------------ |
-| Work              | `<Surname>'s <Work> - <Performers> (<Year>).mkv` |
-| Song (pop, rock)  | `<Song> - <Artist> (<Year>).mkv`                 |
-| Talk or interview | `<Subject> interview - <Person> (<Year>).mkv`    |
-| Unidentified clip | What is visible in it                            |
+| File                         | Name                                                  |
+| ---------------------------- | ----------------------------------------------------- |
+| Work                         | `<Surname>'s <Work> - <Performers> (<Year>).mkv`      |
+| Song (pop, rock)             | `<Song> - <Artist> (<Year>).mkv`                      |
+| Talk or interview            | `<Person or topic> interview - <Person> (<Year>).mkv` |
+| Documentary, rehearsal, film | `<Title> - <Person> (<Year>).mkv`                     |
+| Unidentified clip            | What is visible in it                                 |
 
 - **Work:** the composer by surname alone, with `'s`, then the title with its opus number. No key, no nickname, no track number.
 - **Performers:** soloists, conductor, orchestra, from `tags.json` and never from a file name. Two are joined by `and`, more by commas. A soloist belongs only to the works they play in.
@@ -16,19 +17,17 @@
 - **`"` becomes `“ ”` and `:` becomes `꞉`** (U+A789) in names and titles. Chapter names keep the original characters.
 - **Too long a path:** drop the opus number, then the orchestra, then whole words of the work. The surname and the year stay.
 
-At the cut, the file name, the segment title and the global title are one text.
-
 ## Chapters
 
-One per movement, with the number as `tags.json` has it (`1. Allegro con brio`), so a gap in the numbers shows a movement that is missing. The order is the film's. Marks come from the source, never from lengths.
+One per movement, with the number as `tags.json` has it (`1. Allegro con brio`), so a gap in the numbers shows a movement that is missing. A work of one part has its own title there, without a number. The order is the film's. Marks come from the source, never from lengths.
 
 | `kind`                                  | Goes                                      |
 | --------------------------------------- | ----------------------------------------- |
 | applause, encore                        | Into the work before it, as a chapter     |
-| intro, title card, credits              | Into the work after it, or else before it |
+| intro (a title card or credits too)     | Into the work after it, or else before it |
 | talk, interview, documentary, rehearsal | A file of its own, in `<spoken>`          |
 | trailer                                 | Nowhere                                   |
 
 ## Disc folders
 
-`<years of recording> - <title printed on the disc>`: `1967 to 1970 - …`, `1983-09 to 1984 - …`. A disc without a usable title gets one that says what is on it. The works of one disc lie directly in its folder. Only a set of several discs has a subfolder for each, with the years on the top folder alone.
+`<years of recording> - <title printed on the disc>`: `1975 - …`, `1967 to 1970 - …`. A month (`1983-09`) is allowed and never needed. A disc without a usable title gets one that says what is on it. The works of one disc lie directly in its folder. Only a set of several discs has a subfolder for each, with the years on the top folder alone.

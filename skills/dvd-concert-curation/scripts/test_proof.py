@@ -5,6 +5,7 @@ import os
 import stat
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import disc as D
 import proof as P
@@ -112,6 +113,9 @@ with tempfile.TemporaryDirectory() as tmp:
 	refuses("a file that is gone since its check stops the run", "changed since it was checked", lambda: P.still_as_read(was))
 
 	expect("one file under two spellings is one file", P.same_file(p.kept, p.disc / ".." / p.kept.name) and not P.same_file(p.kept, p.disc / "a.VOB"))
+	expect("a file that isn't there yet has spellings too", P.same_file(p.root / "x.mkv", p.disc / ".." / "x.mkv"))
+	cloud = [SimpleNamespace(resolve=lambda n=n: n, exists=lambda: True, stat=lambda: SimpleNamespace(st_ino=0), samefile=lambda other: True) for n in "ab"]
+	expect("on a drive that gives every file the number 0 two files are two", not P.same_file(*cloud))
 	refuses("a file is never published onto itself", "onto itself", lambda: P.publish([(p.kept, p.disc / ".." / p.kept.name)], p.log))
 	refuses("a field that stands twice is refused", "clips stands twice", lambda: P.parse(b'{"clips": [], "clips": [1]}'))
 	refuses("a number that is none is refused", "NaN is no number", lambda: P.parse(b'{"from": NaN}'))
@@ -171,12 +175,18 @@ with tempfile.TemporaryDirectory() as tmp:
 
 	dvd(root / "twice" / "VIDEO_TS", [900, 1200, 300, 900, 0, 100], [[(0, 9), (10, 19)], [(0, 9), (10, 19), (20, 29)], [(20, 29)], [(40, 49)], [(60, 69)], [(80, 89)]], angles=3, sound=2)
 	expect("a title that plays pieces of another, or no second, needs no row", table(root / "twice") == ([(2, 1200, 1, 3, 2), (4, 900, 1, 3, 2), (6, 100, 1, 3, 2)], [1, 3, 5], []), table(root / "twice"))
+	dvd(root / "chained" / "VIDEO_TS", [900, 60], more=300)
+	expect("a part of a title that no chapter names counts", [t[1] for t in table(root / "chained")[0]] == [1200, 60], table(root / "chained"))
 	dvd(root / "same" / "VIDEO_TS", [900, 900], [[(0, 9)], [(0, 9)]])
 	expect("of two titles that are one film the first is left", [t[0] for t in table(root / "same")[0]] == [1], table(root / "same"))
 
 	blu = root / "Blu" / "BDMV"
 	bluray(blu, {0: [("00001", 600, 4200), ("00002", 0, 900)], 1: [("00002", 0, 900)], 7: [("00003", 0, 60)]}, sound=3, angles=("00004",))
 	expect("a Blu-ray has a title for each playlist that is no part of another", table(blu.parent) == ([(0, 4500, None, 2, 3), (7, 60, None, 2, 3)], [1], []) == table(blu), table(blu))
+	(blu / "STREAM" / "talk.mkv").touch()
+	expect("a Blu-ray with an MKV in it may not go", "is no file of a disc" in D.refusal(blu.parent, []))
+	(blu / "STREAM" / "talk.mkv").unlink()
+	expect("a Blu-ray may go", D.refusal(blu.parent, []) is None and [p.name for p in D.parts(blu.parent)] == ["BDMV"])
 	(blu / "STREAM" / "00009.m2ts").touch()
 	expect("a clip that no playlist plays is named", table(blu)[2] == ["00009.m2ts"])
 	(blu / "PLAYLIST" / "00007.mpls").write_bytes(b"x" * 99)

@@ -35,9 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 	tags(lib, "Classical/Bare", {"disc": "Bare", "titles": [{"title_file": "gone.mkv", "chapters": [{"kind": "music", "seconds": 100}]}, {"title_file": "title 03.mkv", "chapters": [{"kind": "trailer", "seconds": 40}]}, {"title_file": "A1_t00.mkv", "chapters": [{"kind": "music", "seconds": 60}]}]})
 	tags(lib, "Classical/Whole Disc", {"disc": "Work Disc (X, 1966)", "titles": [{"title_file": "Work Disc (X, 1966).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
-	j = tags(
-		lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [{"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]}, {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]}
-	)
+	j = tags(lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [{"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]}, {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]})
 	(j / "placeholder.mkv").touch()
 	(spo / "Paavo Järvi").mkdir()
 	(spo / "Paavo Järvi" / "Paavo interview 1 (2010-2012).mkv").touch()
@@ -64,8 +62,7 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("unrecorded folder", [p.name for p in unrecorded] == ["plain.mkv"])
 	expect(
 		"renamed elsewhere",
-		{(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed}
-		== {("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"), ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"), ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")},
+		{(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed} == {("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"), ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"), ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")},
 	)
 	expect("short name not skipped by longer detail", any(n == "Pablo Talk - Cello (1990).mkv" for _, n, _ in renamed))
 	expect("gone is missing", {n for _, n, _ in missing} == {"gone.mkv"})

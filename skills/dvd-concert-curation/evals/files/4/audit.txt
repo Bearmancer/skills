@@ -33,3 +33,5 @@ D:\Library\Classical\1979 - Example Brahms holds:
   Brahms's Symphony No. 3 - Example Conductor (1979).mkv        2010 s, 4 chapters
   tags.json
 Chapter lengths of Example Brahms Cycle.mkv: 760 560 295 1090 690 510 380 430 695
+
+Stored titles of Verdi's Requiem - Example Conductor (1994).mkv: VERDI_REQUIEM
