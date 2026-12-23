@@ -11,7 +11,7 @@ The library keeps one MKV per work, with its movements as chapters, and nothing 
 
 - **Proof before deletion.** A source goes only by the script that proved it, in the same run: every packet of it is in a work, every title of its disc is accounted for, and the works are in the library. Never delete one by hand or by a script of your own. A check that can't run is a stop.
 - **Stop, don't repair.** The first failure stops the folder and keeps every source. Find the cause, then run again: a work that is there is checked again, never overwritten, so look at a work that failed and move it to `<records>\<disc>\`. It can go once a run has passed.
-- **The user decides** a loss, a fault in a rip, a rename, a list of files to delete, and an identity that the evidence leaves open. Name what is visible; never guess a work, a performer or a date. A reason in a manifest is written once they have decided: until then leave it out, and the run refuses that row.
+- **The user decides** a loss, a fault in a rip, a rename, a list of files to delete, and an identity that the evidence leaves open. Name what is visible; never guess a work, a performer or a date. A reason in a manifest is written once they have decided. Until then leave it out, and the run refuses that row.
 - **The disk is the truth.** A ticket, a handoff or an earlier report is a claim: stat its files before you act on it.
 - **One at a time.** One disc in staging, one writer per folder, one heavy job per volume. A full or busy volume queues the disc; the work never moves to another drive.
 - **A step is a script's exit code.** Follow a background run to its end and read its last line. A cheaper model may start runs and read logs; a failed check is judged by the lead.

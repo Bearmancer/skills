@@ -98,6 +98,7 @@ def passes(root):
 
 def refusals(root):
 	c = Case(root, "refusals")
+	tool("ffmpeg", "-y", "-v", "error", "-i", root / "clip.mkv", "-map", "0:v", "-c", "copy", c.stage / "copy.mp4")
 	first, talk = WORKS[0], {"file": "B2_t02.mkv", "name": TALK, "to": str(c.spoken)}
 	keyed = "Brahms's Symphony No. 1 in C minor - X (1970).mkv"
 	shutil.copyfile(root / "clip.mkv", c.stage / ONE)
@@ -118,8 +119,9 @@ def refusals(root):
 		("a clip that isn't there", {"clips": [{**CLIP, "file": "C9_t09.mkv"}]}, "missing: C9_t09.mkv"),
 		("a path as a clip", {"clips": [{**CLIP, "file": "../Disc/A1_t00.mkv"}]}, "not a plain file name"),
 		("a clip of another length", {"clips": [{**CLIP, "seconds": 9}]}, "lasts 5.0 s, not 9"),
-		("a clip without a word on why it goes", {"clips": [{**CLIP, "why": "ask"}]}, "needs its seconds, and why it goes"),
-		("a clip that is no film", {"clips": [{**CLIP, "file": "tags.json"}]}, "needs its seconds, and why it goes"),
+		("a clip without a word on why it goes", {"clips": [{**CLIP, "why": "pending"}]}, "has to be a film, with its seconds and why"),
+		("a clip of another kind and length", {"clips": [{**CLIP, "file": "copy.mp4", "seconds": 9}]}, "copy.mp4 lasts 5.0 s, not 9"),
+		("a clip that is no film", {"clips": [{**CLIP, "file": "tags.json"}]}, "has to be a film"),
 		("a path as a source", {"outputs": [{**first, "source": "./A1_t00.mkv"}]}, "not a plain file name"),
 		("a name that Windows shortens", {"clips": [{**CLIP, "file": "A1_t00.mkv "}]}, "not a plain file name"),
 		("a bonus without a place", {"bonuses": [{**talk, "to": None}]}, "needs to"),
@@ -134,7 +136,7 @@ def refusals(root):
 		("an old field", {"moves": []}, "unknown field moves: use bonuses"),
 		("the old list of clips", {"deleteAfterVerify": ["B1_t01.mkv"]}, "unknown field deleteAfterVerify: use clips"),
 		("a length that is no number", {"clips": [{**CLIP, "seconds": float("nan")}]}, "NaN is no number"),
-		("a fault accepted without a reason", {"acceptedFaults": {"A1_t00.mkv": True}}, "needs what it is and who accepted it"),
+		("a fault accepted without a reason", {"acceptedFaults": {"A1_t00.mkv": True}}, "with a text that says what it is"),
 		("a fault accepted for a file of another disc", {"acceptedFaults": {"C1_t02.mkv": "scratched, the owner"}}, "has to be a file or disc of this manifest"),
 		("a loss without a reason", {"losses": [{"source": "A1_t00.mkv", "from": 0, "to": 9}]}, "needs source, from, to and why"),
 		("a loss that is still a question", {"losses": [{"source": "A1_t00.mkv", "from": 0, "to": 9, "why": "applause?"}]}, "needs source, from, to and why"),
@@ -175,11 +177,11 @@ def refusals(root):
 	both = [(0, 99)], [(100, 199)], [(200, 299)]
 	disc("a row for a title that only repeats another", "disc title 3 only plays what is in title 1: leave it out", LENGTH, 5, LENGTH, cells=[both[0], both[1], both[0]])
 	disc("a title table that can't be read", "can't be read", LENGTH, 5, 12, change=lambda c: (c.disc / "VIDEO_TS" / "VTS_01_0.IFO").write_bytes(b"x"))
-	disc("film on the disc that no title plays", "no title of the disc plays VTS_02", LENGTH, 5, 12, change=lambda c: (c.disc / "VIDEO_TS" / "VTS_02_1.VOB").touch())
+	disc("film on the disc that no title plays", "holds what is in no title: VTS_02", LENGTH, 5, 12, change=lambda c: (c.disc / "VIDEO_TS" / "VTS_02_1.VOB").touch())
 	(c.disc / "VIDEO_TS" / "VTS_02_1.VOB").unlink()
 
 	def errors(**fields):
-		return "; ".join(F.errors(F.Job({k: v for k, v in {**c.fields, **fields}.items() if v is not None})))
+		return "; ".join(F.errors(F.Job({k: v for k, v in {**c.fields, **fields}.items() if v is not None}), c.root / "x.jsonl"))
 
 	shutil.rmtree(c.disc / "VIDEO_TS")
 	dvd(c.disc / "VIDEO_TS", [LENGTH, 5, 12])
@@ -270,7 +272,8 @@ def unproven(root):
 
 	def no_table():
 		c = bad("a disc whose title table is damaged", "show the user your own list", lambda c: (c.disc / "VIDEO_TS" / "VTS_01_0.IFO").write_bytes(b"x"))
-		code, out = c.go(acceptedFaults={"Disc": "its table is damaged, titles read by MakeMKV; the owner"}, discTitles=[{**c.titles[0], "seconds": 200}, *c.titles[1:]])
+		reason = "its table is damaged, titles read by MakeMKV; the owner"
+		code, out = c.go(acceptedFaults={"Disc": reason}, discTitles=[{**c.titles[0], "seconds": 200}, *c.titles[1:]])
 		expect("without a table the list itself has to fit", code == 1 and "disc title 1 lasts 200.0 s, its files 140.0 s" in out and "VIDEO_TS" in names(c.disc), out)
 		code, out = c.go(discTitles=c.titles)
 		expect("a list that the user accepts stands in for a damaged table", code == 0, out)
@@ -294,6 +297,25 @@ def unproven(root):
 		finally:
 			F.prove_titles = real
 
+	def early_yes():
+		c = Case(root, "early yes")
+		gap("A1_t00.mkv", 40, 50, "v", "a")(c)
+		reason = {"A1_t00.mkv": "a scratch at the start; the owner"}
+		code, out = c.go(acceptedFaults=reason)
+		expect("a yes from before the finding stops the run", code == 1 and "no video from 0:00:40" in out and "given before a run had found this" in out and c.untouched(), out)
+		code, out = c.go(acceptedFaults=reason, discTitles=[{**c.titles[0], "short": "pending"}, *c.titles[1:]])
+		expect("a reason that is a question is refused", code == 1 and "disc title 1: needs files, or a loss" in out, out)
+		code, out = c.go(discTitles=c.titles)
+		expect("the same yes after it goes through", code == 0 and "ACCEPTED: A1_t00.mkv: no video from 0:00:40" in out, out)
+
+	def doubled():
+		c = Case(root, "doubled")
+		shutil.rmtree(c.disc / "VIDEO_TS")
+		dvd(c.disc / "VIDEO_TS", [LENGTH, 12, 12])
+		tool("mkvmerge", "-o", c.stage / "B3_t03.mkv", c.stage / "B2_t02.mkv")
+		code, out = c.go(discTitles=[c.titles[0], {"title": 2, "seconds": 12, "files": ["B3_t03.mkv"]}, c.titles[2]])
+		expect("one film under two names stands for one title", code == 1 and "B3_t03.mkv and B2_t02.mkv hold the same film" in out and c.untouched(), out)
+
 	def scratched():
 		c = bad("a damaged rip", "decode errors", damage("A1_t00.mkv"))
 		code, out = c.go(acceptedFaults={"A1_t00.mkv": "the disc is scratched, accepted by the owner"})
@@ -309,7 +331,7 @@ def unproven(root):
 		rows = [{"title": 1, "seconds": lengths[0], "files": ["A1_t00.mkv"], "short": "the same in the other; the owner"}, {"title": 2, "seconds": 5, "loss": "logo; the owner"}, {"title": 3, "seconds": 12, "files": ["B2_t02.mkv"], "short": "the same; the owner"}]
 		c = bad(label, want, change, discTitles=[{k: v for k, v in row.items() if k != "short"} for row in rows])
 		code, out = c.go(discTitles=rows)
-		expect(f"{label} goes through with a reason", code == 0 and "GIVEN UP: disc title 1" in out, out)
+		expect(f"{label} goes through with a reason", code == 0 and "ACCEPTED: disc title 1" in out, out)
 
 	with ThreadPoolExecutor() as pool:
 		for job in [
@@ -327,8 +349,13 @@ def unproven(root):
 			pool.submit(other_disc, "a title that lasts longer than its rip", "lasts 143.0 s, its files 140", 143, 5, 12),
 			pool.submit(other_disc, "a title of two angles", "lasts 280.0 s in 2 angles, its files 140", LENGTH, 5, 12, angles=2),
 			pool.submit(other_disc, "a title with a sound track that wasn't ripped", "has 2 sound tracks, its files 1", LENGTH, 5, 12, sound=2),
+			pool.submit(other_disc, "a title whose subtitles weren't ripped", "has 2 subtitles, its files 0", LENGTH, 5, 12, subtitles=[2, 0, 0]),
+			pool.submit(other_disc, "a title that lasts shorter than its rip", "lasts 130.0 s, its files 140", 130, 5, 12),
+			pool.submit(early_yes),
+			pool.submit(doubled),
 			pool.submit(bad, "a work that is there and ends early", "is in no work", made("-t", "66")),
 			pool.submit(bad, "a work that is there and holds another part", "it holds 0:00:", made("-ss", "45", "-t", "70")),
+			pool.submit(bad, "a work that is there without its middle", "no piece of the source", altered("mkvmerge", "--split", "parts:00:00:00-00:00:20,+00:00:40-00:01:08")),
 			pool.submit(bad, "a work that is there without its sound", "its tracks are", made("-t", "69", "-map", "0:v")),
 			pool.submit(bad, "a work that is there and was made from something else", "no piece of the source", lambda c: (encode(c.stage / ONE, 69, 300), label(c))),
 			pool.submit(bad, "a work that is there and is damaged", "no piece of the source", lambda c: (made("-t", "69")(c), damage(ONE)(c))),
@@ -336,6 +363,7 @@ def unproven(root):
 			job.result()
 
 	changed()
+	c = bad("a loss that ends too early", "0:01:08.3 to 0:02:20.0 (chapters 3, 4) is in no work", lambda c: None, outputs=WORKS[:1], losses=[{"source": "A1_t00.mkv", "from": 68, "to": 120, "chapters": [3, 4], "why": "no music; the owner"}])
 	c = Case(root, "clash")
 	c.library.mkdir(parents=True)
 	(c.library / TWO).write_bytes(b"another film")
@@ -380,6 +408,19 @@ def stopped(root):
 		P.emit = real
 	expect("a run that stops after every deletion still ends", 6 < count < 20 and not c.stage.exists() and names(c.disc) == ["Scans"] and names(c.library) == sorted([ONE, TWO, "tags.json"]) and names(c.spoken) == [TALK], count)
 
+	c = Case(root, "stays")
+	c.write(publishTo=None, bonuses=None, clips=None, discTitles=[{**c.titles[0]}, c.titles[1], {**c.titles[2], "files": ["B2_t02.mkv"]}])
+	P.emit = emit
+	try:
+		F.curate(c.path)
+	except KeyboardInterrupt:
+		pass
+	finally:
+		P.emit = real
+	os.truncate(c.stage / "B2_t02.mkv", 9)
+	code, out = run("firstcurate.py", c.path)
+	expect("a file that stays where it is and was damaged since stops the next run", code == 1 and "missing or changed since" in out and "VIDEO_TS" in names(c.disc), out)
+
 	c = Case(root, "edited")
 	c.write(discTitles=None, discSource=None, clips=None)
 	real = F.prove_source
@@ -411,6 +452,17 @@ def in_the_library(root):
 	expect("a disc whose works are already filed goes on its titles alone", code == 0 and names(c.disc) == ["Scans"] and {ONE, TWO, "B2_t02.mkv"} <= set(names(c.stage)), out)
 
 
+def with_a_cover(root):
+	folder = root / "cover"
+	folder.mkdir()
+	tool("ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=size=64x64", "-frames:v", "1", root / "cover.jpg")
+	tool("mkvmerge", "-o", folder / "A1_t00.mkv", "--attach-file", root / "cover.jpg", root / "rip.mkv")
+	path = root / "cover.json"
+	path.write_text(json.dumps({"folder": str(folder), "outputs": WORKS}), encoding="utf-8")
+	code, out = run("firstcurate.py", path)
+	expect("a picture that is attached to a rip is no film", code == 0 and names(folder) == [ONE, TWO], out)
+
+
 def other_sources(root):
 	"""A Blu-ray rip with a second sound track and subtitles, whose clock starts late."""
 	folder = root / "bluray"
@@ -437,6 +489,6 @@ with tempfile.TemporaryDirectory() as tmp:
 	tool("mkvmerge", "-o", base / "front.mkv", base / "rip.mkv")
 	(base / "front.mkv").replace(base / "rip.mkv")
 	with ThreadPoolExecutor() as pool:
-		for job in [pool.submit(part, base) for part in (passes, refusals, unproven, stopped, in_the_library, other_sources)]:
+		for job in [pool.submit(part, base) for part in (passes, refusals, unproven, stopped, in_the_library, other_sources, with_a_cover)]:
 			job.result()
 finish()

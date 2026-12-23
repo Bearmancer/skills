@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import preflight as P
-from mkv import NOT_THE_FILE
+from mkv import NOT_THE_FILE, clock
 from testkit import expect, finish, run
 
 for label, command, volume, want in [
@@ -35,6 +35,7 @@ except OSError as e:
 	expect("a job list that can't be read is no empty list", "access denied" in str(e))
 P.subprocess.run = real
 
+expect("a time never has 60 seconds", [clock(t) for t in (119.96, 3599.99, 68.32)] == ["0:02:00.0", "1:00:00.0", "0:01:08.3"])
 for line, own in [
 	("[null @ 0x55d2] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 3 >= 3", True),
 	("[vost#0:0/wrapped_avframe @ 0x55d2] Error writing trailer", True),

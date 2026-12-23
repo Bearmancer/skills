@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+import zlib
 from array import array
 from collections import Counter, namedtuple
 from pathlib import Path
@@ -29,6 +30,7 @@ def read(args, tries=1):
 
 
 def clock(sec):
+	sec = round(sec, 1)
 	return f"{int(sec // 3600)}:{int(sec % 3600 // 60):02d}:{sec % 60:04.1f}"
 
 
@@ -37,8 +39,8 @@ def info(path):
 
 
 def seconds(path):
-	"""The length that the header states. Only the packets show the real one."""
-	return info(path).get("duration", 0) / 1e9
+	"""The length that the header states. Only the packets show the real one. MKVToolNix has none for other films than MKVs."""
+	return info(path).get("duration", 0) / 1e9 or float(read(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path]).strip().replace("N/A", "") or 0)
 
 
 def titles(path):
@@ -88,13 +90,14 @@ class Packets:
 	"""Every packet of a file in file order: when it shows, and a mark made of its CRC-32 and size. `first` reads only the first seconds."""
 
 	def __init__(self, path, first=None):
-		about = json.loads(read(["ffprobe", "-v", "error", "-show_entries", "format=start_time:stream=index,codec_type,codec_name,width,height,display_aspect_ratio,extradata_hash", "-show_data_hash", "CRC32", "-of", "json", path], tries=3))
-		streams = {s["index"]: s for s in about["streams"] if s["codec_type"] in ("video", "audio", "subtitle")}
+		about = json.loads(read(["ffprobe", "-v", "error", "-show_entries", "format=start_time:stream=index,codec_type,codec_name,width,height,display_aspect_ratio,extradata_hash:stream_disposition=attached_pic", "-show_data_hash", "CRC32", "-of", "json", path], tries=3))
+		streams = {s["index"]: s for s in about["streams"] if s["codec_type"] in ("video", "audio", "subtitle") and not s.get("disposition", {}).get("attached_pic")}
 		video = next((i for i, s in streams.items() if s["codec_type"] == "video"), None)
 		if video is None:
 			raise RuntimeError(f"no video in {path}")
 		self.codecs = [f"{s['codec_type']}:{s.get('codec_name', '?')}" for s in streams.values()]
-		self.sound = sum(s["codec_type"] == "audio" for s in streams.values())
+		self.maps = [x for i in streams for x in ("-map", f"0:{i}")]
+		self.sound, self.subtitles = (sum(s["codec_type"] == kind for s in streams.values()) for kind in ("audio", "subtitle"))
 		# What a player reads from the header alone must be the same too: the shape of the picture and, but for MPEG video, which
 		# repeats it in its packets, the setup of the decoder.
 		self.headers = [[s.get("width"), s.get("height"), shape(s), "" if str(s.get("codec_name")).startswith("mpeg") else s.get("extradata_hash", "")] for s in streams.values()]
@@ -178,12 +181,22 @@ NOT_THE_FILE = re.compile(r"\[(null|out#|vost|aost)")
 
 def decode(path):
 	"""Decode video and audio to nothing. Returns what went wrong, counted, without the numbers that differ from run to run."""
-	r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", "-i", str(path), "-map", "0:v", "-map", "0:a?", "-f", "null", "-"], capture_output=True)
+	r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", "-i", str(path), "-map", "0:V", "-map", "0:a?", "-f", "null", "-"], capture_output=True)
 	lines = (x for x in r.stderr.decode("utf-8", "replace").splitlines() if x.strip() and not NOT_THE_FILE.match(x))
 	found = Counter(re.sub(r"\d+", "#", re.sub(r"(?<=@ )[0-9a-fA-Fx]+", "#", x)).strip() for x in lines)
 	if r.returncode:
 		found[f"ffmpeg exit {r.returncode}"] += 1
 	return found
+
+
+def picture(packets):
+	"""A mark of the whole picture track: two files with the same one hold the same film."""
+	return zlib.crc32(packets.video.marks.tobytes())
+
+
+def kinds(faults):
+	"""Faults without the counts of ffmpeg, which can differ from run to run."""
+	return [re.sub(r"\d+ decode errors.*", "decode errors", x, flags=re.S) for x in faults]
 
 
 def cut_off(path, packets):
@@ -196,7 +209,7 @@ def faults(path, packets):
 	"""Why a rip can't stand for its disc title: it stops early, has a hole, or doesn't decode cleanly."""
 	found = cut_off(path, packets)
 	for t in packets.tracks:
-		when = [packets.start, *sorted(t.pts), packets.end] if t.kind != "subtitle" else []
+		when = [packets.start, *sorted(t.pts), packets.last] if t.kind != "subtitle" else []
 		found += [f"no {t.kind} from {clock(a)} to {clock(b)}" for a, b in zip(when, when[1:]) if b - a > SILENT]
 	if errors := decode(path):
 		found.append(f"{errors.total()} decode errors: " + "; ".join(f"{n} x {e}" for e, n in errors.most_common(3)))

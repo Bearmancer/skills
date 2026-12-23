@@ -259,7 +259,7 @@ def check(o, folder, path):
 		"title": "" if stored == (path.stem, path.stem) else f"stored titles are {stored}",
 		"chapters": "" if names == want else f"chapters are {names}",
 		"content": content,
-		"faults": "; ".join(faults + M.faults(path, work)),
+		"faults": faults + M.faults(path, work),
 	}
 
 
@@ -284,7 +284,7 @@ def merge(args):
 		if args.delete_sources and not publish_to and P.STAGING.resolve() in work_in.resolve().parents:
 			raise SystemExit("the plan names no library folder, so the works would stay in staging: plan with --publish-to; nothing changed")
 		if args.accept_faults and not P.settled(args.accept_faults):
-			raise SystemExit("--accept-faults needs what is wrong and who accepted it; nothing changed")
+			raise SystemExit(f"--accept-faults needs {P.REASON}; nothing changed")
 		if shape(make_plan(folder, work_in, publish_to, spoken_to, plan["research"], plan["songs"])) != shape(plan):
 			raise SystemExit("the folder or its tags.json is not what the plan was made from; plan again and ask again")
 		sources = [folder / s["file"] for o in plan["outputs"] for s in o["sources"]]
@@ -302,12 +302,15 @@ def merge(args):
 				join_files(o, folder, path)
 			read[path] = P.listing(path)
 			found = check(o, folder, path)
-			bad = [f"{k}: {v}" for k, v in found.items() if v and not (k == "faults" and args.accept_faults)]
-			P.emit(log, {"rowType": "output", "output": o["name"], "bytes": path.stat().st_size, "approvedBy": args.approved_by, "existed": existed, "checks": found, "acceptedFaults": args.accept_faults, "pass": not bad})
+			why = found.pop("faults")
+			bad = [f"{k}: {v}" for k, v in found.items() if v]
+			if why:
+				bad += P.settle(log, f"{o['name']}:", "; ".join(why), args.accept_faults, [*P.seen(path), *M.kinds(why)])
+			P.emit(log, {"rowType": "output", "output": o["name"], "bytes": path.stat().st_size, "approvedBy": args.approved_by, "existed": existed, "checks": found, "faults": why, "pass": not bad})
 			if bad:
 				print("stopped; nothing repaired, every source kept:\n  " + "\n  ".join(bad))
 				return 1
-			print("    titles and chapters are right, and it holds its files packet for packet" + (f"\n    ACCEPTED: {found['faults']}" if found["faults"] else ", without a fault"))
+			print("    titles and chapters are right, and it holds its files packet for packet")
 		P.still_as_read(read)
 		pairs = [(work_in / o["name"], Path(o["to"]) / o["name"]) for o in plan["outputs"] if o["to"]]
 		if publish_to:

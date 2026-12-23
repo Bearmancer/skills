@@ -18,7 +18,8 @@ from pathlib import Path
 
 PART = "~copying.part"
 STAGING = Path(os.environ.get("DVD_STAGING") or Path(tempfile.gettempdir()) / "dvd-staging")
-OPEN_QUESTION = re.compile(r"\?|\b(pending|tbd|todo|unknown|ask)\b", re.I)
+OPEN_QUESTION = re.compile(r"\?|\b(pending|tbd|todo)\b", re.I)
+REASON = "a text that says what it is and who accepted it, without a question in it (?, pending, tbd, todo)"
 
 
 def parse(raw):
@@ -103,6 +104,21 @@ def rows(log):
 		with contextlib.suppress(ValueError):
 			found.append(json.loads(line))
 	return [r for r in found if isinstance(r, dict)]
+
+
+def settle(log, subject, found, reason, key=None):
+	"""What a run found, as a list of one line, or an empty list when the user has accepted it. A reason that was written before
+	any run had found this is about something else, so the first run that finds it stops and shows it. `key` is what has to be the
+	same in both runs, when that is not `found`."""
+	key = json.loads(json.dumps(key or found))
+	before = any(r.get("rowType") == "found" and r.get("subject") == subject and r.get("key") == key for r in rows(log))
+	if before and reason:
+		emit(log, {"rowType": "accepted", "subject": subject, "found": found, "why": reason})
+		print(f"    ACCEPTED: {subject} {found}: {reason}")
+		return []
+	if not before:
+		emit(log, {"rowType": "found", "subject": subject, "found": found, "key": key})
+	return [f"{subject} {found}" + ("; the reason was given before a run had found this: show it to the user, then run again" if reason else "")]
 
 
 def seen(path):

@@ -95,20 +95,19 @@ def output_errors(job, o):
 	return bad
 
 
-def title_errors(job):
+def title_errors(job, log):
 	"""What is wrong with the list of the disc's titles, before any file is read. The list is compared with the disc's own table."""
 	if why := D.refusal(job.disc, [job.folder, *job.targets()]):
 		return [f"discSource {job.disc} refused: {why}"]
-	bad, listed, unread = [], job.accepted.get(job.disc.name), ""
+	reason, left, bad = job.accepted.get(job.disc.name), {}, []
 	try:
 		table, left, unused = D.titles(job.disc)
 		job.table = {t["title"]: t for t in table}
-		if unused and not listed:
-			bad.append(f"no title of the disc plays {', '.join(unused)}: look at it, or accept it in acceptedFaults as {job.disc.name}")
+		if unused:
+			bad += P.settle(log, job.disc.name, f"holds what is in no title: {', '.join(unused)}: look at it", reason)
 	except (OSError, ValueError, LookupError) as e:
-		left, unread = {}, f"the title table of {job.disc} can't be read ({e}): show the user your own list, and accept it in acceptedFaults as {job.disc.name}"
-	if unread and not listed:
-		return [unread]
+		if bad := P.settle(log, job.disc.name, f"has a title table that can't be read ({e}): show the user your own list", reason):
+			return bad
 	clips, used, rows = {c["file"].casefold() for c in job.clips}, {}, set()
 	parts = [p.resolve() for p in D.parts(job.disc)]
 	for t in job.titles:
@@ -118,7 +117,7 @@ def title_errors(job):
 			continue
 		rows.add(n)
 		if bool(t.get("files")) == ("loss" in t) or any(k in t and not P.settled(t[k]) for k in ("loss", "short")):
-			bad.append(f"disc title {n}: needs files, or a loss that says what it is and who accepted it")
+			bad.append(f"disc title {n}: needs files, or a loss: {P.REASON}")
 		if job.table and not stated:
 			bad.append(f"disc title {n} {left.get(n, 'is not on the disc')}: leave it out")
 		elif stated and abs(stated["seconds"] - t["seconds"]) > short(stated["seconds"]):
@@ -141,13 +140,13 @@ def title_errors(job):
 def loss_errors(job, x):
 	"""A slip in a time could give up a movement, so a chapter that starts inside a loss has to be named."""
 	if x["source"] not in job.sources or not P.settled(x.get("why")) or not all(is_number(x.get(k)) for k in ("from", "to")):
-		return [f"losses: {x} needs source, from, to and why"]
+		return [f"losses: {x} needs source, from, to and why: {P.REASON}"]
 	marks = M.chapters(job.folder / x["source"]) if (job.folder / x["source"]).is_file() else []
 	inside = [i for i, (t, _) in enumerate(marks, 1) if x["from"] - 1 < t < x["to"] - 1]
 	return [] if inside == (x.get("chapters") or []) else [f"losses: {x['source']} {x['from']} to {x['to']} s takes chapters {inside}: name them in chapters"]
 
 
-def errors(job):
+def errors(job, log):
 	"""Everything that can be known to be wrong before the first long read."""
 	bad = [f"unknown field {k}" + (f": {OLD_FIELDS[k]}" if k in OLD_FIELDS else "") for k in job.m if k not in FIELDS]
 	if not job.folder.is_absolute() or not job.folder.is_dir():
@@ -155,7 +154,7 @@ def errors(job):
 	if bad := bad + name_errors(job):
 		return bad
 	if not job.outputs and not P.settled(job.m.get("preVerifiedNote")):
-		bad.append("no outputs: preVerifiedNote must say who checked what stays")
+		bad.append(f"no outputs: preVerifiedNote has to say who checked what stays: {P.REASON}")
 	for t in job.targets():
 		if not t.is_absolute() or P.same_file(t, job.folder):
 			bad.append(f"{t} is the folder itself, or no full path: leave publishTo out when the works stay where they are")
@@ -168,18 +167,18 @@ def errors(job):
 			bad.append(f"bonus {b['file']}: needs to, the folder where it goes")
 	bad += [f"missing: {x['file']}" for x in (*job.clips, *job.bonuses) if not (job.folder / x["file"]).is_file()]
 	for c in job.clips:
-		if not is_number(c.get("seconds")) or not P.settled(c.get("why")) or not c["file"].lower().endswith(".mkv"):
-			bad.append(f"clip {c['file']}: needs its seconds, and why it goes and who said so")
+		if not is_number(c.get("seconds")) or not P.settled(c.get("why")) or Path(c["file"]).suffix.lower() not in D.FILM:
+			bad.append(f"clip {c['file']}: has to be a film, with its seconds and why: {P.REASON}")
 		elif (job.folder / c["file"]).is_file() and abs(M.seconds(job.folder / c["file"]) - c["seconds"]) > 2:
 			bad.append(f"clip {c['file']} lasts {M.seconds(job.folder / c['file']):.1f} s, not {c['seconds']}: is this the folder you mean?")
 	bad += [why for x in job.losses for why in loss_errors(job, x)]
 	known = {*job.sources, *(f for t in job.titles for f in t.get("files") or []), job.disc and job.disc.name}
-	bad += [f"acceptedFaults: {f} needs what it is and who accepted it, and has to be a file or disc of this manifest" for f, why in job.accepted.items() if not P.settled(why) or f not in known]
+	bad += [f"acceptedFaults: {f} has to be a file or disc of this manifest, with {P.REASON}" for f, why in job.accepted.items() if not P.settled(why) or f not in known]
 	if job.library and not any((d / "tags.json").is_file() for d in (job.folder, job.library)):
 		bad.append(f"no tags.json in {job.folder}")
 	if job.titles and not job.disc:
 		bad.append("discTitles without discSource: nothing would be compared")
-	return bad + (title_errors(job) if job.disc else [])
+	return bad + (title_errors(job, log) if job.disc else [])
 
 
 def cut(job, o, source, marks):
@@ -193,7 +192,7 @@ def cut(job, o, source, marks):
 		# A little past the keyframe: at its very time ffmpeg may take the one before it.
 		seek = ["-ss", f"{min(pts[near] + 0.2, (pts[near] + after) / 2) - source.start:.6f}"]
 	until = ["-to", f"{end - source.start:.6f}"] if end is not None else []
-	M.read(["ffmpeg", "-nostdin", "-y", "-v", "error", *seek, *until, "-i", job.folder / o["source"], "-map", "0", "-map_chapters", "-1", "-c", "copy", "-avoid_negative_ts", "make_zero", part])
+	M.read(["ffmpeg", "-nostdin", "-y", "-v", "error", *seek, *until, "-i", job.folder / o["source"], *source.maps, "-map", "0:t?", "-map_chapters", "-1", "-c", "copy", "-avoid_negative_ts", "make_zero", part])
 	head = M.Packets(part, first=10)
 	place = next(iter(M.places(head, source, near)), None)
 	if place is None:
@@ -247,11 +246,11 @@ def holes(source, held, marks):
 
 
 def prove_source(job, name, log):
-	"""Read one source, cut and check its works. Returns what is not proven, and the length of its picture and number of sound tracks."""
+	"""Read one source, cut and check its works. Returns what is not proven, and the gist of the source."""
 	path = job.folder / name
 	print(f"--- {name}: reading")
 	source, marks = M.Packets(path), M.chapters(path)
-	size = (source.end, source.sound)
+	size = gist(source)
 	if why := faults(job, name, path, source, log):
 		return why, size
 	held = [bytearray(len(t.pts)) for t in source.tracks]
@@ -283,22 +282,22 @@ def prove_source(job, name, log):
 	return bad, size
 
 
+def gist(packets):
+	return {"seconds": packets.end, "sound": packets.sound, "subtitles": packets.subtitles, "picture": M.picture(packets)}
+
+
 def faults(job, name, path, packets, log):
-	"""The faults of a rip that the user hasn't accepted."""
+	"""The faults of a rip that the user hasn't accepted. A yes is for this very file."""
 	why = M.faults(path, packets)
-	if why:
-		P.emit(log, {"rowType": "faults", "file": name, "faults": why, "accepted": job.accepted.get(name)})
-	if why and name in job.accepted:
-		print(f"    ACCEPTED: {'; '.join(why)}: {job.accepted[name]}")
-		return []
-	return [f"{name}: {x}" for x in why]
+	return P.settle(log, f"{name}:", "; ".join(why), job.accepted.get(name), [*P.seen(path), *M.kinds(why)]) if why else []
 
 
 def prove_titles(job, sizes, log):
-	"""Whether the files of each disc title are whole and sound, and as long as the title in every angle, with all its sound tracks."""
-	bad = []
+	"""Whether the files of each disc title are whole and sound, and hold as much as the title: its length in every angle, its sound
+	tracks and its subtitles."""
+	bad, films = [], {}
 	for t in job.titles:
-		total, sound = 0.0, []
+		held = []
 		for f in t.get("files") or []:
 			if f not in sizes:
 				path = job.folder / f
@@ -307,21 +306,29 @@ def prove_titles(job, sizes, log):
 				print(f"--- {f}: reading")
 				job.read[path] = P.listing(path)
 				packets = M.Packets(path)
-				sizes[f] = (packets.end, packets.sound)
+				sizes[f] = gist(packets)
 				bad += faults(job, f, path, packets, log)
-			total += sizes[f][0]
-			sound.append(sizes[f][1])
-		stated = job.table.get(t["title"], {"seconds": t["seconds"], "angles": 1, "sound": 0})
-		want, why = stated["seconds"] * stated["angles"], []
-		if sound and total < want - short(want) or total > want + max(15, 0.02 * want):
+			held.append(sizes[f])
+			if (other := films.setdefault(sizes[f]["picture"], f)) != f:
+				bad.append(f"{other} and {f} hold the same film: one of two titles isn't ripped")
+		if not held:
+			continue
+		stated = job.table.get(t["title"], {"seconds": t["seconds"], "angles": 1, "sound": 0, "subtitles": 0})
+		total, want, why = sum(h["seconds"] for h in held), stated["seconds"] * stated["angles"], []
+		# Works overlap: each begins at a keyframe before its chapter.
+		if total < want - short(want) or total > want + short(want) + len(held):
 			why.append(f"lasts {want:.1f} s" + (f" in {stated['angles']} angles" if stated["angles"] > 1 else "") + f", its files {total:.1f} s")
-		if sound and min(sound) < stated["sound"]:
-			why.append(f"has {stated['sound']} sound tracks, its files {min(sound)}")
-		if why and t.get("short"):
-			P.emit(log, {"rowType": "loss", "what": f"disc title {t['title']}: {'; '.join(why)}", "why": t["short"]})
-			print(f"    GIVEN UP: disc title {t['title']} {'; '.join(why)}: {t['short']}")
-		else:
-			bad += [f"disc title {t['title']} {x}" for x in why]
+		for kind, what in (("sound", "sound tracks"), ("subtitles", "subtitles")):
+			fewest = min(h[kind] for h in held)
+			# MakeMKV leaves out subtitles that are the same as others, so fewer are common, and none is not.
+			if fewest < stated[kind] and (kind == "sound" or not fewest):
+				why.append(f"has {stated[kind]} {what}, its files {fewest}")
+			elif fewest < stated[kind]:
+				print(f"    disc title {t['title']} has {stated[kind]} {what}, its files {fewest}")
+		if why:
+			bad += P.settle(log, f"disc title {t['title']}", "; ".join(why), t.get("short"))
+		elif abs(total - want) > 0.5:
+			print(f"    disc title {t['title']} lasts {want:.1f} s, its files {total:.1f} s")
 	return bad
 
 
@@ -358,7 +365,7 @@ def curate(manifest):
 		if state == "proven":
 			print("proven by an earlier run: finishing its deletions")
 			return P.finish(log, row)
-		if bad := errors(job):
+		if bad := errors(job, log):
 			raise SystemExit("manifest refused, nothing changed:\n  " + "\n  ".join(bad))
 		if job.m.get("preVerifiedNote"):
 			P.emit(log, {"rowType": "note", "folder": str(job.folder), "note": job.m["preVerifiedNote"]})

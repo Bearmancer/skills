@@ -161,8 +161,8 @@ def refusals(root):
 		code, out = c.merge("--delete-sources")
 		expect(f"{label} keeps every source", code == 1 and want in out and set(c.before) <= set(names(c.folder)) and names(c.library) is None, out)
 		if accepted:
-			code, out = c.merge("--delete-sources", "--accept-faults", "ask")
-			expect(f"{label}: a yes says what it is for", code == 1 and "needs what is wrong and who accepted it" in out, out)
+			code, out = c.merge("--delete-sources", "--accept-faults", "pending")
+			expect(f"{label}: a yes says what it is for", code == 1 and "needs a text that says what it is" in out, out)
 			code, out = c.merge("--delete-sources", "--accept-faults", accepted)
 			expect(f"{label} goes through when the user accepts it", code == 0 and "ACCEPTED: " in out and names(c.library) == [NAME, "tags.json"], out)
 
@@ -174,10 +174,18 @@ def refusals(root):
 
 	one, two, three, four = (f"T00-0{i} - part.mkv" for i in (1, 2, 3, 4))
 
-	def damaged(c):
-		with (c.folder / two).open("r+b") as f:
-			f.seek(500000)
+	def damaged(c, name=two, at=500000):
+		with (c.folder / name).open("r+b") as f:
+			f.seek(at)
 			f.write(b"\0" * 40000)
+
+	def two_damaged():
+		"""A yes to the damage of the first work is none to that of the second."""
+		c = Case(root, "two damaged")
+		damaged(c)
+		damaged(c, "T00-05 - part.mkv", 100000)
+		outs = [c.merge("--delete-sources", "--accept-faults", "a scratch; the owner") for _ in range(3)]
+		expect("each damage is shown before it is accepted", [code for code, _ in outs] == [1, 1, 0] and NAME in outs[0][1] and "X interview (1970).mkv" in outs[1][1].splitlines()[-1] and names(c.library) == [NAME, "tags.json"], outs)
 
 	def cut_off(c):
 		"""The header is at the front, as a rip that was stopped leaves it."""
@@ -204,7 +212,8 @@ def refusals(root):
 			pool.submit(wrong, "a work that is there and lacks a movement", "is not in the work", lambda c: there(c, one, three)),
 			pool.submit(wrong, "a work that is there in another order", "T00-02 - part.mkv is not in the work", lambda c: there(c, two, one, three)),
 			pool.submit(wrong, "a work that is there with something more", "are in none of its files", lambda c: there(c, one, two, three, four)),
-			pool.submit(wrong, "a movement file that is damaged", "faults: ", damaged, "a scratch; the owner"),
+			pool.submit(wrong, "a movement file that is damaged", "decode errors", damaged, "a scratch; the owner"),
+			pool.submit(two_damaged),
 			pool.submit(wrong, "a movement file that stops early", "T00-02 - part.mkv: its header says", cut_off),
 			pool.submit(wrong, "movement files whose pictures are decoded otherwise", "set up otherwise", mixed("-c:v libx264 -preset ultrafast", "-c:v libx264 -preset ultrafast -x264-params chroma-qp-offset=9")),
 			pool.submit(wrong, "movement files of another shape", "set up otherwise", mixed("-c:v mpeg2video -aspect 4:3", "-c:v mpeg2video -aspect 16:9")),
