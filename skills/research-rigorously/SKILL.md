@@ -10,7 +10,7 @@ A Python driver runs every research job as a fixed pipeline of phases over a cla
 `rr` below is shorthand for `uv run <skill dir>/rr.py`. `<skill dir>` is the folder that holds this `SKILL.md`; resolve it from where the skill is installed, every time. The shell is PowerShell on Windows; forward slashes in the path work there. Run `rr` with no `uv` flags such as `--with` or `--script` ([ADR 0040](references/design.md)). Install the dependencies the [`rr.py`](rr.py) docstring names once, with `uv pip install`.
 
 - `rr --help` and `rr <command> --help` are the source of truth for commands, flags, defaults and budgets.
-- Working state lives under the state root (`--state-root`), one directory per topic. `--site-root` is a git clone, on the branch [`PAGES_BRANCH`](scripts/publish.py) names, of the Pages repository behind `--site-url`'s default (`DEFAULT_SITE_URL` in [`scripts/cli.py`](scripts/cli.py)).
+- Working state lives under the state root (`--state-root`), one directory per topic. `--site-root` is a git clone, on `master`, of the Pages repository behind `--site-url`'s default (`DEFAULT_SITE_URL` in [`scripts/cli.py`](scripts/cli.py)).
 
 ## Before a run
 

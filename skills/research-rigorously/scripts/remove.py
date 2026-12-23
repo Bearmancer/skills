@@ -143,7 +143,7 @@ def main(
 			result = PublishResult(
 				sha=sha,
 				base=publisher.git(site_root, "rev-parse", f"{sha}^"),
-				branch=publisher.pages_branch,
+				branch="master",
 				pushed=True,
 			)
 		else:
@@ -174,7 +174,7 @@ def main(
 			print(f"error: the undo failed: {exc}\nrun rr remove again to retry it")
 			return 1
 		marker.unlink(missing_ok=True)
-		print(f"the publish was reverted on {publisher.pages_branch}")
+		print("the publish was reverted on master")
 		return 1
 	shutil.rmtree(layout.root, ignore_errors=True)
 	marker.unlink(missing_ok=True)

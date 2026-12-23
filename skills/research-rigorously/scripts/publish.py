@@ -6,7 +6,6 @@ from pathlib import Path
 from . import site, workspace
 from .locks import file_lock
 
-PAGES_BRANCH = "master"  # the branch GitHub Pages serves
 # Always rebuilt from the clone at publish; the render dir holds one topic only.
 HOME_INDEX = ("index.html", "assets/course-index.js")
 
@@ -42,21 +41,20 @@ def _ok(cwd, *args):
 
 
 class GitPublisher:
-	"""Publishes by writing the run's pages into the clone on the Pages branch.
+	"""Publishes by writing the run's pages into the clone on `master`.
 
-	The clone must be on `pages_branch`, clean in the paths the run writes, and
+	The clone must be on `master`, clean in the paths the run writes, and
 	fast-forwarded before anything is copied. The allowlist is committed by name,
 	never `-A`, so unrelated work stays untouched.
 	"""
 
-	def __init__(self, main_root, remote="origin", lock_timeout=600.0, git=run_git, pages_branch=PAGES_BRANCH, state_root=None):
+	def __init__(self, main_root, remote="origin", lock_timeout=600.0, git=run_git, state_root=None):
 		self.main_root = Path(main_root)
 		if not (self.main_root / ".git").exists():
 			raise PublishError(f"site root {self.main_root} is not a git clone; clone the site repo first")
 		self.remote = remote
 		self.lock_timeout = lock_timeout
 		self.git = git
-		self.pages_branch = pages_branch
 		self.state_root = workspace._root(state_root)
 		self.has_remote = bool(git(self.main_root, "remote"))
 
@@ -67,10 +65,10 @@ class GitPublisher:
 	def head(self):
 		return self.git(self.main_root, "rev-parse", "HEAD")
 
-	def _require_pages_branch(self):
+	def _require_master(self):
 		branch = self.git(self.main_root, "rev-parse", "--abbrev-ref", "HEAD")
-		if branch != self.pages_branch:
-			raise PublishError(f"the site clone is on {branch!r}, not {self.pages_branch!r}: check out {self.pages_branch} in {self.main_root} before publishing")
+		if branch != "master":
+			raise PublishError(f"the site clone is on {branch!r}, not 'master': check out master in {self.main_root} before publishing")
 
 	def _require_clean(self, paths):
 		dirty = self.git(self.main_root, "status", "--porcelain", "--", *paths)
@@ -79,7 +77,7 @@ class GitPublisher:
 
 	def _pull(self):
 		if self.has_remote:
-			self._g("pull", "--ff-only", "-q", self.remote, self.pages_branch)
+			self._g("pull", "--ff-only", "-q", self.remote, "master")
 
 	@property
 	def pending_path(self):
@@ -96,7 +94,7 @@ class GitPublisher:
 		self._g("update-index", "-q", "--refresh")
 
 	def _on_remote(self, sha):
-		self._g("fetch", "-q", self.remote, self.pages_branch)
+		self._g("fetch", "-q", self.remote, "master")
 		return _ok(self.main_root, "merge-base", "--is-ancestor", sha, "FETCH_HEAD")
 
 	def _drop(self, base):
@@ -126,7 +124,7 @@ class GitPublisher:
 	def recover(self, own=None):
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
 			# Dropping a commit resets the branch checked out: guard it first.
-			self._require_pages_branch()
+			self._require_master()
 			self._require_idle()
 			if own and self.has_remote:
 				self.pending_path.write_text(" ".join(own), encoding="utf-8")
@@ -145,19 +143,19 @@ class GitPublisher:
 			if sha != base:
 				self.pending_path.write_text(f"{sha} {base}", encoding="utf-8")
 			try:
-				self._g("push", "-q", self.remote, self.pages_branch)
+				self._g("push", "-q", self.remote, "master")
 			except PublishError:
 				if not self._on_remote(sha):
 					self._drop(base)
 					self.pending_path.unlink(missing_ok=True)
 					raise
 			self.pending_path.unlink(missing_ok=True)
-		return PublishResult(sha=sha, base=base, branch=self.pages_branch, pushed=self.has_remote)
+		return PublishResult(sha=sha, base=base, branch="master", pushed=self.has_remote)
 
 	def apply(self, paths, message, change):
 		paths = list(paths)
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
-			self._require_pages_branch()
+			self._require_master()
 			self._require_idle()
 			self._recover()
 			self._require_clean(paths)
@@ -185,11 +183,11 @@ class GitPublisher:
 		return self.apply(paths, message, change)
 
 	def revert(self, result):
-		"""Undo the published commit on the Pages branch with a revert commit, and push it."""
+		"""Undo the published commit on master with a revert commit, and push it."""
 		if not result or not result.sha or result.sha == result.base:
 			return PublishResult()
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
-			self._require_pages_branch()
+			self._require_master()
 			self._require_idle()
 			self._recover()
 			self._pull()
@@ -197,7 +195,7 @@ class GitPublisher:
 			pages = [p for p in changed if p not in HOME_INDEX]
 			base = self.head()
 			if pages and _ok(self.main_root, "diff", "--quiet", f"{result.sha}^", "HEAD", "--", *pages):
-				return PublishResult(sha=base, base=result.sha, branch=self.pages_branch, pushed=self.has_remote)
+				return PublishResult(sha=base, base=result.sha, branch="master", pushed=self.has_remote)
 			paths = [*pages, *HOME_INDEX]
 			self._require_clean(paths)
 			try:
