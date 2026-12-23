@@ -237,7 +237,7 @@ def unproven(root):
 		"""Leave out what lies between two times, as a rip over a scratch may."""
 
 		def change(c):
-			old = (c.stage / name).rename(c.root / "whole.mkv")
+			old = (c.stage / name).replace(c.root / "whole.mkv")
 			drop = [x for t in tracks for x in (f"-bsf:{t}", f"noise=drop=gte(pts*tb\\,{a})*lt(pts*tb\\,{b})")]
 			tool("ffmpeg", "-y", "-v", "error", "-i", old, "-map", "0", "-c", "copy", *drop, c.stage / name)
 
