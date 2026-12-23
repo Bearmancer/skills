@@ -23,7 +23,8 @@ import re
 import sys
 from pathlib import Path
 
-from curate import plain, run_out
+import mkv as M
+from names import plain
 
 MEDIA = (".mkv", ".mp4", ".m4v", ".m2ts", ".ts")
 NON = {"talk", "documentary", "interview", "rehearsal"}
@@ -36,11 +37,8 @@ SKIP = {"_rips", ".incomplete", "$RECYCLE.BIN", "Scans"}
 
 
 def probe(path):
-	code, text = run_out(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-print_format", "json", str(path)])
-	if code or not text.strip():
-		return None
 	try:
-		j = json.loads(text)
+		j = json.loads(M.read(["ffprobe", "-v", "error", "-show_format", "-show_streams", "-print_format", "json", path]))
 		return float(j["format"]["duration"]), tuple(sorted(f"{s['codec_type']}:{s['codec_name']}" for s in j["streams"]))
 	except Exception:
 		return None

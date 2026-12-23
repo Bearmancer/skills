@@ -1,105 +1,174 @@
-"""Plan, merge, re-cut, publish and delete made-up movement rips with the real tools.
-
-Runs with: uv run test_merge.py
-"""
+"""Plan, merge, publish and delete made-up movement files with the real tools: uv run test_merge.py"""
 
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import curate as C
+import mkv as M
+import names as N
+import proof as P
 from namecheck import census
 from testkit import encode, expect, finish, names, run
 
+WORK = 'Symphony No. 5 in C minor, Op. 67 "Fate"'
+NAME = "Beethoven's Symphony No. 5, Op. 67 - X and Y (1970).mkv"
 
-def chapter(n, kind="music", work='Symphony No. 5 in C minor, Op. 67 "Fate"', movement="", number="", **more):
+
+def chapter(n, kind="music", work=WORK, movement="", number="", **more):
 	return {"chapter": n, "kind": kind, "composer_display": "Ludwig van Beethoven", "work": work, "movement": movement, "movement_number": number, "conductor": "X", "orchestra": "Y", "performance_year": 1970, "seconds": 20, "confidence": "high", **more}
 
 
-def merge_cases(root):
-	def folder(name):
-		d = root / name
-		d.mkdir()
-		for i, src in ((1, "clip20a"), (2, "clip20b"), (3, "clip")):
-			shutil.copyfile(root / f"{src}.mkv", d / f"T00-0{i} - part.mkv")
-		shutil.copyfile(root / "clip.mkv", d / "T00-04 - trailer.mkv")
-		shutil.copyfile(root / "clip.mkv", d / "title 01.mkv")
-		body = {"titles": [{"title_file": "title 00.mkv", "chapters": [chapter(1, movement="Allegro con brio", number="1"), chapter(2, movement="Andante", number="2"), chapter(3, "applause", work="", seconds=5), chapter(4, "trailer", work="", seconds=5)]}]}
-		(d / "tags.json").write_text(json.dumps(body), encoding="utf-8")
-		return d
-
-	name = "Beethoven's Symphony No. 5, Op. 67 - X and Y (1970).mkv"
-	d, plan, library = folder("merge"), root / "plan.json", root / "merged library"
-	code, out = run("curate.py", "plan", d, "--out", plan, "--publish-to", library)
-	planned = json.loads(plan.read_text(encoding="utf-8"))
-	expect("the plan names the work without key and nickname", code == 0 and [o["outputName"] for o in planned["outputs"]] == [name], out)
-	before = names(d)
-	stage = root / "staging" / "Disc"
-	common = ("curate.py", "merge", d, "--manifest", plan, "--out-dir", stage, "--approved-by", "test")
-	code, out = run(*common)
-	expect("a merge without --delete-sources deletes nothing", code == 0 and names(d) == before and names(stage) == [name], out)
-	expect("chapters are named, applause included", C.chapter_titles(stage / name) == ["1. Allegro con brio", "2. Andante", "Applause"])
-	expect("the first chapter starts at zero", C.title_atoms(stage / name)[0]["start"] == 0)
-	code, out = run("curate.py", "verify", d, "--manifest", plan, "--out-dir", stage)
-	expect("verify passes and changes nothing", code == 0 and names(d) == before and names(stage) == [name], out)
-
-	real, C.delete_files = C.delete_files, lambda paths, *a: (real(list(paths)[:1], *a), (_ for _ in ()).throw(KeyboardInterrupt()))
-	argv, sys.argv = sys.argv, [*map(str, common), "--delete-sources"]
-	try:
-		C.main()
-		expect("the made-up stop happens", False)
-	except KeyboardInterrupt:
-		pass
-	finally:
-		C.delete_files, sys.argv = real, argv
-	expect("stopped after one deletion", "T00-01 - part.mkv" not in names(d) and "T00-02 - part.mkv" in names(d))
-	code, out = run(*common, "--delete-sources")
-	expect("the second run finishes the deletions", code == 0 and names(d) == ["T00-04 - trailer.mkv", "tags.json", "title 01.mkv"] and not stage.exists() and "left in the folder: T00-04 - trailer.mkv" in out, out)
-	expect("the merged work is in the library", names(library) == [name, "tags.json"] and census([library]) == [], census([library]))
-
-	d, plan = folder("failing"), root / "plan2.json"
-	run("curate.py", "plan", d, "--out", plan)
-	encode(d / name, 5)
-	code, out = run("curate.py", "merge", d, "--manifest", plan, "--out-dir", d, "--approved-by", "test", "--delete-sources")
-	expect("a work that fails its checks keeps every source", code == 1 and "T00-01 - part.mkv" in names(d) and "FOLDER FAIL" in out, out)
-
-	d, plan, plan_b, cut = folder("recut"), root / "plan3.json", root / "plan3b.json", root / "recut out"
-	subprocess.run(["mkvmerge", "-q", "-o", str(d / "title 00.mkv"), *[x for i in (1, 2, 3, 4) for x in (["+"] if i > 1 else []) + [str(next(d.glob(f"T00-0{i}*")))]]], check=False)
-	body = json.loads((d / "tags.json").read_text(encoding="utf-8"))
-	starts, at = [], 0.0
-	for i, c in enumerate(body["titles"][0]["chapters"], 1):
-		starts.append((at, str(i)))
-		c["seconds"] = C.probe_header(next(d.glob(f"T00-0{i}*")))["seconds"]
-		at += c["seconds"]
-	(d / "tags.json").write_text(json.dumps(body), encoding="utf-8")
-	C.apply_chapters(d / "title 00.mkv", C.chapters_xml(starts), root)
-	run("curate.py", "plan", d, "--out", plan)
-	run("curate.py", "merge", d, "--manifest", plan, "--out-dir", d, "--approved-by", "test")
-	code, out = run("curate.py", "plan", d, "--strategy", "b", "--manifest", plan, "--out", plan_b)
-	expect("strategy B plans from the kept title rip", code == 0, out)
-	code, out = run("curate.py", "merge", d, "--manifest", plan_b, "--out-dir", cut, "--approved-by", "test")
-	expect("strategy B cuts the same work", code == 0 and name in names(cut), out)
-	code, out = run("curate.py", "merge", d, "--manifest", plan_b, "--out-dir", cut, "--approved-by", "test", "--delete-sources")
-	expect("strategy B never deletes", code == 1 and "not for strategy B" in out, out)
-
-	flat = root / "flat publish"
-	code, out = run("curate.py", "publish", cut, "--to", flat)
-	expect("publish copies the works", code == 0 and names(flat) == [name] and C.sha256(flat / name) == C.sha256(cut / name), out)
+def tags(folder, *titles):
+	(folder / "tags.json").write_text(json.dumps({"titles": [{"title_file": n, "chapters": c} for n, c in titles]}), encoding="utf-8")
 
 
-def small_cases():
+def plan_of(folder, *titles, files=(), **more):
+	"""The plan of a folder of empty files: a plan reads names and tags.json, never a film."""
+	folder.mkdir()
+	tags(folder, *titles)
+	for f in files:
+		(folder / f).touch()
+	places = {"work_in": folder.parent / "work", "publish_to": None, "spoken_to": None, "research": None, "songs": False, **more}
+	return C.make_plan(folder, **places)
+
+
+def listed(plan):
+	return [(o["name"], [s["chapterName"] for s in o["sources"]]) for o in plan["outputs"]]
+
+
+def plans(root):
+	four = [chapter(1, "applause", movement=""), chapter(2, movement="Allegro", number="1"), chapter(3, "applause"), chapter(4, movement="Andante", number="2"), chapter(5, "intro", movement="Titles"), chapter(6, movement="Finale", number="3"), chapter(7, "trailer")]
+	plan = plan_of(root / "order", ("title 00.mkv", four), files=[f"T00-0{i} - x.mkv" for i in range(1, 8)])
+	expect("a work keeps the order of the film", listed(plan) == [(NAME, ["Applause", "1. Allegro", "Applause", "2. Andante", "Titles", "3. Finale"])], plan)
+	expect("a trailer stays on disk, by name", [(s["file"], s["why"]) for s in plan["stays"]] == [("T00-07 - x.mkv", "dropped, stays on disk")] and not plan["violations"] and not plan["unclassified"], plan)
+
+	spoken = [chapter(1, movement="Allegro", number="1"), chapter(2, "rehearsal", work="Rehearsal"), chapter(3, "documentary", work="A portrait")]
+	files = [f"T00-0{i} - x.mkv" for i in (1, 2, 3)]
+	plan = plan_of(root / "spoken", ("title 00.mkv", spoken), files=files, publish_to=root / "library")
+	expect("a rehearsal and a documentary are files of their own", [n for n, _ in listed(plan)] == [NAME, "Rehearsal - X and Y (1970).mkv", "A portrait - X and Y (1970).mkv"], plan)
+	expect("they need a place outside the concert library", len(plan["violations"]) == 2, plan["violations"])
+	plan = C.make_plan(root / "spoken", root / "work", root / "library", root / "spoken word", None, False)
+	expect("with that place the plan is clean", not plan["violations"] and [Path(o["to"]).name for o in plan["outputs"]] == ["library", "spoken word", "spoken word"], plan)
+
+	each = [(f"A1_t0{i}.mkv", [chapter(1, movement=m, number=str(i + 1))]) for i, m in enumerate(("Allegro", "Andante", "Finale"))]
+	plan = plan_of(root / "one each", *each, files=["A1_t00.mkv", "A1_t01.mkv", "A1_t02.mkv", "B1_t03.mkv"])
+	expect("titles of one movement each become one work", listed(plan) == [(NAME, ["1. Allegro", "2. Andante", "3. Finale"])], plan)
+	expect("a file that tags.json doesn't know is named", plan["stays"] == [{"file": "B1_t03.mkv", "why": "no movement file"}], plan["stays"])
+	plan = plan_of(root / "twice", *each, *[(n.replace("A1", "C1"), c) for n, c in each], files=[f"{d}1_t0{i}.mkv" for d in "AC" for i in range(3)])
+	expect("a second performance is a second work", [len(o["sources"]) for o in plan["outputs"]] == [3, 3] and "another file has this name" in str(plan["violations"]), plan)
+
+	plan = plan_of(root / "gap", ("title 00.mkv", spoken[:1] + [chapter(2, movement="Andante", number="2")]), files=["T00-01 - x.mkv"])
+	expect("a movement that wasn't ripped is named", plan["outputs"][0]["missing"] == [{"chapter": "2. Andante", "why": "not ripped"}] and "incomplete" in plan["outputs"][0]["flags"], plan)
+	plan = plan_of(root / "unknown", ("title 00.mkv", spoken[:1]), ("title 01.mkv", spoken[:1]), files=["01 - x.mkv", "T00-09 - x.mkv"])
+	expect("a file that fits two chapters or none is not guessed", [u["why"] for u in plan["unclassified"]] == ["2 chapters of tags.json fit its name", "0 chapters of tags.json fit its name"], plan)
+	song = chapter(1, work="Yesterday", composer_display="John Lennon", soloists=["Paul McCartney"], conductor=None, orchestra=None, performance_year=1976)
+	plan = plan_of(root / "songs", ("title 00.mkv", [song]), files=["T00-01 - x.mkv"], songs=True)
+	expect("a song is named by its artist", listed(plan)[0][0] == "Yesterday - Paul McCartney (1976).mkv", plan)
+	corrections = root / "overrides.json"
+	corrections.write_text(json.dumps({"title 00.mkv|1": {"performance_year": 1977}}), encoding="utf-8-sig")
+	plan = C.make_plan(root / "songs", root / "work", None, None, corrections, True)
+	expect("a correction wins over tags.json", listed(plan)[0][0] == "Yesterday - Paul McCartney (1977).mkv", plan)
 	for display, want in [("Johann Strauss II", "Strauss's"), ("Ludwig van Beethoven", "Beethoven's"), ("Sammy Davis, Jr.", "Davis's")]:
-		expect(f"surname of {display}", C.possessive({"composer_display": display}) == want, C.possessive({"composer_display": display}))
+		expect(f"surname of {display}", N.possessive({"composer_display": display}) == want, N.possessive({"composer_display": display}))
+	long = N.fit("Beethoven's Symphony No. 5, Op. 67 - " + "X" * 60 + " and " + "Y" * 60 + " (1970).mkv", [Path("/" + "d" * 90)], "Y" * 60)
+	expect("a name that is too long loses the opus, then the orchestra", long[0] == "Beethoven's Symphony No. 5 - " + "X" * 60 + " (1970).mkv" and len(long[1]) == 2, long)
+
+
+class Case:
+	def __init__(self, root, name):
+		self.root, self.folder = root / name, root / name / "raw" / "Disc"
+		self.folder.mkdir(parents=True)
+		self.plan, self.work, self.library, self.spoken = (self.root / n for n in ("plan.json", "staging", "library", "spoken"))
+		for i, src in enumerate(("a", "b", "clip", "clip", "clip"), 1):
+			shutil.copyfile(root / f"{src}.mkv", self.folder / f"T00-0{i} - part.mkv")
+		shutil.copyfile(root / "clip.mkv", self.folder / "title 01.mkv")
+		body = [chapter(1, movement="Allegro con brio", number="1"), chapter(2, movement="Andante", number="2"), chapter(3, "applause", work=""), chapter(4, "trailer", work=""), chapter(5, "interview", work="X interview", conductor=None, orchestra=None)]
+		tags(self.folder, ("title 00.mkv", body))
+		self.before = names(self.folder)
+		self.made = run("curate.py", "plan", self.folder, "--out", self.plan, "--work-in", self.work, "--publish-to", self.library, "--spoken-to", self.spoken)
+
+	def merge(self, *more):
+		return run("curate.py", "merge", self.plan, "--approved-by", "test", *more)
+
+
+def merges(root):
+	c = Case(root, "merge")
+	expect("the plan is clean and names key and nickname nowhere", c.made[0] == 0 and [o["name"] for o in json.loads(c.plan.read_text(encoding="utf-8"))["outputs"]] == [NAME, "X interview (1970).mkv"], c.made[1])
+	code, out = c.merge()
+	expect("a merge without --delete-sources deletes nothing", code == 0 and names(c.folder) == c.before and names(c.library) == [NAME, "tags.json"] and names(c.spoken) == ["X interview (1970).mkv"], out)
+	marks = M.chapters(c.library / NAME)
+	expect("chapters are named, applause included, and start at zero", [n for _, n in marks] == ["1. Allegro con brio", "2. Andante", "Applause"] and marks[0][0] == 0, marks)
+	_, shift = M.align(M.Packets(c.folder / "T00-02 - part.mkv"), M.Packets(c.library / NAME), 500)
+	expect("a mark lies where its file begins", abs(marks[1][0] + shift) < 0.1, (marks, shift))
+	real, count = P.emit, 0
+
+	def emit(log, row):
+		real(log, row)
+		if row["rowType"] == "deleted":
+			raise KeyboardInterrupt
+
+	P.emit = emit
+	log = c.root / "plan-runlog.jsonl"
+	try:
+		while count < 20 and P.rows(log)[-1]["rowType"] != "finished":
+			count += 1
+			try:
+				C.merge(type("Args", (), {"plan": str(c.plan), "approved_by": "test", "delete_sources": True}))
+			except KeyboardInterrupt:
+				pass
+	finally:
+		P.emit = real
+	expect("a run that stops after every deletion still ends", count == 8 and names(c.folder) == ["T00-04 - part.mkv", "title 01.mkv"] and not c.work.exists(), (count, names(c.folder), names(c.work)))
+	expect("the published names and titles are clean", census([c.library, c.spoken]) == [], census([c.library, c.spoken]))
+
+
+def refusals(root):
+	def wrong(label, want, change):
+		c = Case(root, label)
+		change(c)
+		code, out = c.merge("--delete-sources")
+		expect(f"{label} keeps every source", code == 1 and want in out and set(c.before) <= set(names(c.folder)) and names(c.library) is None, out)
+
+	def there(c, *files):
+		c.work.mkdir()
+		subprocess.run(["mkvmerge", "-q", "-o", str(c.work / NAME), *[x for i, f in enumerate(files) for x in ([] if not i else ["+"]) + ["--no-chapters", str(c.folder / f)]]], check=True)
+		M.write_chapters(c.work / NAME, [(0, "1. Allegro con brio"), (20, "2. Andante"), (40, "Applause")])
+		M.write_title(c.work / NAME, NAME.removesuffix(".mkv"))
+
+	one, two, three, four = (f"T00-0{i} - part.mkv" for i in (1, 2, 3, 4))
+
+	def damaged(c):
+		with (c.folder / two).open("r+b") as f:
+			f.seek(500000)
+			f.write(b"\0" * 40000)
+
+	def late(c):
+		body = json.loads((c.folder / "tags.json").read_text(encoding="utf-8"))
+		(c.folder / "tags.json").write_text(json.dumps(body | {"flags": []}), encoding="utf-8")
+
+	with ThreadPoolExecutor() as pool:
+		for job in [
+			pool.submit(wrong, "a work that is there and lacks a movement", "is not in the work", lambda c: there(c, one, three)),
+			pool.submit(wrong, "a work that is there in another order", "T00-02 - part.mkv is not in the work", lambda c: there(c, two, one, three)),
+			pool.submit(wrong, "a work that is there with something more", "are in none of its files", lambda c: there(c, one, two, three, four)),
+			pool.submit(wrong, "a movement file that is damaged", "decode: ", damaged),
+			pool.submit(wrong, "a tags.json that changed since the plan", "plan again", late),
+			pool.submit(wrong, "a movement file that is new since the plan", "plan again", lambda c: shutil.copyfile(c.folder / one, c.folder / "T00-06 - part.mkv")),
+		]:
+			job.result()
 
 
 with tempfile.TemporaryDirectory() as tmp:
 	base = Path(tmp).resolve()
+	(base / "plans").mkdir()
+	plans(base / "plans")
 	encode(base / "clip.mkv", 5)
-	encode(base / "clip20a.mkv", 20, 300)
-	encode(base / "clip20b.mkv", 20, 600)
-	small_cases()
-	merge_cases(base)
+	encode(base / "a.mkv", 20, 300)
+	encode(base / "b.mkv", 20, 600)
+	merges(base)
+	refusals(base)
 finish()

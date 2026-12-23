@@ -1,350 +1,334 @@
-"""Cut whole-title or whole-disc MKVs into one verified MKV per work, publish the works, then delete the source.
+"""Cut whole-title or whole-disc MKVs into one checked MKV per work, publish the works and the bonuses, then delete the source.
 
 uv run firstcurate.py <manifest.json>
 
-The manifest's fields are in ../references/manifest.md. The order of a run: check the manifest, cut and check every work,
-prove that the works cover each source, prove that every title of the original disc is accounted for, publish, delete.
-Nothing is deleted, moved or published before everything above it passed. A run that was stopped goes on where it stopped:
-a work that is already there is checked again, never overwritten. The run log is firstcurate-runlog.jsonl beside the
-manifest, one JSON object a line. Exit 0 = the last line is FOLDER PASS, 1 = stopped, with the reason printed.
+The manifest's fields are in ../references/cut.md. A run checks the manifest, reads and decodes each source, cuts each work
+and compares it with its source packet by packet, proves that every packet of the source is in a work and that every title
+of the original disc is accounted for, publishes, and only then deletes. A run that was stopped goes on where it stopped: a
+work that is already there is checked again, never overwritten. The run log is <manifest>-runlog.jsonl beside the manifest,
+one JSON object a line. Exit 0 = the last line is FOLDER PASS, 1 = stopped, with the reason printed.
 """
 
+import hashlib
 import json
-import re
-import shutil
-import subprocess
 import sys
-import tempfile
-from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import curate as C
+import disc as D
+import mkv as M
+import names as N
+import proof as P
 
-DISC_DIRS = {"VIDEO_TS", "AUDIO_TS", "JACKET_P", "BDMV", "CERTIFICATE", "AACS", "ANY!", "MAKEMKV"}
-DISC_FILES = {".vob", ".ifo", ".bup"}
-TITLE_SLACK = 15.0
-
-
-def log(row):
-	row.setdefault("timestamp", C.now())
-	C.emit(LOG, row)
-	print(f"  runlog: {json.dumps(row, ensure_ascii=False)[:240]}")
+FIELDS = {"folder", "outputs", "publishTo", "bonuses", "discSource", "discTitles", "deleteAfterVerify", "losses", "acceptedFaults", "preVerifiedNote"}
+OLD_FIELDS = {"moves": "use bonuses", "vacuum": "name the clips in deleteAfterVerify", "folderRename": "rename the folder by itself"}
+PART = "~unfinished.mkv"
+MINUTE = 60
 
 
-def stats(o, atoms, pkts, header, allp):
-	"""Cut geometry + expected size, independent of whether the output exists.
-
-	expectedBytes sums the packet sizes of ALL streams in the cut range (the cut is a
-	faithful stream copy, so the output's byte count equals the source's bytes whose
-	pts fall inside the range). Per-stream bit-rate math fails on mixed tracks (a
-	DTS-HD MA stream reports bits_per_sample 24 but is compressed), so no audio-rate
-	arithmetic is attempted here."""
-	idx = o["chapters"]
-	a0 = atoms[idx[0] - 1]
-	last = atoms[idx[-1] - 1]
-	nominal_start = a0["start"]
-	nominal_end = last["end"] if last["end"] is not None else (atoms[idx[-1]]["start"] if len(atoms) > idx[-1] else header["seconds"])
-	keys = [p for p, k, _ in pkts if k and p <= nominal_start + 1e-6]
-	if not keys:
-		raise RuntimeError(f"no keyframe at/before {nominal_start:.3f}s in {o['source']}")
-	cut_start = max(keys)
-	chapter_times = [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in idx[1:]]
-	range_sec = nominal_end - cut_start
-	range_video = sum(sz for p, _, sz in pkts if cut_start <= p < nominal_end)
-	expected = sum(sz for t, sz in allp if cut_start <= t < nominal_end)
-	return {"cutStart": round(cut_start, 6), "nominalEnd": round(nominal_end, 6), "chapterTimes": chapter_times, "rangeSec": round(range_sec, 3), "rangeVideoBytes": range_video, "audioTruth": "range packets, all streams", "expectedBytes": int(expected)}
+def text(value):
+	return isinstance(value, str) and bool(value.strip())
 
 
-def _all_stream_packets(path):
-	code, text = C.run_out(["ffprobe", "-v", "error", "-show_entries", "packet=pts_time,size", "-of", "json", str(path)])
-	if code != 0:
-		raise RuntimeError(f"ffprobe packet scan failed on {path}")
-	return [(float(x["pts_time"]), int(x["size"])) for x in json.loads(text).get("packets", []) if x.get("pts_time") not in (None, "N/A") and x.get("size") is not None]
+def slack(sec):
+	return min(15.0, max(2.0, 0.01 * sec))
 
 
-def cut_one(folder, o, c):
-	part = folder / C.PART
-	src = folder / o["source"]
-	seek = ["-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}"]
-	_, vcodec = C.run_out(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(src)])
-	args = ["-i", src, *seek] if vcodec.strip() == "mpeg2video" else [*seek, "-i", src]
-	code, text = C.run(["ffmpeg", "-y", "-v", "error", *args, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", part])
-	if code:
-		raise RuntimeError(f"ffmpeg cut exit {code}: {text[-400:]}")
-	chap_code = C.apply_chapters(part, C.chapters_xml(zip(c["chapterTimes"], o["chapterNames"])), WORK)
-	title_code, _ = C.write_title(part, o["title"], WORK)
-	part.rename(folder / o["name"])
-	return {"ffmpegExit": code, "ffmpegMessages": text.splitlines()[:5], "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
+class Job:
+	"""A manifest, with its names as paths."""
+
+	def __init__(self, m):
+		self.m, self.folder = m, Path(m.get("folder") or "?")
+		self.library = Path(m["publishTo"]) if m.get("publishTo") else None
+		self.disc = Path(m["discSource"]) if m.get("discSource") else None
+		self.outputs, self.bonuses = m.get("outputs") or [], m.get("bonuses") or []
+		self.clips, self.titles = m.get("deleteAfterVerify") or [], m.get("discTitles") or []
+		self.losses, self.accepted = m.get("losses") or [], m.get("acceptedFaults") or {}
+		self.sources = list(dict.fromkeys(o.get("source") for o in self.outputs))
+
+	def target(self, item):
+		return Path(item["to"]) if item.get("to") else self.library
+
+	def targets(self):
+		return list(dict.fromkeys(t for x in (*self.outputs, *self.bonuses) if (t := self.target(x))))
 
 
-def error_key(line):
-	return re.sub(r"\d+", "#", re.sub(r"(?<=@ )[0-9a-fA-Fx]+", "", line)).strip()
+def span(o, marks):
+	"""Start and end of a work in its source. The end is the next chapter's start, or None at the end of the source."""
+	first, last = o["chapters"][0], o["chapters"][-1]
+	return 0.0 if first == 1 else marks[first - 1][0], marks[last][0] if last < len(marks) else None
 
 
-def decode_errors(source_args):
-	r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", *source_args, "-map", "0:v", "-map", "0:a", "-f", "null", "-"], capture_output=True)
-	lines = r.stderr.decode("utf-8", "replace").splitlines()
-	return r.returncode, Counter(error_key(x) for x in lines if x.strip())
+def name_errors(job):
+	"""Names that could reach a file outside the folder, or mean two things at once."""
+	every = [*(o.get("name") for o in job.outputs), *job.sources, *job.clips, *(b.get(k) for b in job.bonuses for k in ("file", "name")), *(x.get("source") for x in job.losses)]
+	bad = [f"not a plain file name: {n!r}" for n in dict.fromkeys(every) if not N.bare(n)]
+	if bad:
+		return bad
+	works, sources, clips, bonus = ({n.casefold() for n in x} for x in ((o["name"] for o in job.outputs), job.sources, job.clips, (b["file"] for b in job.bonuses)))
+	new = [(str(job.target(x) or job.folder).casefold(), x["name"].casefold()) for x in (*job.outputs, *job.bonuses)]
+	bad += [f"two files would be {n} in {d}" for d, n in sorted({x for x in new if new.count(x) > 1})]
+	bad += [f"{n} is a source and a work at once: rename the source first" for n in sorted(works & sources)]
+	bad += [f"{n} is a bonus and a work or source at once" for n in sorted(bonus & (works | sources))]
+	return bad + [f"{n} is in deleteAfterVerify and has another part in this manifest" for n in sorted(clips & (works | sources | bonus))]
 
 
-def gaps(spans, seconds, chapter_count, mapped, slack=2.0):
-	missing = sorted(set(range(1, chapter_count + 1)) - set(mapped))
-	found = [f"chapters not in any output: {missing}"] if missing else []
-	if not chapter_count:
-		found.append("source has no chapters to match")
-	reached = 0.0
-	for start, end in [*sorted(spans), (seconds, seconds)]:
-		if start - reached > slack:
-			found.append(f"{reached:.1f}-{start:.1f} s not in any output")
-		reached = max(reached, end)
-	return found
-
-
-def checks(folder, o, c, existing=False):
-	out_path = folder / o["name"]
-	src = folder / o["source"]
-	got = C.chapter_titles(out_path)
-	want = o["chapterNames"]
-	out_sec = C.video_seconds(out_path)
-	tol = max(2.0, 0.05 * c["rangeSec"])
-	out_bytes = out_path.stat().st_size
-	size_pct = (out_bytes - c["expectedBytes"]) / c["expectedBytes"] * 100
-	cut_exit, cut_errors = decode_errors(["-i", out_path])
-	src_exit, src_errors = decode_errors(["-ss", f"{c['cutStart']:.6f}", "-to", f"{c['nominalEnd']:.6f}", "-i", src])
-	added = dict(cut_errors - src_errors)
-	segment = C.segment_title(out_path)
-	gtitle = C.global_title(out_path)
-	# A work that was renamed after its cut may keep a key or nickname in its stored title.
-	stored = (C.plain(segment), C.plain(gtitle)) if existing else (segment, gtitle)
-	in_codecs, out_codecs = C.streams(src), C.streams(out_path)
-	cs = {
-		"chapters": {"expected": want, "actual": got, "pass": got == want},
-		"duration": {"rangeSec": c["rangeSec"], "outputSec": round(out_sec, 3), "deltaSec": round(out_sec - c["rangeSec"], 3), "toleranceSec": round(tol, 3), "pass": abs(out_sec - c["rangeSec"]) <= tol},
-		"codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
-		"size": {"truth": f"range video packets + {c['audioTruth']}", "expectedBytes": c["expectedBytes"], "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
-		"decode": {"cutExit": cut_exit, "sourceExit": src_exit, "cutErrors": cut_errors.total(), "sourceErrors": src_errors.total(), "addedErrors": added, "pass": cut_exit in (0, src_exit) and not added},
-		"title": {"expected": o["title"], "segment": segment, "global": gtitle, "stem": out_path.stem, "pass": stored == (o["title"], o["title"]) and out_path.stem == o["title"]},
-	}
-	return cs, all(x["pass"] for x in cs.values())
-
-
-def disc_parts(disc):
-	"""What of `disc` is the disc itself: an .iso, or the VIDEO_TS and BDMV folders and their companions, or the loose files of
-	a flat VIDEO_TS. Scans, covers and notes beside them are not."""
-	if disc.is_file():
-		return [disc]
-	if disc.name.upper() in DISC_DIRS:
-		return [disc]
-	inside = sorted(disc.iterdir())
-	if (disc / "VIDEO_TS.IFO").is_file():
-		return [p for p in inside if p.is_file() and p.suffix.lower() in DISC_FILES]
-	return [p for p in inside if p.is_dir() and p.name.upper() in DISC_DIRS]
-
-
-def disc_refusal(folder, disc, publish_to=None):
-	"""Why `disc` may not be deleted as an original disc, or None."""
-	if not disc.exists():
-		return None
-	d = disc.resolve()
-	for f in (folder.resolve(), *([publish_to.resolve()] if publish_to else [])):
-		if d == f or d in f.parents or f in d.parents:
-			return "holds or sits inside the folder of the works"
-	if d.is_file():
-		return None if d.suffix.lower() == ".iso" else "a file that is not an .iso"
-	if not any(p.name.upper() in ("VIDEO_TS", "BDMV") or p.suffix.lower() == ".ifo" for p in disc_parts(d)):
-		return "not a VIDEO_TS or BDMV disc"
-	if any(d.rglob("*.mkv")):
-		return "holds MKV files"
-	return None
-
-
-def disc_gaps(rows, seconds_of, sources):
-	"""Titles of the original disc that no file accounts for, and sources that belong to no title of it."""
-	if not rows:
-		return ["discSource needs discTitles: every title of the disc, with its seconds and its files or its accepted loss"]
-	found, named = [], set()
-	for t in rows:
-		label = f"disc title {t.get('title')}"
-		if t.get("loss"):
-			continue
-		files = t.get("files") or []
-		lengths = [seconds_of(f) for f in files]
-		named |= set(files)
-		if not files or None in lengths:
-			found.append(f"{label}: no such file: {', '.join(f for f, n in zip(files, lengths) if n is None) or 'none named'}")
-		elif abs(sum(lengths) - float(t["seconds"])) > TITLE_SLACK:
-			found.append(f"{label}: {t['seconds']} s on the disc, {sum(lengths):.1f} s in {', '.join(files)}")
-	return found + [f"{s} belongs to no title of the disc" for s in sources if s not in named]
-
-
-def manifest_errors(m, folder):
-	"""Everything that can be known to be wrong before the first long decode."""
-	outputs, bad = m.get("outputs") or [], []
-	publish_to = Path(m["publishTo"]) if m.get("publishTo") else None
-	if not outputs and not m.get("preVerifiedNote"):
-		bad.append("no outputs and no preVerifiedNote; nothing deletes without verified works")
-	if publish_to and m.get("folderRename"):
-		bad.append("publishTo and folderRename exclude each other: name the library folder in publishTo")
-	moves, clips = m.get("moves") or [], m.get("deleteAfterVerify") or []
-	works = [n.lower() for n in [*(o["name"] for o in outputs), *(new for _, new in moves)]]
-	if len(set(works)) != len(works):
-		bad.append("two outputs or moves share a name")
-	bad += [f"deleteAfterVerify names {c}, which this manifest keeps or cuts" for c in clips if c.lower() in {*works, *(o["source"].lower() for o in outputs), *(old.lower() for old, _ in moves)}]
-	if m.get("vacuum"):
-		bad.append("vacuum is for folders that are already curated; name the leftover clips in deleteAfterVerify")
-	for o in outputs:
-		ch, names = o.get("chapters") or [], o.get("chapterNames") or []
-		if not ch or ch[0] < 1 or ch != list(range(ch[0], ch[0] + len(ch))):
-			bad.append(f"{o['name']}: chapters must count up from 1 without a hole, got {ch}")
-		if len(names) != len(ch):
-			bad.append(f"{o['name']}: {len(ch)} chapters but {len(names)} chapter names")
-		bad += [f"{o['name']}: {why}" for why in C.name_violations({"outputName": o["name"], "mkvTitle": o["title"], "sources": [{"chapterName": n} for n in names]}, [folder, *([publish_to] if publish_to else [])])]
-		if C.plain(o["title"]) != o["title"]:
-			bad.append(f"{o['name']}: carries a key or nickname; expected '{C.plain(o['title'])}'")
-		if not (folder / o["source"]).is_file():
-			bad.append(f"{o['name']}: source missing: {o['source']}")
-	for old, new in moves:
-		if (folder / old).exists() and (folder / new).exists():
-			bad.append(f"moves: {new} exists already")
-	if m.get("discSource") and (why := disc_refusal(folder, Path(m["discSource"]), publish_to)):
-		bad.append(f"discSource {m['discSource']} refused: {why}")
+def output_errors(job, o):
+	bad, ch, names = [], o.get("chapters") or [], o.get("chapterNames") or []
+	if o.get("title", o["name"].removesuffix(".mkv")) != o["name"].removesuffix(".mkv"):
+		bad.append("title and name differ")
+	bad += N.violations(o["name"], names, [job.folder, *([job.target(o)] if job.target(o) else [])])
+	if len(names) != len(ch):
+		bad.append(f"{len(ch)} chapters but {len(names)} chapter names")
+	if not ch or ch[0] < 1 or ch != list(range(ch[0], ch[0] + len(ch))):
+		return [*bad, f"chapters must count up from 1 without a hole, got {ch}"]
+	src = job.folder / o["source"]
+	if not src.is_file():
+		return [*bad, f"source missing: {o['source']} (a run that stopped while it deleted goes on with the same manifest, unchanged)"]
+	marks = M.chapters(src)
+	if ch[-1] > len(marks):
+		return [*bad, f"{o['source']} has {len(marks)} chapters, not {ch[-1]}"]
+	start, end = span(o, marks)
+	if not (job.folder / o["name"]).exists() and (end or M.seconds(src)) - start < MINUTE:
+		bad.append("under a minute: make it a chapter of the work beside it")
 	return bad
 
 
-def delete_disc(folder, disc):
-	if not disc.exists():
-		log({"rowType": "disc-already-gone", "folder": str(folder), "disc": str(disc)})
-		return
-	parts = disc_parts(disc)
-	sz = sum(q.stat().st_size for p in parts for q in ([p] if p.is_file() else p.rglob("*")) if q.is_file())
-	for p in parts:
-		p.unlink() if p.is_file() else shutil.rmtree(p)
-	kept = sorted(p.name for p in disc.iterdir()) if disc.is_dir() else []
-	if disc.is_dir() and not kept:
-		disc.rmdir()
-	log({"rowType": "disc-deleted", "folder": str(folder), "disc": str(disc), "bytes": sz, "kept": kept})
-	print(f"    original disc deleted: {disc} ({sz} B)" + (f"; kept beside it: {', '.join(kept)}" if kept else ""))
+def title_errors(job):
+	"""What is wrong with the list of the disc's titles, before any file is read."""
+	if why := D.refusal(job.disc, [job.folder, *job.targets()]):
+		return [f"discSource {job.disc} refused: {why}"]
+	rows, bad, used, clips = {}, [], {}, {c.casefold() for c in job.clips}
+	for t in job.titles:
+		n = t.get("title")
+		if n in rows or not isinstance(n, int) or not isinstance(t.get("seconds"), (int, float)):
+			bad.append(f"disc title {n}: each needs its own number and its seconds")
+			continue
+		rows[n] = t
+		if sum(bool(t.get(k)) for k in ("files", "loss", "same")) != 1 or (t.get("loss") and not text(t["loss"])):
+			bad.append(f"disc title {n}: needs files, or a loss that says who accepted it, or the number of the same title")
+		for f in t.get("files") or []:
+			path = Path(f)
+			if not N.bare(f) and (not path.is_absolute() or job.folder.resolve() in path.resolve().parents or any(d.resolve() in path.resolve().parents for d in D.parts(job.disc))):
+				bad.append(f"disc title {n}: {f} must be a name in the folder, or the full path of a file that is neither there nor on the disc")
+			if f.casefold() in used:
+				bad.append(f'{f} stands for disc titles {used[f.casefold()]} and {n}: write "same" for a title that is on the disc twice')
+			if f.casefold() in clips:
+				bad.append(f"disc title {n} is only in {f}, which deleteAfterVerify names: a title that goes is a loss")
+			used[f.casefold()] = n
+	for n, t in rows.items():
+		other = rows.get(t.get("same"))
+		if t.get("same") and (not other or other is t or other.get("same") or abs(other["seconds"] - t["seconds"]) > slack(t["seconds"])):
+			bad.append(f"disc title {n}: title {t['same']} is not the same title")
+	bad += [f"{s} belongs to no title of the disc" for s in job.sources if s.casefold() not in used]
+	try:
+		table = D.dvd_titles(job.disc)
+	except (OSError, ValueError, LookupError) as e:
+		return [*bad, f"the title table of {job.disc} can't be read: {e}"]
+	if table is None:
+		return bad if rows else [*bad, "discSource needs discTitles: every title of the disc"]
+	stated = {t["title"]: t["seconds"] for t in table}
+	bad += [f"disc title {n} ({M.clock(s)}) is not in discTitles" for n, s in stated.items() if n not in rows]
+	bad += [f"disc title {n} is not on the disc" for n in rows if n not in stated]
+	return bad + [f"disc title {n} lasts {stated[n]} s, not {t['seconds']}" for n, t in rows.items() if n in stated and abs(stated[n] - t["seconds"]) > slack(stated[n])]
 
 
-def purge(folder, sources, disc=None, clips=(), staged=(), publish_to=None):
-	"""Every deletion of a run, each skipped when it was done before."""
-	if disc is not None and (why := disc_refusal(folder, Path(disc), publish_to)):
-		raise SystemExit(f"discSource {disc} refused: {why}; every source kept")
-	C.delete_files(clips, "clip-deleted", LOG, folder)
-	C.delete_files(sources, "source-deleted", LOG, folder)
-	if disc is not None:
-		delete_disc(folder, Path(disc))
-	C.delete_files(staged, "staged-copy-deleted", LOG, folder)
+def errors(job):
+	"""Everything that can be known to be wrong before the first long read."""
+	bad = [f"unknown field {k}" + (f": {OLD_FIELDS[k]}" if k in OLD_FIELDS else "") for k in job.m if k not in FIELDS]
+	if not job.folder.is_absolute() or not job.folder.is_dir():
+		return [*bad, f"no such folder, or not its full path: {job.folder}"]
+	if bad := bad + name_errors(job):
+		return bad
+	if not job.outputs and not text(job.m.get("preVerifiedNote")):
+		bad.append("no outputs: preVerifiedNote must say who checked what stays")
+	for t in job.targets():
+		if not t.is_absolute() or t.resolve() == job.folder.resolve() or (t.exists() and t.samefile(job.folder)):
+			bad.append(f"{t} is the folder itself, or no full path: leave publishTo out when the works stay where they are")
+	bad += [f"{o['name']}: {why}" for o in job.outputs for why in output_errors(job, o)]
+	for b in job.bonuses:
+		bad += [f"bonus {b['name']}: {why}" for why in N.violations(b["name"], [], [job.target(b)] if job.target(b) else [])]
+		if not b.get("to"):
+			bad.append(f"bonus {b['file']}: needs to, the folder where it goes")
+	bad += [f"missing: {n}" for n in (*job.clips, *(b["file"] for b in job.bonuses)) if not (job.folder / n).is_file()]
+	bad += [f"losses: {x} needs source, from, to and why" for x in job.losses if x["source"] not in job.sources or not text(x.get("why")) or not all(isinstance(x.get(k), (int, float)) for k in ("from", "to"))]
+	bad += [f"acceptedFaults: {f} needs a reason" for f, why in job.accepted.items() if not text(why)]
+	if job.library and not any((d / "tags.json").is_file() for d in (job.folder, job.library)):
+		bad.append(f"no tags.json in {job.folder}")
+	return bad + (title_errors(job) if job.disc else [])
 
 
-def finish(m, folder):
-	publish_to = Path(m["publishTo"]) if m.get("publishTo") else None
-	outputs = [folder / o["name"] for o in m.get("outputs") or []]
-	sources = dict.fromkeys(folder / o["source"] for o in m.get("outputs") or [])
-	staged = [*outputs, *(folder / new for _, new in m.get("moves") or []), folder / "tags.json"] if publish_to else []
-	purge(folder, sources, m.get("discSource"), [folder / c for c in m.get("deleteAfterVerify") or []], staged, publish_to)
-	left = sorted(p.name for p in folder.iterdir())
-	if publish_to and not left:
-		folder.rmdir()
-	elif left := [n for n in left if publish_to or n.lower().endswith(".mkv") and folder / n not in outputs]:
-		print("    left in the folder: " + ", ".join(left))
-	if m.get("folderRename"):
-		new = folder.parent / m["folderRename"]
-		folder.rename(new)
-		log({"rowType": "folder-renamed", "folder": str(folder), "to": str(new)})
-	log({"rowType": "folder-summary", "folder": str(folder), "pass": True, "left": left})
-	print("FOLDER PASS")
-	return 0
+def cut(job, o, source, marks):
+	"""Cut from the keyframe at or before the work's start, and set its chapters by where that keyframe came to lie."""
+	start, end = span(o, marks)
+	part, seek, near = job.folder / PART, [], 0
+	if o["chapters"][0] > 1:
+		pts, keys = source.video.pts, source.keys
+		near = max((k for k in keys if pts[k] <= start + 1e-3), key=lambda k: pts[k], default=0)
+		after = min((pts[k] for k in keys if pts[k] > pts[near]), default=pts[near] + 0.4)
+		# A little past the keyframe: at its very time ffmpeg may take the one before it.
+		seek = ["-ss", f"{min(pts[near] + 0.2, (pts[near] + after) / 2) - source.start:.6f}"]
+	until = ["-to", f"{end - source.start:.6f}"] if end is not None else []
+	M.read(["ffmpeg", "-nostdin", "-y", "-v", "error", *seek, *until, "-i", job.folder / o["source"], "-map", "0", "-map_chapters", "-1", "-c", "copy", "-avoid_negative_ts", "make_zero", part])
+	head = M.Packets(part, first=10)
+	place = next(iter(M.places(head, source, near)), None)
+	if place is None:
+		raise ValueError("the cut doesn't begin with a picture of its source")
+	shift = head.video.pts[0] - source.video.pts[place]
+	M.write_chapters(part, [(0.0, o["chapterNames"][0]), *((marks[n - 1][0] + shift, name) for n, name in zip(o["chapters"][1:], o["chapterNames"][1:]))])
+	M.write_title(part, o["name"].removesuffix(".mkv"))
+	part.rename(job.folder / o["name"])
 
 
-def cut_all(m, folder):
-	"""Cut and check every output. Returns why the sources are not proven, and the length of each source."""
-	atoms, pkts, header, allp, spans, mapped = {}, {}, {}, {}, {}, {}
-	for o in m.get("outputs") or []:
-		src = folder / o["source"]
-		row = {"rowType": "output", "folder": str(folder), "output": o["name"], "pass": False, "error": None}
-		print(f"--- {o['name']}")
-		try:
-			if src not in atoms:
-				atoms[src], header[src], pkts[src], allp[src] = C.title_atoms(src), C.probe_header(src), C.video_packet_index(src), _all_stream_packets(src)
-			c = stats(o, atoms[src], pkts[src], header[src], allp[src])
-			row.update(c)
-			existing = (folder / o["name"]).exists()
-			if existing:
-				print("    existing output: checked again, never overwritten")
+def check(job, o, source, marks, existing):
+	"""Compare a work with its part of the source. Returns the checks, and which packets of each track of the source it holds."""
+	path, stem = job.folder / o["name"], o["name"].removesuffix(".mkv")
+	stored, names, held = M.titles(path), [n for _, n in M.chapters(path)], []
+	# A work that was renamed after its cut may keep a key or nickname in its stored titles.
+	plain = tuple(map(N.plain, stored)) if existing else stored
+	found = {
+		"title": "" if plain == (stem, stem) else f"stored titles are {stored}",
+		"chapters": "" if names == o["chapterNames"] else f"chapters are {names}",
+		"content": "",
+	}
+	start, end = span(o, marks)
+	pts, keys = source.video.pts, sorted(source.video.pts[k] for k in source.keys)
+	try:
+		held, _ = M.align(M.Packets(path), source, min(range(len(pts)), key=lambda i: abs(pts[i] - start)))
+		a, b = pts[held[0][0]], max(pts[i] for i in held[0])
+		earliest = ([0.0, 0.0] + [k for k in keys if k <= start])[-2] - 2
+		latest = next((k for k in keys if k > (end or source.end)), source.end) + 2
+		if not earliest <= a <= start + 5 or b > latest or b < (end or source.end) - 5:
+			found["content"] = f"it holds {M.clock(a)} to {M.clock(b)} of the source, its chapters are {M.clock(start)} to {M.clock(end or source.end)}"
+	except ValueError as e:
+		found["content"] = f"it is no piece of the source: {e}"
+	return found, held
+
+
+def holes(source, held, marks, losses):
+	"""The parts of a source that no work holds and no accepted loss names."""
+	found = []
+	for track, got in zip(source.tracks, held):
+		gone = sorted(t for t, g in zip(track.pts, got) if not g and not any(x["from"] - 0.1 <= t <= x["to"] + 0.1 for x in losses))
+		runs = []
+		for t in gone:
+			if runs and t - runs[-1][1] < 1:
+				runs[-1][1] = t
 			else:
-				row.update(cut_one(folder, o, c))
-			row["checks"], row["pass"] = checks(folder, o, c, existing)
-			spans.setdefault(src, []).append((c["cutStart"], c["nominalEnd"]))
-			mapped.setdefault(src, []).extend(o["chapters"])
-			for k, v in row["checks"].items():
-				print(f"    {k}: {'PASS' if v['pass'] else 'FAIL'}  " + json.dumps({x: y for x, y in v.items() if x not in ("pass", "messages", "expected", "actual")}, ensure_ascii=False)[:220])
-		except Exception as e:
-			row["error"] = str(e)
-			print(f"    FAILED: {e}")
-		log(row)
-		if not row["pass"]:
-			return [f"{o['name']} did not pass"], {}
-	unproven = [f"{s.name}: {g}" for s in spans for g in gaps(spans[s], header[s]["seconds"], len(atoms[s]), mapped[s])]
-	return unproven, {s.name: header[s]["seconds"] for s in spans}
+				runs.append([t, t])
+		for a, b in runs:
+			inside = [i for i, (start, _) in enumerate(marks, 1) if a - 1 <= start <= b]
+			found.append(f"{track.kind} {M.clock(a)} to {M.clock(b)}" + (f" (chapters {', '.join(map(str, inside))})" if inside else "") + " is in no work")
+	return found
 
 
-def curate(mp):
-	m = C.read_json(mp)
-	folder = Path(m["folder"])
-	publish_to = Path(m["publishTo"]) if m.get("publishTo") else None
-	with C.folder_lock(folder):
-		if row := C.proven_row(LOG, mp):
-			if m.get("folderRename") and not folder.exists() and (folder.parent / m["folderRename"]).is_dir():
-				print("done by an earlier run\nFOLDER PASS")
-				return 0
-			C.still_there(row)
+def prove_source(job, name, log):
+	"""Read one source, cut and check its works. Returns what is not proven, and the length of its picture."""
+	path = job.folder / name
+	print(f"--- {name}: reading")
+	source, marks = M.Packets(path), M.chapters(path)
+	if why := M.faults(path, source):
+		P.emit(log, {"rowType": "faults", "file": name, "faults": why, "accepted": job.accepted.get(name)})
+		if name not in job.accepted:
+			return [f"{name}: {x}" for x in why], source.end
+	held = [bytearray(len(t.pts)) for t in source.tracks]
+	for o in (o for o in job.outputs if o["source"] == name):
+		existing = (job.folder / o["name"]).exists()
+		print(f"--- {o['name']}" + (": it is there, checked again, never overwritten" if existing else ""))
+		if not existing:
+			cut(job, o, source, marks)
+		found, places = check(job, o, source, marks, existing)
+		bad = [f"{k}: {v}" for k, v in found.items() if v]
+		P.emit(log, {"rowType": "output", "output": o["name"], "source": name, "bytes": (job.folder / o["name"]).stat().st_size, "existed": existing, "checks": found, "pass": not bad})
+		if bad:
+			return [f"{o['name']}: {x}" for x in bad], source.end
+		print("    titles and chapters are right, and it is a piece of its source, packet for packet")
+		for got, where in zip(held, places):
+			for i in where:
+				got[i] = 1
+	return [f"{name}: {x}" for x in holes(source, held, marks, [x for x in job.losses if x["source"] == name])], source.end
+
+
+def prove_titles(job, lengths, log):
+	"""Whether the files of each disc title are whole, sound and as long as the title."""
+	bad = []
+	for t in job.titles:
+		total = 0.0
+		for f in t.get("files") or []:
+			if f not in lengths:
+				path = job.folder / f
+				if not path.is_file():
+					return [*bad, f"disc title {t['title']}: no such file: {f}"]
+				print(f"--- {f}: reading")
+				packets = M.Packets(path)
+				lengths[f] = packets.end
+				if (why := M.faults(path, packets)) and f not in job.accepted:
+					bad += [f"{f}: {x}" for x in why]
+			total += lengths[f]
+		if t.get("files") and abs(total - t["seconds"]) > slack(t["seconds"]):
+			bad.append(f"disc title {t['title']} lasts {t['seconds']} s, its files {total:.1f} s")
+	return bad
+
+
+def finish_up(job, going, log, key):
+	"""Publish, write the proof, delete."""
+	pairs = []
+	for b in job.bonuses:
+		stem = b["name"].removesuffix(".mkv")
+		if M.titles(job.folder / b["file"]) != (stem, stem):
+			M.write_title(job.folder / b["file"], stem)
+		pairs.append((job.folder / b["file"], job.target(b) / b["name"]))
+	moved = [o for o in job.outputs if job.target(o)]
+	pairs += [(job.folder / o["name"], job.target(o) / o["name"]) for o in moved]
+	if job.library and (job.folder / "tags.json").is_file():
+		pairs.append((job.folder / "tags.json", job.library / "tags.json"))
+	kept = P.publish(pairs, log)
+	leaving = {str(p).casefold() for p in (*(p for _, p, _ in going), *(src for src, _ in pairs))}
+	stay = dict.fromkeys([*(job.folder / o["name"] for o in job.outputs), *(job.folder / f for t in job.titles for f in t.get("files") or [])])
+	kept += [P.in_place(p) for p in stay if str(p).casefold() not in leaving]
+	goes = [*going, *(("published copy", src, P.listing(src)) for src, _ in pairs)]
+	empty = [*([job.folder] if pairs and job.targets() else []), *([job.disc] if job.disc and job.disc.is_dir() else [])]
+	return P.finish(log, P.prove(log, key, kept, goes, empty), fresh=True)
+
+
+def curate(manifest):
+	raw = manifest.read_bytes()
+	job, key, log = Job(json.loads(raw.decode("utf-8-sig"))), hashlib.sha256(raw).hexdigest(), manifest.with_name(manifest.stem + "-runlog.jsonl")
+	with P.lock([job.folder, *job.targets()]):
+		state, row = P.state(log, key)
+		if state == "done":
+			print("done by an earlier run\nFOLDER PASS")
+			return 0
+		if state == "proven":
 			print("proven by an earlier run: finishing its deletions")
-			return finish(m, folder)
-		if not folder.is_dir():
-			raise SystemExit(f"folder missing: {folder}")
-		if bad := manifest_errors(m, folder):
+			return P.finish(log, row)
+		if bad := errors(job):
 			raise SystemExit("manifest refused, nothing changed:\n  " + "\n  ".join(bad))
-		if m.get("preVerifiedNote"):
-			log({"rowType": "pre-verified-note", "folder": str(folder), "note": m["preVerifiedNote"]})
-		unproven, lengths = cut_all(m, folder)
-		if m.get("discSource") and not unproven:
-
-			def seconds_of(name):
-				return lengths.get(name) or (C.probe_header(folder / name)["seconds"] if (folder / name).is_file() else None)
-
-			unproven = disc_gaps(m.get("discTitles"), seconds_of, lengths)
+		if job.m.get("preVerifiedNote"):
+			P.emit(log, {"rowType": "note", "folder": str(job.folder), "note": job.m["preVerifiedNote"]})
+		parts = D.parts(job.disc) if job.disc else []
+		going = [(what, p, P.listing(p)) for what, p in [*(("clip", job.folder / c) for c in job.clips), *(("source", job.folder / s) for s in job.sources), *(("original disc", p) for p in parts)]]
+		unproven, lengths = [], {}
+		for name in job.sources:
+			why, lengths[name] = prove_source(job, name, log)
+			if unproven := unproven + why:
+				break
+		if job.disc and not unproven:
+			unproven = prove_titles(job, lengths, log)
 		if unproven:
-			log({"rowType": "source-kept", "folder": str(folder), "unproven": unproven})
+			P.emit(log, {"rowType": "stopped", "folder": str(job.folder), "unproven": unproven})
 			print("stopped; nothing repaired, every source kept:\n  " + "\n  ".join(unproven))
 			return 1
-		for old, new in m.get("moves") or []:
-			if (folder / old).exists():
-				C.write_title(folder / old, Path(new).stem, WORK)
-				(folder / old).rename(folder / new)
-				log({"rowType": "moved", "folder": str(folder), "from": old, "to": new})
-		works = [folder / o["name"] for o in m.get("outputs") or []]
-		if publish_to:
-			tags = [folder / "tags.json"] if (folder / "tags.json").is_file() else []
-			C.publish([*works, *(folder / new for _, new in m.get("moves") or []), *tags], publish_to, LOG, folder)
-			works = [publish_to / p.name for p in works]
-		log({"rowType": "proven", "folder": str(folder), "manifestSha256": C.sha256(mp), "outputs": {str(p): p.stat().st_size for p in works}})
-		return finish(m, folder)
+		return finish_up(job, going, log, key)
 
 
-def main():
-	global WORK, LOG
-	if len(sys.argv) != 2 or not Path(sys.argv[1]).is_file():
+def main(argv):
+	if len(argv) != 1 or not Path(argv[0]).is_file():
 		print(__doc__)
 		return 1
-	mp = Path(sys.argv[1]).resolve()
-	LOG = mp.parent / "firstcurate-runlog.jsonl"
-	with tempfile.TemporaryDirectory(prefix="firstcurate-") as tmp:
-		WORK = Path(tmp)
-		return curate(mp)
+	return curate(Path(argv[0]).resolve())
 
 
 if __name__ == "__main__":
 	sys.stdout.reconfigure(encoding="utf-8")
-	sys.exit(main())
+	sys.exit(main(sys.argv[1:]))

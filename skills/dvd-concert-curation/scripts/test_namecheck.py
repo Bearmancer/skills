@@ -10,8 +10,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
-from curate import plain
-from namecheck import census, main
+from namecheck import census, main, repeats
+from names import plain
 
 DEFAULTS = ["A1_t00", "B2_t01", "A10_t05", "title_t05", "title 07", "title12", "MAHLER5_t01", "Extras_t3"]
 KEPT = ["Verdi's Aida - Arturo Toscanini (1949)", "Applause", "Titles and Credits", "Mahler's Symphony No. 5 (2011)", "The McCartney Years - Volume One (film credits) (title rip)"]
@@ -159,6 +159,15 @@ for label, text in [
 ]:
 	expect(f"plain: {label}", plain(text) == text)
 expect("plain: None stays None", plain(None) is None)
+
+whole = [75, 600, 840, 1200, 660, 1180]
+folder = {"renamed whole rip": whole, "work one": [75.4, 600, 840], "work two": [1200.5, 660, 1180]}
+expect("a renamed whole rip is found, its works are not", repeats(folder) == {"renamed whole rip"})
+expect("a whole rip beside its only work is found", repeats({"rip": [600, 840, 700, 900, 40], "work": [600, 840, 700, 900]}) == {"rip"})
+expect("one song that is as long as another is no repeat", repeats({"concert": [200, 240, 180], "song": [201]}) == set())
+expect("a work that is half of a longer one is no whole disc", repeats({"long": [600, 840, 900, 900], "short": [600, 840]}) == set())
+expect("works that share nothing are clean", repeats({"a": [600, 840], "b": [1200, 660], "c": [300]}) == set())
+expect("a copy of the same length is no whole disc", repeats({"a": [600, 840], "b": [600, 840]}) == set())
 
 print("FAIL: " + "; ".join(fails) if fails else "PASS")
 sys.exit(bool(fails))

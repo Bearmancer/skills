@@ -18,7 +18,7 @@ from pathlib import Path
 
 STAGING = Path(os.environ.get("DVD_STAGING") or Path(tempfile.gettempdir()) / "dvd-staging")
 TOOLS = ("ffmpeg", "ffprobe", "mkvmerge", "mkvextract", "mkvpropedit")
-JOBS = "$ErrorActionPreference = 'Stop'; @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(ffmpeg|makemkvcon)' } | Select-Object ProcessId, Name, CommandLine) | ConvertTo-Json -Compress"
+JOBS = "$ErrorActionPreference = 'Stop'; @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(ffmpeg|makemkvcon|mkvmerge)' } | Select-Object ProcessId, Name, CommandLine) | ConvertTo-Json -Compress"
 
 
 def on_volume(command, volume):
