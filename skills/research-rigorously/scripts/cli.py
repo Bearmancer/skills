@@ -17,9 +17,9 @@ topic, and `site_root` and `site_url` are stored in run.yaml.
 
 A run renders into the run's own `site/` dir, laid out with the site-relative paths its pages will have
 (`answers/<file>.html`, `<course>/...`). The gates check that dir. On pass, publish takes
-`~/.rigor/publish.lock`, requires the site clone to be on `main` and clean in the paths it writes, pulls
+`~/.rigor/publish.lock`, requires the site clone to be on `master` and clean in the paths it writes, pulls
 `--ff-only`, copies the rendered files in, and commits exactly those paths. The site root must be a git clone on
-`main`; publishing fails clearly otherwise.
+`master`; publishing fails clearly otherwise.
 No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<hash>.ask.md` for the agent that
 loaded the skill, which writes the reply file and resumes; `run/asks.jsonl` records each ask's status, times and batch (`rr asks`). `--model` records which model answered. `--max-asks`
 caps the ask files a non-ship phase may write; at the ceiling the run keeps as `true` only the open claims that meet

@@ -26,10 +26,13 @@ def write_text(path, text):
 	return True
 
 
-def sync_assets(site_root, assets_dir=None):
-	src = assets_dir or ROOT / "assets"
+def sync_assets(site_root, main_root):
+	"""Stage the theme files the site clone lacks; the ones it has are the site's own."""
+	src = ROOT / "assets"
 	changed = []
 	for name in THEME_FILES:
+		if (main_root / "assets" / name).exists():
+			continue
 		dst = site_root / "assets" / name
 		data = lf((src / name).read_bytes())
 		if dst.exists() and lf(dst.read_bytes()) == data:
@@ -121,7 +124,6 @@ def write_topic_index(site_root, topic, topic_title=None, kind=None, subject=Non
 	if subject:
 		head_extra += f'<meta name="subject" content="{footnotes.esc(subject)}">\n'
 	head_extra += render.record_meta(record, claims_doc or {"claims": []})
-	write_text(topic_dir / "assets" / "course-index.js", _feed_js(_chapters(topic_dir)))
 	rows = "".join(f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{footnotes.esc(href)}">{footnotes.esc(name)}</a></td></tr>' for n, name, href in _chapter_rows(topic_dir))
 	previous = index.read_text(encoding="utf-8") if index.exists() else ""
 	extras = "".join(INDEX_EXTRAS.findall(previous))
@@ -130,9 +132,7 @@ def write_topic_index(site_root, topic, topic_title=None, kind=None, subject=Non
 		title,
 		body,
 		asset_prefix="../",
-		feed_src="assets/course-index.js",
 		head_extra=head_extra,
-		bar=render.bar_home(topic, "../assets/course-index.js", "../", chapter_base="lessons/"),
 	)
 	write_text(index, page)
 	return index
@@ -146,7 +146,6 @@ def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title=None
 		claims_doc,
 		sources_doc,
 		asset_prefix="../../",
-		topics_feed="../assets/course-index.js",
 		nav=[("Index", "../index.html")],
 		record=record,
 	)
@@ -171,9 +170,7 @@ def write_single(site_root, lesson, claims_doc, sources_doc, *, record=None):
 		claims_doc,
 		sources_doc,
 		asset_prefix="../",
-		topics_feed="../assets/course-index.js",
 		nav=[("Home", "../index.html")],
-		bar=render.bar_answer("../index.html", f"{lesson['mode']}-{lesson['topic']}"),
 		record=record,
 	)
 	write_text(path, page)
@@ -247,7 +244,7 @@ def regenerate_index(site_root):
 		table = "".join(f'<tr><td>{n}</td><td><a href="{footnotes.esc(r["href"])}">{footnotes.esc(r["title"])}</a></td></tr>' for n, r in enumerate(items, 1))
 		sections.append(f'<h2 class="subject-heading">{footnotes.esc(subject)}</h2>\n<table class="hub-table numbered"><tr><th>#</th><th>Topic</th></tr>{table}</table>')
 	body = "<h1>Index</h1>\n" + "\n".join(sections)
-	page = render.page_shell("Index", body, asset_prefix="", bar=render.bar_home(None, None, ""), feed_src="assets/course-index.js")
+	page = render.page_shell("Index", body, asset_prefix="")
 	path = site_root / "index.html"
 	write_text(path, page)
 	return path

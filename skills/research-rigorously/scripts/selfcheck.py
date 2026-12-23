@@ -179,7 +179,7 @@ def setup_clone(base, *, other_topic=True, subject="Politics"):
 	subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
 	clone = base / "clone"
 	subprocess.run(["git", "init", str(clone)], check=True, capture_output=True)
-	git(clone, "checkout", "-b", "main")
+	git(clone, "checkout", "-b", "master")
 	git(clone, "config", "user.email", "t@example.com")
 	git(clone, "config", "user.name", "Test")
 	git(clone, "remote", "add", "origin", str(remote))
@@ -196,7 +196,7 @@ def setup_clone(base, *, other_topic=True, subject="Politics"):
 		(clone / "assets" / "course-index.js").write_text("[]", encoding="utf-8")
 		git(clone, "add", "-A")
 		git(clone, "commit", "-q", "-m", "seed")
-	git(clone, "push", "-q", "-u", "origin", "main")
+	git(clone, "push", "-q", "-u", "origin", "master")
 	return clone, remote
 
 
@@ -713,7 +713,7 @@ def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		clone, _remote = setup_clone(tmp)
-		before = git(clone, "rev-parse", "main")
+		before = git(clone, "rev-parse", "master")
 
 		def fake_fetch(url):
 			rel = url.split("/", 3)[-1] if "://" in url else url
@@ -723,7 +723,7 @@ def _():
 		code = remove.main(clone, "topic-a", site_url="http://h.test", fetch=fake_fetch, sleep=lambda _s: None, state_root=tmp / "state")
 		assert code == 0, code
 		assert not (clone / "topic-a").exists()
-		assert git(clone, "rev-parse", "main") != before
+		assert git(clone, "rev-parse", "master") != before
 
 
 @check("remove.rejects-traversal-topic", "new")
@@ -2141,7 +2141,6 @@ def _publish_state():
 	stage("topic-c/index.html", "index", "RENDER")
 	stage("topic-c/lessons/01-ch1-a.html", "p1", "RENDER")
 	stage("topic-c/lessons/02-ch2-b.html", "p2", "RENDER")
-	stage("topic-c/assets/course-index.js", "[]")
 	(ctx.site_root / "index.html").write_text("<html>PARTIAL ONLY C</html>", encoding="utf-8")
 	(ctx.site_root / "assets").mkdir(exist_ok=True)
 	(ctx.site_root / "assets" / "course-index.js").write_text("DECOY", encoding="utf-8")
@@ -2155,10 +2154,34 @@ def _():
 	state = _publish_state()
 	clone = state["clone"]
 	touched = set(git(clone, "show", "--name-only", "--pretty=format:", "HEAD").splitlines())
-	assert touched == {"topic-c/index.html", "topic-c/lessons/01-ch1-a.html", "topic-c/lessons/02-ch2-b.html", "topic-c/assets/course-index.js", "index.html", "assets/course-index.js"}, touched
+	assert touched == {"topic-c/index.html", "topic-c/lessons/01-ch1-a.html", "topic-c/lessons/02-ch2-b.html", "index.html", "assets/course-index.js"}, touched
 	html = (clone / "index.html").read_text(encoding="utf-8")
 	assert "topic-a/index.html" in html and "topic-c/index.html" in html
 	assert "PARTIAL" not in html
+
+
+@check("publish.site-theme-kept", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		clone, render_dir = Path(tmp) / "clone", Path(tmp) / "site"
+		(clone / "assets").mkdir(parents=True)
+		(clone / "assets" / "shell.js").write_text("the site's own", encoding="utf-8")
+		assert site.sync_assets(render_dir, clone) == ["lesson.css"]
+		assert not (render_dir / "assets" / "shell.js").exists()
+
+
+@check("render.menu-comes-from-the-site-shell", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		root = Path(tmp)
+		(root / "topic-c" / "lessons").mkdir(parents=True)
+		site.write_topic_index(root, "topic-c", "Topic C")
+		site.regenerate_index(root)
+		for rel, up in (("topic-c/index.html", "../"), ("index.html", "")):
+			text = (root / rel).read_text(encoding="utf-8")
+			assert '<header class="A-bar"></header>' in text, rel
+			assert f'<script src="{up}assets/course-index.js"></script>' in text, rel
+		assert not (root / "topic-c" / "assets").exists()
 
 
 @check("publish.date-stamp", "new")
@@ -2207,7 +2230,7 @@ def _():
 		ship.publish(ctx, d)
 		assert d.state.context["published"]["sha"] == own, d.state.context["published"]
 		assert raises(driver.GateFailed, lambda: ship.live_check(ctx, d))
-		files = git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+		files = git(remote, "ls-tree", "-r", "--name-only", "master").splitlines()
 		assert "topic-c/index.html" not in files and "other.txt" in files, files
 		assert d.state.context["reverted"]
 

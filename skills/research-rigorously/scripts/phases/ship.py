@@ -55,7 +55,7 @@ def live_check_until(fetch, base, expected, removed=(), sleep=None):
 def render_pages(ctx, d):
 	ctx.ledger.save()
 	claims_doc, sources_doc = ctx.ledger.claims_doc, ctx.ledger.sources_doc
-	site.sync_assets(ctx.site_root)
+	site.sync_assets(ctx.site_root, ctx.main_root)
 	record = {"answered_by": list(d.state.context.get("answered_by") or []), "date": ctx.stamp()}
 	pages = []
 	if d.state.mode == "verify":
@@ -511,7 +511,7 @@ def publish(ctx, d):
 		# under later commits by others, which are never taken for it.
 		own = _own_commit(ctx, message)
 		if own is None:
-			raise PublishError(f"no {message!r} commit is on main; the run is not marked published")
+			raise PublishError(f"no {message!r} commit is on master; the run is not marked published")
 		parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{own}^")
 		result = result._replace(sha=own, base=parent)
 		deleted[:] = ctx.publisher.deleted_in(own)
@@ -526,7 +526,7 @@ def live_check(ctx, d):
 	if not ctx.cfg.site_url:
 		raise GateFailed("live-check", url_problems(ctx))
 	if d.state.context.get("reverted"):
-		raise GateFailed("live-check", ["the publish was reverted on main; a resume cannot re-publish, start a new run"])
+		raise GateFailed("live-check", ["the publish was reverted on master; a resume cannot re-publish, start a new run"])
 	if d.state.context.get("undo_problems"):
 		_undo(ctx, d)
 	fetch = ctx.live_fetch or default_live_fetch
@@ -552,6 +552,6 @@ def _undo(ctx, d):
 	published = PublishResult(**d.state.context["published"]) if d.state.context.get("published") else PublishResult()
 	problems = d.state.context["undo_problems"]
 	if not ctx.publisher.revert(published).sha:
-		raise GateFailed("live-check", [*problems, "nothing was reverted: no publish commit is recorded; check main by hand"])
+		raise GateFailed("live-check", [*problems, "nothing was reverted: no publish commit is recorded; check master by hand"])
 	d.state.context["reverted"] = True
-	raise GateFailed("live-check", [*problems, "the publish was reverted on main"])
+	raise GateFailed("live-check", [*problems, "the publish was reverted on master"])

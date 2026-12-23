@@ -1,5 +1,5 @@
-/* shell.js — wires the A-bar: topic picker, chapter picker, font menu, size menu.
-   Persists font + size in localStorage; every storage access is try/catch
+/* shell.js — renders the A-bar (topic picker, chapter picker, font menu, size menu, theme toggle)
+   and wires it. Persists font, size and theme in localStorage; every storage access is try/catch
    wrapped since file:// and locked-down browsers can throw. */
 (function() {
 	var FONTS = [
@@ -16,6 +16,8 @@
 		["IBM Plex Sans", "IBM+Plex+Sans:wght@400;600"],
 		["Charter", null],
 	];
+	var SIZES = ["S", "M", "L", "XL"];
+	var THEMES = ["auto", "light", "dark"];
 	var root = document.documentElement;
 	var store = {
 		get: function(k) {
@@ -32,7 +34,71 @@
 		},
 	};
 
-	var THEMES = ["auto", "light", "dark"];
+	function find(list, test) {
+		return list.filter(test)[0];
+	}
+
+	// shell.js lives in assets/, so its parent folder is the site root on any page.
+	var SITE = new URL("../", document.currentScript.src).href;
+	var topics = window.COURSE_INDEX || [];
+	var path = decodeURIComponent(location.pathname);
+	var base = decodeURIComponent(new URL(SITE).pathname);
+	if (path.indexOf(base) === 0) path = path.slice(base.length);
+	var parts = path.split("/").filter(Boolean);
+	var answerPage = parts.length === 2 && parts[0] === "answers" && parts[1].endsWith(".html");
+	var answerId = answerPage ? parts[1].slice(0, -5) : "";
+	var current = answerPage ? null : find(topics, function(t) {
+		return t.id === parts[0];
+	});
+	var courseIndex = Boolean(current) && !(parts.length === 3 && parts[1] === "lessons");
+	var lesson = current && !courseIndex;
+	var lessonMatch = lesson && parts[2] ? parts[2].match(/^\d+-(ch\d+)-/) : null;
+	if (!lessonMatch && lesson && parts[2]) {
+		// Teach lessons are 0007-slug.html; their chapter id comes from the number.
+		var teachNum = parts[2].match(/^(\d{4})-/);
+		if (teachNum) lessonMatch = [teachNum[0], "ch" + parseInt(teachNum[1], 10)];
+	}
+
+	function fontOptions() {
+		return FONTS.map(function(f) {
+			return "<option" + (f[0] === "Charter" ? " selected" : "") + ">" + f[0] + "</option>";
+		}).join("");
+	}
+
+	function sizeOptions() {
+		return SIZES.map(function(s) {
+			return "<option" + (s === "M" ? " selected" : "") + ">" + s + "</option>";
+		}).join("");
+	}
+
+	function barMarkup() {
+		var topicCurrent = answerPage ? answerId : (current ? current.id : "");
+		var topic = "<select aria-label=\"Topic\" data-topic"
+			+ (topicCurrent ? " data-current=\"" + topicCurrent + "\"" : "")
+			+ (topicCurrent && !courseIndex ? "" : " data-placeholder=\"Select a topic\"") + "></select>";
+		var topicGroup = "<label class=\"grp\"><span class=\"lbl\">Topic</span>" + topic + "</label>";
+		var chapter;
+		if (lesson) {
+			var chapterId = lessonMatch ? lessonMatch[1] : "__unlisted";
+			chapter = "<select aria-label=\"Chapter\" data-index data-current=\"" + chapterId + "\"></select>";
+		} else if (!answerPage) {
+			chapter = "<label class=\"grp\"><span class=\"lbl\">Chapter</span><select aria-label=\"Chapter\" data-index"
+				+ " data-placeholder=\"Select a chapter\"" + (current ? "" : " data-follows-topic")
+				+ "></select></label>";
+		} else {
+			chapter = "";
+		}
+		return "<div class=\"row\">" + topicGroup + chapter
+			+ "<span class=\"sep\" aria-hidden=\"true\"></span><div class=\"type-panel\">"
+			+ "<span class=\"aa\" aria-hidden=\"true\">Aa</span>"
+			+ "<select aria-label=\"Font\" data-font-select>" + fontOptions() + "</select>"
+			+ "<select aria-label=\"Size\" data-size-select>" + sizeOptions() + "</select>"
+			+ "<button type=\"button\" data-theme-toggle aria-label=\"Colour theme: auto. Activate to change.\" aria-pressed=\"false\">"
+			+ "Theme: auto</button></div></div>";
+	}
+
+	var bar = document.querySelector(".A-bar");
+	if (bar) bar.innerHTML = barMarkup();
 
 	function setTheme(t) {
 		if (THEMES.indexOf(t) < 0) t = "auto";
@@ -104,7 +170,7 @@
 		});
 	}
 
-	function fill(sel, entries, base) {
+	function fill(sel, entries) {
 		while (sel.firstChild) sel.removeChild(sel.firstChild);
 		var frag = document.createDocumentFragment();
 		if (sel.dataset.placeholder) {
@@ -115,15 +181,15 @@
 		}
 		entries.forEach(function(c) {
 			var o = document.createElement("option");
-			o.value = base + c.href;
+			o.value = SITE + c.href;
 			o.textContent = c.label;
 			if (c.id === sel.dataset.current) o.selected = true;
 			frag.appendChild(o);
 		});
 		sel.appendChild(frag);
-		// A page missing from its own list (a verify page) still shows itself, so the select always names where you are.
+		// A page missing from its own list still shows itself, so the select always names where you are.
 		if (
-			sel.dataset.current && !sel.dataset.placeholder && !entries.some(function(c) {
+			sel.dataset.current && !sel.dataset.placeholder && !find(entries, function(c) {
 				return c.id === sel.dataset.current;
 			})
 		) {
@@ -138,59 +204,30 @@
 		};
 	}
 
-	// Every feed defines window.COURSE_INDEX: read one, then restore the page's own list.
-	// A feed that fails to load reads as empty.
-	function loadFeed(src, done) {
-		var keep = window.COURSE_INDEX;
-		var s = document.createElement("script");
-		function finish(list) {
-			window.COURSE_INDEX = keep;
-			s.remove();
-			done(list);
-		}
-		s.onload = function() {
-			finish(window.COURSE_INDEX || []);
-		};
-		s.onerror = function() {
-			finish([]);
-		};
-		s.src = src;
-		document.head.appendChild(s);
-	}
-
-	var chapters = window.COURSE_INDEX || [];
 	document.querySelectorAll("[data-index]").forEach(function(sel) {
 		if (sel.hasAttribute("data-follows-topic")) {
-			fill(sel, [], "");
-			if (sel.parentNode) sel.parentNode.hidden = true;
+			fill(sel, []);
+			sel.parentNode.hidden = true;
 			return;
 		}
-		fill(sel, chapters, sel.dataset.base || "");
+		fill(sel, (current && current.chapters) || []);
 	});
+
 	document.querySelectorAll("[data-topic]").forEach(function(sel) {
-		var base = sel.dataset.base || "";
+		fill(sel, topics);
 		var follower = sel.closest(".A-bar").querySelector("[data-follows-topic]");
-		function ready(topics) {
-			fill(sel, topics, base);
-			if (!follower) return;
-			var holder = follower.parentNode;
-			sel.onchange = function(e) {
-				var entry = topics.filter(function(t) {
-					return base + t.href === e.target.value;
-				})[0];
-				var list = entry && entry.chapters;
-				follower.dataset.current = "";
-				if (!list || list.length < 2) {
-					fill(follower, [], "");
-					holder.hidden = true;
-					if (entry) location.href = e.target.value;
-					return;
-				}
-				fill(follower, list, base);
-				holder.hidden = false;
-			};
-		}
-		if (sel.dataset.feed) loadFeed(sel.dataset.feed, ready);
-		else ready(chapters);
+		if (!follower) return;
+		sel.onchange = function(e) {
+			var entry = find(topics, function(t) {
+				return SITE + t.href === e.target.value;
+			});
+			var list = (entry && entry.chapters) || [];
+			follower.parentNode.hidden = list.length < 2;
+			if (list.length < 2) {
+				if (entry) location.href = e.target.value;
+				return;
+			}
+			fill(follower, list);
+		};
 	});
 })();
