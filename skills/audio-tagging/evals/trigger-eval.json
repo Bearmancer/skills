@@ -1,54 +1,54 @@
 [
-  {
-    "query": "the DISCNUMBER tags on G:\\Music\\Brahms Symphonies box are all 1, fix them so each disc is numbered",
-    "should_trigger": true
-  },
-  {
-    "query": "retag a box: D:\\Rips\\Karajan Beethoven 9CD, it has the wrong release applied",
-    "should_trigger": true
-  },
-  {
-    "query": "find MBID for the DG Mahler complete symphonies Bernstein box, barcode 028947767001",
-    "should_trigger": false
-  },
-  {
-    "query": "my last tagging run on the Bach cantatas folder went wrong, undo it",
-    "should_trigger": true
-  },
-  {
-    "query": "remove the stray keys like ENCODER and COMMENT from these classical flacs and apply the MusicBrainz tags",
-    "should_trigger": true
-  },
-  {
-    "query": "convert this folder of FLAC files to 320kbps MP3 for my phone",
-    "should_trigger": false
-  },
-  {
-    "query": "when and where was Furtwängler's 1951 Bayreuth Beethoven 9 recorded?",
-    "should_trigger": false
-  },
-  {
-    "query": "Sonarr keeps importing the wrong episode, can you check its API logs",
-    "should_trigger": false
-  },
-  {
-    "query": "I fixed two titles on MusicBrainz, tag the Doráti box again so it picks them up",
-    "should_trigger": true
-  },
-  {
-    "query": "why does toolbox audio tag say 'folder name has no disc number' for my Scherchen box",
-    "should_trigger": true
-  },
-  {
-    "query": "set DATE to 1965-05 on the Dance Suite tracks of the Solti London box, MusicBrainz has it wrong",
-    "should_trigger": true
-  },
-  {
-    "query": "split this Karajan concert MKV into one file per symphony and fill in its tags",
-    "should_trigger": false
-  },
-  {
-    "query": "make the tracker upload form for this Haitink FLAC box, with the composer and soloist fields",
-    "should_trigger": false
-  }
+	{
+		"query": "the DISCNUMBER tags on G:\\Music\\Brahms Symphonies box are all 1, fix them so each disc is numbered",
+		"should_trigger": true
+	},
+	{
+		"query": "retag a box: D:\\Rips\\Karajan Beethoven 9CD, it has the wrong release applied",
+		"should_trigger": true
+	},
+	{
+		"query": "find MBID for the DG Mahler complete symphonies Bernstein box, barcode 028947767001",
+		"should_trigger": false
+	},
+	{
+		"query": "my last tagging run on the Bach cantatas folder went wrong, undo it",
+		"should_trigger": true
+	},
+	{
+		"query": "remove the stray keys like ENCODER and COMMENT from these classical flacs and apply the MusicBrainz tags",
+		"should_trigger": true
+	},
+	{
+		"query": "convert this folder of FLAC files to 320kbps MP3 for my phone",
+		"should_trigger": false
+	},
+	{
+		"query": "when and where was Furtwängler's 1951 Bayreuth Beethoven 9 recorded?",
+		"should_trigger": false
+	},
+	{
+		"query": "Sonarr keeps importing the wrong episode, can you check its API logs",
+		"should_trigger": false
+	},
+	{
+		"query": "I fixed two titles on MusicBrainz, tag the Doráti box again so it picks them up",
+		"should_trigger": true
+	},
+	{
+		"query": "why does toolbox audio tag say 'folder name has no disc number' for my Scherchen box",
+		"should_trigger": true
+	},
+	{
+		"query": "set DATE to 1965-05 on the Dance Suite tracks of the Solti London box, MusicBrainz has it wrong",
+		"should_trigger": true
+	},
+	{
+		"query": "split this Karajan concert MKV into one file per symphony and fill in its tags",
+		"should_trigger": false
+	},
+	{
+		"query": "make the tracker upload form for this Haitink FLAC box, with the composer and soloist fields",
+		"should_trigger": false
+	}
 ]
