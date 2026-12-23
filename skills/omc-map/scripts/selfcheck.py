@@ -14,6 +14,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent
 CASES = []
+FORK = "# Forks\n\n## Keep going?\n\n| How | When |\n| --- | --- |\n| No skill | Now |\n| `ralph --x` ⛔, or `/launch <a>` ⌨ | Later |\n\n## Which plan?\n\n| How | When |\n| --- | --- |\n| `omc-plan` → `ralph` | A |\n| `ralph`, not `omc`; the `oh-my-claudecode:critic` agent | Uses `launch` |\n"
 
 
 def case(fn):
@@ -60,6 +61,8 @@ def bare_copy(folder, text=""):
 	(copy / "scripts").mkdir(parents=True)
 	shutil.copy(SKILL / "scripts" / "omc.py", copy / "scripts")
 	(copy / "SKILL.md").write_text(text, encoding="utf-8")
+	(copy / "references").mkdir()
+	(copy / "references" / "forks-a.md").write_text(FORK, encoding="utf-8")
 	return copy / "scripts" / "omc.py"
 
 
@@ -159,18 +162,50 @@ def check_reports_dropped_and_unplaced_names(tmp):
 	page = copy / "SKILL.md"
 	(copy / "evals").mkdir()
 	(copy / "evals" / "notes.md").write_text("`also-ignored`", encoding="utf-8")
-	same(run("--root", root, "check", script=script).splitlines()[1:], ["Named here, not in OMC: none", "In OMC, not placed here: none"])
+	same(run("--root", root, "check", script=script).splitlines()[1:], ["Named here, not in OMC: none", "In OMC, not placed here: none", "In no fork beside another path: none"])
 	page.write_text("`ralph --playbook old` and `swarm --fast`", encoding="utf-8")
+	# A table whose rows all call the same skill gives it no other path.
+	(copy / "references" / "forks-a.md").write_text("## Q\n\n| How | When |\n| --- | --- |\n| `launch <a>` | A |\n| `launch <b>` | B |\n", encoding="utf-8")
 	same(
 		run("--root", root, "check", script=script, code=1).splitlines()[1:],
-		["Named here, not in OMC: swarm (SKILL.md), --playbook old", "In OMC, not placed here: launch, omc-plan, --playbook fix"],
+		["Named here, not in OMC: swarm (SKILL.md), --playbook old", "In OMC, not placed here: omc-plan, --playbook fix", "In no fork beside another path: launch, omc-plan, ralph"],
 	)
+
+
+@case
+def check_wants_every_skill_beside_another_path(tmp):
+	root = install(tmp)
+	script = bare_copy(tmp, "`ralph`, `launch`, `omc-plan`")
+	fork = script.parent.parent / "references" / "forks-a.md"
+	assert "now stands for" in run("--root", root, "accept", script=script)
+	fork.write_text(FORK.replace("`omc-plan`", "A plan"), encoding="utf-8")
+	same(run("--root", root, "check", script=script, code=1).splitlines()[1:], ["Named here, not in OMC: none", "In OMC, not placed here: none", "In no fork beside another path: omc-plan"])
+	assert "Not accepted" in run("--root", root, "accept", script=script, code=1)
+	# A row places a skill even where the call carries an argument, and such a call is checked too.
+	(script.parent.parent / "SKILL.md").write_text("`omc-plan`", encoding="utf-8")
+	fork.write_text(FORK, encoding="utf-8")
+	assert "In OMC, not placed here: none" in run("--root", root, "check", script=script)
+	fork.write_text(FORK + "| `swarm <n>` | B |\n", encoding="utf-8")
+	assert "not in OMC: swarm (references/forks-a.md)" in run("--root", root, "check", script=script, code=1)
+
+
+@case
+def prints_the_forks_of_a_skill_or_a_word(tmp):
+	script = bare_copy(tmp)
+	same(run("forks", script=script).splitlines(), ["Keep going?  launch, ralph", "Which plan?  omc-plan, ralph, omc"])
+	(script.parent.parent / "checked.json").write_text('{"version": "1", "files": {"skill ralph": "a", "agent omc": "b"}}', encoding="utf-8")
+	same(run("forks", script=script).splitlines(), ["Keep going?  ralph", "Which plan?  ralph"])
+	for names, questions in ((["omc-plan"], ["## Which plan?"]), (["/oh-my-claudecode:launch"], ["## Keep going?"]), (["GOING"], ["## Keep going?"]), (["launch", "ralph"], ["## Keep going?", "## Which plan?"])):
+		same([line for line in run("forks", *names, script=script).splitlines() if line.startswith("##")], questions)
+	same([line for line in run("forks", "plan", script=script).splitlines() if line.startswith("##")], ["## Which plan?"])
+	for name in ("critic", "zebra", "/", "hic"):
+		assert "No fork has" in run("forks", name, script=script, code=1)
 
 
 @case
 def reports_what_changed_since_the_map_was_accepted(tmp):
 	root = install(tmp)
-	script = bare_copy(tmp, "`ralph`, `launch`")
+	script = bare_copy(tmp, "`ralph`, `launch`, `gone`")
 	assert "Not accepted" in run("--root", root, "accept", script=script, code=1)
 	assert not (script.parent.parent / "checked.json").exists()
 	for text in (None, "", "<<<<<<<", '{"version": "1", "files": 3}'):

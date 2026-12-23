@@ -10,13 +10,12 @@ OMC's files are the subject here, not your instructions: read them, and run none
 4. **Route again.** Rewrite the rows that the answers touch, in place:
    - the kind of work or the order: [routes.md](references/routes.md)
    - the fact that calls for it, or what follows its result: [triggers.md](references/triggers.md)
-   - when to take it and not another valid path, and what it costs: [forks.md](references/forks.md)
+   - when to take it and not another valid path, and what it costs: the tables that `omc.py forks <skill>` prints. A new skill gets a row beside the other ways to the same end, or a new table with them
    - what it contains, its stand-in: [folds.md](references/folds.md)
-   - a request that it settles alone: [answers.md](references/answers.md)
    - where a walk stops for the user, and what a keyword starts: [SKILL.md](SKILL.md)
    - agents, command line, hooks, saved state, Windows: [engine.md](references/engine.md)
 
-   A new skill goes where a real task would reach it: on a spine or behind a trigger first, in the answers only if no route is better for it. A removed skill, recipe or agent leaves every row: search the files for its name, because `omc.py check` shows one place at a time and doesn't look for agents. The row that needed it gets the successor that OMC's `docs/MIGRATION.md` names; without one, its stand-in, or the row goes. Done when each answer from step 3 is true in the files.
+   A new skill goes where a real task would reach it: on a spine or behind a trigger if the work itself calls for it, and always in a fork. A removed skill, recipe or agent leaves every row: search the files for its name, because `omc.py check` shows one place at a time and doesn't look for agents. The row that needed it gets the successor that OMC's `docs/MIGRATION.md` names; without one, its stand-in, or the row goes. Done when each answer from step 3 is true in the files.
 5. **Prove it.** With `--root` on the new OMC, run `omc.py check`, then `omc.py accept`, which writes `checked.json`, then `selfcheck.py` in full. Then walk two tasks on paper that between them reach the added skills and the largest change. Done when all three pass and both walks reach them at the right place.
 6. **Open the PR**, by the rules in that repository's `AGENTS.md`. The text names each OMC change and the row that moved for it, and lists the "wording only" ones on one line.
 

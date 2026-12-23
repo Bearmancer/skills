@@ -2,7 +2,8 @@
 
 skills [word ...]  the install's folder and version, what changed since the map was checked, then every skill by the name to call it with; with words, only those with a word that starts so (one under four letters must match whole)
 path <skill>       the file with the skill's full body
-check              names in this skill's files that OMC no longer has, and OMC skills and recipes that these files do not place; exit 1 if there are any
+forks [name ...]   each question that has several valid paths, with the skills among them; with a skill, the tables where it is a path; with words of a question, its table
+check              names in this skill's files that OMC no longer has, OMC skills and recipes that these files do not place, and skills that no fork sets beside another path; exit 1 if there are any
 changes            what was added, removed or changed in OMC since checked.json was written; exit 1 if there is anything
 accept             write checked.json from this OMC, once `check` finds nothing: the routing now stands for this version
 
@@ -20,10 +21,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 CHECKED = HERE / "checked.json"
 # A lowercase word alone in backticks is a skill's name; paths, flags, commands and variables hold another character.
-NAME = re.compile(r"(?<!`)`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?: --[^`]*)?`(?!`)")
+NAME = re.compile(r"(?<!`)`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?: (?:--|[<\"])[^`]*)?`(?!`)")
+# What a cell of a fork calls: the first word of each piece of code. An agent keeps its prefix, so it does not match.
+CALL = re.compile(r"`/?([a-z][a-z0-9-]*)(?=[ `])")
 RECIPE = re.compile(r"--playbook ([a-z][a-z0-9-]*)")
 # Words that this skill's files put in backticks although they name no skill.
-NOT_SKILLS = {"uv", "omc", "tmux", "t", "skills", "path", "changes", "check", "repository", "oh-my-claude-sisyphus"}
+NOT_SKILLS = {"uv", "omc", "claude", "forks", "tmux", "t", "skills", "path", "changes", "check", "repository", "oh-my-claude-sisyphus", "node"}
 
 
 def read(path: Path) -> str:
@@ -193,6 +196,43 @@ def find(skills: list[dict], name: str) -> dict:
 	sys.exit(f"OMC has no skill {name}. Search with: skills <word>")
 
 
+def tables() -> list[dict]:
+	"""Each question of the forks, with its text and what the first column of its table calls, row by row."""
+	found = []
+	for file in sorted((HERE / "references").glob("forks-*.md")):
+		for part in re.split(r"^(?=## )", read(file), flags=re.M)[1:]:
+			rows = [line for line in part.splitlines() if line.startswith("|")][2:]
+			found.append({"file": file.name, "question": part.splitlines()[0][3:].strip(), "text": part.strip(), "rows": [set(CALL.findall(row.split("|")[1])) for row in rows]})
+	return found
+
+
+def forks(names: list[str]) -> int:
+	missing = 0
+	shown = []
+	for name in names:
+		# As in find(): only what follows the last separator counts.
+		name = re.split(r"[/\\:]", name.strip())[-1].lower()
+		hits = [table for table in tables() if any({name, f"omc-{name}"} & row for row in table["rows"])]
+		# A word under four letters must match whole, or "i" finds every question.
+		words = re.compile(re.escape(name) if len(name) > 3 else rf"(?<!\w){re.escape(name)}(?!\w)")
+		hits = hits or [table for table in tables() if name and words.search(table["question"].lower())]
+		if not hits:
+			missing += 1
+			print(f"No fork has {name} as a path or in its question. `forks` alone lists the questions, `skills <word>` finds a skill's name.")
+		shown += [table for table in hits if table not in shown]
+	for table in shown:
+		print(f"[{table['file']}]\n{table['text']}\n")
+	if not names:
+		try:
+			skills = {name.removeprefix("skill ") for name in json.loads(read(CHECKED))["files"]}
+		except (OSError, ValueError, KeyError, TypeError):
+			skills = None
+		for table in tables():
+			calls = dict.fromkeys(name for row in table["rows"] for name in sorted(row) if skills is None or name in skills)
+			print(f"{table['question']}  {', '.join(calls)}")
+	return 1 if missing else 0
+
+
 def check(root: Path, skills: list[dict]) -> int:
 	known = {name for skill in skills for name in (skill["name"], skill["folder"], *skill["aliases"])}
 	named: dict[str, str] = {}
@@ -204,14 +244,17 @@ def check(root: Path, skills: list[dict]) -> int:
 			for name in NAME.findall(text):
 				named.setdefault(name, file.relative_to(HERE).as_posix())
 	gone = [f"{name} ({file})" for name, file in sorted(named.items()) if name not in known | NOT_SKILLS]
-	unplaced = [skill["name"] for skill in skills if not {skill["name"], skill["folder"]} & named.keys()]
+	paths = {name for table in tables() for row in table["rows"] for name in row if any(name not in other for other in table["rows"])}
+	unplaced = [skill["name"] for skill in skills if not {skill["name"], skill["folder"]} & (named.keys() | paths)]
 	known_recipes = {file.stem for file in recipes(root)}
 	gone += [f"--playbook {name}" for name in sorted(named_recipes - known_recipes)]
 	unplaced += [f"--playbook {name}" for name in sorted(known_recipes - named_recipes)]
+	alone = [skill["name"] for skill in skills if skill["name"] not in paths]
 	print(f"OMC {version(root)} in {root}")
 	print("Named here, not in OMC:", ", ".join(gone) or "none")
 	print("In OMC, not placed here:", ", ".join(unplaced) or "none")
-	return 1 if gone or unplaced else 0
+	print("In no fork beside another path:", ", ".join(alone) or "none")
+	return 1 if gone or unplaced or alone else 0
 
 
 def main() -> int:
@@ -222,9 +265,12 @@ def main() -> int:
 	commands = parser.add_subparsers(dest="command", required=True)
 	commands.add_parser("skills").add_argument("words", nargs="*")
 	commands.add_parser("path").add_argument("skill")
+	commands.add_parser("forks").add_argument("names", nargs="*")
 	for name in ("check", "changes", "accept"):
 		commands.add_parser(name)
 	args = parser.parse_args()
+	if args.command == "forks":
+		return forks(args.names)
 	root = args.root or installed()
 	skills = load(root)
 	if args.command == "skills":

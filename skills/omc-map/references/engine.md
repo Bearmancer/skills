@@ -25,6 +25,7 @@ One MCP server, called `t` in `<root>/.mcp.json`, so its tools start with `mcp__
 - **Keywords.** `<root>/scripts/keyword-detector.mjs` holds the patterns. To switch some off, list their skills under `keywordDetector.disabled` in `.claude/omc.jsonc`, or for every project in `claude-omc/config.jsonc` under `%APPDATA%` (`~/.config` elsewhere). A project's own list replaces that one. `cancel` can't be switched off.
 - **Mode notes.** A `<tdd-mode>`, `<code-review-mode>`, `<security-review-mode>`, `<search-mode>` or `<analyze-mode>` block is advice for this reply. No skill has started.
 - **"The boulder never stops"** comes from a mode that is still active. Go on if the work isn't finished; run `cancel` if it is finished, blocked, or was never meant.
+- **Git guardrails** switch themselves on while `ralph`, `autopilot`, `team` or `ultragoal` is active, and then refuse every push. An approved push waits until the mode has ended, or the user runs it.
 - **All off** but the git guardrails: `DISABLE_OMC=1`, and `OMC_GIT_GUARDRAILS=0` for those. **Some off:** `OMC_SKIP_HOOKS=<names>`.
 
 ## Saved state
