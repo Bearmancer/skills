@@ -4,24 +4,15 @@ unreadable files, leftover disc structure and correct exit codes.
 Runs with: uv run test_namecheck.py
 """
 
-import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).parent))
 from namecheck import census, main, repeats
 from names import plain
+from testkit import expect, finish
 
 DEFAULTS = ["A1_t00", "B2_t01", "A10_t05", "title_t05", "title 07", "title12", "MAHLER5_t01", "Extras_t3"]
 KEPT = ["Verdi's Aida - Arturo Toscanini (1949)", "Applause", "Titles and Credits", "Mahler's Symphony No. 5 (2011)", "The McCartney Years - Volume One (film credits) (title rip)"]
-fails = []
-
-
-def expect(name, cond):
-	if not cond:
-		fails.append(name)
-
 
 with tempfile.TemporaryDirectory() as tmp:
 	root = Path(tmp)
@@ -169,5 +160,4 @@ expect("a work that is half of a longer one is no whole disc", repeats({"long": 
 expect("works that share nothing are clean", repeats({"a": [600, 840], "b": [1200, 660], "c": [300]}) == set())
 expect("a copy of the same length is no whole disc", repeats({"a": [600, 840], "b": [600, 840]}) == set())
 
-print("FAIL: " + "; ".join(fails) if fails else "PASS")
-sys.exit(bool(fails))
+finish()

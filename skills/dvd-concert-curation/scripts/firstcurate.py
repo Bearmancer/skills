@@ -10,7 +10,6 @@ one JSON object a line. Exit 0 = the last line is FOLDER PASS, 1 = stopped, with
 """
 
 import hashlib
-import json
 import sys
 from pathlib import Path
 
@@ -20,18 +19,19 @@ import mkv as M
 import names as N
 import proof as P
 
-FIELDS = {"folder", "outputs", "publishTo", "bonuses", "discSource", "discTitles", "deleteAfterVerify", "losses", "acceptedFaults", "preVerifiedNote"}
-OLD_FIELDS = {"moves": "use bonuses", "vacuum": "name the clips in deleteAfterVerify", "folderRename": "rename the folder by itself"}
+FIELDS = {"folder", "outputs", "publishTo", "bonuses", "clips", "discSource", "discTitles", "losses", "acceptedFaults", "preVerifiedNote"}
+OLD_FIELDS = {"moves": "use bonuses", "vacuum": "use clips", "deleteAfterVerify": "use clips, each with its seconds and why", "folderRename": "rename the folder by itself"}
 PART = "~unfinished.mkv"
 MINUTE = 60
 
 
-def text(value):
-	return isinstance(value, str) and bool(value.strip())
+def short(sec):
+	"""How much of a title may be missing. A disc states its lengths to the picture."""
+	return 2 + 0.002 * sec
 
 
-def slack(sec):
-	return min(15.0, max(2.0, 0.01 * sec))
+def is_number(value):
+	return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 class Job:
@@ -42,8 +42,9 @@ class Job:
 		self.library = Path(m["publishTo"]) if m.get("publishTo") else None
 		self.disc = Path(m["discSource"]) if m.get("discSource") else None
 		self.outputs, self.bonuses = m.get("outputs") or [], m.get("bonuses") or []
-		self.clips, self.titles = m.get("deleteAfterVerify") or [], m.get("discTitles") or []
+		self.clips, self.titles = m.get("clips") or [], m.get("discTitles") or []
 		self.losses, self.accepted = m.get("losses") or [], m.get("acceptedFaults") or {}
+		self.read, self.table = {}, {}
 		self.sources = list(dict.fromkeys(o.get("source") for o in self.outputs))
 
 	def target(self, item):
@@ -61,16 +62,16 @@ def span(o, marks):
 
 def name_errors(job):
 	"""Names that could reach a file outside the folder, or mean two things at once."""
-	every = [*(o.get("name") for o in job.outputs), *job.sources, *job.clips, *(b.get(k) for b in job.bonuses for k in ("file", "name")), *(x.get("source") for x in job.losses)]
+	every = [*(o.get("name") for o in job.outputs), *job.sources, *(c.get("file") for c in job.clips), *(b.get(k) for b in job.bonuses for k in ("file", "name")), *(x.get("source") for x in job.losses)]
 	bad = [f"not a plain file name: {n!r}" for n in dict.fromkeys(every) if not N.bare(n)]
 	if bad:
 		return bad
-	works, sources, clips, bonus = ({n.casefold() for n in x} for x in ((o["name"] for o in job.outputs), job.sources, job.clips, (b["file"] for b in job.bonuses)))
+	works, sources, clips, bonus = ({n.casefold() for n in x} for x in ((o["name"] for o in job.outputs), job.sources, (c["file"] for c in job.clips), (b["file"] for b in job.bonuses)))
 	new = [(str(job.target(x) or job.folder).casefold(), x["name"].casefold()) for x in (*job.outputs, *job.bonuses)]
 	bad += [f"two files would be {n} in {d}" for d, n in sorted({x for x in new if new.count(x) > 1})]
 	bad += [f"{n} is a source and a work at once: rename the source first" for n in sorted(works & sources)]
 	bad += [f"{n} is a bonus and a work or source at once" for n in sorted(bonus & (works | sources))]
-	return bad + [f"{n} is in deleteAfterVerify and has another part in this manifest" for n in sorted(clips & (works | sources | bonus))]
+	return bad + [f"{n} is a clip that goes and has another part in this manifest" for n in sorted(clips & (works | sources | bonus))]
 
 
 def output_errors(job, o):
@@ -95,42 +96,55 @@ def output_errors(job, o):
 
 
 def title_errors(job):
-	"""What is wrong with the list of the disc's titles, before any file is read."""
+	"""What is wrong with the list of the disc's titles, before any file is read. The list is compared with the disc's own table."""
 	if why := D.refusal(job.disc, [job.folder, *job.targets()]):
 		return [f"discSource {job.disc} refused: {why}"]
-	rows, bad, used, clips = {}, [], {}, {c.casefold() for c in job.clips}
+	bad, listed, unread = [], job.accepted.get(job.disc.name), ""
+	try:
+		table, left, unused = D.titles(job.disc)
+		job.table = {t["title"]: t for t in table}
+		if unused and not listed:
+			bad.append(f"no title of the disc plays {', '.join(unused)}: look at it, or accept it in acceptedFaults as {job.disc.name}")
+	except (OSError, ValueError, LookupError) as e:
+		left, unread = {}, f"the title table of {job.disc} can't be read ({e}): show the user your own list, and accept it in acceptedFaults as {job.disc.name}"
+	if unread and not listed:
+		return [unread]
+	clips, used, rows = {c["file"].casefold() for c in job.clips}, {}, set()
+	parts = [p.resolve() for p in D.parts(job.disc)]
 	for t in job.titles:
-		n = t.get("title")
-		if n in rows or not isinstance(n, int) or not isinstance(t.get("seconds"), (int, float)):
+		n, stated = t.get("title"), job.table.get(t.get("title"))
+		if n in rows or not isinstance(n, int) or not is_number(t.get("seconds")):
 			bad.append(f"disc title {n}: each needs its own number and its seconds")
 			continue
-		rows[n] = t
-		if sum(bool(t.get(k)) for k in ("files", "loss", "same")) != 1 or (t.get("loss") and not text(t["loss"])):
-			bad.append(f"disc title {n}: needs files, or a loss that says who accepted it, or the number of the same title")
+		rows.add(n)
+		if bool(t.get("files")) == ("loss" in t) or any(k in t and not P.settled(t[k]) for k in ("loss", "short")):
+			bad.append(f"disc title {n}: needs files, or a loss that says what it is and who accepted it")
+		if job.table and not stated:
+			bad.append(f"disc title {n} {left.get(n, 'is not on the disc')}: leave it out")
+		elif stated and abs(stated["seconds"] - t["seconds"]) > short(stated["seconds"]):
+			bad.append(f"disc title {n} lasts {stated['seconds']} s, not {t['seconds']}")
 		for f in t.get("files") or []:
 			path = Path(f)
-			if not N.bare(f) and (not path.is_absolute() or job.folder.resolve() in path.resolve().parents or any(d.resolve() in path.resolve().parents for d in D.parts(job.disc))):
+			if not N.bare(f) and (not path.is_absolute() or job.folder.resolve() in path.resolve().parents or any(p in path.resolve().parents for p in parts)):
 				bad.append(f"disc title {n}: {f} must be a name in the folder, or the full path of a file that is neither there nor on the disc")
-			if f.casefold() in used:
-				bad.append(f'{f} stands for disc titles {used[f.casefold()]} and {n}: write "same" for a title that is on the disc twice')
-			if f.casefold() in clips:
-				bad.append(f"disc title {n} is only in {f}, which deleteAfterVerify names: a title that goes is a loss")
-			used[f.casefold()] = n
-	for n, t in rows.items():
-		other = rows.get(t.get("same"))
-		if t.get("same") and (not other or other is t or other.get("same") or abs(other["seconds"] - t["seconds"]) > slack(t["seconds"])):
-			bad.append(f"disc title {n}: title {t['same']} is not the same title")
+			key = (f if N.bare(f) else str(path.resolve())).casefold()
+			if key in used:
+				bad.append(f"{f} stands for disc titles {used[key]} and {n}")
+			if key in clips:
+				bad.append(f"disc title {n} is only in {f}, a clip that goes: a title that goes is a loss")
+			used[key] = n
 	bad += [f"{s} belongs to no title of the disc" for s in job.sources if s.casefold() not in used]
-	try:
-		table = D.dvd_titles(job.disc)
-	except (OSError, ValueError, LookupError) as e:
-		return [*bad, f"the title table of {job.disc} can't be read: {e}"]
-	if table is None:
-		return bad if rows else [*bad, "discSource needs discTitles: every title of the disc"]
-	stated = {t["title"]: t["seconds"] for t in table}
-	bad += [f"disc title {n} ({M.clock(s)}) is not in discTitles" for n, s in stated.items() if n not in rows]
-	bad += [f"disc title {n} is not on the disc" for n in rows if n not in stated]
-	return bad + [f"disc title {n} lasts {stated[n]} s, not {t['seconds']}" for n, t in rows.items() if n in stated and abs(stated[n] - t["seconds"]) > slack(stated[n])]
+	bad += [f"disc title {n} ({M.clock(t['seconds'])}) is not in discTitles" for n, t in job.table.items() if n not in rows]
+	return bad if rows else [*bad, "discSource needs discTitles: every title of the disc"]
+
+
+def loss_errors(job, x):
+	"""A slip in a time could give up a movement, so a chapter that starts inside a loss has to be named."""
+	if x["source"] not in job.sources or not P.settled(x.get("why")) or not all(is_number(x.get(k)) for k in ("from", "to")):
+		return [f"losses: {x} needs source, from, to and why"]
+	marks = M.chapters(job.folder / x["source"]) if (job.folder / x["source"]).is_file() else []
+	inside = [i for i, (t, _) in enumerate(marks, 1) if x["from"] - 1 < t < x["to"] - 1]
+	return [] if inside == (x.get("chapters") or []) else [f"losses: {x['source']} {x['from']} to {x['to']} s takes chapters {inside}: name them in chapters"]
 
 
 def errors(job):
@@ -140,21 +154,31 @@ def errors(job):
 		return [*bad, f"no such folder, or not its full path: {job.folder}"]
 	if bad := bad + name_errors(job):
 		return bad
-	if not job.outputs and not text(job.m.get("preVerifiedNote")):
+	if not job.outputs and not P.settled(job.m.get("preVerifiedNote")):
 		bad.append("no outputs: preVerifiedNote must say who checked what stays")
 	for t in job.targets():
-		if not t.is_absolute() or t.resolve() == job.folder.resolve() or (t.exists() and t.samefile(job.folder)):
+		if not t.is_absolute() or P.same_file(t, job.folder):
 			bad.append(f"{t} is the folder itself, or no full path: leave publishTo out when the works stay where they are")
+	if P.STAGING.resolve() in job.folder.resolve().parents and not all(job.target(o) for o in job.outputs):
+		bad.append("no publishTo: the works would stay in staging")
 	bad += [f"{o['name']}: {why}" for o in job.outputs for why in output_errors(job, o)]
 	for b in job.bonuses:
 		bad += [f"bonus {b['name']}: {why}" for why in N.violations(b["name"], [], [job.target(b)] if job.target(b) else [])]
 		if not b.get("to"):
 			bad.append(f"bonus {b['file']}: needs to, the folder where it goes")
-	bad += [f"missing: {n}" for n in (*job.clips, *(b["file"] for b in job.bonuses)) if not (job.folder / n).is_file()]
-	bad += [f"losses: {x} needs source, from, to and why" for x in job.losses if x["source"] not in job.sources or not text(x.get("why")) or not all(isinstance(x.get(k), (int, float)) for k in ("from", "to"))]
-	bad += [f"acceptedFaults: {f} needs a reason" for f, why in job.accepted.items() if not text(why)]
+	bad += [f"missing: {x['file']}" for x in (*job.clips, *job.bonuses) if not (job.folder / x["file"]).is_file()]
+	for c in job.clips:
+		if not is_number(c.get("seconds")) or not P.settled(c.get("why")) or not c["file"].lower().endswith(".mkv"):
+			bad.append(f"clip {c['file']}: needs its seconds, and why it goes and who said so")
+		elif (job.folder / c["file"]).is_file() and abs(M.seconds(job.folder / c["file"]) - c["seconds"]) > 2:
+			bad.append(f"clip {c['file']} lasts {M.seconds(job.folder / c['file']):.1f} s, not {c['seconds']}: is this the folder you mean?")
+	bad += [why for x in job.losses for why in loss_errors(job, x)]
+	known = {*job.sources, *(f for t in job.titles for f in t.get("files") or []), job.disc and job.disc.name}
+	bad += [f"acceptedFaults: {f} needs what it is and who accepted it, and has to be a file or disc of this manifest" for f, why in job.accepted.items() if not P.settled(why) or f not in known]
 	if job.library and not any((d / "tags.json").is_file() for d in (job.folder, job.library)):
 		bad.append(f"no tags.json in {job.folder}")
+	if job.titles and not job.disc:
+		bad.append("discTitles without discSource: nothing would be compared")
 	return bad + (title_errors(job) if job.disc else [])
 
 
@@ -183,95 +207,127 @@ def cut(job, o, source, marks):
 def check(job, o, source, marks, existing):
 	"""Compare a work with its part of the source. Returns the checks, and which packets of each track of the source it holds."""
 	path, stem = job.folder / o["name"], o["name"].removesuffix(".mkv")
-	stored, names, held = M.titles(path), [n for _, n in M.chapters(path)], []
+	stored, own, held = M.titles(path), M.chapters(path), []
 	# A work that was renamed after its cut may keep a key or nickname in its stored titles.
 	plain = tuple(map(N.plain, stored)) if existing else stored
 	found = {
 		"title": "" if plain == (stem, stem) else f"stored titles are {stored}",
-		"chapters": "" if names == o["chapterNames"] else f"chapters are {names}",
+		"chapters": "" if [n for _, n in own] == o["chapterNames"] else f"chapters are {[n for _, n in own]}",
 		"content": "",
 	}
 	start, end = span(o, marks)
 	pts, keys = source.video.pts, sorted(source.video.pts[k] for k in source.keys)
 	try:
-		held, _ = M.align(M.Packets(path), source, min(range(len(pts)), key=lambda i: abs(pts[i] - start)))
+		held, shift = M.align(M.Packets(path), source, min(range(len(pts)), key=lambda i: abs(pts[i] - start)))
 		a, b = pts[held[0][0]], max(pts[i] for i in held[0])
+		want = [0.0, *(marks[n - 1][0] + shift for n in o["chapters"][1:])]
+		if not found["chapters"] and any(abs(t - w) > 1 for (t, _), w in zip(own, want)):
+			found["chapters"] = f"chapters start at {[M.clock(t) for t, _ in own]}, in the source at {[M.clock(t) for t in want]}"
 		earliest = ([0.0, 0.0] + [k for k in keys if k <= start])[-2] - 2
 		latest = next((k for k in keys if k > (end or source.end)), source.end) + 2
 		if not earliest <= a <= start + 5 or b > latest or b < (end or source.end) - 5:
 			found["content"] = f"it holds {M.clock(a)} to {M.clock(b)} of the source, its chapters are {M.clock(start)} to {M.clock(end or source.end)}"
 	except ValueError as e:
-		found["content"] = f"it is no piece of the source: {e}"
+		found["content"] = f"no piece of the source: {e}"
 	return found, held
 
 
-def holes(source, held, marks, losses):
-	"""The parts of a source that no work holds and no accepted loss names."""
+def holes(source, held, marks):
+	"""The parts of a source that no work holds: (kind of track, from, to, chapters that start there)."""
 	found = []
 	for track, got in zip(source.tracks, held):
-		gone = sorted(t for t, g in zip(track.pts, got) if not g and not any(x["from"] - 0.1 <= t <= x["to"] + 0.1 for x in losses))
 		runs = []
-		for t in gone:
+		for t in sorted(t for t, g in zip(track.pts, got) if not g):
 			if runs and t - runs[-1][1] < 1:
 				runs[-1][1] = t
 			else:
 				runs.append([t, t])
-		for a, b in runs:
-			inside = [i for i, (start, _) in enumerate(marks, 1) if a - 1 <= start <= b]
-			found.append(f"{track.kind} {M.clock(a)} to {M.clock(b)}" + (f" (chapters {', '.join(map(str, inside))})" if inside else "") + " is in no work")
+		found += [(track.kind, a, b, [i for i, (start, _) in enumerate(marks, 1) if a - 1 <= start <= b]) for a, b in runs]
 	return found
 
 
 def prove_source(job, name, log):
-	"""Read one source, cut and check its works. Returns what is not proven, and the length of its picture."""
+	"""Read one source, cut and check its works. Returns what is not proven, and the length of its picture and number of sound tracks."""
 	path = job.folder / name
 	print(f"--- {name}: reading")
 	source, marks = M.Packets(path), M.chapters(path)
-	if why := M.faults(path, source):
-		P.emit(log, {"rowType": "faults", "file": name, "faults": why, "accepted": job.accepted.get(name)})
-		if name not in job.accepted:
-			return [f"{name}: {x}" for x in why], source.end
+	size = (source.end, source.sound)
+	if why := faults(job, name, path, source, log):
+		return why, size
 	held = [bytearray(len(t.pts)) for t in source.tracks]
 	for o in (o for o in job.outputs if o["source"] == name):
-		existing = (job.folder / o["name"]).exists()
+		work = job.folder / o["name"]
+		existing = work.exists()
 		print(f"--- {o['name']}" + (": it is there, checked again, never overwritten" if existing else ""))
 		if not existing:
 			cut(job, o, source, marks)
+		job.read[work] = P.listing(work)
 		found, places = check(job, o, source, marks, existing)
 		bad = [f"{k}: {v}" for k, v in found.items() if v]
-		P.emit(log, {"rowType": "output", "output": o["name"], "source": name, "bytes": (job.folder / o["name"]).stat().st_size, "existed": existing, "checks": found, "pass": not bad})
+		P.emit(log, {"rowType": "output", "output": o["name"], "source": name, "bytes": work.stat().st_size, "existed": existing, "checks": found, "pass": not bad})
 		if bad:
-			return [f"{o['name']}: {x}" for x in bad], source.end
+			return [f"{o['name']}: {x}" for x in bad], size
 		print("    titles and chapters are right, and it is a piece of its source, packet for packet")
 		for got, where in zip(held, places):
 			for i in where:
 				got[i] = 1
-	return [f"{name}: {x}" for x in holes(source, held, marks, [x for x in job.losses if x["source"] == name])], source.end
+	bad = []
+	for kind, a, b, inside in holes(source, held, marks):
+		text = f"{name}: {kind} {M.clock(a)} to {M.clock(b)}" + (f" (chapters {', '.join(map(str, inside))})" if inside else "")
+		loss = next((x for x in job.losses if x["source"] == name and x["from"] - 0.1 <= a and b <= x["to"] + 0.1), None)
+		if loss:
+			P.emit(log, {"rowType": "loss", "what": text, "why": loss["why"]})
+			print(f"    GIVEN UP: {text}: {loss['why']}")
+		else:
+			bad.append(f"{text} is in no work")
+	return bad, size
 
 
-def prove_titles(job, lengths, log):
-	"""Whether the files of each disc title are whole, sound and as long as the title."""
+def faults(job, name, path, packets, log):
+	"""The faults of a rip that the user hasn't accepted."""
+	why = M.faults(path, packets)
+	if why:
+		P.emit(log, {"rowType": "faults", "file": name, "faults": why, "accepted": job.accepted.get(name)})
+	if why and name in job.accepted:
+		print(f"    ACCEPTED: {'; '.join(why)}: {job.accepted[name]}")
+		return []
+	return [f"{name}: {x}" for x in why]
+
+
+def prove_titles(job, sizes, log):
+	"""Whether the files of each disc title are whole and sound, and as long as the title in every angle, with all its sound tracks."""
 	bad = []
 	for t in job.titles:
-		total = 0.0
+		total, sound = 0.0, []
 		for f in t.get("files") or []:
-			if f not in lengths:
+			if f not in sizes:
 				path = job.folder / f
 				if not path.is_file():
 					return [*bad, f"disc title {t['title']}: no such file: {f}"]
 				print(f"--- {f}: reading")
+				job.read[path] = P.listing(path)
 				packets = M.Packets(path)
-				lengths[f] = packets.end
-				if (why := M.faults(path, packets)) and f not in job.accepted:
-					bad += [f"{f}: {x}" for x in why]
-			total += lengths[f]
-		if t.get("files") and abs(total - t["seconds"]) > slack(t["seconds"]):
-			bad.append(f"disc title {t['title']} lasts {t['seconds']} s, its files {total:.1f} s")
+				sizes[f] = (packets.end, packets.sound)
+				bad += faults(job, f, path, packets, log)
+			total += sizes[f][0]
+			sound.append(sizes[f][1])
+		stated = job.table.get(t["title"], {"seconds": t["seconds"], "angles": 1, "sound": 0})
+		want, why = stated["seconds"] * stated["angles"], []
+		if sound and total < want - short(want) or total > want + max(15, 0.02 * want):
+			why.append(f"lasts {want:.1f} s" + (f" in {stated['angles']} angles" if stated["angles"] > 1 else "") + f", its files {total:.1f} s")
+		if sound and min(sound) < stated["sound"]:
+			why.append(f"has {stated['sound']} sound tracks, its files {min(sound)}")
+		if why and t.get("short"):
+			P.emit(log, {"rowType": "loss", "what": f"disc title {t['title']}: {'; '.join(why)}", "why": t["short"]})
+			print(f"    GIVEN UP: disc title {t['title']} {'; '.join(why)}: {t['short']}")
+		else:
+			bad += [f"disc title {t['title']} {x}" for x in why]
 	return bad
 
 
 def finish_up(job, going, log, key):
 	"""Publish, write the proof, delete."""
+	P.still_as_read(job.read)
 	pairs = []
 	for b in job.bonuses:
 		stem = b["name"].removesuffix(".mkv")
@@ -293,7 +349,7 @@ def finish_up(job, going, log, key):
 
 def curate(manifest):
 	raw = manifest.read_bytes()
-	job, key, log = Job(json.loads(raw.decode("utf-8-sig"))), hashlib.sha256(raw).hexdigest(), manifest.with_name(manifest.stem + "-runlog.jsonl")
+	job, key, log = Job(P.parse(raw)), hashlib.sha256(raw).hexdigest(), manifest.with_name(manifest.stem + "-runlog.jsonl")
 	with P.lock([job.folder, *job.targets()]):
 		state, row = P.state(log, key)
 		if state == "done":
@@ -307,14 +363,14 @@ def curate(manifest):
 		if job.m.get("preVerifiedNote"):
 			P.emit(log, {"rowType": "note", "folder": str(job.folder), "note": job.m["preVerifiedNote"]})
 		parts = D.parts(job.disc) if job.disc else []
-		going = [(what, p, P.listing(p)) for what, p in [*(("clip", job.folder / c) for c in job.clips), *(("source", job.folder / s) for s in job.sources), *(("original disc", p) for p in parts)]]
-		unproven, lengths = [], {}
+		going = [(what, p, P.listing(p)) for what, p in [*(("clip", job.folder / c["file"]) for c in job.clips), *(("source", job.folder / s) for s in job.sources), *(("original disc", p) for p in parts)]]
+		unproven, sizes = [], {}
 		for name in job.sources:
-			why, lengths[name] = prove_source(job, name, log)
+			why, sizes[name] = prove_source(job, name, log)
 			if unproven := unproven + why:
 				break
 		if job.disc and not unproven:
-			unproven = prove_titles(job, lengths, log)
+			unproven = prove_titles(job, sizes, log)
 		if unproven:
 			P.emit(log, {"rowType": "stopped", "folder": str(job.folder), "unproven": unproven})
 			print("stopped; nothing repaired, every source kept:\n  " + "\n  ".join(unproven))
@@ -326,7 +382,10 @@ def main(argv):
 	if len(argv) != 1 or not Path(argv[0]).is_file():
 		print(__doc__)
 		return 1
-	return curate(Path(argv[0]).resolve())
+	try:
+		return curate(Path(argv[0]).resolve())
+	except (OSError, RuntimeError, ValueError, LookupError, TypeError, AttributeError) as e:
+		raise SystemExit(f"stopped: {e!r}\nNothing is deleted but what a line above says") from e
 
 
 if __name__ == "__main__":

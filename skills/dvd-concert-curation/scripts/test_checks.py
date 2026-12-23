@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import preflight as P
+from mkv import NOT_THE_FILE
 from testkit import expect, finish, run
 
 for label, command, volume, want in [
@@ -33,6 +34,15 @@ try:
 except OSError as e:
 	expect("a job list that can't be read is no empty list", "access denied" in str(e))
 P.subprocess.run = real
+
+for line, own in [
+	("[null @ 0x55d2] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 3 >= 3", True),
+	("[vost#0:0/wrapped_avframe @ 0x55d2] Error writing trailer", True),
+	("[mpeg2video @ 0x55d2] ac-tex damaged at 3 7", False),
+	("[vist#0:0/mpeg2video @ 0x55d2] Error submitting packet to decoder", False),
+	("a.mkv: Input/output error", False),
+]:
+	expect(f"what ffmpeg says of its own output is no fault: {line}", bool(NOT_THE_FILE.match(line)) is own)
 
 with tempfile.TemporaryDirectory() as tmp:
 	root = Path(tmp)

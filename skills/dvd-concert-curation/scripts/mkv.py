@@ -9,10 +9,11 @@ import xml.etree.ElementTree as ET
 from array import array
 from collections import Counter, namedtuple
 from pathlib import Path
+from statistics import median
 from xml.sax.saxutils import escape
 
 Track = namedtuple("Track", "kind pts marks")
-NEAR = 0.2
+NEAR, BESIDE, SILENT = 0.2, 0.04, 2.0
 
 
 def read(args, tries=1):
@@ -78,16 +79,25 @@ def write_title(path, title):
 	edit(path, ["--edit", "info", "--set", f"title={title}", "--tags", "all:{xml}"], "tags.xml", tags)
 
 
+def shape(stream):
+	w, _, h = str(stream.get("display_aspect_ratio", "")).partition(":")
+	return round(int(w) / int(h), 1) if w.isdigit() and h.isdigit() and int(h) else None
+
+
 class Packets:
 	"""Every packet of a file in file order: when it shows, and a mark made of its CRC-32 and size. `first` reads only the first seconds."""
 
 	def __init__(self, path, first=None):
-		about = json.loads(read(["ffprobe", "-v", "error", "-show_entries", "format=start_time:stream=index,codec_type,codec_name", "-of", "json", path], tries=3))
+		about = json.loads(read(["ffprobe", "-v", "error", "-show_entries", "format=start_time:stream=index,codec_type,codec_name,width,height,display_aspect_ratio,extradata_hash", "-show_data_hash", "CRC32", "-of", "json", path], tries=3))
 		streams = {s["index"]: s for s in about["streams"] if s["codec_type"] in ("video", "audio", "subtitle")}
 		video = next((i for i, s in streams.items() if s["codec_type"] == "video"), None)
 		if video is None:
 			raise RuntimeError(f"no video in {path}")
 		self.codecs = [f"{s['codec_type']}:{s.get('codec_name', '?')}" for s in streams.values()]
+		self.sound = sum(s["codec_type"] == "audio" for s in streams.values())
+		# What a player reads from the header alone must be the same too: the shape of the picture and, but for MPEG video, which
+		# repeats it in its packets, the setup of the decoder.
+		self.headers = [[s.get("width"), s.get("height"), shape(s), "" if str(s.get("codec_name")).startswith("mpeg") else s.get("extradata_hash", "")] for s in streams.values()]
 		self.start = float(about["format"].get("start_time") or 0)
 		tracks = {i: Track(s["codec_type"], array("d"), array("Q")) for i, s in streams.items()}
 		self.video, self.tracks = tracks[video], [tracks[video], *(t for i, t in tracks.items() if i != video)]
@@ -131,6 +141,8 @@ def align(part, whole, near=0):
 	Raises ValueError when a packet of `part` is not in `whole`, in the same order and at the same moment."""
 	if part.codecs != whole.codecs:
 		raise ValueError(f"its tracks are {part.codecs}, not {whole.codecs}")
+	if part.headers != whole.headers:
+		raise ValueError(f"its pictures or sound are set up otherwise: {part.headers}, not {whole.headers}")
 	why = "it begins with a picture that isn't there"
 	for place in places(part, whole, near):
 		shift, found = part.video.pts[0] - whole.video.pts[place], []
@@ -152,25 +164,40 @@ def align(part, whole, near=0):
 				continue
 			break
 		else:
+			# Single packets may lie elsewhere, such as pictures that lean on the group before; a whole track may not.
+			for p, w, where in zip(part.tracks, whole.tracks, found):
+				if where and abs(off := median(t - w.pts[i] for t, i in zip(p.pts, where)) - shift) > BESIDE:
+					raise ValueError(f"its {p.kind} lies {off:+.2f} s beside its picture")
 			return found, shift
 	raise ValueError(why)
+
+
+# What ffmpeg says of its own output, such as the uneven times of film on an NTSC disc, is no fault of the file.
+NOT_THE_FILE = re.compile(r"\[(null|out#|vost|aost)")
 
 
 def decode(path):
 	"""Decode video and audio to nothing. Returns what went wrong, counted, without the numbers that differ from run to run."""
 	r = subprocess.run(["ffmpeg", "-nostdin", "-v", "repeat+error", "-i", str(path), "-map", "0:v", "-map", "0:a?", "-f", "null", "-"], capture_output=True)
-	found = Counter(re.sub(r"\d+", "#", re.sub(r"(?<=@ )[0-9a-fA-Fx]+", "#", x)).strip() for x in r.stderr.decode("utf-8", "replace").splitlines() if x.strip())
+	lines = (x for x in r.stderr.decode("utf-8", "replace").splitlines() if x.strip() and not NOT_THE_FILE.match(x))
+	found = Counter(re.sub(r"\d+", "#", re.sub(r"(?<=@ )[0-9a-fA-Fx]+", "#", x)).strip() for x in lines)
 	if r.returncode:
 		found[f"ffmpeg exit {r.returncode}"] += 1
 	return found
 
 
+def cut_off(path, packets):
+	"""Whether a file is another length than its header says, as when its writer was stopped."""
+	stated = seconds(path)
+	return [f"its header says {clock(stated)}, its last packet ends at {clock(packets.last)}"] if abs(stated - packets.last) > 2 else []
+
+
 def faults(path, packets):
-	"""Why a rip can't stand for its disc title: it stops early, or it doesn't decode cleanly."""
-	found, stated = [], seconds(path)
-	if abs(stated - packets.last) > 2:
-		found.append(f"its header says {clock(stated)}, its last packet ends at {clock(packets.last)}")
-	errors = decode(path)
-	if errors:
+	"""Why a rip can't stand for its disc title: it stops early, has a hole, or doesn't decode cleanly."""
+	found = cut_off(path, packets)
+	for t in packets.tracks:
+		when = [packets.start, *sorted(t.pts), packets.end] if t.kind != "subtitle" else []
+		found += [f"no {t.kind} from {clock(a)} to {clock(b)}" for a, b in zip(when, when[1:]) if b - a > SILENT]
+	if errors := decode(path):
 		found.append(f"{errors.total()} decode errors: " + "; ".join(f"{n} x {e}" for e, n in errors.most_common(3)))
 	return found

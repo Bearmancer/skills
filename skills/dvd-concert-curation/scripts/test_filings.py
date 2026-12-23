@@ -6,23 +6,15 @@ Runs with: uv run test_filings.py
 """
 
 import json
-import sys
 import tempfile
 from pathlib import Path
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).parent))
 from filings import SOURCE_RX, audit, main, nonmusic, titles_of, toks
+from testkit import expect, finish
 
-fails = []
 SIGS = {"symphony.mkv": (2700.0, ("audio:pcm_s16le", "video:mpeg2video")), "talk.mkv": (1354.0, ("audio:pcm_s16le", "video:mpeg2video")), "plain.mkv": (900.0, ("audio:aac", "video:h264")), "mirror.mkv": (1354.0, ("audio:pcm_s16le", "video:mpeg2video"))}
 probe = lambda p: SIGS.get(p.name.lower())
 readable = lambda p: (float(sum(map(ord, p.name))), ("video:mpeg2video",))
-
-
-def expect(name, cond):
-	if not cond:
-		fails.append(name)
 
 
 def tags(root, folder, body):
@@ -43,7 +35,9 @@ with tempfile.TemporaryDirectory() as tmp:
 
 	tags(lib, "Classical/Bare", {"disc": "Bare", "titles": [{"title_file": "gone.mkv", "chapters": [{"kind": "music", "seconds": 100}]}, {"title_file": "title 03.mkv", "chapters": [{"kind": "trailer", "seconds": 40}]}, {"title_file": "A1_t00.mkv", "chapters": [{"kind": "music", "seconds": 60}]}]})
 	tags(lib, "Classical/Whole Disc", {"disc": "Work Disc (X, 1966)", "titles": [{"title_file": "Work Disc (X, 1966).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
-	j = tags(lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [{"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]}, {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]})
+	j = tags(
+		lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [{"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]}, {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]}
+	)
 	(j / "placeholder.mkv").touch()
 	(spo / "Paavo Järvi").mkdir()
 	(spo / "Paavo Järvi" / "Paavo interview 1 (2010-2012).mkv").touch()
@@ -70,7 +64,8 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("unrecorded folder", [p.name for p in unrecorded] == ["plain.mkv"])
 	expect(
 		"renamed elsewhere",
-		{(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed} == {("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"), ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"), ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")},
+		{(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed}
+		== {("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"), ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"), ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")},
 	)
 	expect("short name not skipped by longer detail", any(n == "Pablo Talk - Cello (1990).mkv" for _, n, _ in renamed))
 	expect("gone is missing", {n for _, n, _ in missing} == {"gone.mkv"})
@@ -137,6 +132,14 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("unflagged missing title still reported", gone == {"Haydn's Symphony No. 94 - Ozawa (1989).mkv"})
 	expect("flag on a file that exists is stale", [n for _, n in stale] == ["Brahms's Symphony No. 2 - Ozawa (1989).mkv"])
 	expect("stale flag fails the run", main([str(lib), str(spo)]) == 1)
+	(d / "Haydn's Symphony No. 100 - Ozawa (1989).mkv").touch()
+	*_, renamed, missing, _, _ = audit(lib, spo, probe=probe)
+	expect("a new name of the same words is a renamed title", [n for _, n, _ in renamed] == ["Haydn's Symphony No. 94 - Ozawa (1989).mkv"], renamed)
+	tags(lib, "Classical/Other", {"disc": "O", "titles": [{"title_file": "Haydn's Symphony No. 100 - Ozawa (1989).mkv", "chapters": [{"kind": "music", "seconds": 1400}]}]})
+	*_, renamed, missing, _, _ = audit(lib, spo, probe=probe)
+	expect("a file that is another title by its own name isn't the lost one", not renamed and [n for _, n, _ in missing] == ["Haydn's Symphony No. 94 - Ozawa (1989).mkv"], (renamed, missing))
+	(lib / "Classical" / "Other" / "tags.json").unlink()
+	(d / "Haydn's Symphony No. 100 - Ozawa (1989).mkv").unlink()
 	(d / "Haydn's Symphony No. 94 - Ozawa (1989).mkv").touch()
 	(d / "Brahms's Symphony No. 2 - Ozawa (1989).mkv").unlink()
 	expect("only accepted losses left exits 0", main([str(lib), str(spo)], readable) == 0)
@@ -150,5 +153,4 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("clean tree exits 0", main([str(clean_lib), str(clean_spo)], readable) == 0)
 	expect("one root alone exits 2", main([str(clean_lib)]) == 2)
 
-print("FAILURES:", fails or "none")
-sys.exit(int(bool(fails)))
+finish()

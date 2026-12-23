@@ -8,15 +8,14 @@ or the running jobs could not be listed.
 """
 
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-STAGING = Path(os.environ.get("DVD_STAGING") or Path(tempfile.gettempdir()) / "dvd-staging")
+from proof import STAGING
+
 TOOLS = ("ffmpeg", "ffprobe", "mkvmerge", "mkvextract", "mkvpropedit")
 JOBS = "$ErrorActionPreference = 'Stop'; @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(ffmpeg|makemkvcon|mkvmerge)' } | Select-Object ProcessId, Name, CommandLine) | ConvertTo-Json -Compress"
 

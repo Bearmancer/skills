@@ -30,27 +30,70 @@ def encode(path, seconds, tone=440, codec="dvd"):
 	subprocess.run(["ffmpeg", "-y", "-v", "error", *video, *audio, "-t", str(seconds), *CODECS[codec].split(), "-c:a", "ac3", "-b:a", "96k", str(path)], check=True)
 
 
-def dvd(folder, lengths):
-	"""The title table of a DVD whose titles last so many seconds, in the bytes that dvdauthor writes, and a file of film."""
-	sector = 2048
+def whole(n, size=4):
+	return int(n).to_bytes(size)
 
-	def number(n, size=4):
-		return int(n).to_bytes(size)
+
+def dvd(folder, lengths, cells=None, angles=1, sound=1):
+	"""The title tables of a DVD whose titles last so many seconds, in the bytes that dvdauthor writes, and a file of film.
+	`cells` gives the first and last sector of each title's pieces; titles with the same ones play the same film."""
 
 	def bcd(n):
 		return bytes([int(n) // 10 << 4 | int(n) % 10])
 
 	folder.mkdir(parents=True)
-	entries = b"".join(b"\x3c\x01" + number(1, 2) + number(0, 2) + bytes([1, i]) + number(0) for i in range(1, len(lengths) + 1))
-	top = b"DVDVIDEO-VMG".ljust(0xC4, b"\0") + number(1)
-	(folder / "VIDEO_TS.IFO").write_bytes(top.ljust(sector, b"\0") + number(len(lengths), 2) + number(0, 2) + number(0) + entries)
-	n = len(lengths)
-	own = b"DVDVIDEO-VTS".ljust(0xC8, b"\0") + number(1) + number(2)
-	parts = number(n, 2) + number(0, 2) + number(0) + b"".join(number(8 + 4 * n + 4 * i) for i in range(n)) + b"".join(number(i, 2) + number(1, 2) for i in range(1, n + 1))
-	chains = b"".join(b"\0\0\x01\x01" + bcd(s // 3600) + bcd(s % 3600 // 60) + bcd(s % 60) + b"\x40" for s in lengths)
-	programs = number(n, 2) + number(0, 2) + number(0) + b"".join(number(0) + number(8 + 8 * n + 8 * i) for i in range(n)) + chains
-	(folder / "VTS_01_0.IFO").write_bytes(own.ljust(sector, b"\0") + parts.ljust(sector, b"\0") + programs)
+	n, cells = len(lengths), cells or [[(100 * i, 100 * i + 99)] for i in range(len(lengths))]
+	entries = b"".join(b"\x3c" + bytes([angles]) + whole(1, 2) + whole(0, 2) + bytes([1, i]) + whole(0) for i in range(1, n + 1))
+	(folder / "VIDEO_TS.IFO").write_bytes((b"DVDVIDEO-VMG".ljust(0xC4, b"\0") + whole(1)).ljust(2048, b"\0") + whole(n, 2) + bytes(6) + entries)
+	chapters = whole(n, 2) + bytes(6) + b"".join(whole(8 + 4 * n + 4 * i) for i in range(n)) + b"".join(whole(i, 2) + whole(1, 2) for i in range(1, n + 1))
+	index, chains = b"", b""
+	for i, (length, pieces) in enumerate(zip(lengths, cells), 1):
+		index += bytes([0x80 | i]) + bytes(3) + whole(8 + 8 * n + len(chains))
+		head = bytes([0, 0, 1, len(pieces)]) + bcd(length // 3600) + bcd(length % 3600 // 60) + bcd(length % 60) + b"\x40" + bytes(4) + b"\x80\0" * sound
+		chains += head.ljust(0xE8, b"\0") + whole(0xEC, 2) + bytes(2) + b"".join(bytes(8) + whole(a) + bytes(8) + whole(b) for a, b in pieces)
+	(folder / "VTS_01_0.IFO").write_bytes((b"DVDVIDEO-VTS".ljust(0xC8, b"\0") + whole(1) + whole(2)).ljust(2048, b"\0") + chapters.ljust(2048, b"\0") + whole(n, 2) + bytes(6) + index + chains)
 	(folder / "VTS_01_1.VOB").write_bytes(b"v" * 9)
+
+
+def image(files):
+	"""A DVD image: an ISO 9660 volume with these files in VIDEO_TS."""
+
+	def record(name, sector, size, folder=False):
+		name = name.encode() + b";1" * (not folder)
+		body = b"\0" + sector.to_bytes(4, "little") + whole(sector) + size.to_bytes(4, "little") + whole(size) + bytes(7) + bytes([2 * folder]) + bytes(2) + bytes(4) + bytes([len(name)]) + name
+		body += b"\0" * (len(body) % 2 == 0)
+		return bytes([len(body) + 1]) + body
+
+	def sectors(data):
+		return data.ljust(-(-len(data) // 2048) * 2048, b"\0")
+
+	at, entries, body = 20, b"", b""
+	for name, data in files.items():
+		entries += record(name, at, len(data))
+		body += sectors(data)
+		at += len(sectors(data)) // 2048
+	volume = (b"\x01CD001\x01".ljust(156, b"\0") + record("\0", 18, 2048, True)).ljust(4096, b"\0")
+	return bytes(16 * 2048) + volume + sectors(record("VIDEO_TS", 19, 2048, True)) + sectors(entries) + body
+
+
+def bluray(folder, playlists, sound=1, angles=()):
+	"""The playlists of a Blu-ray: {number: [(clip, start, end)]} in seconds, and an empty file for each clip."""
+	for name in ("PLAYLIST", "STREAM", "CLIPINF"):
+		(folder / name).mkdir(parents=True)
+	for number, items in playlists.items():
+		body = b""
+		for clip, start, end in items:
+			more = bytes([1 + len(angles), 0]) + b"".join(a.encode() + b"M2TS\0" for a in angles) if angles else b""
+			streams = bytes([1, sound]) + bytes(10) + b"\x09\x01\x10\x11".ljust(10, b"\0") + b"\x05\x1b\x61\0\0\0" + b"".join(b"\x09\x01\x11" + bytes([k]) + bytes(6) + b"\x05\x80\x61eng" for k in range(sound))
+			item = clip.encode() + b"M2TS" + bytes([0, 0x10 * bool(angles) | 1, 0]) + whole(start * 45000) + whole(end * 45000) + bytes(12) + more + whole(len(streams) + 2, 2) + bytes(2) + streams
+			body += whole(len(item), 2) + item
+			for c in (clip, *angles):
+				(folder / "STREAM" / f"{c}.m2ts").touch()
+		play = bytes(2) + whole(len(items), 2) + bytes(2) + body
+		marks = whole(2) + bytes(2)
+		at = 40 + 18
+		data = b"MPLS0200" + whole(at) + whole(at + 4 + len(play)) + bytes(24) + whole(14) + bytes(14) + whole(len(play)) + play + marks
+		(folder / "PLAYLIST" / f"{number:05d}.mpls").write_bytes(data)
 
 
 def names(folder):

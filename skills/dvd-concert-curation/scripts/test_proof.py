@@ -8,7 +8,7 @@ from pathlib import Path
 
 import disc as D
 import proof as P
-from testkit import dvd, expect, finish, names, run
+from testkit import bluray, dvd, expect, finish, image, names, run
 
 
 def refuses(label, want, act):
@@ -103,12 +103,31 @@ with tempfile.TemporaryDirectory() as tmp:
 		refuses("a link is no disc of its own", "is a link", lambda: P.listing(link))
 		expect("a link is refused as a disc", "link" in D.refusal(link, []))
 
+	p = Place(root, "read before")
+	was = {p.goes: P.listing(p.goes)}
+	expect("a file that is as it was read goes on", P.still_as_read(was) is None)
+	p.goes.write_bytes(b"another.mkv")
+	refuses("a file that changed since its check stops the run", "changed since it was checked", lambda: P.still_as_read(was))
+	p.goes.unlink()
+	refuses("a file that is gone since its check stops the run", "changed since it was checked", lambda: P.still_as_read(was))
+
+	expect("one file under two spellings is one file", P.same_file(p.kept, p.disc / ".." / p.kept.name) and not P.same_file(p.kept, p.disc / "a.VOB"))
+	refuses("a file is never published onto itself", "onto itself", lambda: P.publish([(p.kept, p.disc / ".." / p.kept.name)], p.log))
+	refuses("a field that stands twice is refused", "clips stands twice", lambda: P.parse(b'{"clips": [], "clips": [1]}'))
+	refuses("a number that is none is refused", "NaN is no number", lambda: P.parse(b'{"from": NaN}'))
+	expect("a reason says something and asks nothing", [P.settled(x) for x in ("a logo; Lance", "", " ", True, "logo?", "TBD", "pending", "ask him", "a task done; the owner")] == [True] + [False] * 7 + [True])
+
+	def table(where):
+		rows, left, unused = D.titles(where)
+		return [(t["title"], t["seconds"], t["chapters"], t["angles"], t["sound"]) for t in rows], sorted(left), unused
+
 	disc = root / "Disc"
 	lengths = [5400, 61, 3599]
 	dvd(disc / "VIDEO_TS", lengths)
 	for n in ("AUDIO_TS", "Scans"):
 		(disc / n).mkdir()
-	expect("the title table has every title and its length", D.dvd_titles(disc) == [{"title": i, "seconds": s, "chapters": 1} for i, s in enumerate(lengths, 1)] == D.dvd_titles(disc / "VIDEO_TS"), D.dvd_titles(disc))
+	want = ([(i, s, 1, 1, 1) for i, s in enumerate(lengths, 1)], [], [])
+	expect("the title table has every title and its length", table(disc) == want == table(disc / "VIDEO_TS"), table(disc))
 	code, out = run("disc.py", disc)
 	expect("disc.py prints the rows", code == 0 and json.loads(out.splitlines()[2].split("}")[0] + "}") == {"title": 3, "seconds": 3599, "files": []}, out)
 	expect("disc.py says when there is no table", run("disc.py", disc / "Scans")[0] == 1)
@@ -117,21 +136,49 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("an AUDIO_TS with sound in it is not part of the film", [p.name for p in D.parts(disc)] == ["VIDEO_TS"])
 	expect("a disc may go when the works are elsewhere", D.refusal(disc, [root / "library", disc / "Scans"]) is None)
 	expect("a disc that holds the works may not", "holds the folder" in D.refusal(disc, [disc / "VIDEO_TS" / "works"]))
-	(disc / "VIDEO_TS" / "bonus.mkv").touch()
-	expect("a disc with an MKV in it may not", "holds MKV" in D.refusal(disc, []))
+	(disc / "BDMV").mkdir()
+	expect("a DVD and a Blu-ray in one folder are two discs", "a DVD and a Blu-ray" in D.refusal(disc, []))
+	(disc / "BDMV").rmdir()
+	for n in ("bonus.mkv", "cover.jpg", "VTS_01_1.VOB.txt"):
+		(disc / "VIDEO_TS" / n).touch()
+		expect(f"a disc with {n} in it may not", "is no file of a disc" in D.refusal(disc, []))
+		(disc / "VIDEO_TS" / n).unlink()
+	(disc / "VIDEO_TS" / "VTS_02_1.VOB").touch()
+	expect("film that no title plays is named", table(disc)[2] == ["VTS_02"], table(disc))
+	(disc / "VIDEO_TS" / "VTS_02_1.VOB").unlink()
 	flat = root / "flat"
 	(disc / "VIDEO_TS").rename(flat)
-	(flat / "bonus.mkv").unlink()
 	(flat / "cover.jpg").touch()
 	expect("of loose disc files only those are the disc", D.refusal(flat, []) is None and [p.name for p in D.parts(flat)] == ["VIDEO_TS.IFO", "VTS_01_0.IFO", "VTS_01_1.VOB"])
-	expect("loose disc files have a title table too", len(D.dvd_titles(flat)) == 3)
+	expect("loose disc files have a title table too", table(flat) == want)
 	(root / "a.iso").touch()
 	expect("an .iso is a disc, another file is not", D.refusal(root / "a.iso", []) is None and "not an .iso" in D.refusal(flat / "cover.jpg", []))
-	expect("an .iso has no table here", D.dvd_titles(root / "a.iso") is None)
-	(flat / "VIDEO_TS.IFO").write_bytes(b"x" * 99)
-	try:
-		D.dvd_titles(flat)
-		expect("a damaged table is no empty one", False)
-	except ValueError:
-		pass
+
+	def no_table(label, where):
+		try:
+			expect(label, False, D.titles(where))
+		except ValueError:
+			pass
+
+	no_table("an .iso that holds no DVD has no table", root / "a.iso")
+	(root / "dvd.iso").write_bytes(image({"VIDEO_TS.IFO": (flat / "VIDEO_TS.IFO").read_bytes(), "VTS_01_0.IFO": (flat / "VTS_01_0.IFO").read_bytes(), "VTS_01_1.VOB": b"film"}))
+	expect("the .iso of a DVD has its titles too", table(root / "dvd.iso") == want)
+	(flat / "VTS_01_0.BUP").write_bytes((flat / "VTS_01_0.IFO").read_bytes())
+	(flat / "VTS_01_0.IFO").write_bytes(b"x" * 99)
+	expect("a damaged table has a copy on the disc", table(flat) == want)
+	(flat / "VTS_01_0.BUP").write_bytes(b"x" * 99)
+	no_table("a damaged table is no empty one", flat)
+
+	dvd(root / "twice" / "VIDEO_TS", [900, 1200, 300, 900, 0, 100], [[(0, 9), (10, 19)], [(0, 9), (10, 19), (20, 29)], [(20, 29)], [(40, 49)], [(60, 69)], [(80, 89)]], angles=3, sound=2)
+	expect("a title that plays pieces of another, or no second, needs no row", table(root / "twice") == ([(2, 1200, 1, 3, 2), (4, 900, 1, 3, 2), (6, 100, 1, 3, 2)], [1, 3, 5], []), table(root / "twice"))
+	dvd(root / "same" / "VIDEO_TS", [900, 900], [[(0, 9)], [(0, 9)]])
+	expect("of two titles that are one film the first is left", [t[0] for t in table(root / "same")[0]] == [1], table(root / "same"))
+
+	blu = root / "Blu" / "BDMV"
+	bluray(blu, {0: [("00001", 600, 4200), ("00002", 0, 900)], 1: [("00002", 0, 900)], 7: [("00003", 0, 60)]}, sound=3, angles=("00004",))
+	expect("a Blu-ray has a title for each playlist that is no part of another", table(blu.parent) == ([(0, 4500, None, 2, 3), (7, 60, None, 2, 3)], [1], []) == table(blu), table(blu))
+	(blu / "STREAM" / "00009.m2ts").touch()
+	expect("a clip that no playlist plays is named", table(blu)[2] == ["00009.m2ts"])
+	(blu / "PLAYLIST" / "00007.mpls").write_bytes(b"x" * 99)
+	no_table("a damaged playlist is no empty one", blu)
 finish()

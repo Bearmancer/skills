@@ -1,7 +1,7 @@
 """Merge the movement files of a disc into one checked MKV per work, publish the works, then delete the movement files.
 
 uv run curate.py plan  <folder> --out plan.json --work-in <staging folder> [--publish-to <library folder>] [--spoken-to <folder>] [--research overrides.json] [--songs]
-uv run curate.py merge plan.json --approved-by "<who said yes>" [--delete-sources]
+uv run curate.py merge plan.json --approved-by "<who said yes>" [--delete-sources] [--accept-faults "<what is wrong with the movement files; who accepted it>"]
 
 plan joins each file to its chapter in the folder's tags.json and writes the plan; it changes nothing else. merge makes the
 works in --work-in and compares each with its movement files packet by packet. A work that is already there is checked
@@ -34,8 +34,10 @@ DROPPED = {"trailer"}
 
 def load_titles(folder, research):
 	"""The titles of tags.json, each chapter with a kind, and with the corrections of the research file on top."""
-	overrides = json.loads(Path(research).read_text(encoding="utf-8-sig")) if research else {}
+	overrides = P.parse(Path(research).read_bytes()) if research else {}
 	titles = json.loads((folder / "tags.json").read_text(encoding="utf-8-sig")).get("titles", [])
+	if strange := set(overrides) - {f"{t['title_file']}|{c['chapter']}" for t in titles for c in t.get("chapters", [])}:
+		raise SystemExit(f"{research} corrects chapters that tags.json doesn't have: {', '.join(sorted(strange))}")
 	for t in titles:
 		number = TITLE_RX.match(t["title_file"])
 		t["number"] = int(number[1]) if number else None
@@ -101,7 +103,7 @@ def label(c, work):
 		return movement or c["kind"].capitalize()
 	if number and movement:
 		return f"{number.removesuffix('.')}. {movement}"
-	return movement or f"{c['chapter']}. {work}"
+	return movement or (f"{number.removesuffix('.')}. {work}" if number else work)
 
 
 def describe(members, folders, songs):
@@ -236,11 +238,13 @@ def join_files(o, folder, path):
 def check(o, folder, path):
 	"""Compare a work with its movement files. Every packet of each must be in the work, one file after the other, and nothing else."""
 	stored, names = M.titles(path), [n for _, n in M.chapters(path)]
-	want, work, last, content = [s["chapterName"] for s in o["sources"]], M.Packets(path), -1, ""
+	want, work, last, content, faults = [s["chapterName"] for s in o["sources"]], M.Packets(path), -1, "", []
 	held = [bytearray(len(t.pts)) for t in work.tracks]
 	try:
 		for s in o["sources"]:
-			found, _ = M.align(M.Packets(folder / s["file"]), work, last + 1)
+			part = M.Packets(folder / s["file"])
+			faults += [f"{s['file']}: {x}" for x in M.cut_off(folder / s["file"], part)]
+			found, _ = M.align(part, work, last + 1)
 			if found[0][0] <= last:
 				raise ValueError("it comes before the file in front of it")
 			last = max(found[0])
@@ -251,12 +255,11 @@ def check(o, folder, path):
 			content = f"{extra} packets of the work are in none of its files"
 	except ValueError as e:
 		content = f"{s['file']} is not in the work as it is: {e}"
-	errors = M.decode(path)
 	return {
 		"title": "" if stored == (path.stem, path.stem) else f"stored titles are {stored}",
 		"chapters": "" if names == want else f"chapters are {names}",
 		"content": content,
-		"decode": "; ".join(f"{n} x {e}" for e, n in errors.most_common(5)),
+		"faults": "; ".join(faults + M.faults(path, work)),
 	}
 
 
@@ -266,7 +269,7 @@ def shape(plan):
 
 def merge(args):
 	raw = Path(args.plan).read_bytes()
-	plan, key, log = json.loads(raw.decode("utf-8-sig")), hashlib.sha256(raw).hexdigest(), Path(args.plan).with_name(Path(args.plan).stem + "-runlog.jsonl")
+	plan, key, log = P.parse(raw), hashlib.sha256(raw).hexdigest(), Path(args.plan).with_name(Path(args.plan).stem + "-runlog.jsonl")
 	folder, work_in, publish_to, spoken_to = (Path(plan[k]) if plan[k] else None for k in ("folder", "workIn", "publishTo", "spokenTo"))
 	with P.lock([folder, work_in, publish_to, spoken_to]):
 		state, row = P.state(log, key)
@@ -278,6 +281,10 @@ def merge(args):
 			return P.finish(log, row)
 		if plan["violations"] or plan["unclassified"]:
 			raise SystemExit("the plan has violations or files that it can't place; nothing changed")
+		if args.delete_sources and not publish_to and P.STAGING.resolve() in work_in.resolve().parents:
+			raise SystemExit("the plan names no library folder, so the works would stay in staging: plan with --publish-to; nothing changed")
+		if args.accept_faults and not P.settled(args.accept_faults):
+			raise SystemExit("--accept-faults needs what is wrong and who accepted it; nothing changed")
 		if shape(make_plan(folder, work_in, publish_to, spoken_to, plan["research"], plan["songs"])) != shape(plan):
 			raise SystemExit("the folder or its tags.json is not what the plan was made from; plan again and ask again")
 		sources = [folder / s["file"] for o in plan["outputs"] for s in o["sources"]]
@@ -286,27 +293,32 @@ def merge(args):
 		need = sum((folder / s["file"]).stat().st_size for o in plan["outputs"] if not (work_in / o["name"]).exists() for s in o["sources"])
 		if shutil.disk_usage(work_in).free < need:
 			raise SystemExit(f"{work_in} needs {need:,} B free; nothing changed")
+		read = {}
 		for o in plan["outputs"]:
 			path = work_in / o["name"]
 			existed = path.exists()
 			print(f"--- {o['name']}" + (": it is there, checked again, never overwritten" if existed else ""))
 			if not existed:
 				join_files(o, folder, path)
+			read[path] = P.listing(path)
 			found = check(o, folder, path)
-			bad = [f"{k}: {v}" for k, v in found.items() if v]
-			P.emit(log, {"rowType": "output", "output": o["name"], "bytes": path.stat().st_size, "approvedBy": args.approved_by, "existed": existed, "checks": found, "pass": not bad})
+			bad = [f"{k}: {v}" for k, v in found.items() if v and not (k == "faults" and args.accept_faults)]
+			P.emit(log, {"rowType": "output", "output": o["name"], "bytes": path.stat().st_size, "approvedBy": args.approved_by, "existed": existed, "checks": found, "acceptedFaults": args.accept_faults, "pass": not bad})
 			if bad:
 				print("stopped; nothing repaired, every source kept:\n  " + "\n  ".join(bad))
 				return 1
-			print("    titles and chapters are right, it decodes, and it holds its files packet for packet")
+			print("    titles and chapters are right, and it holds its files packet for packet" + (f"\n    ACCEPTED: {found['faults']}" if found["faults"] else ", without a fault"))
+		P.still_as_read(read)
 		pairs = [(work_in / o["name"], Path(o["to"]) / o["name"]) for o in plan["outputs"] if o["to"]]
 		if publish_to:
 			pairs.append((folder / "tags.json", publish_to / "tags.json"))
+		pairs = [(src, out) for src, out in pairs if not P.same_file(src, out)]
 		kept = P.publish(pairs, log)
 		if not args.delete_sources:
 			print("FOLDER PASS")
 			return 0
-		kept += [P.in_place(work_in / o["name"]) for o in plan["outputs"] if not o["to"]]
+		leaving = {src for src, _ in pairs}
+		kept += [P.in_place(work_in / o["name"]) for o in plan["outputs"] if work_in / o["name"] not in leaving]
 		goes = [*going, *(("published copy", src, P.listing(src)) for src, _ in pairs)]
 		return P.finish(log, P.prove(log, key, kept, goes, [work_in, folder] if publish_to else []), fresh=True)
 
@@ -326,10 +338,14 @@ def main():
 	m.add_argument("plan")
 	m.add_argument("--approved-by", required=True)
 	m.add_argument("--delete-sources", action="store_true", help="delete the movement files once everything is proven")
+	m.add_argument("--accept-faults", help="let works through whose movement files are damaged: what is wrong, and who accepted it")
 	args = ap.parse_args()
 	sys.stdout.reconfigure(encoding="utf-8")
 	if args.cmd == "merge":
-		return merge(args)
+		try:
+			return merge(args)
+		except (OSError, RuntimeError, ValueError, LookupError, TypeError) as e:
+			raise SystemExit(f"stopped: {e!r}\nNothing is deleted but what a line above says") from e
 	folder, *places = (p and p.absolute() for p in (args.folder, args.work_in, args.publish_to, args.spoken_to))
 	plan = make_plan(folder, *places, args.research, args.songs)
 	show_plan(plan)

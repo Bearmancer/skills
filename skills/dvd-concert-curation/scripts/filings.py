@@ -109,9 +109,11 @@ def audit(library, spoken, probe=probe):
 		elif tagfile is None:
 			unrecorded.append(p)
 	stems = [(s, toks(s.stem)) for s in lib + spo if toks(s.stem)]
-	for p in sorted(library.rglob("tags.json")) + sorted(spoken.rglob("tags.json")):
-		if SKIP & set(p.parts):
-			continue
+	records = [p for p in sorted(library.rglob("tags.json")) + sorted(spoken.rglob("tags.json")) if not SKIP & set(p.parts)]
+	# The works of one disc share performers and year. A file that is a title by its own name is no other title under a new one.
+	own = {frozenset(toks(Path(str(t.get("title_file") or "")).stem)) for p in records for t in titles_of(read_tags(p.parent)[0])}
+	free = [(f, s) for f, s in stems if frozenset(s) not in own]
+	for p in records:
 		tags, _ = read_tags(p.parent)
 		disc = str(tags.get("disc") or "") if isinstance(tags, dict) else ""
 		moved = [seg for x in (tags.get("flags") or []) if isinstance(x, dict) and str(x.get("key", "")).startswith("nonMusic") for seg in re.split(r"[\\/]", str(x.get("detail", "")))] if isinstance(tags, dict) else []
@@ -132,9 +134,7 @@ def audit(library, spoken, probe=probe):
 			if name in lost:
 				continue
 			best, score, extra = None, 0.0, 0
-			for f, s in stems:
-				if not s:
-					continue
+			for f, s in free:
 				r = len(key & s) / len(key)
 				if (r, -len(s - key)) > (score, -extra):
 					best, score, extra = f, r, len(s - key)

@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -16,6 +17,35 @@ import time
 from pathlib import Path
 
 PART = "~copying.part"
+STAGING = Path(os.environ.get("DVD_STAGING") or Path(tempfile.gettempdir()) / "dvd-staging")
+OPEN_QUESTION = re.compile(r"\?|\b(pending|tbd|todo|unknown|ask)\b", re.I)
+
+
+def parse(raw):
+	"""A manifest or plan. A field that stands twice, or a number that is none, is a slip and not a choice."""
+
+	def once(pairs):
+		names = [k for k, _ in pairs]
+		if twice := {k for k in names if names.count(k) > 1}:
+			raise SystemExit(f"nothing changed: {', '.join(sorted(twice))} stands twice in one object")
+		return dict(pairs)
+
+	def refuse(word):
+		raise SystemExit(f"nothing changed: {word} is no number")
+
+	return json.loads(raw.decode("utf-8-sig"), object_pairs_hook=once, parse_constant=refuse)
+
+
+def settled(value):
+	"""Whether a text says why something is given up, and is no note that somebody still has to say so."""
+	return isinstance(value, str) and bool(value.strip()) and not OPEN_QUESTION.search(value)
+
+
+def same_file(a, b):
+	"""Whether two paths lead to one file or folder. A cloud drive may give every file the number 0, which proves nothing."""
+	if a.resolve() == b.resolve():
+		return True
+	return a.exists() and b.exists() and a.stat().st_ino != 0 and a.samefile(b)
 
 
 def sha256(path):
@@ -93,10 +123,18 @@ def unchanged(now, was):
 	return was is not None and now[0] == was[0] and abs(now[1] - was[1]) <= 2
 
 
+def still_as_read(listings):
+	"""Stop when a file is not what a check read. `listings` has the listing of each from before that."""
+	if bad := [str(p) for p, was in listings.items() if not p.is_file() or not unchanged(seen(p), was["."])]:
+		raise SystemExit("changed since it was checked: " + ", ".join(bad) + "; nothing deleted, every source kept")
+
+
 def publish(pairs, log):
 	"""Copy each file to its new path and compare the two by SHA-256. Never writes over a file; an identical one counts. Returns the files that stay."""
 	kept = []
 	for src, out in pairs:
+		if same_file(src, out):
+			raise SystemExit(f"{src} would be published onto itself; nothing deleted")
 		want, state = sha256(src), "already there"
 		if not out.exists():
 			out.parent.mkdir(parents=True, exist_ok=True)
@@ -165,7 +203,7 @@ def finish(log, row, fresh=False):
 			continue
 		if bad := [f for f, now in listing(p).items() if not unchanged(now, g["files"].get(f))]:
 			raise SystemExit(f"new or changed since the proof: {p / bad[0]}{stop}")
-		if any(k.samefile(p) or p.resolve() in k.resolve().parents for k in kept):
+		if any(same_file(k, p) or p.resolve() in k.resolve().parents for k in kept):
 			raise SystemExit(f"{p} is, or holds, a file that stays{stop}")
 	for g in row["goes"]:
 		p = Path(g["path"])

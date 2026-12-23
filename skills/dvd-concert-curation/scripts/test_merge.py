@@ -73,6 +73,15 @@ def plans(root):
 	corrections.write_text(json.dumps({"title 00.mkv|1": {"performance_year": 1977}}), encoding="utf-8-sig")
 	plan = C.make_plan(root / "songs", root / "work", None, None, corrections, True)
 	expect("a correction wins over tags.json", listed(plan)[0][0] == "Yesterday - Paul McCartney (1977).mkv", plan)
+	corrections.write_text(json.dumps({"title 01.mkv|1": {"performance_year": 1977}}), encoding="utf-8")
+	try:
+		C.make_plan(root / "songs", root / "work", None, None, corrections, True)
+		expect("a correction of a chapter that isn't there is refused", False)
+	except SystemExit as e:
+		expect("a correction of a chapter that isn't there is refused", "title 01.mkv|1" in str(e), e)
+	short = [chapter(1, work="Coriolan Overture, Op. 62"), chapter(2, work="Egmont, Op. 84", number="1")]
+	plan = plan_of(root / "short", ("title 00.mkv", short), files=["T00-01 - x.mkv", "T00-02 - x.mkv"])
+	expect("a work of one part has its own title as its chapter", [c for _, c in listed(plan)] == [["Coriolan Overture, Op. 62"], ["1. Egmont, Op. 84"]], listed(plan))
 	for display, want in [("Johann Strauss II", "Strauss's"), ("Ludwig van Beethoven", "Beethoven's"), ("Sammy Davis, Jr.", "Davis's")]:
 		expect(f"surname of {display}", N.possessive({"composer_display": display}) == want, N.possessive({"composer_display": display}))
 	long = N.fit("Beethoven's Symphony No. 5, Op. 67 - " + "X" * 60 + " and " + "Y" * 60 + " (1970).mkv", [Path("/" + "d" * 90)], "Y" * 60)
@@ -118,7 +127,7 @@ def merges(root):
 		while count < 20 and P.rows(log)[-1]["rowType"] != "finished":
 			count += 1
 			try:
-				C.merge(type("Args", (), {"plan": str(c.plan), "approved_by": "test", "delete_sources": True}))
+				C.merge(type("Args", (), {"plan": str(c.plan), "approved_by": "test", "delete_sources": True, "accept_faults": None}))
 			except KeyboardInterrupt:
 				pass
 	finally:
@@ -127,12 +136,35 @@ def merges(root):
 	expect("the published names and titles are clean", census([c.library, c.spoken]) == [], census([c.library, c.spoken]))
 
 
+def in_one_folder(root):
+	"""The works are made and published where the movement files lie, as when a folder in the library is put in order."""
+	c = Case(root, "one folder")
+	run("curate.py", "plan", c.folder, "--out", c.plan, "--work-in", c.work, "--publish-to", c.folder, "--spoken-to", c.spoken)
+	code, out = c.merge("--delete-sources")
+	expect("a merge into the movement files' own folder ends", code == 0 and names(c.folder) == sorted([NAME, "T00-04 - part.mkv", "title 01.mkv", "tags.json"]) and not c.work.exists(), out)
+	c = Case(root, "staging")
+	run("curate.py", "plan", c.folder, "--out", c.plan, "--work-in", c.work)
+	real, P.STAGING = P.STAGING, c.root
+	try:
+		C.merge(type("Args", (), {"plan": str(c.plan), "approved_by": "test", "delete_sources": True, "accept_faults": None}))
+		expect("works never stay in staging", False)
+	except SystemExit as e:
+		expect("works never stay in staging", "would stay in staging" in str(e) and names(c.folder) == c.before, e)
+	finally:
+		P.STAGING = real
+
+
 def refusals(root):
-	def wrong(label, want, change):
+	def wrong(label, want, change, accepted=""):
 		c = Case(root, label)
 		change(c)
 		code, out = c.merge("--delete-sources")
 		expect(f"{label} keeps every source", code == 1 and want in out and set(c.before) <= set(names(c.folder)) and names(c.library) is None, out)
+		if accepted:
+			code, out = c.merge("--delete-sources", "--accept-faults", "ask")
+			expect(f"{label}: a yes says what it is for", code == 1 and "needs what is wrong and who accepted it" in out, out)
+			code, out = c.merge("--delete-sources", "--accept-faults", accepted)
+			expect(f"{label} goes through when the user accepts it", code == 0 and "ACCEPTED: " in out and names(c.library) == [NAME, "tags.json"], out)
 
 	def there(c, *files):
 		c.work.mkdir()
@@ -147,6 +179,22 @@ def refusals(root):
 			f.seek(500000)
 			f.write(b"\0" * 40000)
 
+	def cut_off(c):
+		"""The header is at the front, as a rip that was stopped leaves it."""
+		front = c.root / "front.mkv"
+		subprocess.run(["mkvmerge", "-q", "-o", str(front), str(c.folder / two)], check=True)
+		data = front.read_bytes()
+		(c.folder / two).write_bytes(data[: len(data) * 6 // 10])
+
+	def mixed(*settings):
+		"""Movement files of one codec that need another setup of the decoder, or have another shape. The merged file keeps the first."""
+
+		def change(c):
+			for name, more in zip((one, two, three), (*settings, settings[-1])):
+				subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(root / "clip.mkv"), *more.split(), "-c:a", "copy", str(c.folder / name)], check=True)
+
+		return change
+
 	def late(c):
 		body = json.loads((c.folder / "tags.json").read_text(encoding="utf-8"))
 		(c.folder / "tags.json").write_text(json.dumps(body | {"flags": []}), encoding="utf-8")
@@ -156,7 +204,10 @@ def refusals(root):
 			pool.submit(wrong, "a work that is there and lacks a movement", "is not in the work", lambda c: there(c, one, three)),
 			pool.submit(wrong, "a work that is there in another order", "T00-02 - part.mkv is not in the work", lambda c: there(c, two, one, three)),
 			pool.submit(wrong, "a work that is there with something more", "are in none of its files", lambda c: there(c, one, two, three, four)),
-			pool.submit(wrong, "a movement file that is damaged", "decode: ", damaged),
+			pool.submit(wrong, "a movement file that is damaged", "faults: ", damaged, "a scratch; the owner"),
+			pool.submit(wrong, "a movement file that stops early", "T00-02 - part.mkv: its header says", cut_off),
+			pool.submit(wrong, "movement files whose pictures are decoded otherwise", "set up otherwise", mixed("-c:v libx264 -preset ultrafast", "-c:v libx264 -preset ultrafast -x264-params chroma-qp-offset=9")),
+			pool.submit(wrong, "movement files of another shape", "set up otherwise", mixed("-c:v mpeg2video -aspect 4:3", "-c:v mpeg2video -aspect 16:9")),
 			pool.submit(wrong, "a tags.json that changed since the plan", "plan again", late),
 			pool.submit(wrong, "a movement file that is new since the plan", "plan again", lambda c: shutil.copyfile(c.folder / one, c.folder / "T00-06 - part.mkv")),
 		]:
@@ -170,6 +221,8 @@ with tempfile.TemporaryDirectory() as tmp:
 	encode(base / "clip.mkv", 5)
 	encode(base / "a.mkv", 20, 300)
 	encode(base / "b.mkv", 20, 600)
+	with ThreadPoolExecutor() as pool:
+		for job in [pool.submit(refusals, base), pool.submit(in_one_folder, base)]:
+			job.result()
 	merges(base)
-	refusals(base)
 finish()
