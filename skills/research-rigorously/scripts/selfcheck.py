@@ -179,7 +179,7 @@ def setup_clone(base, *, other_topic=True, subject="Politics"):
 	subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
 	clone = base / "clone"
 	subprocess.run(["git", "init", str(clone)], check=True, capture_output=True)
-	git(clone, "checkout", "-b", "main")
+	git(clone, "checkout", "-b", "master")
 	git(clone, "config", "user.email", "t@example.com")
 	git(clone, "config", "user.name", "Test")
 	git(clone, "remote", "add", "origin", str(remote))
@@ -196,7 +196,7 @@ def setup_clone(base, *, other_topic=True, subject="Politics"):
 		(clone / "assets" / "course-index.js").write_text("[]", encoding="utf-8")
 		git(clone, "add", "-A")
 		git(clone, "commit", "-q", "-m", "seed")
-	git(clone, "push", "-q", "-u", "origin", "main")
+	git(clone, "push", "-q", "-u", "origin", "master")
 	return clone, remote
 
 
@@ -713,7 +713,7 @@ def _():
 	with tempfile.TemporaryDirectory() as tmp:
 		tmp = Path(tmp)
 		clone, _remote = setup_clone(tmp)
-		before = git(clone, "rev-parse", "main")
+		before = git(clone, "rev-parse", "master")
 
 		def fake_fetch(url):
 			rel = url.split("/", 3)[-1] if "://" in url else url
@@ -723,7 +723,7 @@ def _():
 		code = remove.main(clone, "topic-a", site_url="http://h.test", fetch=fake_fetch, sleep=lambda _s: None, state_root=tmp / "state")
 		assert code == 0, code
 		assert not (clone / "topic-a").exists()
-		assert git(clone, "rev-parse", "main") != before
+		assert git(clone, "rev-parse", "master") != before
 
 
 @check("remove.rejects-traversal-topic", "new")
@@ -2207,7 +2207,7 @@ def _():
 		ship.publish(ctx, d)
 		assert d.state.context["published"]["sha"] == own, d.state.context["published"]
 		assert raises(driver.GateFailed, lambda: ship.live_check(ctx, d))
-		files = git(remote, "ls-tree", "-r", "--name-only", "main").splitlines()
+		files = git(remote, "ls-tree", "-r", "--name-only", "master").splitlines()
 		assert "topic-c/index.html" not in files and "other.txt" in files, files
 		assert d.state.context["reverted"]
 

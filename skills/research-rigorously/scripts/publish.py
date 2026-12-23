@@ -6,7 +6,7 @@ from pathlib import Path
 from . import site, workspace
 from .locks import file_lock
 
-PAGES_BRANCH = "main"  # the branch GitHub Pages serves
+PAGES_BRANCH = "master"  # the branch GitHub Pages serves
 # Always rebuilt from the clone at publish; the render dir holds one topic only.
 HOME_INDEX = ("index.html", "assets/course-index.js")
 
@@ -44,7 +44,7 @@ def _ok(cwd, *args):
 class GitPublisher:
 	"""Publishes by writing the run's pages into the clone on the Pages branch.
 
-	The clone must be on `main`, clean in the paths the run writes, and
+	The clone must be on `pages_branch`, clean in the paths the run writes, and
 	fast-forwarded before anything is copied. The allowlist is committed by name,
 	never `-A`, so unrelated work stays untouched.
 	"""
@@ -67,7 +67,7 @@ class GitPublisher:
 	def head(self):
 		return self.git(self.main_root, "rev-parse", "HEAD")
 
-	def _require_main(self):
+	def _require_pages_branch(self):
 		branch = self.git(self.main_root, "rev-parse", "--abbrev-ref", "HEAD")
 		if branch != self.pages_branch:
 			raise PublishError(f"the site clone is on {branch!r}, not {self.pages_branch!r}: check out {self.pages_branch} in {self.main_root} before publishing")
@@ -126,7 +126,7 @@ class GitPublisher:
 	def recover(self, own=None):
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
 			# Dropping a commit resets the branch checked out: guard it first.
-			self._require_main()
+			self._require_pages_branch()
 			self._require_idle()
 			if own and self.has_remote:
 				self.pending_path.write_text(" ".join(own), encoding="utf-8")
@@ -157,7 +157,7 @@ class GitPublisher:
 	def apply(self, paths, message, change):
 		paths = list(paths)
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
-			self._require_main()
+			self._require_pages_branch()
 			self._require_idle()
 			self._recover()
 			self._require_clean(paths)
@@ -185,11 +185,11 @@ class GitPublisher:
 		return self.apply(paths, message, change)
 
 	def revert(self, result):
-		"""Undo the published commit on main with a revert commit, and push it."""
+		"""Undo the published commit on the Pages branch with a revert commit, and push it."""
 		if not result or not result.sha or result.sha == result.base:
 			return PublishResult()
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
-			self._require_main()
+			self._require_pages_branch()
 			self._require_idle()
 			self._recover()
 			self._pull()

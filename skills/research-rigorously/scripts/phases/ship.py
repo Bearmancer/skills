@@ -7,7 +7,7 @@ from pathlib import Path
 from .. import agents, footnotes, ledger, lesson, log_attempt, registry, site, urlaudit, workspace
 from ..driver import GateFailed, NeedsAgent, PhaseResult
 from ..fetch import http_fetch
-from ..publish import HOME_INDEX, PublishError, PublishResult, _ok, rendered_files
+from ..publish import HOME_INDEX, PAGES_BRANCH, PublishError, PublishResult, _ok, rendered_files
 from . import common, write
 
 
@@ -511,7 +511,7 @@ def publish(ctx, d):
 		# under later commits by others, which are never taken for it.
 		own = _own_commit(ctx, message)
 		if own is None:
-			raise PublishError(f"no {message!r} commit is on main; the run is not marked published")
+			raise PublishError(f"no {message!r} commit is on {PAGES_BRANCH}; the run is not marked published")
 		parent = ctx.publisher.git(ctx.main_root, "rev-parse", f"{own}^")
 		result = result._replace(sha=own, base=parent)
 		deleted[:] = ctx.publisher.deleted_in(own)
@@ -526,7 +526,7 @@ def live_check(ctx, d):
 	if not ctx.cfg.site_url:
 		raise GateFailed("live-check", url_problems(ctx))
 	if d.state.context.get("reverted"):
-		raise GateFailed("live-check", ["the publish was reverted on main; a resume cannot re-publish, start a new run"])
+		raise GateFailed("live-check", [f"the publish was reverted on {PAGES_BRANCH}; a resume cannot re-publish, start a new run"])
 	if d.state.context.get("undo_problems"):
 		_undo(ctx, d)
 	fetch = ctx.live_fetch or default_live_fetch
@@ -552,6 +552,6 @@ def _undo(ctx, d):
 	published = PublishResult(**d.state.context["published"]) if d.state.context.get("published") else PublishResult()
 	problems = d.state.context["undo_problems"]
 	if not ctx.publisher.revert(published).sha:
-		raise GateFailed("live-check", [*problems, "nothing was reverted: no publish commit is recorded; check main by hand"])
+		raise GateFailed("live-check", [*problems, f"nothing was reverted: no publish commit is recorded; check {PAGES_BRANCH} by hand"])
 	d.state.context["reverted"] = True
-	raise GateFailed("live-check", [*problems, "the publish was reverted on main"])
+	raise GateFailed("live-check", [*problems, f"the publish was reverted on {PAGES_BRANCH}"])
