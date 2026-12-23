@@ -54,6 +54,15 @@ def run(*argv, script=SKILL / "scripts" / "omc.py", config=None, code=0):
 	return out.replace("\r\n", "\n") if code == 0 or out else err
 
 
+def bare_copy(folder, text=""):
+	"""omc.py in a skill folder of its own: no checked.json, and one page."""
+	copy = Path(folder, "omc-map")
+	(copy / "scripts").mkdir(parents=True)
+	shutil.copy(SKILL / "scripts" / "omc.py", copy / "scripts")
+	(copy / "SKILL.md").write_text(text, encoding="utf-8")
+	return copy / "scripts" / "omc.py"
+
+
 def register(folder, plugins):
 	config = Path(folder, "config")
 	(config / "plugins").mkdir(parents=True)
@@ -65,8 +74,8 @@ def register(folder, plugins):
 def lists_by_called_name_with_manual_apart(tmp):
 	root = install(tmp)
 	same(
-		run("--root", root, "skills").splitlines(),
-		[f"OMC 1.2.3 in {root}", "", "Yours to call", "oh-my-claudecode:omc-plan  Plan it", 'oh-my-claudecode:ralph  Loop — until "done"', "", "Manual: only the user can start these, by the slash command", "/oh-my-claudecode:launch  The captain's run"],
+		run("--root", root, "skills", script=bare_copy(tmp)).splitlines(),
+		[f"OMC 1.2.3 in {root}", "OMC has changed since this map was checked (against none): no record", "", "Yours to call", "oh-my-claudecode:omc-plan  Plan it", 'oh-my-claudecode:ralph  Loop — until "done"', "", "Manual: only the user can start these, by the slash command", "/oh-my-claudecode:launch  The captain's run"],
 	)
 
 
@@ -143,19 +152,43 @@ def says_what_is_missing(tmp):
 @case
 def check_reports_dropped_and_unplaced_names(tmp):
 	root = install(tmp)
-	copy = Path(tmp, "omc-map")
-	(copy / "scripts").mkdir(parents=True)
-	shutil.copy(SKILL / "scripts" / "omc.py", copy / "scripts")
+	(root / "skills" / "map" / "playbooks").mkdir(parents=True)
+	(root / "skills" / "map" / "playbooks" / "fix.md").write_text("# Fix", encoding="utf-8")
+	script = bare_copy(tmp, "`ralph --playbook fix`, `plan --review`, `launch`, `uv`, `a/path`, `OMC_X`, `omc run`\n```\n`ignored`\n```\n")
+	copy = script.parent.parent
 	page = copy / "SKILL.md"
-	page.write_text("`ralph`, `plan --review`, `launch`, `uv`, `a/path`, `OMC_X`, `omc run`\n```\n`ignored`\n```\n", encoding="utf-8")
 	(copy / "evals").mkdir()
 	(copy / "evals" / "notes.md").write_text("`also-ignored`", encoding="utf-8")
-	same(run("--root", root, "check", script=copy / "scripts" / "omc.py").splitlines()[1:], ["Named here, not in OMC: none", "In OMC, not placed here: none"])
-	page.write_text("`ralph` and `swarm --fast`", encoding="utf-8")
+	same(run("--root", root, "check", script=script).splitlines()[1:], ["Named here, not in OMC: none", "In OMC, not placed here: none"])
+	page.write_text("`ralph --playbook old` and `swarm --fast`", encoding="utf-8")
 	same(
-		run("--root", root, "check", script=copy / "scripts" / "omc.py", code=1).splitlines()[1:],
-		["Named here, not in OMC: swarm (SKILL.md)", "In OMC, not placed here: launch, omc-plan"],
+		run("--root", root, "check", script=script, code=1).splitlines()[1:],
+		["Named here, not in OMC: swarm (SKILL.md), --playbook old", "In OMC, not placed here: launch, omc-plan, --playbook fix"],
 	)
+
+
+@case
+def reports_what_changed_since_the_map_was_accepted(tmp):
+	root = install(tmp)
+	script = bare_copy(tmp, "`ralph`, `launch`")
+	assert "Not accepted" in run("--root", root, "accept", script=script, code=1)
+	assert not (script.parent.parent / "checked.json").exists()
+	for text in (None, "", "<<<<<<<", '{"version": "1", "files": 3}'):
+		if text is not None:
+			(script.parent.parent / "checked.json").write_text(text, encoding="utf-8")
+		assert "treat everything as changed" in run("--root", root, "changes", script=script, code=1)
+		assert "no record" in run("--root", root, "skills", script=script)
+	(script.parent.parent / "SKILL.md").write_text("`ralph`, `launch`, `plan`", encoding="utf-8")
+	assert "now stands for OMC 1.2.3" in run("--root", root, "accept", script=script)
+	# `omc setup` moves a body and git may change its line endings: neither is a change.
+	skill(root, "launch", "name: launch", "description: 'The captain''s run'", "disable-model-invocation: true", stub="name: launch", newline="\r\n")
+	same(run("--root", root, "changes", script=script).splitlines()[2:], ["Added: none", "Removed: none", "Changed: none"])
+	assert "OMC has changed" not in run("--root", root, "skills", script=script)
+	skill(root, "ralph", "name: ralph", "description: Loop", body="New body.")
+	skill(root, "new", "name: new", "description: New")
+	shutil.rmtree(root / "skills" / "plan")
+	same(run("--root", root, "changes", script=script, code=1).splitlines()[2:], ["Added: skill new", "Removed: skill omc-plan", "Changed: skill ralph"])
+	assert "(against 1.2.3): skill new, skill omc-plan, skill ralph\n" in run("--root", root, "skills", script=script)
 
 
 def main():

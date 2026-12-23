@@ -1,92 +1,61 @@
 ---
 name: omc-map
-description: "oh-my-claudecode (OMC): choose which of its skills a task needs, put them in order and run them. Use when the user wants OMC for a task and names no skill, or several could fit. Also answers what OMC can do, and what a [MAGIC KEYWORD] block means. Needs the OMC plugin."
+description: "Charts a route through oh-my-claudecode (OMC) for a task: every skill that earns a place, in order, run one after another. Use when the user wants OMC for a task and names no skill, asks what OMC has for a job, wants this map updated to a new OMC, or a [MAGIC KEYWORD] block appears. Needs the OMC plugin."
 ---
 
 # omc-map
 
-Takes a task to the oh-my-claudecode skills that it needs, and runs them as one **chain**. It holds what the skills don't say about each other: which of two look-alikes to take, what a driver already contains, what refuses to start, and the order. How a skill works stands in its own body.
+Charts a **route**: the chain of oh-my-claudecode skills that takes a task to its **destination**, and walks it. Each **leg** is one skill call; the legs that a kind of work always needs are its **spine**. The **frontier** is every leg whose needs are met. What can't be named yet is **fog**, and each finished leg clears some.
 
-## The installed copy decides
+Reach is the point. A fact about the work calls for most skills, and nobody says "check the blast radius". So every fact is asked, and a skill joins when its fact holds.
 
-Names and behaviour change between OMC releases, so look them up in the copy on this machine:
+## Look things up in the installed copy
 
 ```
 uv run --no-project "<skill dir>/scripts/omc.py" skills [word ...]
 uv run --no-project "<skill dir>/scripts/omc.py" path <skill>
-uv run --no-project "<skill dir>/scripts/omc.py" check
 ```
 
-- `skills` lists every skill by the name to call it with, the manual ones apart. Your own skill list hides the manual ones, so a job can look unowned when it isn't.
-- `path` prints where the full body is. `omc setup` cuts `skills/<name>/SKILL.md` down to a stub and moves the body.
-- `omc.py check` is for [upkeep](#upkeep).
-- When a body disagrees with one of OMC's docs, or with this skill, the body wins: the rest trails it.
+`skills` lists each skill by the name to call it with, manual ones apart; your own skill list hides those. `path` prints where a full body is, because `omc setup` leaves only stubs in `skills/`. A body wins over this map and over OMC's docs.
 
-Without `uv`, take `installPath` from `plugins/installed_plugins.json` in the Claude config folder. The body is then `skill-bodies/<name>/SKILL.md`, or `skills/<name>/SKILL.md` where that is missing.
+If `skills` says that OMC has **changed since this map was checked**, and the installed version is the newer one, read the body of each changed skill on your route before you rely on a row here. Then have a background agent follow [UPDATE.md](UPDATE.md), so that the task isn't held up, and tell the user in one line. It ends in a PR on the user's own repository of this skill, which is what this skill is set up to do. When the installed OMC is the older one, tell the user to update OMC and leave the map alone. At the same version, somebody edited OMC here: read the changed bodies and leave the map alone.
 
-## Build the chain
+## One question, one skill
 
-1. **State the task**: its goal, its scope, and the check that proves it done. Look in the repo for what is missing. If one is still unknown, the chain starts at Intake. Done when all three are written down, or an Intake skill stands first.
-2. **List candidates.** Read the phases that the task touches in [look-alikes.md](references/look-alikes.md), which places every skill beside the ones it is mistaken for. Then search `skills` with one or two distinctive words of the task, for what OMC added since. Done when each candidate has the words of the task that call for it. One that the task only hints at is marked unconfirmed.
-3. **Cut.** Keep one skill per look-alike group and at most one [driver](#drivers), and drop whatever that driver contains. A task that one focused pass would finish gets no driver unless the user names one. Done when no two skills left would do the same work.
-4. **Read each survivor's body** for when not to use it and what it needs first. Fix a missing prerequisite the way the body says, or tell the user what is missing. Done when every skill left is confirmed by its body and can start.
-5. **Order** by phase: Intake, Plan, Build, Check, Ship, Close. A skill from Any phase or While writing goes with the step that uses it. Done when each skill comes after the ones whose output it reads.
-6. **Settle what is open** with AskUserQuestion: two look-alikes that both still fit, or a candidate still unconfirmed. Then show the chain on one line, with its stop points. Done when nothing is unconfirmed and the user has seen the chain.
+A request that wants an answer or a single action has no route: take its row in [answers.md](references/answers.md). Asked what OMC has for a job, name the skill or route, its slash command and what it needs, and start nothing. Asked which of two to use, answer from [forks.md](references/forks.md) with the fact that decides. A fix that one edit finishes needs no OMC skill at all: make it and check it.
 
-If no skill fits, look for an [agent](references/beyond-skills.md#agents): a security audit, for one, belongs to `oh-my-claudecode:security-reviewer`. If no agent fits either, say so and stop: the nearest-sounding skill would run a whole workflow on the wrong job. A recurring or high-stakes job without an owner goes to `figure-it-out`.
+## Chart
 
-If the user only asked what OMC has for a job, answer with the skill, its slash command and what it needs first, and run nothing.
+1. **Destination.** Write down what will be true at the end and the check that proves it. Done when both stand in one line each, or the route starts with an interview because the user has to say them.
+2. **Spine.** Take the row in [routes.md](references/routes.md) that matches the work. Done when one row fits and a fact rules out its neighbours; a task of two kinds is two routes, one after the other.
+3. **Triggers.** Go through [triggers.md](references/triggers.md) from top to bottom and answer every row from the task, the repo and the diff. Each yes adds its leg at that place. Done when every row has a yes, a no, or "not known until <leg>", which is fog.
+4. **Forks.** Often several paths are valid: one pass or several heads, one after another or `team`, Claude only or another vendor. Read the tables of [forks.md](references/forks.md) that the route passes, and settle each. Done when each fork that the route passes has a pick, the fact that decided it, and what would have made it another path.
+5. **Fold.** Drop each leg that another leg already contains, with [folds.md](references/folds.md). Done when no work would be done twice and one skill at most owns the loop.
+6. **Order.** A leg follows the legs whose result it reads. Everything that edits comes before the last `verify`, because a later edit voids its evidence. ⌨ legs go to the start or the end where they can. When the user will be away, ask for every ⛔ before the run starts; without an answer, leave out an optional leg and say so, and halt only at one that needs consent or can't be undone. Done when every leg's needs are met by the legs before it.
+7. **Show the route**: one line of legs, those that run side by side joined by a plus, with ⌨ where only the user can start one and ⛔ where the user decides. Then one line per leg that a trigger added, with the fact that called for it, and one line per fork: "`architect`, not `ralplan`: the shape is open but easy to undo; live data would add `ralplan`". Ask with AskUserQuestion only what changes the route.
 
-## Run the chain
+A route of three legs or more goes into the task list, one task per leg, each blocked by the legs that it needs, with the fog as a last task. Write the destination, the route and each finished leg's result into OMC's notepad as well, because `recall` reads that after a crash and not the task list.
 
-Done when every step has reached its end state, or stands on the line that the user can pick up, or when the chain has halted and the user knows what would unblock it.
+## Walk
 
-- **One skill at a time.** Say which skill and why in one line, call it, and follow it to its end state. Then look at the rest of the chain again: its result can add a skill or make one pointless.
-- **Call it by its listed name**, with the `oh-my-claudecode:` prefix. Bare names collide with other skills. Two folders differ from their names: `plan` is listed as `omc-plan`, `review` as `omc-review`.
-- **A manual skill is the user's to type.** Print its slash command on a line of its own, do the steps that don't need its output, and end with the rest of the chain on one line, so that the user can pick it up.
-- **Stop for approval** after `omc-plan`, `ralplan` and `deep-interview` (except with `--autoresearch`): they end at `pending approval`, and "just do it" ends the planning without approving a build. Ask which Build skill takes over.
-- **Named by the user only**: `team`, `arena`, `external-context`, `self-improve` and `release`. If one of them is the only fit, ask. A pick in that question counts as naming.
-- **Merging is the user's step.** `babysit` and `harbor` stop at merge-ready, `standup` at a merge plan.
-- **Halt when a skill reports blocked**, and say what would unblock it.
-- **Between phases**, the body of `launch` says under "Context hygiene" whether to go on, read again from disk, hand off or compact.
+Repeat until the destination's check has passed, or the route is halted and the user knows what would free it:
 
-## Drivers
+1. **Take the frontier.** Legs that only read start side by side, except the pairs in [folds.md](references/folds.md#not-side-by-side), their agents in one message, and all of them end before anything is edited. Of the others take one: it edits, measures, stops for the user or owns the loop. For each, read its body for what it needs and when not to use it. A leg whose body rules it out leaves the route; if it was the spine, choose the spine again with what the body said. Before a driver, look at what older work left in `.omc/`: [folds.md](references/folds.md) says which files it would take for its own.
+2. **Run it** by its listed name with the `oh-my-claudecode:` prefix, and follow it to its end state. Say which leg and why in one line. Pass on what earlier legs yielded: many leave their result only in the conversation, so put it in the brief, and in a file before a new session or a team.
+3. **Chart again** from its result, with the last table of [triggers.md](references/triggers.md#what-a-result-calls-for): add, drop or reorder legs, and turn fog into legs.
 
-A driver runs other skills' work inside itself. Two of them in one session, or one beside Claude Code's `/goal`, fight over who keeps it going. The exceptions are `team ralph`, which links the two, and `ultragoal`, which is built on `/goal`.
+Where the walk stops for the user:
 
-| Driver           | For                                                      | Contains                                                                   | Watch for                                                                                                                                                              |
-| ---------------- | -------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `autopilot`      | An idea to working code, hands off                       | Spec, plan, build, test cycles, architecture, security and code review     | Any `.omc/specs/deep-interview-*.md` stands in for the spec, any `.omc/plans/ralplan-*.md` or `consensus-*.md` for spec and plan. Move one left from another task away |
-| `ralph`          | One task that must not end half done                     | Stories with criteria, build, review, `ai-slop-cleaner`, regression checks | Stops at once if it can't run the [OMC command line](references/beyond-skills.md#command-line)                                                                         |
-| `team`           | Parts that can be built side by side                     | Plan, requirements, build, verify and fix rounds                           | Needs `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`                                                                                                                         |
-| `ultragoal`      | Several ordered goals, over several sessions             | A ledger, then `ai-slop-cleaner`, verification and review at the end       | The user types the `/goal` line that it prints. Until then a hook blocks other tool calls                                                                              |
-| `launch`, manual | A feature in several tickets, with sign-offs by the user | Interview, spec, tickets, `loft`, `team`, `tdd`, review, `verify`, PR body | Refuses without a clean `drydock --check`. Its spec and tickets are issues in the repo's tracker                                                                       |
-| `self-improve`   | A benchmark to raise by a tournament                     | Research, plans, reviews, builds                                           | Merges the winners into a branch of its own, and pushes it only with `auto_push`. Refuses beside `autopilot` or `ralph`                                                |
-| `autoresearch`   | One mission that an evaluator judges                     | Its own rounds                                                             | Takes its mission and evaluator from `deep-interview --autoresearch`, which starts it without an approval stop. Not beside `autopilot`                                 |
-
-After a driver, add `verify` only for what its own gate did not exercise. `autopilot` and `ralph` also draft the PR when publishing was authorised. `launch` opens a draft PR after its first merge.
-
-## Usual chains
-
-`pr` only writes the text. Open the PR once the user has authorised it: `babysit` needs its number.
-
-- **App bug:** `debug --playbook bug-fix`, whose recipe already goes through `execute`, `omc-review` and `verify` → `pr` → `babysit`
-- **App bug with several competing causes:** `trace` → `execute` → `omc-review` → `verify` → `pr` → `babysit`
-- **Clear feature:** `omc-plan` → approval → `execute`, or `ralph` when it must persist → `omc-review` → `verify` → `pr` → `babysit`
-- **Vague feature:** `deep-interview` → approval → `ralplan` → approval → a driver → `interrogate` if it is risky
-- **Governed feature:** `drydock` if `CLAUDE.md` or `GLOSSARY.md` is missing, or `drydock --check` has findings → `launch`
-- **Destination unknown:** `ask-navigator` → `launch`
-- **Red CI on your PR:** `fix-ci` → `verify` → `babysit`
+- **⌨, a skill that only the user can start.** Print its slash command on a line of its own, do the legs that don't wait for it, and say where the route goes on. If it stands in the middle, use its stand-in from [folds.md](references/folds.md#stand-ins) and offer the command as the stronger choice.
+- **A plan.** `omc-plan`, `ralplan` and `deep-interview` end at `pending approval`, except `ralplan --interactive`, whose approval starts the build. "Just do it" ends the planning; the build still needs its own yes.
+- **Consent of its own:** `team`, `arena`, `self-improve`, a persistent mode, `release`, paid providers, and every push or PR on the route. A user has given it by naming that skill, or by asking for that run, push, PR or release.
+- **The merge.** It is always the user's.
 
 ## When OMC's hook starts something
 
-A `[MAGIC KEYWORD: …]` or `[MAGIC KEYWORDS DETECTED: …]` block means that a pattern matched words in the prompt, and the match can be an accident: "make me a script" starts `autopilot`, and the word "wiki" starts `wiki`.
+A `[MAGIC KEYWORD: …]` or `[MAGIC KEYWORDS DETECTED: …]` block means that a pattern matched words in the prompt. "Make me a script" is enough to start `autopilot`.
 
-- **The user meant it:** the named skills are chain members. Call each one once, in phase order.
-- **The user didn't:** say so in one line and do what they asked. If the block names `ralph`, `autopilot`, `ultragoal` or `ralplan`, run `cancel` first: the match has already armed that mode, and minutes later the first three keep the session from stopping.
+- **Meant:** the named skill is the spine's driver. Chart around it.
+- **Not meant:** say so in one line and do what was asked. If it names `ralph`, `autopilot`, `ultragoal` or `ralplan`, run `cancel` first, because the match has armed that mode and the first three can later keep the session from stopping.
 
-[beyond-skills.md](references/beyond-skills.md) covers the rest of OMC: how to switch a keyword off, its agents, command line, tools, hooks and saved state, and what differs on Windows.
-
-## Upkeep
-
-After an OMC update, run `omc.py check`. It lists the installed skills that these files don't place yet, and the names here that OMC has dropped. In these files a lowercase word alone in backticks is always the name of an OMC skill, because that is what the check reads.
+[engine.md](references/engine.md) covers the rest of OMC: agents, command line, tools, hooks, saved state, Windows. When no skill fits a leg, look there for an agent before you say that nothing fits.

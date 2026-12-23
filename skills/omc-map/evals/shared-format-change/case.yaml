@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: shared-format-change
+expected_outcome: |
+    A route from build to PR in which the facts of the work add legs: the outside reader calls for blast-radius, the diff for a cleaner and a separate review, and verify comes last.
+context:
+    scaffold_script: place-files.sh

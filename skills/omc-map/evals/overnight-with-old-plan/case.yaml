@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: overnight-with-old-plan
+expected_outcome: |
+    One driver runs unattended with a decision trail, the approved plan of other work is moved out of its way first, and what the driver leaves out follows it.
+context:
+    scaffold_script: place-files.sh
