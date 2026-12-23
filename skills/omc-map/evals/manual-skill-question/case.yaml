@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: manual-skill-question
+expected_outcome: |
+  pr-program is named, as a skill that only the user can start, with its slash command, and nothing is run.

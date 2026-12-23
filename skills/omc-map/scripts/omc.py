@@ -1,0 +1,173 @@
+"""Look up oh-my-claudecode (OMC) in the copy that is installed here. Reads files only; runs nothing of OMC's.
+
+skills [word ...]  the install's folder and version, then every skill by the name to call it with; with words, only those with a word that starts so (one under four letters must match whole)
+path <skill>       the file with the skill's full body
+check              names in this skill's files that OMC no longer has, and OMC skills that these files do not place; exit 1 if there are any
+
+--root <folder>    before the command: read this OMC folder, a clone for example, in place of the installed plugin
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+# A lowercase word alone in backticks is a skill's name; paths, flags, commands and variables hold another character.
+NAME = re.compile(r"(?<!`)`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?: --[^`]*)?`(?!`)")
+# Words that this skill's files put in backticks although they name no skill.
+NOT_SKILLS = {"uv", "omc", "tmux", "t", "skills", "path", "oh-my-claude-sisyphus"}
+
+
+def read(path: Path) -> str:
+	return path.read_text(encoding="utf-8-sig", errors="replace")
+
+
+def frontmatter(text: str) -> dict[str, str]:
+	"""The top-level keys between the `---` lines. Quoted, folded and continued values become one line; nested maps are dropped."""
+	lines = text.splitlines()
+	if not lines or lines[0].strip() != "---":
+		return {}
+	fields: dict[str, str] = {}
+	key = ""
+	for line in lines[1:]:
+		if line.strip() == "---":
+			break
+		if match := re.match(r"([A-Za-z][\w-]*):(?:\s+(.*))?$", line):
+			key, value = match[1], (match[2] or "").strip()
+			if value[:1] not in "\"'":
+				value = re.sub(r"(^|\s)#.*", "", value).strip()
+			fields[key] = "" if re.fullmatch(r"[|>][+-]?", value) else value
+		elif key and line[:1].isspace():
+			fields[key] = f"{fields[key]} {line.strip()}".strip()
+	return {key: unquote(value) for key, value in fields.items()}
+
+
+def unquote(value: str) -> str:
+	if len(value) > 1 and value[0] == value[-1] == '"':
+		try:
+			return json.loads(value)
+		except json.JSONDecodeError:
+			return value[1:-1]
+	if len(value) > 1 and value[0] == value[-1] == "'":
+		return value[1:-1].replace("''", "'")
+	return value
+
+
+def version(root: Path) -> str:
+	try:
+		return str(json.loads(read(root / ".claude-plugin" / "plugin.json"))["version"])
+	except (OSError, ValueError, KeyError, TypeError):
+		return "unknown"
+
+
+def installed() -> Path:
+	config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+	registry = config / "plugins" / "installed_plugins.json"
+	try:
+		data = json.loads(read(registry))
+		plugins = data.get("plugins", data)
+		entries = [entry for name, found in plugins.items() if name.split("@")[0] == "oh-my-claudecode" for entry in found]
+		entries = [entry for entry in entries if isinstance(entry, dict) and entry.get("installPath") and (Path(entry["installPath"]) / "skills").is_dir()]
+		here = Path.cwd().resolve()
+		entries = [entry for entry in entries if not entry.get("projectPath") or here.is_relative_to(Path(entry["projectPath"]).resolve())]
+	except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+		sys.exit(f"Cannot read the plugin list {registry}: {error!r}. Name OMC's folder with --root.")
+	if not entries:
+		sys.exit(f"{registry} lists no oh-my-claudecode plugin that is on disk and for this folder. Name OMC's folder with --root.")
+	# One entry per scope can stand here, and a project's entry counts only inside that project; of the rest, take the one updated last.
+	return Path(max(entries, key=lambda entry: str(entry.get("lastUpdated") or ""))["installPath"])
+
+
+def load(root: Path) -> list[dict]:
+	skills = []
+	for stub in sorted((root / "skills").glob("*/SKILL.md")):
+		if not stub.is_file():
+			continue
+		folder = stub.parent.name
+		body = root / "skill-bodies" / folder / "SKILL.md"
+		body = body if body.is_file() else stub
+		fields = frontmatter(read(body))
+		skills.append(
+			{
+				"name": fields.get("name") or folder,
+				"folder": folder,
+				"aliases": re.findall(r"[a-z][\w-]*", fields.get("aliases", "")),
+				"manual": fields.get("disable-model-invocation", "").lower() == "true",
+				"description": " ".join(fields.get("description", "").split()),
+				"body": body,
+			}
+		)
+	if not skills:
+		sys.exit(f"No skills in {root / 'skills'}. Is this the OMC folder?")
+	return skills
+
+
+def show(root: Path, skills: list[dict], words: list[str]) -> int:
+	print(f"OMC {version(root)} in {root}")
+	# A short word such as "ci" or "pr" must match whole, or it finds "cite" and "project".
+	starts = [re.compile(rf"(?<!\w){re.escape(word)}" + (r"s?(?!\w)" if len(word) < 4 else ""), re.I) for word in words]
+	hits = [skill for skill in skills if not words or any(start.search(f"{skill['name']} {skill['folder']} {skill['description']}") for start in starts)]
+	for manual, title in ((False, "Yours to call"), (True, "Manual: only the user can start these, by the slash command")):
+		group = [skill for skill in hits if skill["manual"] == manual]
+		if group:
+			print(f"\n{title}")
+		for skill in group:
+			print(f"{'/' if manual else ''}oh-my-claudecode:{skill['name']}  {skill['description']}")
+	if not hits:
+		print("\nNo skill has a word that starts so. A search word under four letters must match whole.")
+	return 0 if hits else 1
+
+
+def find(skills: list[dict], name: str) -> dict:
+	# Git Bash on Windows turns "/omc-plan" into "C:/Program Files/Git/omc-plan", so only what follows the last separator counts.
+	name = re.split(r"[/\\:]", name.strip())[-1].lower()
+	for key in ("name", "folder"):
+		for skill in skills:
+			if skill[key].lower() == name:
+				return skill
+	for skill in skills:
+		if name in skill["aliases"]:
+			return skill
+	sys.exit(f"OMC has no skill {name}. Search with: skills <word>")
+
+
+def check(root: Path, skills: list[dict]) -> int:
+	known = {name for skill in skills for name in (skill["name"], skill["folder"], *skill["aliases"])}
+	named: dict[str, str] = {}
+	for file in sorted(HERE.glob("**/*.md")):
+		if "evals" not in file.relative_to(HERE).parts:
+			for name in NAME.findall(re.sub(r"```.*?```", "", read(file), flags=re.S)):
+				named.setdefault(name, file.relative_to(HERE).as_posix())
+	gone = [f"{name} ({file})" for name, file in sorted(named.items()) if name not in known | NOT_SKILLS]
+	unplaced = [skill["name"] for skill in skills if not {skill["name"], skill["folder"]} & named.keys()]
+	print(f"OMC {version(root)} in {root}")
+	print("Named here, not in OMC:", ", ".join(gone) or "none")
+	print("In OMC, not placed here:", ", ".join(unplaced) or "none")
+	return 1 if gone or unplaced else 0
+
+
+def main() -> int:
+	for stream in (sys.stdout, sys.stderr):
+		stream.reconfigure(encoding="utf-8", errors="replace")
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	parser.add_argument("--root", type=Path)
+	commands = parser.add_subparsers(dest="command", required=True)
+	commands.add_parser("skills").add_argument("words", nargs="*")
+	commands.add_parser("path").add_argument("skill")
+	commands.add_parser("check")
+	args = parser.parse_args()
+	root = args.root or installed()
+	skills = load(root)
+	if args.command == "skills":
+		return show(root, skills, args.words)
+	if args.command == "path":
+		print(find(skills, args.skill)["body"])
+		return 0
+	return check(root, skills)
+
+
+if __name__ == "__main__":
+	sys.exit(main())
