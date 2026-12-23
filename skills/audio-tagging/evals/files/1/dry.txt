@@ -1,0 +1,108 @@
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\01 - Track.flac: length differs by 41.3 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\02 - Track.flac: length differs by 188.0 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\03 - Track.flac: length differs by 96.4 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\04 - Track.flac: length differs by 212.7 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\05 - Track.flac: length differs by 63.9 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\06 - Track.flac: length differs by 151.2 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\07 - Track.flac: length differs by 77.5 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\08 - Track.flac: length differs by 240.1 s
+WARNING G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\04 - Track.flac: length differs by 12.6 s
+INFO CD media without a folder: 4, 5, 6
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\01 - Track.flac
+  TITLE: Track 1 → Symphony no. 3 - I. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\02 - Track.flac
+  TITLE: Track 2 → Symphony no. 3 - II. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\03 - Track.flac
+  TITLE: Track 3 → Symphony no. 3 - III. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\04 - Track.flac
+  TITLE: Track 4 → Symphony no. 3 - IV. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\05 - Track.flac
+  TITLE: Track 5 → Symphony no. 3 - V. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\06 - Track.flac
+  TITLE: Track 6 → Symphony no. 3 - VI. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\07 - Track.flac
+  TITLE: Track 7 → Symphony no. 3 - VII. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 1\08 - Track.flac
+  TITLE: Track 8 → Symphony no. 3 - VIII. Movement
+  DATE: 2012 → 1962-65
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\01 - Track.flac
+  TITLE: Track 1 → Symphony no. 4 - I. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\02 - Track.flac
+  TITLE: Track 2 → Symphony no. 4 - II. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\03 - Track.flac
+  TITLE: Track 3 → Symphony no. 4 - III. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\04 - Track.flac
+  TITLE: Track 4 → Symphony no. 4 - IV. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\05 - Track.flac
+  TITLE: Track 5 → Symphony no. 4 - V. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\06 - Track.flac
+  TITLE: Track 6 → Symphony no. 4 - VI. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\07 - Track.flac
+  TITLE: Track 7 → Symphony no. 4 - VII. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 2\08 - Track.flac
+  TITLE: Track 8 → Symphony no. 4 - VIII. Movement
+  DATE: 2012 → 1969-05
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\01 - Track.flac
+  TITLE: Track 1 → Symphony no. 5 - I. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\02 - Track.flac
+  TITLE: Track 2 → Symphony no. 5 - II. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\03 - Track.flac
+  TITLE: Track 3 → Symphony no. 5 - III. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\04 - Track.flac
+  TITLE: Track 4 → Symphony no. 5 - IV. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\05 - Track.flac
+  TITLE: Track 5 → Symphony no. 5 - V. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\06 - Track.flac
+  TITLE: Track 6 → Symphony no. 5 - VI. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\07 - Track.flac
+  TITLE: Track 7 → Symphony no. 5 - VII. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+G:\My Drive\Music\Boxed Sets\Example Conductor - The Example Recordings\CD 3\08 - Track.flac
+  TITLE: Track 8 → Symphony no. 5 - VIII. Movement
+  COMPOSER: Brahms, Johannes → 
+  ENCODER: Lavf58 → 
+24 file(s), 72 field(s) to change
+Paired 24, Errors 0

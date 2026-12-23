@@ -1,0 +1,12 @@
+[
+  {
+    "Path": "G:\\My Drive\\Music\\Boxed Sets\\Sample Pianist - Complete Studio Recordings\\CD 07\\11 - Track.flac",
+    "Rule": "stray-key",
+    "Detail": "ITUNESADVISORY"
+  },
+  {
+    "Path": "G:\\My Drive\\Music\\Boxed Sets\\Sample Pianist - Complete Studio Recordings\\CD 07\\11 - Track.flac",
+    "Rule": "totaltracks-not-int",
+    "Detail": ""
+  }
+]

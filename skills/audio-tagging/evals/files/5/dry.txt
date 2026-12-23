@@ -1,0 +1,26 @@
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\01 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\02 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\03 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\04 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\05 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\06 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\07 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\08 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\09 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\10 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\11 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume II\12 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\01 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\02 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\03 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\04 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\05 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\06 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\07 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\08 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\09 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\10 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\11 - Track.flac: folder name has no disc number
+ERROR G:\My Drive\Music\Boxed Sets\Fourth Example\Volume I\12 - Track.flac: folder name has no disc number
+0 file(s), 0 field(s) to change
+Paired 0, Errors 24
