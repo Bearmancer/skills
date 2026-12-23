@@ -43,7 +43,9 @@ with tempfile.TemporaryDirectory() as tmp:
 
 	tags(lib, "Classical/Bare", {"disc": "Bare", "titles": [{"title_file": "gone.mkv", "chapters": [{"kind": "music", "seconds": 100}]}, {"title_file": "title 03.mkv", "chapters": [{"kind": "trailer", "seconds": 40}]}, {"title_file": "A1_t00.mkv", "chapters": [{"kind": "music", "seconds": 60}]}]})
 	tags(lib, "Classical/Whole Disc", {"disc": "Work Disc (X, 1966)", "titles": [{"title_file": "Work Disc (X, 1966).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
-	j = tags(lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [{"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]}, {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]})
+	j = tags(
+		lib, "Classical/Jarvi", {"disc": "Jarvi", "titles": [{"title_file": "Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "chapters": [{"kind": "talk", "seconds": 750}]}, {"title_file": "Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "chapters": [{"kind": "talk", "seconds": 700}]}]}
+	)
 	(j / "placeholder.mkv").touch()
 	(spo / "Paavo Järvi").mkdir()
 	(spo / "Paavo Järvi" / "Paavo interview 1 (2010-2012).mkv").touch()
@@ -52,7 +54,11 @@ with tempfile.TemporaryDirectory() as tmp:
 	(lib / "Classical/Unrecorded").mkdir(parents=True)
 	(lib / "Classical/Unrecorded" / "plain.mkv").touch()
 
-	tags(lib, "Classical/Flagged", {"disc": "Flagged", "titles": [{"title_file": "Svetlanov commentary - Evgeny Svetlanov (1985).mkv", "chapters": [{"kind": "talk", "seconds": 2300}]}], "flags": ["stringFlag", {"key": "nonMusicRelocated", "chapters": [5], "detail": "moved to Extras/Evgeny Svetlanov/Svetlanov commentary (1985).mkv"}]})
+	tags(
+		lib,
+		"Classical/Flagged",
+		{"disc": "Flagged", "titles": [{"title_file": "Svetlanov commentary - Evgeny Svetlanov (1985).mkv", "chapters": [{"kind": "talk", "seconds": 2300}]}], "flags": ["stringFlag", {"key": "nonMusicRelocated", "chapters": [5], "detail": "moved to Extras/Evgeny Svetlanov/Svetlanov commentary (1985).mkv"}]},
+	)
 	(spo / "Extras" / "Evgeny Svetlanov").mkdir(parents=True)
 	(spo / "Extras" / "Evgeny Svetlanov" / "Svetlanov commentary (1985).mkv").touch()
 	tags(lib, "Classical/Substring", {"disc": "Substring", "titles": [{"title_file": "Pablo Talk - Cello (1990).mkv", "chapters": [{"kind": "talk", "seconds": 500}]}], "flags": [{"key": "nonMusicRelocated", "chapters": [1], "detail": "moved to Extras/Pablo/Big Pablo Talk (1990).mkv"}]})
@@ -64,7 +70,11 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("music not filed", all(p.name != "symphony.mkv" for p, _ in filed))
 	expect("cross-root dupe", [(a.name, b.name) for a, b in dupes] == [("talk.mkv", "mirror.mkv")])
 	expect("unrecorded folder", [p.name for p in unrecorded] == ["plain.mkv"])
-	expect("renamed elsewhere", {(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed} == {("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"), ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"), ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")})
+	expect(
+		"renamed elsewhere",
+		{(Path(n).name, Path(h.rsplit(" [", 1)[0]).name) for _, n, h in renamed}
+		== {("Paavo interview 1 - Paavo Järvi (2010-2012).mkv", "Paavo interview 1 (2010-2012).mkv"), ("Paavo's Mahler - Introduction to Symphony No. 5 - Paavo Järvi (2011).mkv", "Paavo's Mahler - Introduction to Symphony No. 5 (2011).mkv"), ("Pablo Talk - Cello (1990).mkv", "Pablo Talk (1990).mkv")},
+	)
 	expect("short name not skipped by longer detail", any(n == "Pablo Talk - Cello (1990).mkv" for _, n, _ in renamed))
 	expect("gone is missing", {n for _, n, _ in missing} == {"gone.mkv"})
 	reported = {n for _, n, _ in missing} | {n for _, n, _ in renamed}
@@ -84,7 +94,18 @@ expect("tokens keep accents", toks("Järvi's No. 1 (2010)") == {"järvi", "no", 
 with tempfile.TemporaryDirectory() as tmp:
 	lib, spo = Path(tmp) / "Concerts", Path(tmp) / "Spoken Word"
 	spo.mkdir(parents=True)
-	k = tags(lib, "Classical/Keyed", {"disc": "Keyed", "titles": [{"title_file": "Mahler's Symphony No. 1 in D major - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}, {"title_file": "Dvorak's Symphony No. 9 in E minor “From the New World” - Kubelik (1972).mkv", "chapters": [{"kind": "music", "seconds": 2400}]}, {"title_file": "Bruckner's Symphony No. 9 in D minor - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]}]})
+	k = tags(
+		lib,
+		"Classical/Keyed",
+		{
+			"disc": "Keyed",
+			"titles": [
+				{"title_file": "Mahler's Symphony No. 1 in D major - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]},
+				{"title_file": "Dvorak's Symphony No. 9 in E minor “From the New World” - Kubelik (1972).mkv", "chapters": [{"kind": "music", "seconds": 2400}]},
+				{"title_file": "Bruckner's Symphony No. 9 in D minor - Tennstedt (1977).mkv", "chapters": [{"kind": "music", "seconds": 3000}]},
+			],
+		},
+	)
 	(k / "Mahler's Symphony No. 1 - Tennstedt (1977).mkv").touch()
 	(k / "Dvorak's Symphony No. 9 - Kubelik (1972).mkv").touch()
 	*_, renamed, missing, _, _ = audit(lib, spo, probe=probe)

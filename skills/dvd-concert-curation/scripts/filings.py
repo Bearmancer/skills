@@ -156,7 +156,15 @@ def main(argv, probe=probe):
 		print(f"missing root: {library if not library.is_dir() else spoken}")
 		return 2
 	filed, dupes, unrecorded, renamed, missing, stale, unread = audit(library, spoken, probe)
-	for label, items in (("non-music filed in library", [(a, b) for a, b in filed]), ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]), ("folder with media and no tags.json", [(p, "") for p in unrecorded]), ("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]), ("tags.json title with no file anywhere (add a lossAccepted flag once the owner accepts the loss)", [(p, n) for p, n, _ in missing]), ("lossAccepted flag on a title whose file exists (remove the flag)", stale), ("media file that ffprobe can't read", [(p, "") for p in unread])):
+	for label, items in (
+		("non-music filed in library", [(a, b) for a, b in filed]),
+		("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]),
+		("folder with media and no tags.json", [(p, "") for p in unrecorded]),
+		("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]),
+		("tags.json title with no file anywhere (add a lossAccepted flag once the owner accepts the loss)", [(p, n) for p, n, _ in missing]),
+		("lossAccepted flag on a title whose file exists (remove the flag)", stale),
+		("media file that ffprobe can't read", [(p, "") for p in unread]),
+	):
 		print(f"\n{label}: {len(items)}")
 		for a, b in items:
 			print(f"  {a}" + (f"  {b}" if b else ""))

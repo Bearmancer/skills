@@ -23,7 +23,40 @@ def run(script, *args):
 
 
 def encode(path, seconds, tone=440):
-	subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=352x288:rate=25,noise=alls=30:allf=t", "-f", "lavfi", "-i", f"sine=frequency={tone}:sample_rate=48000", "-t", str(seconds), "-c:v", "mpeg2video", "-b:v", "3M", "-maxrate", "3M", "-bufsize", "2M", "-g", "12", "-c:a", "ac3", "-b:a", "192k", str(path)], check=True)
+	subprocess.run(
+		[
+			"ffmpeg",
+			"-y",
+			"-v",
+			"error",
+			"-f",
+			"lavfi",
+			"-i",
+			"testsrc2=size=352x288:rate=25,noise=alls=30:allf=t",
+			"-f",
+			"lavfi",
+			"-i",
+			f"sine=frequency={tone}:sample_rate=48000",
+			"-t",
+			str(seconds),
+			"-c:v",
+			"mpeg2video",
+			"-b:v",
+			"3M",
+			"-maxrate",
+			"3M",
+			"-bufsize",
+			"2M",
+			"-g",
+			"12",
+			"-c:a",
+			"ac3",
+			"-b:a",
+			"192k",
+			str(path),
+		],
+		check=True,
+	)
 
 
 def names(folder):

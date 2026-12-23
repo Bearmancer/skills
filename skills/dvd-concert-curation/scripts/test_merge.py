@@ -15,7 +15,7 @@ from namecheck import census
 from testkit import encode, expect, finish, names, run
 
 
-def chapter(n, kind="music", work="Symphony No. 5 in C minor, Op. 67 \"Fate\"", movement="", number="", **more):
+def chapter(n, kind="music", work='Symphony No. 5 in C minor, Op. 67 "Fate"', movement="", number="", **more):
 	return {"chapter": n, "kind": kind, "composer_display": "Ludwig van Beethoven", "work": work, "movement": movement, "movement_number": number, "conductor": "X", "orchestra": "Y", "performance_year": 1970, "seconds": 20, "confidence": "high", **more}
 
 
@@ -37,16 +37,17 @@ def merge_cases(root):
 	planned = json.loads(plan.read_text(encoding="utf-8"))
 	expect("the plan names the work without key and nickname", code == 0 and [o["outputName"] for o in planned["outputs"]] == [name], out)
 	before = names(d)
-	common = ("curate.py", "merge", d, "--manifest", plan, "--out-dir", d, "--approved-by", "test")
+	stage = root / "staging" / "Disc"
+	common = ("curate.py", "merge", d, "--manifest", plan, "--out-dir", stage, "--approved-by", "test")
 	code, out = run(*common)
-	expect("a merge without --delete-sources deletes nothing", code == 0 and names(d) == sorted([*before, name, "runlog.json"]), out)
-	expect("chapters are named, applause included", C.chapter_titles(d / name) == ["1. Allegro con brio", "2. Andante", "Applause"])
-	expect("the first chapter starts at zero", C.title_atoms(d / name)[0]["start"] == 0)
-	code, out = run("curate.py", "verify", d, "--manifest", plan, "--out-dir", d)
-	expect("verify passes and changes nothing", code == 0 and names(d) == sorted([*before, name, "runlog.json"]), out)
+	expect("a merge without --delete-sources deletes nothing", code == 0 and names(d) == before and names(stage) == [name], out)
+	expect("chapters are named, applause included", C.chapter_titles(stage / name) == ["1. Allegro con brio", "2. Andante", "Applause"])
+	expect("the first chapter starts at zero", C.title_atoms(stage / name)[0]["start"] == 0)
+	code, out = run("curate.py", "verify", d, "--manifest", plan, "--out-dir", stage)
+	expect("verify passes and changes nothing", code == 0 and names(d) == before and names(stage) == [name], out)
 
 	real, C.delete_files = C.delete_files, lambda paths, *a: (real(list(paths)[:1], *a), (_ for _ in ()).throw(KeyboardInterrupt()))
-	argv, sys.argv = sys.argv, [*map(str, common), "--publish-to", str(library), "--delete-sources"]
+	argv, sys.argv = sys.argv, [*map(str, common), "--delete-sources"]
 	try:
 		C.main()
 		expect("the made-up stop happens", False)
@@ -55,8 +56,8 @@ def merge_cases(root):
 	finally:
 		C.delete_files, sys.argv = real, argv
 	expect("stopped after one deletion", "T00-01 - part.mkv" not in names(d) and "T00-02 - part.mkv" in names(d))
-	code, out = run(*common, "--publish-to", library, "--delete-sources")
-	expect("the second run finishes the deletions", code == 0 and names(d) == ["T00-04 - trailer.mkv", "runlog.json", "tags.json", "title 01.mkv"], out)
+	code, out = run(*common, "--delete-sources")
+	expect("the second run finishes the deletions", code == 0 and names(d) == ["T00-04 - trailer.mkv", "tags.json", "title 01.mkv"] and not stage.exists() and "left in the folder: T00-04 - trailer.mkv" in out, out)
 	expect("the merged work is in the library", names(library) == [name, "tags.json"] and census([library]) == [], census([library]))
 
 	d, plan = folder("failing"), root / "plan2.json"

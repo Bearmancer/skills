@@ -1,0 +1,210 @@
+{
+	"disc": "Example Bruckner",
+	"titles": [
+		{
+			"title_file": "A1_t00.mkv",
+			"chapters": [
+				{
+					"chapter": 1,
+					"kind": "intro",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "",
+					"movement_number": null,
+					"movement": "Titles",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 38.0,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				},
+				{
+					"chapter": 2,
+					"kind": "music",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "Symphony No. 7 in E major, WAB 107",
+					"movement_number": 1,
+					"movement": "Allegro moderato",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 1265.4,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				},
+				{
+					"chapter": 3,
+					"kind": "music",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "Symphony No. 7 in E major, WAB 107",
+					"movement_number": 2,
+					"movement": "Adagio. Sehr feierlich und sehr langsam",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 1391.0,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				},
+				{
+					"chapter": 4,
+					"kind": "music",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "Symphony No. 7 in E major, WAB 107",
+					"movement_number": 3,
+					"movement": "Scherzo. Sehr schnell",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 583.6,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				},
+				{
+					"chapter": 5,
+					"kind": "music",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "Symphony No. 7 in E major, WAB 107",
+					"movement_number": 4,
+					"movement": "Finale. Bewegt, doch nicht schnell",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 711.0,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				},
+				{
+					"chapter": 6,
+					"kind": "applause",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "",
+					"movement_number": null,
+					"movement": "Applause",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 58.0,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				},
+				{
+					"chapter": 7,
+					"kind": "credits",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "",
+					"movement_number": null,
+					"movement": "Credits",
+					"conductor": "Example Conductor",
+					"orchestra": "Example Philharmonic",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 14.0,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				}
+			]
+		},
+		{
+			"title_file": "B1_t01.mkv",
+			"chapters": [
+				{
+					"chapter": 1,
+					"kind": "interview",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "",
+					"movement_number": null,
+					"movement": "Example Conductor on Bruckner",
+					"conductor": "Example Conductor",
+					"orchestra": "",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 1290.2,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				}
+			]
+		},
+		{
+			"title_file": "C1_t02.mkv",
+			"chapters": [
+				{
+					"chapter": 1,
+					"kind": "trailer",
+					"composer": "Anton Bruckner",
+					"composer_display": "Anton Bruckner",
+					"work": "",
+					"movement_number": null,
+					"movement": "Label trailer",
+					"conductor": "",
+					"orchestra": "",
+					"soloists": [],
+					"choir": null,
+					"performance_year": 1987,
+					"performance_date": "1987-09-06",
+					"venue": "Brucknerhaus, Linz",
+					"seconds": 95.1,
+					"confidence": "high",
+					"evidence": [
+						"front.jpg"
+					]
+				}
+			]
+		}
+	],
+	"flags": []
+}

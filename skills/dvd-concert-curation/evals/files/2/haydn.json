@@ -1,0 +1,44 @@
+{
+	"folder": "D:\\Staging\\Example Haydn",
+	"outputs": [
+		{
+			"name": "Haydn's Symphony No. 88 - Example Conductor and Example Orchestra (1983).mkv",
+			"title": "Haydn's Symphony No. 88 - Example Conductor and Example Orchestra (1983)",
+			"source": "A1_t00.mkv",
+			"chapters": [
+				1,
+				2,
+				3,
+				4
+			],
+			"chapterNames": [
+				"1. Adagio - Allegro",
+				"2. Largo",
+				"3. Menuetto. Allegretto",
+				"4. Finale. Allegro con spirito"
+			]
+		},
+		{
+			"name": "Closing titles - Example Orchestra (1983).mkv",
+			"title": "Closing titles - Example Orchestra (1983)",
+			"source": "A1_t00.mkv",
+			"chapters": [
+				5
+			],
+			"chapterNames": [
+				"Closing titles"
+			]
+		}
+	],
+	"publishTo": "D:\\Library\\Classical\\1983 - Example Haydn",
+	"discSource": "D:\\Library\\Raw\\Example Haydn",
+	"discTitles": [
+		{
+			"title": 1,
+			"seconds": 1328,
+			"files": [
+				"A1_t00.mkv"
+			]
+		}
+	]
+}

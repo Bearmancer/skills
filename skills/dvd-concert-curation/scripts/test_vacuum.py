@@ -48,7 +48,11 @@ def build(root):
 		(root / d).mkdir(parents=True)
 		for n in names:
 			(root / d / n).touch()
-	return [curated(root / "Disc A", root / "m_A.json", [{"outputName": "Tchaikovsky's Symphony No. 4 (1972).mkv"}]), curated(root / "Disc B", root / "m_B.json", [{"outputName": "T01-01 - Moderato.mkv"}]), curated(root / "Kept source", root / "m_K.json", [{"outputName": "Work.mkv", "sources": [{"file": "F1_t00.mkv"}]}])]
+	return [
+		curated(root / "Disc A", root / "m_A.json", [{"outputName": "Tchaikovsky's Symphony No. 4 (1972).mkv"}]),
+		curated(root / "Disc B", root / "m_B.json", [{"outputName": "T01-01 - Moderato.mkv"}]),
+		curated(root / "Kept source", root / "m_K.json", [{"outputName": "Work.mkv", "sources": [{"file": "F1_t00.mkv"}]}]),
+	]
 
 
 def plan_of(root, rows):
@@ -88,7 +92,27 @@ with tempfile.TemporaryDirectory() as tmp:
 	expect("apply exits 0 on evidence", vac("apply", [root], plan=str(plan)) == 0)
 	gone = ["Disc A/A1_t00.mkv", "Disc A/B1_t01.MKV", "Disc B/B1_t02.mkv", "Kept source/title_t05.MKV"]
 	expect("residue deleted", not any((root / g).exists() for g in gone))
-	expect("safety nets and sources kept", all((root / k).exists() for k in ["_rips/rozhdestvensky-london/A1_t00.mkv", "Whole disc rip/E1_t00.mkv", "Kept source/F1_t00.mkv", "Kept source/Work.mkv", "Disc A/Tchaikovsky's Symphony No. 4 (1972).mkv", "Disc A/notes_t00.txt", "Disc A/A1_t10.mkv", "Disc A/A1_t001.mkv", "Disc A/title_t10.mkv", "Disc B/T01-01 - Moderato.mkv", "Disc B/t0.mkv", "Disc B/A1_t0.mkv", "Disc B/Extras_t3.mkv"]))
+	expect(
+		"safety nets and sources kept",
+		all(
+			(root / k).exists()
+			for k in [
+				"_rips/rozhdestvensky-london/A1_t00.mkv",
+				"Whole disc rip/E1_t00.mkv",
+				"Kept source/F1_t00.mkv",
+				"Kept source/Work.mkv",
+				"Disc A/Tchaikovsky's Symphony No. 4 (1972).mkv",
+				"Disc A/notes_t00.txt",
+				"Disc A/A1_t10.mkv",
+				"Disc A/A1_t001.mkv",
+				"Disc A/title_t10.mkv",
+				"Disc B/T01-01 - Moderato.mkv",
+				"Disc B/t0.mkv",
+				"Disc B/A1_t0.mkv",
+				"Disc B/Extras_t3.mkv",
+			]
+		),
+	)
 	recs = [json.loads(l) for l in (plan.parent / "vacuum-runlog.jsonl").read_text(encoding="utf-8").splitlines()]
 	expect("runlog records every match and deletion", sum(r.get("action") == "deleted" for r in recs) == 4 and sum(r.get("action") == "exempt" for r in recs) == 3)
 	expect("census reports 0 residue", recs[-1]["rowType"] == "folder-summary" and recs[-1]["residue"] == 0 and recs[-1]["pass"])

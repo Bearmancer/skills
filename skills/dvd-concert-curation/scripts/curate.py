@@ -1,7 +1,7 @@
 """Merge a folder of per-movement rips into one verified MKV per work. Also holds what firstcurate.py shares with it.
 
 uv run curate.py plan    <folder> --out plan.json [--dest DIR] [--publish-to DIR] [--research overrides.json]
-uv run curate.py merge   <folder> --manifest plan.json --out-dir DIR --approved-by "<who said yes>" [--publish-to DIR] [--delete-sources]
+uv run curate.py merge   <folder> --manifest plan.json --out-dir DIR --approved-by "<who said yes>" [--delete-sources]
 uv run curate.py verify  <folder> --manifest plan.json --out-dir DIR
 uv run curate.py publish <folder> --to DIR
 uv run curate.py vacuum plan  <root> ... [--manifest plan.json ...] --out vacuum.json
@@ -10,10 +10,13 @@ uv run curate.py vacuum apply <root> ... --plan vacuum.json --approved-by "<who 
 Re-cut merged works from the kept `title NN.mkv` rips instead of the movement files (strategy B):
 uv run curate.py plan <folder> --strategy b --manifest plan.json --out plan-b.json, then merge and verify with plan-b.json.
 
-plan and verify change nothing. merge writes the works and, only with --delete-sources, deletes the movement files that
-the plan names, after every work passed and the files are unchanged since the start; whole-title rips are never deleted
-here. publish copies the MKVs and tags.json and proves each copy by SHA-256. vacuum apply deletes the `_t0N` leftovers of
-an approved list. A run that was stopped goes on where it stopped. Exit 0 = clean, 1 = a check failed or a stop.
+plan and verify change nothing. merge writes the works into --out-dir. When the plan names --publish-to, it then copies them
+and tags.json there and proves each copy by SHA-256; publish does the same for a folder of its own. Only with
+--delete-sources, and only after all that passed and no source changed since the start, merge deletes the movement files
+that the plan names and the staged works that were published. It never deletes a whole-title rip. vacuum apply deletes the
+`_t0N` leftovers of an approved list. A run that was stopped goes on where it stopped.
+The run log is runlog.json in --out-dir, or <plan>-runlog.jsonl beside the plan when it publishes: one JSON object a line.
+Exit 0 = clean, 1 = a check failed or a stop.
 """
 
 import argparse
@@ -538,7 +541,15 @@ def make_plan(folder, dest, research, publish_to=None):
 		year = clean(c.get("performance_year"))
 		name = subject + (f" - {join_performers(people)}" if people else "") + (f" ({year})" if year else "")
 		name, steps = fit_name(sanitize(name) + ".mkv", dirs, clean(c.get("orchestra")))
-		out = {"outputName": name, "mkvTitle": name[:-4], "standalone": True, "flags": ["standaloneExtra"], "nameShorteningSteps": steps, "missingChapters": [], "sources": [{"file": m["file"], "titleFile": m["title"]["titleFile"], "chapter": int(c["chapter"]), "kind": c["kind"], "role": "standalone", "chapterName": subject, "tagsSeconds": c.get("seconds"), **m["probe"]}]}
+		out = {
+			"outputName": name,
+			"mkvTitle": name[:-4],
+			"standalone": True,
+			"flags": ["standaloneExtra"],
+			"nameShorteningSteps": steps,
+			"missingChapters": [],
+			"sources": [{"file": m["file"], "titleFile": m["title"]["titleFile"], "chapter": int(c["chapter"]), "kind": c["kind"], "role": "standalone", "chapterName": subject, "tagsSeconds": c.get("seconds"), **m["probe"]}],
+		}
 		out["expectedSeconds"] = out["sources"][0]["seconds"]
 		out["sourceBytes"] = out["sources"][0]["bytes"]
 		for row in coverage:
@@ -718,7 +729,18 @@ def plan_b(folder, approved_path, research, dest):
 		exp_sec = nominal_end - cut_start
 		out = dict(o)
 		out["strategy"] = "b"
-		out["cut"] = {"titleFile": tf, "nominalStart": round(nominal_start, 6), "cutStart": round(cut_start, 6), "cutEnd": round(nominal_end, 6), "keyframeBackoffSec": round(nominal_start - cut_start, 3), "chapterTimes": [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in nums[1:]], "rangeVideoBytes": range_video_bytes, "audioBps": abps, "expectedSeconds": round(exp_sec, 3), "expectedBytes": int(range_video_bytes + abps * exp_sec)}
+		out["cut"] = {
+			"titleFile": tf,
+			"nominalStart": round(nominal_start, 6),
+			"cutStart": round(cut_start, 6),
+			"cutEnd": round(nominal_end, 6),
+			"keyframeBackoffSec": round(nominal_start - cut_start, 3),
+			"chapterTimes": [0.0] + [round(atoms[n - 1]["start"] - cut_start, 6) for n in nums[1:]],
+			"rangeVideoBytes": range_video_bytes,
+			"audioBps": abps,
+			"expectedSeconds": round(exp_sec, 3),
+			"expectedBytes": int(range_video_bytes + abps * exp_sec),
+		}
 		out["expectedSeconds"] = round(exp_sec, 3)
 		out["sourceBytes"] = out["cut"]["expectedBytes"]
 		outputs.append(out)
@@ -745,7 +767,21 @@ def plan_b(folder, approved_path, research, dest):
 			violations[o["outputName"]] = bad
 	if len({o["outputName"] for o in outputs}) != len(outputs):
 		violations["(names)"] = ["duplicate output names"]
-	return {"folder": str(folder), "dest": str(dest), "shape": "whole-title", "strategy": "b", "tagsJsonSha256": hashlib.sha256((folder / "tags.json").read_bytes()).hexdigest(), "research": str(research) if research else None, "approvedManifest": str(approved_path), "approvedManifestSha256": hashlib.sha256(approved_path.read_bytes()).hexdigest(), "outputs": outputs, "unclassified": [], "coverage": coverage, "census": census, "violations": violations}
+	return {
+		"folder": str(folder),
+		"dest": str(dest),
+		"shape": "whole-title",
+		"strategy": "b",
+		"tagsJsonSha256": hashlib.sha256((folder / "tags.json").read_bytes()).hexdigest(),
+		"research": str(research) if research else None,
+		"approvedManifest": str(approved_path),
+		"approvedManifestSha256": hashlib.sha256(approved_path.read_bytes()).hexdigest(),
+		"outputs": outputs,
+		"unclassified": [],
+		"coverage": coverage,
+		"census": census,
+		"violations": violations,
+	}
 
 
 def apply_chapters(path, xml, work):
@@ -811,13 +847,34 @@ def verify_output_b(o, folder, path, cut_exit):
 	checks = {
 		"cut": {"exit": cut_exit, "pass": cut_exit is not None and cut_exit < 2},
 		"chapters": {"expected": want, "actual": got, "pass": got == want},
-		"duration": {"metric": "video-stream-packets", "rangeSec": range_sec, "outputSec": round(out_sec, 3), "deltaVsRangeSec": round(out_sec - range_sec, 3), "cutToleranceSec": round(tol_cut, 3), "approvedSec": round(ref_sec, 3), "approvedMetric": ref_metric, "deltaVsApprovedSec": round(out_sec - ref_sec, 3), "matchToleranceSec": round(tol_match, 3), "pass": abs(out_sec - range_sec) <= tol_cut and abs(out_sec - ref_sec) <= tol_match},
+		"duration": {
+			"metric": "video-stream-packets",
+			"rangeSec": range_sec,
+			"outputSec": round(out_sec, 3),
+			"deltaVsRangeSec": round(out_sec - range_sec, 3),
+			"cutToleranceSec": round(tol_cut, 3),
+			"approvedSec": round(ref_sec, 3),
+			"approvedMetric": ref_metric,
+			"deltaVsApprovedSec": round(out_sec - ref_sec, 3),
+			"matchToleranceSec": round(tol_match, 3),
+			"pass": abs(out_sec - range_sec) <= tol_cut and abs(out_sec - ref_sec) <= tol_match,
+		},
 		"codecs": {"input": in_codecs, "output": out_codecs, "pass": out_codecs == in_codecs},
 		"size": {"truth": f"source-range video packet bytes + {audio_truth}", "expectedBytes": expected_bytes, "outputBytes": out_bytes, "deltaPct": round(size_pct, 4), "bandPct": 2.0, "pass": abs(size_pct) <= 2.0},
 		"decode": decode(path),
 		"title": {"expected": o["mkvTitle"], "segment": segment, "global": gtitle, "stem": path.stem, "pass": segment == gtitle == path.stem == o["mkvTitle"]},
 	}
-	comparison = {"approvedFile": approved.name, "nameMatch": approved.name == path.name, "chaptersMatch": approved_chapters == got, "approvedChapters": approved_chapters, "durationDeltaSec": round(out_sec - ref_sec, 3), "segmentBytesMatch": (asegment or "").encode("utf-8") == (segment or "").encode("utf-8"), "globalBytesMatch": (aglobal or "").encode("utf-8") == (gtitle or "").encode("utf-8"), "approvedBytes": approved.stat().st_size, "cutBytes": out_bytes}
+	comparison = {
+		"approvedFile": approved.name,
+		"nameMatch": approved.name == path.name,
+		"chaptersMatch": approved_chapters == got,
+		"approvedChapters": approved_chapters,
+		"durationDeltaSec": round(out_sec - ref_sec, 3),
+		"segmentBytesMatch": (asegment or "").encode("utf-8") == (segment or "").encode("utf-8"),
+		"globalBytesMatch": (aglobal or "").encode("utf-8") == (gtitle or "").encode("utf-8"),
+		"approvedBytes": approved.stat().st_size,
+		"cutBytes": out_bytes,
+	}
 	return checks, all(c["pass"] for c in checks.values()), comparison
 
 
@@ -982,6 +1039,17 @@ def delete_files(paths, row_type, log, folder):
 		print(f"    {row_type}: {p.name} ({size:,} B)")
 
 
+def finish_merge(row, folder, out_dir, runlog):
+	delete_files([Path(x) for x in row["delete"]], "source-deleted", runlog, folder)
+	if out_dir.resolve() != folder.resolve() and out_dir.is_dir() and not any(out_dir.iterdir()):
+		out_dir.rmdir()
+	left = sorted(p.name for p in folder.iterdir() if str(p) not in row["outputs"] and p.name != runlog.name)
+	if left:
+		print("left in the folder: " + ", ".join(left))
+	print("FOLDER PASS")
+	return 0
+
+
 def cmd_merge(args, verify_only):
 	folder = Path(args.folder)
 	if verify_only:
@@ -992,21 +1060,20 @@ def cmd_merge(args, verify_only):
 
 def merge_folder(args, folder, verify_only):
 	out_dir = Path(args.out_dir)
-	publish_to = Path(args.publish_to) if getattr(args, "publish_to", None) else None
+	target = read_json(args.manifest).get("publishTo")
+	publish_to = Path(target) if target else None
 	delete_sources = getattr(args, "delete_sources", False)
-	runlog = out_dir / "runlog.json"
+	runlog = Path(args.manifest).with_name(Path(args.manifest).stem + "-runlog.jsonl") if publish_to else out_dir / "runlog.json"
 	if delete_sources and (row := proven_row(runlog, args.manifest)):
 		print("proven by an earlier run: finishing its deletions")
 		still_there(row)
-		delete_files([Path(x) for x in row["delete"]], "source-deleted", runlog, folder)
-		print("FOLDER PASS")
-		return 0
+		return finish_merge(row, folder, out_dir, runlog)
 	plan = load_approved(args, folder)
 	strategy_b = plan.get("strategy") == "b"
 	if getattr(args, "strategy", None) and args.strategy != ("b" if strategy_b else "a"):
 		raise SystemExit("--strategy does not match the approved manifest")
-	if strategy_b and (delete_sources or publish_to):
-		raise SystemExit("--delete-sources and --publish-to are for a merge of movement files, not for strategy B")
+	if strategy_b and delete_sources:
+		raise SystemExit("--delete-sources is for a merge of movement files, not for strategy B")
 	out_dir.mkdir(parents=True, exist_ok=True)
 	for o in plan["outputs"]:
 		bad = name_violations(o, [out_dir] + ([publish_to] if publish_to else []))
@@ -1021,7 +1088,20 @@ def merge_folder(args, folder, verify_only):
 	ok_all = True
 	for o in plan["outputs"]:
 		path = out_dir / o["outputName"]
-		row = {"timestamp": now(), "rowType": "output", "folder": str(folder), "output": o["outputName"], "strategy": "b" if strategy_b else "a", "mode": "verify" if verify_only else "merge", "approvedBy": getattr(args, "approved_by", None), "resumed": path.exists(), "sourcesCount": len(o["sources"]), "missingChaptersCount": len(o.get("missingChapters", [])), "pass": False, "error": None}
+		row = {
+			"timestamp": now(),
+			"rowType": "output",
+			"folder": str(folder),
+			"output": o["outputName"],
+			"strategy": "b" if strategy_b else "a",
+			"mode": "verify" if verify_only else "merge",
+			"approvedBy": getattr(args, "approved_by", None),
+			"resumed": path.exists(),
+			"sourcesCount": len(o["sources"]),
+			"missingChaptersCount": len(o.get("missingChapters", [])),
+			"pass": False,
+			"error": None,
+		}
 		print(f"--- {o['outputName']}")
 		try:
 			build_exit = None
@@ -1070,8 +1150,9 @@ def merge_folder(args, folder, verify_only):
 			home = [publish_to / p.name for p in works]
 		if delete_sources:
 			staged = works if publish_to and publish_to.resolve() != out_dir.resolve() else []
-			emit(runlog, {"timestamp": now(), "rowType": "proven", "folder": str(folder), "manifestSha256": sha256(args.manifest), "outputs": {str(p): p.stat().st_size for p in home}, "delete": [str(p) for p in [*movement, *staged]]})
-			delete_files([*movement, *staged], "source-deleted", runlog, folder)
+			row = {"timestamp": now(), "rowType": "proven", "folder": str(folder), "manifestSha256": sha256(args.manifest), "outputs": {str(p): p.stat().st_size for p in home}, "delete": [str(p) for p in [*movement, *staged]]}
+			emit(runlog, row)
+			return finish_merge(row, folder, out_dir, runlog)
 	print("FOLDER PASS" if ok_all else "FOLDER FAIL")
 	return 0 if ok_all else 1
 
@@ -1226,7 +1307,7 @@ def main():
 	p.add_argument("folder")
 	p.add_argument("--out")
 	p.add_argument("--dest", help="folder that the works will be written to (default: the folder itself)")
-	p.add_argument("--publish-to", help="library folder; the 240-character path limit then holds there too")
+	p.add_argument("--publish-to", help="library folder that merge copies the works to; the path limit then holds there too")
 	p.add_argument("--research")
 	p.add_argument("--strategy", choices=["a", "b"])
 	p.add_argument("--manifest", help="approved strategy-A manifest (required for strategy B)")
@@ -1240,7 +1321,6 @@ def main():
 		m.add_argument("--cache")
 		if name == "merge":
 			m.add_argument("--approved-by", required=True)
-			m.add_argument("--publish-to", help="copy the passing works and tags.json here, each proven by SHA-256")
 			m.add_argument("--delete-sources", action="store_true", help="delete the merged movement files once everything passed")
 	b = sub.add_parser("publish")
 	b.add_argument("folder")
