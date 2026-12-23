@@ -1,12 +1,13 @@
 """Check whole-disc handling: decode-comparison noise is masked, source deletion is
 proven by coverage, renamed whole rips are detected as repeats.
 
-Runs with: uv run scripts/test_wholedisc.py
+Runs with: uv run test_wholedisc.py
 """
 
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 import curate
 from firstcurate import error_key, gaps

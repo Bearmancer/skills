@@ -1,30 +1,30 @@
-"""Curate a concert disc folder into one verified MKV per work.
+"""Merge a folder of per-movement rips into one verified MKV per work. Also holds what firstcurate.py shares with it.
 
-uv run curate.py plan   <folder> [--out manifest.json] [--dest DIR] [--research overrides.json]
-uv run curate.py plan   <folder> --strategy b --manifest approved-A.json [--research overrides.json] --out B.json
-uv run curate.py merge  <folder> --manifest approved.json --out-dir DIR --approved-by "<owner ruling>"
-uv run curate.py verify <folder> --manifest approved.json --out-dir DIR
-uv run curate.py vacuum plan  <root> ... [--manifest m.json ...] [--out vacuum.json]
-uv run curate.py vacuum apply <root> ... --plan vacuum.json --approved-by "<owner ruling>"
+uv run curate.py plan    <folder> --out plan.json [--dest DIR] [--publish-to DIR] [--research overrides.json]
+uv run curate.py merge   <folder> --manifest plan.json --out-dir DIR --approved-by "<who said yes>" [--publish-to DIR] [--delete-sources]
+uv run curate.py verify  <folder> --manifest plan.json --out-dir DIR
+uv run curate.py publish <folder> --to DIR
+uv run curate.py vacuum plan  <root> ... [--manifest plan.json ...] --out vacuum.json
+uv run curate.py vacuum apply <root> ... --plan vacuum.json --approved-by "<who said yes>"
 
-Strategy A appends per-movement rips; strategy B cuts ranges out of kept whole-title
-rips. Shape is auto-detected; --strategy a|b overrides. The workflow, strategy-B proof
-contract and command list are documented in SKILL.md and
-../references/verification.md; naming rules live in
-../references/naming-and-chapters.md. The seam never moves or renames a source and
-never edits tags.json; only the vacuum path deletes leftover _t0N clips: inside a
-firstcurate run right before the originals go (manifest "vacuum" key, the strict verify
-already passed), or standalone after each residue folder's manifest, passing curation
-runlog rows and output bytes verify on disk, plus the approved dry-run list unchanged.
+Re-cut merged works from the kept `title NN.mkv` rips instead of the movement files (strategy B):
+uv run curate.py plan <folder> --strategy b --manifest plan.json --out plan-b.json, then merge and verify with plan-b.json.
+
+plan and verify change nothing. merge writes the works and, only with --delete-sources, deletes the movement files that
+the plan names, after every work passed and the files are unchanged since the start; whole-title rips are never deleted
+here. publish copies the MKVs and tags.json and proves each copy by SHA-256. vacuum apply deletes the `_t0N` leftovers of
+an approved list. A run that was stopped goes on where it stopped. Exit 0 = clean, 1 = a check failed or a stop.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -42,6 +42,8 @@ STANDALONE_KINDS = {"talk", "interview"}
 DROPPED_KINDS = {"trailer"}
 RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | {f"LPT{i}" for i in range(1, 10)}
 OPUS_RX = re.compile(r"\s*,?\s*\b(?:Op\.|K\.|KV|D\.|BWV|Hob\.|WoO|TrV|AV|Anh\.|WAB)\s*\d+(?:\s*(?:No\.|Nr\.)\s*\d+)?")
+SUFFIXES = {"i", "ii", "iii", "iv", "jr", "jr.", "sr", "sr."}
+PART = "~unfinished.mkv"
 KEY_RX = re.compile(r" in [A-G](?:-flat|-sharp|♭|♯)? (?:major|minor)\b")
 QUOTED_RX = re.compile(r" (?:'[^']+'|\"[^\"]+\"|“[^”]+”|‘[^’]+’)(?![^\W\d_])")
 NICKNAMES = ("Pastoral",)
@@ -59,6 +61,77 @@ def run(args, check=False):
 def run_out(args):
 	p = subprocess.run([str(a) for a in args], capture_output=True)
 	return p.returncode, p.stdout.decode("utf-8", "replace").lstrip("﻿")
+
+
+def read_json(path):
+	"""Windows PowerShell writes JSON with a byte-order mark; utf-8-sig reads it with or without."""
+	return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def sha256(path):
+	with Path(path).open("rb") as f:
+		return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+@contextlib.contextmanager
+def folder_lock(folder):
+	"""One writer per folder. The system frees the lock when the process ends, however it ends. It lives on the local disk,
+	because a cloud drive may not lock."""
+	d = Path(tempfile.gettempdir()) / "dvd-curation-locks"
+	d.mkdir(parents=True, exist_ok=True)
+	key = hashlib.sha1(str(Path(folder).resolve()).lower().encode("utf-8")).hexdigest()
+	with (d / f"{key}.lock").open("a+b") as f:
+		f.seek(0)
+		try:
+			if sys.platform == "win32":
+				import msvcrt
+
+				msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+			else:
+				import fcntl
+
+				fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+		except OSError:
+			raise SystemExit(f"another run is writing in {folder}; nothing changed") from None
+		yield
+
+
+def snapshot(paths):
+	return {str(p): (p.stat().st_size, p.stat().st_mtime_ns) if p.exists() else None for p in paths}
+
+
+def publish(files, dest, log, folder):
+	"""Copy each file to dest and prove the copy by SHA-256. Never writes over a file; an identical one counts as published."""
+	dest.mkdir(parents=True, exist_ok=True)
+	for src in files:
+		out, want = dest / src.name, sha256(src)
+		state = "already there"
+		if not out.exists():
+			part = dest / "~copying.part"
+			shutil.copyfile(src, part)
+			if sha256(part) != want:
+				raise SystemExit(f"the copy of {src.name} in {dest} differs from the original; every source kept")
+			part.rename(out)
+			state = "copied"
+		elif sha256(out) != want:
+			raise SystemExit(f"{out} exists with other content; nothing written over it, every source kept")
+		emit(log, {"timestamp": now(), "rowType": "published", "folder": str(folder), "file": src.name, "to": str(out), "sha256": want, "state": state})
+		print(f"    published ({state}): {out}")
+
+
+def proven_row(log, manifest_path):
+	"""The row of an earlier run that proved everything of this very manifest and may have stopped while deleting."""
+	if not log.is_file():
+		return None
+	key = sha256(manifest_path)
+	rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines() if x.strip()]
+	return next((r for r in reversed(rows) if r.get("rowType") == "proven" and r.get("manifestSha256") == key), None)
+
+
+def still_there(row):
+	bad = [p for p, size in row["outputs"].items() if not Path(p).is_file() or Path(p).stat().st_size != size]
+	if bad:
+		raise SystemExit("proven earlier, but missing or changed since: " + ", ".join(bad) + "; nothing deleted")
 
 
 def now():
@@ -139,8 +212,8 @@ def cache_store(kind, path, payload):
 
 
 def load_research(folder, research_path):
-	tags = json.loads((folder / "tags.json").read_text(encoding="utf-8-sig"))
-	overrides = json.loads(Path(research_path).read_text(encoding="utf-8-sig")) if research_path else {}
+	tags = read_json(folder / "tags.json")
+	overrides = read_json(research_path) if research_path else {}
 	titles = []
 	for t in tags.get("titles", []):
 		chapters = []
@@ -200,7 +273,10 @@ def join_source(name, titles):
 def possessive(c):
 	display = clean(c.get("composer_display"))
 	if display:
-		return display.split()[-1] + "'s"
+		words = display.replace(",", " ").split()
+		while len(words) > 1 and words[-1].lower() in SUFFIXES:
+			words.pop()
+		return words[-1] + "'s"
 	return clean(c.get("composer")).split(",")[0].strip() + "'s"
 
 
@@ -332,7 +408,7 @@ def build_group(members, folder, dirs):
 	if not year:
 		flags.append("missingYear")
 	work = clean(first.get("work"))
-	name = f"{possessive(first)} {work}"
+	name = f"{possessive(first)} {plain(work)}"
 	if performers:
 		name += f" - {join_performers(performers)}"
 	if year:
@@ -395,10 +471,10 @@ def build_group(members, folder, dirs):
 	}
 
 
-def make_plan(folder, dest, research):
+def make_plan(folder, dest, research, publish_to=None):
 	shape, movement = detect_shape(folder)
 	if shape != "movement-rips":
-		raise SystemExit(f"shape '{shape}': only movement-rip folders are curated by this build (whole-title cuts are EPIC 1.1.2)")
+		raise SystemExit(f"shape '{shape}': merge takes per-movement rips only; cut a whole title with firstcurate.py")
 	tags, titles = load_research(folder, research)
 	joined, unclassified = {}, []
 	for name in movement:
@@ -407,7 +483,7 @@ def make_plan(folder, dest, research):
 			joined[(hit[0]["titleFile"], int(hit[1]["chapter"]))] = name
 		else:
 			unclassified.append({"file": name, "reason": why})
-	dirs = [dest]
+	dirs = [dest] + ([Path(publish_to)] if publish_to else [])
 	outputs, standalones, coverage = [], [], []
 	for t in titles:
 		chs = t["chapters"]
@@ -469,7 +545,8 @@ def make_plan(folder, dest, research):
 			if row["file"] == m["file"]:
 				row["output"] = name
 		outputs.append(out)
-	assigned = [s["file"] for o in outputs for s in o["sources"]] + [u["file"] for u in unclassified]
+	dropped = [r["file"] for r in coverage if r["disposition"] == "dropped"]
+	assigned = [s["file"] for o in outputs for s in o["sources"]] + [u["file"] for u in unclassified] + dropped
 	census_ok = sorted(assigned) == sorted(movement)
 	names = [o["outputName"] for o in outputs]
 	violations = {k: v for k, v in ((o["outputName"], name_violations(o, dirs)) for o in outputs) if v}
@@ -478,10 +555,12 @@ def make_plan(folder, dest, research):
 	return {
 		"folder": str(folder),
 		"dest": str(dest),
+		"publishTo": str(publish_to) if publish_to else None,
 		"shape": shape,
 		"tagsJsonSha256": hashlib.sha256((folder / "tags.json").read_bytes()).hexdigest(),
 		"research": str(research) if research else None,
 		"outputs": outputs,
+		"dropped": dropped,
 		"unclassified": unclassified,
 		"coverage": coverage,
 		"census": {"movementFiles": len(movement), "assigned": len(assigned), "ok": census_ok},
@@ -501,7 +580,9 @@ def print_plan(plan):
 			print(f"    missing: {mc}")
 	for row in plan["coverage"]:
 		if row["output"] is None:
-			print(f"coverage: {row['titleFile']} ch {row['chapter']} {row['kind']} {row['seconds']} s -> {row['disposition']} (content only in the kept title rip)")
+			print(f"coverage: {row['titleFile']} ch {row['chapter']} {row['kind']} {row['seconds']} s -> in no work: {row['disposition']}")
+	for f in plan["dropped"]:
+		print(f"dropped, stays on disk: {f}")
 	for u in plan["unclassified"]:
 		print(f"UNCLASSIFIED: {u}")
 	for k, v in plan["violations"].items():
@@ -590,7 +671,7 @@ def audio_bps(path):
 
 def plan_b(folder, approved_path, research, dest):
 	approved_path = Path(approved_path)
-	approved = json.loads(approved_path.read_text(encoding="utf-8"))
+	approved = read_json(approved_path)
 	if approved.get("strategy") == "b":
 		raise SystemExit("plan --strategy b takes the approved strategy-A manifest, not a B manifest")
 	tags, titles = load_research(folder, research)
@@ -626,7 +707,7 @@ def plan_b(folder, approved_path, research, dest):
 				raise SystemExit(f"strategy B gap: {tf} ch {c['chapter']} atom duration {end - a['start']:.3f} s vs tags {tags_sec:.3f} s; chapter mapping cannot be trusted")
 		nominal_start = atoms[nums[0] - 1]["start"]
 		last = atoms[nums[-1] - 1]
-		nominal_end = last["end"] if last["end"] is not None else header_cache[tf]["seconds"]
+		nominal_end = last["end"] if last["end"] is not None else (atoms[nums[-1]]["start"] if len(atoms) > nums[-1] else header_cache[tf]["seconds"])
 		pkts = pkts_cache[tf]
 		keys = [p for p, k, _ in pkts if k and p <= nominal_start + 1e-6]
 		if not keys:
@@ -684,12 +765,14 @@ def chapters_xml(pairs):
 def cut_output(o, folder, path, work):
 	cut = o["cut"]
 	rip = folder / cut["titleFile"]
-	args = ["ffmpeg", "-v", "error", "-ss", f"{cut['cutStart']:.6f}", "-to", f"{cut['cutEnd']:.6f}", "-i", rip, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", path]
+	part = path.with_name(PART)
+	args = ["ffmpeg", "-y", "-v", "error", "-ss", f"{cut['cutStart']:.6f}", "-to", f"{cut['cutEnd']:.6f}", "-i", rip, "-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero", part]
 	code, text = run(args)
-	if code >= 2:
+	if code:
 		raise RuntimeError(f"ffmpeg cut exit {code}: {text[-800:]}")
-	chap_code = apply_chapters(path, chapters_xml(zip(cut["chapterTimes"], [s["chapterName"] for s in o["sources"]])), work)
-	title_code, _ = write_title(path, o["mkvTitle"], work)
+	chap_code = apply_chapters(part, chapters_xml(zip(cut["chapterTimes"], [s["chapterName"] for s in o["sources"]])), work)
+	title_code, _ = write_title(part, o["mkvTitle"], work)
+	part.rename(path)
 	return {"ffmpegExit": code, "cutOutput": text, "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
 
 
@@ -782,7 +865,8 @@ def write_title(path, title, work):
 
 def merge_output(o, folder, path, work):
 	srcs = [folder / s["file"] for s in o["sources"]]
-	args = ["mkvmerge", "-o", path, "--title", o["mkvTitle"], "--generate-chapters", "when-appending"]
+	part = path.with_name(PART)
+	args = ["mkvmerge", "-o", part, "--title", o["mkvTitle"], "--generate-chapters", "when-appending"]
 	for i, (p, s) in enumerate(zip(srcs, o["sources"])):
 		if i:
 			args.append("+")
@@ -794,7 +878,9 @@ def merge_output(o, folder, path, work):
 	if len(srcs) == 1:
 		xml = chapters_xml([(0.0, names[0])])
 	else:
-		_, xml = run_out(["mkvextract", "chapters", path])
+		_, xml = run_out(["mkvextract", "chapters", part])
+		# The first generated mark sits on the first packet; at 0 no lead-in falls outside a chapter.
+		xml = re.sub(r"<ChapterTimeStart>[^<]*</ChapterTimeStart>", "<ChapterTimeStart>00:00:00.000000000</ChapterTimeStart>", xml, count=1)
 		found = list(re.finditer(r"<ChapterString>.*?</ChapterString>", xml, re.S))
 		if len(found) != len(names):
 			raise RuntimeError(f"extracted {len(found)} chapters != {len(names)} planned")
@@ -803,8 +889,9 @@ def merge_output(o, folder, path, work):
 			parts += [xml[pos : m.start()], f"<ChapterString>{escape(n)}</ChapterString>"]
 			pos = m.end()
 		xml = "".join(parts) + xml[pos:]
-	chap_code = apply_chapters(path, xml, work)
-	title_code, _ = write_title(path, o["mkvTitle"], work)
+	chap_code = apply_chapters(part, xml, work)
+	title_code, _ = write_title(part, o["mkvTitle"], work)
+	part.rename(path)
 	return {"mkvmergeExit": code, "mergeOutput": merge_text, "chaptersPropeditExit": chap_code, "titlePropeditExit": title_code}
 
 
@@ -860,7 +947,7 @@ def verify_output(o, folder, path, merge_exit):
 
 
 def load_approved(args, folder):
-	approved = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+	approved = read_json(args.manifest)
 	if approved.get("strategy") == "b":
 		src = Path(approved["approvedManifest"])
 		if not src.exists() or hashlib.sha256(src.read_bytes()).hexdigest() != approved["approvedManifestSha256"]:
@@ -873,7 +960,7 @@ def load_approved(args, folder):
 		def shape_of(p):
 			return [(o["outputName"], [s["chapterName"] for s in o["sources"]], o["cut"]["cutStart"], o["cut"]["cutEnd"]) for o in p["outputs"]]
 	else:
-		fresh = make_plan(folder, Path(approved["dest"]), approved.get("research"))
+		fresh = make_plan(folder, Path(approved["dest"]), approved.get("research"), approved.get("publishTo"))
 
 		def shape_of(p):
 			return [(o["outputName"], [(s["file"], s["chapterName"]) for s in o["sources"]]) for o in p["outputs"]]
@@ -885,27 +972,52 @@ def load_approved(args, folder):
 	return approved
 
 
+def delete_files(paths, row_type, log, folder):
+	for p in paths:
+		if not p.exists():
+			continue
+		size = p.stat().st_size
+		p.unlink()
+		emit(log, {"timestamp": now(), "rowType": row_type, "folder": str(folder), "file": p.name, "bytes": size})
+		print(f"    {row_type}: {p.name} ({size:,} B)")
+
+
 def cmd_merge(args, verify_only):
-	folder, out_dir = Path(args.folder), Path(args.out_dir)
+	folder = Path(args.folder)
+	if verify_only:
+		return merge_folder(args, folder, True)
+	with folder_lock(folder):
+		return merge_folder(args, folder, False)
+
+
+def merge_folder(args, folder, verify_only):
+	out_dir = Path(args.out_dir)
+	publish_to = Path(args.publish_to) if getattr(args, "publish_to", None) else None
+	delete_sources = getattr(args, "delete_sources", False)
+	runlog = out_dir / "runlog.json"
+	if delete_sources and (row := proven_row(runlog, args.manifest)):
+		print("proven by an earlier run: finishing its deletions")
+		still_there(row)
+		delete_files([Path(x) for x in row["delete"]], "source-deleted", runlog, folder)
+		print("FOLDER PASS")
+		return 0
 	plan = load_approved(args, folder)
 	strategy_b = plan.get("strategy") == "b"
 	if getattr(args, "strategy", None) and args.strategy != ("b" if strategy_b else "a"):
 		raise SystemExit("--strategy does not match the approved manifest")
+	if strategy_b and (delete_sources or publish_to):
+		raise SystemExit("--delete-sources and --publish-to are for a merge of movement files, not for strategy B")
 	out_dir.mkdir(parents=True, exist_ok=True)
 	for o in plan["outputs"]:
-		bad = name_violations(o, [out_dir])
+		bad = name_violations(o, [out_dir] + ([publish_to] if publish_to else []))
 		if bad:
 			raise SystemExit(f"{o['outputName']}: {bad} under {out_dir}")
+	movement = [folder / s["file"] for o in plan["outputs"] for s in o["sources"]] if not strategy_b else []
+	before = snapshot([*movement, *(p for p in sorted(folder.glob("*.mkv")) if TITLE_RX.match(p.name))])
 	need = 2 * sum(o["sourceBytes"] for o in plan["outputs"] if not (out_dir / o["outputName"]).exists())
 	free = shutil.disk_usage(out_dir).free
 	if not verify_only and free < need:
 		raise SystemExit(f"space guard: free {free:,} B < 2x expected {need:,} B")
-	title_snap = {}
-	if strategy_b:
-		for tf in {o["cut"]["titleFile"] for o in plan["outputs"]}:
-			st = (folder / tf).stat()
-			title_snap[tf] = {"bytes": st.st_size, "mtime": st.st_mtime_ns}
-	runlog = out_dir / "runlog.json"
 	ok_all = True
 	for o in plan["outputs"]:
 		path = out_dir / o["outputName"]
@@ -945,22 +1057,27 @@ def cmd_merge(args, verify_only):
 			ok_all = False
 			print("folder stopped at first failure; nothing repaired, every source kept")
 			break
-	title_ok = True
-	if strategy_b:
-		for tf, snap in title_snap.items():
-			st = (folder / tf).stat()
-			if st.st_size != snap["bytes"] or st.st_mtime_ns != snap["mtime"]:
-				title_ok = False
-		summary = {"timestamp": now(), "rowType": "folder-summary", "folder": str(folder), "strategy": "b", "titleRipsUnchanged": title_ok, "coverage": plan["census"], "pass": ok_all and title_ok}
-		emit(runlog, summary)
-		print(f"title rips unchanged: {title_ok}; coverage: {plan['census']}")
-		ok_all = ok_all and title_ok
+	changed = [p for p, was in snapshot([Path(p) for p in before]).items() if was != before[p]]
+	if changed:
+		print("changed while the run worked: " + ", ".join(changed))
+	ok_all = ok_all and not changed
+	emit(runlog, {"timestamp": now(), "rowType": "folder-summary", "folder": str(folder), "strategy": "b" if strategy_b else "a", "sourcesChanged": changed, "coverage": plan["census"], "pass": ok_all})
+	if ok_all and not verify_only:
+		works = [out_dir / o["outputName"] for o in plan["outputs"]]
+		home = works
+		if publish_to:
+			publish([*works, folder / "tags.json"], publish_to, runlog, folder)
+			home = [publish_to / p.name for p in works]
+		if delete_sources:
+			staged = works if publish_to and publish_to.resolve() != out_dir.resolve() else []
+			emit(runlog, {"timestamp": now(), "rowType": "proven", "folder": str(folder), "manifestSha256": sha256(args.manifest), "outputs": {str(p): p.stat().st_size for p in home}, "delete": [str(p) for p in [*movement, *staged]]})
+			delete_files([*movement, *staged], "source-deleted", runlog, folder)
 	print("FOLDER PASS" if ok_all else "FOLDER FAIL")
 	return 0 if ok_all else 1
 
 
 def vacuum_keep(manifest):
-	keep, vals = set(), [json.loads(Path(manifest).read_text(encoding="utf-8-sig"))]
+	keep, vals = set(), [read_json(manifest)]
 	while vals:
 		v = vals.pop()
 		if isinstance(v, str):
@@ -999,7 +1116,7 @@ def vacuum_scan(roots, manifests):
 def vacuum_manifests(paths):
 	out = {}
 	for path in dict.fromkeys(p for p in paths if p and Path(p).is_file()):
-		f = json.loads(Path(path).read_text(encoding="utf-8-sig")).get("folder")
+		f = read_json(path).get("folder")
 		if f:
 			out[str(Path(f))] = str(path)
 	return out
@@ -1018,7 +1135,7 @@ def vacuum_emit(log, row):
 def vacuum_evidence(path):
 	if not path or not Path(path).is_file():
 		return "manifest missing"
-	m = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+	m = read_json(path)
 	outs = {n: str(Path(m.get("dest", m["folder"]), n)) for o in m.get("outputs", []) if (n := (o.get("outputName") or o.get("name")))}
 	if not outs:
 		return None if m.get("preVerifiedNote") else "no verified works"
@@ -1058,17 +1175,6 @@ def vacuum_delete(rows, log, approved_by):
 	return deleted, exempted
 
 
-def vacuum_in_run(folder, plan_path, manifest_path):
-	rows = vacuum_scan([Path(folder)], vacuum_manifests([manifest_path]))
-	approved = json.loads(Path(plan_path).read_text(encoding="utf-8-sig"))["rows"]
-	log = Path(plan_path).parent / "vacuum-runlog.jsonl"
-	if drift := vacuum_drift(rows, approved):
-		vacuum_emit(log, {"rowType": "vacuum-fail", "folder": str(folder), "drift": drift})
-		raise SystemExit(f"vacuum drift in {folder}; every source kept")
-	deleted, _ = vacuum_delete(rows, log, None)
-	print(f"  vacuum: {deleted} leftover(s) removed before the originals")
-
-
 def cmd_vacuum(args):
 	roots = [Path(r) for r in args.roots]
 	missing = [str(r) for r in roots if not r.is_dir()]
@@ -1089,7 +1195,7 @@ def cmd_vacuum(args):
 			Path(args.out).write_text(json.dumps({"roots": [str(r) for r in roots], "rows": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
 			print(f"plan written: {args.out}")
 		return 0
-	plan = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
+	plan = read_json(args.plan)
 	manifests = vacuum_manifests([r.get("manifest") for r in plan["rows"]])
 	rows = vacuum_scan(roots, manifests)
 	log = Path(args.plan).parent / "vacuum-runlog.jsonl"
@@ -1103,7 +1209,10 @@ def cmd_vacuum(args):
 			vacuum_emit(log, {"rowType": "vacuum-fail", "folder": f, "reason": why})
 			print(f"stopped: {f}: {why}; nothing deleted, every source kept")
 			return 1
-	deleted, exempted = vacuum_delete(rows, log, args.approved_by)
+	with contextlib.ExitStack() as locks:
+		for f in sorted({r["folder"] for r in rows if not r["exempt"]}):
+			locks.enter_context(folder_lock(f))
+		deleted, exempted = vacuum_delete(rows, log, args.approved_by)
 	residue = sum(1 for r in vacuum_scan(roots, manifests) if not r["exempt"])
 	vacuum_emit(log, {"rowType": "folder-summary", "deleted": deleted, "exempt": exempted, "residue": residue, "pass": residue == 0})
 	print(f"deleted: {deleted}  exempt: {exempted}  residue: {residue}")
@@ -1116,7 +1225,8 @@ def main():
 	p = sub.add_parser("plan")
 	p.add_argument("folder")
 	p.add_argument("--out")
-	p.add_argument("--dest")
+	p.add_argument("--dest", help="folder that the works will be written to (default: the folder itself)")
+	p.add_argument("--publish-to", help="library folder; the 240-character path limit then holds there too")
 	p.add_argument("--research")
 	p.add_argument("--strategy", choices=["a", "b"])
 	p.add_argument("--manifest", help="approved strategy-A manifest (required for strategy B)")
@@ -1130,6 +1240,11 @@ def main():
 		m.add_argument("--cache")
 		if name == "merge":
 			m.add_argument("--approved-by", required=True)
+			m.add_argument("--publish-to", help="copy the passing works and tags.json here, each proven by SHA-256")
+			m.add_argument("--delete-sources", action="store_true", help="delete the merged movement files once everything passed")
+	b = sub.add_parser("publish")
+	b.add_argument("folder")
+	b.add_argument("--to", required=True)
 	v = sub.add_parser("vacuum")
 	v.add_argument("mode", choices=["plan", "apply"])
 	v.add_argument("roots", nargs="+")
@@ -1146,6 +1261,14 @@ def main():
 		if args.mode == "apply" and not (args.plan and args.approved_by):
 			raise SystemExit('vacuum apply needs --plan <dry-run list> and --approved-by "<owner ruling>"')
 		return cmd_vacuum(args)
+	if args.cmd == "publish":
+		folder = Path(args.folder)
+		files = sorted(p for p in folder.glob("*.mkv") if p.name != PART) + [p for p in [folder / "tags.json"] if p.exists()]
+		if not files:
+			raise SystemExit(f"nothing to publish in {folder}")
+		with folder_lock(folder):
+			publish(files, Path(args.to), folder / "runlog.json", folder)
+		return 0
 	if args.cmd == "plan":
 		folder = Path(args.folder)
 		strategy = args.strategy
@@ -1159,7 +1282,7 @@ def main():
 			plan = plan_b(folder, args.manifest, args.research, dest)
 			print_plan_b(plan)
 		else:
-			plan = make_plan(folder, dest, args.research)
+			plan = make_plan(folder, dest, args.research, args.publish_to)
 			print_plan(plan)
 		if args.out:
 			Path(args.out).parent.mkdir(parents=True, exist_ok=True)

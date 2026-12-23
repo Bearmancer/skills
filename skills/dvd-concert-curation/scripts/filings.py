@@ -1,12 +1,20 @@
-"""Filing audit: standalone non-music filed inside the concert library, the same programme
-filed in both libraries, folders holding MKVs with no tags.json, tags.json titles whose file
-sits under another name (relocation without a flag), tags.json titles whose file exists
-nowhere (unless a `lossAccepted` flag names them) and `lossAccepted` flags whose file exists.
+"""Audit the concert library against the spoken-word library and every tags.json. Reads only.
 
-uv run scripts/filings.py [<library> [<spoken>]]
+uv run filings.py [<library> <spoken>]
 
-Roots default to DVD_LIBRARY / DVD_SPOKEN, else this machine's libraries. Exit 0 = clean,
-1 = findings, 2 = a root does not exist. Reads only.
+Without arguments the two roots are DVD_LIBRARY and DVD_SPOKEN. Each finding is one of:
+
+- a talk, interview, documentary or rehearsal of its own inside the concert library
+- the same programme in both libraries (equal running time and streams)
+- a folder with media and no tags.json in it or in its parent
+- a tags.json title whose file sits in either library under another name, with no nonMusic... flag that names it
+- a tags.json title whose file is nowhere, with no lossAccepted flag that names it
+- a lossAccepted flag whose file exists
+- a media file that ffprobe can't read
+
+Source names (`title NN`, `_tNN`, `VTS_NN_N`), names with `(title rip)` and a title named after the folder's `disc` field
+are inputs, not works, and are skipped. So are _rips, .incomplete and Scans.
+Exit 0 = clean, 1 = findings, 2 = a root is missing.
 """
 
 import json
@@ -77,16 +85,20 @@ def lost_of(tags):
 
 
 def audit(library, spoken, probe=probe):
-	filed, dupes, unrecorded, renamed, missing, stale = [], [], [], [], [], []
+	filed, dupes, unrecorded, renamed, missing, stale, unread = [], [], [], [], [], [], []
 	lib, spo = media(library), media(spoken)
 	keep = {}
 	for p in spo:
 		sig = probe(p)
 		if sig:
 			keep[sig] = p
+		else:
+			unread.append(p)
 	seen = set()
 	for p in lib:
 		sig = probe(p)
+		if not sig:
+			unread.append(p)
 		if sig and sig in keep and keep[sig] not in seen:
 			seen.add(keep[sig])
 			dupes.append((p, keep[sig]))
@@ -131,21 +143,24 @@ def audit(library, spoken, probe=probe):
 			if best and score >= 0.6 and any(seg.startswith(Path(best).name) for seg in moved):
 				continue
 			(renamed if score >= 0.6 and best else missing).append((p, name, f"{best} [{score:.2f}]" if best else ""))
-	return filed, dupes, sorted(set(unrecorded)), renamed, missing, stale
+	return filed, dupes, sorted(set(unrecorded)), renamed, missing, stale, unread
 
 
-def main(argv):
-	library = Path(argv[0] if len(argv) > 0 else os.environ.get("DVD_LIBRARY", r"G:/My Drive/Music/Concerts"))
-	spoken = Path(argv[1] if len(argv) > 1 else os.environ.get("DVD_SPOKEN", r"G:/My Drive/Spoken Word"))
+def main(argv, probe=probe):
+	roots = argv or [os.environ.get("DVD_LIBRARY"), os.environ.get("DVD_SPOKEN")]
+	if len(roots) != 2 or not all(roots):
+		print("set DVD_LIBRARY and DVD_SPOKEN, or pass both folders")
+		return 2
+	library, spoken = Path(roots[0]), Path(roots[1])
 	if not library.is_dir() or not spoken.is_dir():
 		print(f"missing root: {library if not library.is_dir() else spoken}")
 		return 2
-	filed, dupes, unrecorded, renamed, missing, stale = audit(library, spoken)
-	for label, items in (("non-music filed in library", [(a, b) for a, b in filed]), ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]), ("folder with media and no tags.json", [(p, "") for p in unrecorded]), ("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]), ("tags.json title with no file anywhere (add a lossAccepted flag once the owner accepts the loss)", [(p, n) for p, n, _ in missing]), ("lossAccepted flag on a title whose file exists (remove the flag)", stale)):
+	filed, dupes, unrecorded, renamed, missing, stale, unread = audit(library, spoken, probe)
+	for label, items in (("non-music filed in library", [(a, b) for a, b in filed]), ("filed in both libraries", [(a, f"keeper {b}") for a, b in dupes]), ("folder with media and no tags.json", [(p, "") for p in unrecorded]), ("tags.json title filed under another name (add a nonMusicRelocated flag)", [(p, f"{n} -> {hint}") for p, n, hint in renamed]), ("tags.json title with no file anywhere (add a lossAccepted flag once the owner accepts the loss)", [(p, n) for p, n, _ in missing]), ("lossAccepted flag on a title whose file exists (remove the flag)", stale), ("media file that ffprobe can't read", [(p, "") for p in unread])):
 		print(f"\n{label}: {len(items)}")
 		for a, b in items:
 			print(f"  {a}" + (f"  {b}" if b else ""))
-	n = len(filed) + len(dupes) + len(unrecorded) + len(renamed) + len(missing) + len(stale)
+	n = len(filed) + len(dupes) + len(unrecorded) + len(renamed) + len(missing) + len(stale) + len(unread)
 	print(f"\n{n} finding(s)")
 	return int(bool(n))
 

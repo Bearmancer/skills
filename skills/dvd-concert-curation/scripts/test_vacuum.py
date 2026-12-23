@@ -1,9 +1,6 @@
-"""Check curate.py vacuum and the firstcurate purge hook: plan lists every match per
-folder and changes nothing, standalone apply deletes only after the drift check and each
-folder's evidence gate, safety nets stay exempt, the in-run hook removes leftovers before
-the originals, and any stop keeps every source.
+"""Check what may be deleted: the leftovers of an approved list (curate.py vacuum) and the original disc (firstcurate.py).
 
-Runs with: uv run scripts/test_vacuum.py
+Runs with: uv run test_vacuum.py
 """
 
 import json
@@ -13,6 +10,7 @@ import tempfile
 from argparse import Namespace
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 import curate as C
 import firstcurate as F
@@ -27,7 +25,7 @@ def expect(name, cond):
 
 
 def vac(mode, roots, **kw):
-	ns = Namespace(mode=mode, roots=[str(r) for r in roots], manifest=None, out=None, plan=None, approved_by="owner 2026-12-02")
+	ns = Namespace(mode=mode, roots=[str(r) for r in roots], manifest=None, out=None, plan=None, approved_by="the owner")
 	for k, v in kw.items():
 		setattr(ns, k, v)
 	return C.cmd_vacuum(ns)
@@ -157,52 +155,6 @@ with tempfile.TemporaryDirectory() as tmp:
 	curated(d, mp, outs)
 	expect("evidence pass applies", apply_with({str(d): str(mp)}) == 0 and not (d / "A1_t01.mkv").exists())
 
-with tempfile.TemporaryDirectory() as tmp:
-	root = Path(tmp)
-	f = root / "Disc"
-	f.mkdir()
-	(f / "A1_t01.mkv").touch()
-	(f / "B1_t07.mkv").touch()
-	(f / "Work.mkv").touch()
-	fm = root / "fc.json"
-	fm.write_text(json.dumps({"folder": str(f), "outputs": [{"name": "Work.mkv", "source": "A1_t01.mkv", "chapters": [1], "chapterNames": ["1. W"], "title": "Work"}]}), encoding="utf-8")
-	vp = root / "vacuum.json"
-	vp.write_text(json.dumps({"rows": C.vacuum_scan([f], C.vacuum_manifests([str(fm)]))}), encoding="utf-8")
-	F.LOG = root / "fc-runlog.jsonl"
-	real = C.vacuum_in_run
-	seen = []
-	C.vacuum_in_run = lambda folder, plan, manifest: (seen.append(((f / "B1_t07.mkv").exists(), (f / "A1_t01.mkv").exists())), real(folder, plan, manifest), seen.append(((f / "B1_t07.mkv").exists(), (f / "A1_t01.mkv").exists())))[0]
-	F.purge(f, [f / "A1_t01.mkv"], str(vp), str(fm))
-	C.vacuum_in_run = real
-	expect("originals present when vacuum starts", seen[0] == (True, True))
-	expect("leftovers removed before originals delete", seen[1] == (False, True))
-	expect("original deleted after vacuum", not (f / "A1_t01.mkv").exists())
-	expect("work kept", (f / "Work.mkv").exists())
-	vrecs = [json.loads(l) for l in (root / "vacuum-runlog.jsonl").read_text(encoding="utf-8").splitlines()]
-	expect("in-run log: leftover deleted, manifest-named original exempt", {r["file"]: r["action"] for r in vrecs} == {"A1_t01.mkv": "exempt", "B1_t07.mkv": "deleted"})
-	frecs = [json.loads(l) for l in F.LOG.read_text(encoding="utf-8").splitlines()]
-	expect("source-deleted row lands", [r["rowType"] for r in frecs] == ["source-deleted"])
-
-with tempfile.TemporaryDirectory() as tmp:
-	root = Path(tmp)
-	f = root / "Disc"
-	f.mkdir()
-	(f / "A1_t01.mkv").touch()
-	(f / "B1_t07.mkv").touch()
-	fm = root / "fc.json"
-	fm.write_text(json.dumps({"folder": str(f), "outputs": [{"name": "W.mkv", "source": "A1_t01.mkv"}]}), encoding="utf-8")
-	rows = [r for r in C.vacuum_scan([f], C.vacuum_manifests([str(fm)])) if r["file"] != "B1_t07.mkv"]
-	vp = root / "stale.json"
-	vp.write_text(json.dumps({"rows": rows}), encoding="utf-8")
-	(f / "C1_t00.mkv").touch()
-	F.LOG = root / "fc-runlog.jsonl"
-	try:
-		F.purge(f, [f / "A1_t01.mkv"], str(vp), str(fm))
-		expect("in-run drift stops purge", False)
-	except SystemExit:
-		expect("in-run drift stops purge", True)
-	expect("drift keeps every source", (f / "A1_t01.mkv").exists() and (f / "B1_t07.mkv").exists() and not F.LOG.exists())
-
 made = []
 
 
@@ -239,7 +191,7 @@ def disc_case(shape):
 
 for shape in ("video_ts", "bdmv", "iso"):
 	root, f, disc = disc_case(shape)
-	F.purge(f, [f / "A1_t01.mkv"], None, str(root / "fc.json"), disc=disc)
+	F.purge(f, [f / "A1_t01.mkv"], disc=disc)
 	rows = [json.loads(l) for l in F.LOG.read_text(encoding="utf-8").splitlines()]
 	expect(f"{shape}: original disc deleted after the sources", not disc.exists() and [r["rowType"] for r in rows] == ["source-deleted", "disc-deleted"])
 	expect(f"{shape}: disc-deleted row records bytes", rows[-1]["bytes"] == {"video_ts": 10, "bdmv": 5, "iso": 4}[shape])
@@ -248,7 +200,7 @@ for shape in ("video_ts", "bdmv", "iso"):
 for shape in ("not a disc", "holds the outputs"):
 	root, f, disc = disc_case(shape)
 	try:
-		F.purge(f, [f / "A1_t01.mkv"], None, str(root / "fc.json"), disc=disc)
+		F.purge(f, [f / "A1_t01.mkv"], disc=disc)
 		expect(f"{shape}: refused", False)
 	except SystemExit:
 		expect(f"{shape}: refused", True)
@@ -256,7 +208,7 @@ for shape in ("not a disc", "holds the outputs"):
 
 root, f, disc = disc_case("iso")
 disc.unlink()
-F.purge(f, [f / "A1_t01.mkv"], None, str(root / "fc.json"), disc=disc)
+F.purge(f, [f / "A1_t01.mkv"], disc=disc)
 expect("disc already gone: sources still purge, row says so", [json.loads(l)["rowType"] for l in F.LOG.read_text(encoding="utf-8").splitlines()] == ["source-deleted", "disc-already-gone"])
 for r in made:
 	shutil.rmtree(r, ignore_errors=True)
