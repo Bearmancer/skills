@@ -3,7 +3,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
-import { KEEPER, keeperRig, unusedPort } from "./keeper-harness";
+import { KEEPER, keeperRig, stopStarted, unusedPort } from "./keeper-harness";
 import { standIn } from "./stand-in";
 
 const MINUTE = 60_000;
@@ -336,7 +336,8 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 
 for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS"]) {
 	test(`the keeper refuses ${name} without a throwaway home`, async () => {
-		const home = throwawayHome();
+		// Should the guard be lost, this keeper would start a Hub in the throwaway home.
+		const home: string = throwawayHome(async () => stopStarted(home));
 		const env = sandbox(home, { HUB_PORT: String(unusedPort()), [name]: "1" });
 
 		const proc = Bun.spawn([process.execPath, KEEPER], { env, stdout: "ignore", stderr: "pipe" });

@@ -17,15 +17,22 @@ export function unusedPort(): number {
 	return port;
 }
 
+const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+const logOf = (home: string) => read(join(home, ".rigor", "hub", "hub.log"));
+
+/** Stops every Hub that a keeper in this home has started, by its own log. */
+export function stopStarted(home: string) {
+	for (const [, pid] of logOf(home).matchAll(/started the Hub, process (\d+)/g)) {
+		try {
+			process.kill(Number(pid));
+		} catch {} // it has ended
+	}
+}
+
 export function keeperRig(extra: Record<string, string> = {}) {
 	const port = unusedPort();
 	const home = throwawayHome(async () => {
-		// Every Hub the keeper started, by its own log.
-		for (const [, pid] of log().matchAll(/started the Hub, process (\d+)/g)) {
-			try {
-				process.kill(Number(pid));
-			} catch {} // it has ended
-		}
+		stopStarted(home);
 		await gone();
 	});
 	const notices = join(home, "notices");
@@ -38,8 +45,7 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		...extra,
 	});
 
-	const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
-	const log = () => read(join(home, ".rigor", "hub", "hub.log"));
+	const log = () => logOf(home);
 
 	/** The check address's answer, or nothing when no Hub answers. */
 	async function check(): Promise<any> {
