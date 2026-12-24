@@ -18,30 +18,30 @@ async function crashing() {
 }
 
 test("three crashes within ten minutes show one notification, and at most one an hour", async () => {
-	const { crash, notices, log } = await crashing();
+	const { crash, notices, log, home } = await crashing();
+	const notice = (times: number) =>
+		`The Hub keeps crashing: ${times} times within ten minutes. See ${join(home, ".rigor", "hub", "hub.log")}.`;
 
 	await crash(T + MINUTE);
 	await crash(T + 5 * MINUTE);
 	expect(notices()).toEqual([]);
-	await crash(T + 10 * MINUTE);
-	await crash(T + 11 * MINUTE);
+	await crash(T + 10.9 * MINUTE); // nine minutes and fifty-four seconds after the first
+	expect(notices()).toEqual([notice(3)]);
 
-	const notice = expect.stringContaining("The Hub keeps crashing");
-	expect(notices()).toEqual([notice]);
-	expect(log().match(/, ended/g)).toHaveLength(4);
+	for (const minute of [60, 61, 62, 70.5]) await crash(T + minute * MINUTE);
+	expect(notices()).toEqual([notice(3)]);
+	await crash(T + 70.95 * MINUTE); // an hour after the notice, and within ten minutes of the crash at 61
 
-	await crash(T + 69 * MINUTE);
-	await crash(T + 69.5 * MINUTE);
-	await crash(T + 70 * MINUTE);
-	expect(notices()).toEqual([notice, notice]);
+	expect(notices()).toEqual([notice(3), notice(4)]);
+	expect(log().match(/, ended/g)).toHaveLength(8);
 });
 
-test("three crashes spread over more than ten minutes show no notification", async () => {
+test("three crashes that are ten minutes apart from first to last show no notification", async () => {
 	const { crash, notices } = await crashing();
 
 	await crash(T + MINUTE);
 	await crash(T + 6 * MINUTE);
-	await crash(T + 12 * MINUTE);
+	await crash(T + 11 * MINUTE);
 
 	expect(notices()).toEqual([]);
 });

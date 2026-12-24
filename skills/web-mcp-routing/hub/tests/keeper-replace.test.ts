@@ -69,11 +69,7 @@ test("another program on every address, beside the Hub, does not keep a frozen H
 test("a Hub on record that cannot be proven does not keep a new one from starting when the port is free", async () => {
 	const { run, hub, home } = keeperRig();
 	// The Hub has gone and another program has got its number, before the keeper had noted when it started.
-	const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30_000)"], { stdout: "ignore" });
-	onTestFinished(async () => {
-		other.kill();
-		await other.exited;
-	});
+	const other = bystander();
 	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
 	writeFileSync(stateOf(home), JSON.stringify({ hub: { pid: other.pid, at: T } }));
 
@@ -134,4 +130,27 @@ test("a Hub frozen before its start time was noted is not stopped, and the owner
 	expect(log().match(/cannot be proven/g)).toHaveLength(1);
 	expect(log().match(/gave no answer/g)).toHaveLength(1);
 	expect(log()).not.toContain("another program");
+});
+
+/** A process that is not the Hub, stopped when the test ends. */
+function bystander() {
+	const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30_000)"], { stdout: "ignore" });
+	onTestFinished(async () => {
+		other.kill();
+		await other.exited;
+	});
+	return other;
+}
+
+test("a process that has got the number of the Hub on record is never stopped", async () => {
+	const { run, hub, home } = keeperRig();
+	const other = bystander();
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	// The Hub on record started at another time than the process that now has its number.
+	writeFileSync(stateOf(home), JSON.stringify({ hub: { pid: other.pid, at: T, started: "1" } }));
+
+	for (const minute of [1, 2, 3]) await run(T + minute * MINUTE);
+
+	expect(isRunning(other.pid)).toBe(true);
+	expect((await hub()).pid).not.toBe(other.pid);
 });
