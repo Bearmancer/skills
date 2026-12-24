@@ -240,7 +240,7 @@ async function answered(faults: Answer["faults"], now: number) {
 	save();
 	const { hub } = state;
 	// Another Hub may be the one that answered.
-	if (hub && !isRunning(hub.pid)) ended(hub, now);
+	if (hub && !stillThere(hub)) ended(hub, now);
 	else if (hub && !hub.started && holderOf(config.port) === hub.pid) noteStartTime(hub);
 	if (!state.hub) takeOnRecord(now);
 	await tellOfFaults(faults);

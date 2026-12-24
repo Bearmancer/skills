@@ -154,3 +154,21 @@ test("a process that has got the number of the Hub on record is never stopped", 
 	expect(isRunning(other.pid)).toBe(true);
 	expect((await hub()).pid).not.toBe(other.pid);
 });
+
+test("a Hub that answers beside a reused process number is taken on record in its place", async () => {
+	const { run, hub, home, env, log } = keeperRig();
+	const other = bystander();
+	const answering = standHub(env);
+	await hub();
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(stateOf(home), JSON.stringify({ hub: { pid: other.pid, at: T, started: "1" } }));
+
+	await run(T + MINUTE);
+	expect(log()).toContain(`the Hub that answers, process ${answering.pid}, is now on record`);
+	freeze(home);
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+
+	expect(isRunning(answering.pid)).toBe(false);
+	expect(isRunning(other.pid)).toBe(true);
+});
