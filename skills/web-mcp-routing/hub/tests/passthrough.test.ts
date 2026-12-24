@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
-import { streamed, TOOLS } from "./stand-in";
+import { progress, streamed, TOOLS } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
 	const { stand, give, rpc, send, search } = await rig();
@@ -89,3 +89,33 @@ test("a rewritten message that came over several data lines still does", async (
 		"data: {\"jsonrpc\":\"2.0\",\"id\":7,\ndata: \"result\":{\"content\":[{\"type\":\"text\",\"text\":\"you sent [key]\"}]}}\n\n",
 	);
 });
+
+for (
+	const [when, stream, account] of [
+		["before the service has answered", false, { slow: 5000 }],
+		["while a stream is quiet", true, { slow: 5000 }],
+		["while a stream is busy", true, { call: streamed(Array<string>(200).fill(progress)) }],
+	] as const
+) {
+	test(`a call the app drops ${when} is dropped at the service`, async () => {
+		const { stand, give, open } = await rig();
+		give([{ name: "first", ...account }]);
+		stand.state.stream = stream;
+		const app = new AbortController();
+		const reply = open("tools/call", { name: "tavily_search" }, app.signal).then(async (r) => {
+			const reader = r.body!.getReader();
+			await reader.read();
+			app.abort();
+		});
+		if (!stream) {
+			while (!stand.calls().length) await Bun.sleep(10);
+			app.abort();
+		}
+		await reply.catch(() => {});
+
+		for (let i = 0; i < 200 && !stand.dropped.length; i++) await Bun.sleep(10);
+
+		expect(stand.dropped).toEqual(["first"]);
+		expect(stand.calls()).toEqual(["first"]);
+	});
+}

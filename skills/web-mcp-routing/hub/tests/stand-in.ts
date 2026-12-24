@@ -44,6 +44,8 @@ export type Account = {
 	door?: Http;
 	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
 	slow?: number;
+	/** A tool call with this key is answered only once this has settled, so that a test can hold it and let it go. */
+	hold?: Promise<void>;
 	/** The tools this key is shown; all of them unless said. */
 	tools?: readonly string[];
 	/** What the plain API answers this key. */
@@ -183,6 +185,8 @@ export function standIn() {
 	const accounts = new Map<string, Account>();
 	const requests: { service: string; account: string; method: string; headers: Headers; body?: string }[] = [];
 	const reads: string[] = [];
+	/** The accounts whose requests the Hub dropped before they were done with. */
+	const dropped: string[] = [];
 	const state = { stream: false };
 	/** Balance reads under way, and the most there ever were at once. */
 	let reading = 0;
@@ -197,6 +201,7 @@ export function standIn() {
 			const [, part, service = "", ...rest] = pathname.split("/");
 			const key = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? req.headers.get("x-api-key") ?? "";
 			const account = accounts.get(key);
+			req.signal.addEventListener("abort", () => dropped.push(account?.name ?? "unknown"));
 			if (part === "usage") {
 				reads.push(account?.name ?? "unknown");
 				mostReads = Math.max(mostReads, ++reading);
@@ -261,7 +266,10 @@ export function standIn() {
 				if (!state.stream) return new Response(message, { headers: { "content-type": "application/json" } });
 				const events = async function*() {
 					yield progress;
-					if (msg.method === "tools/call") await Bun.sleep(account?.slow ?? 0);
+					if (msg.method === "tools/call") {
+						await account?.hold;
+						await Bun.sleep(account?.slow ?? 0);
+					}
 					yield `event: message\ndata: ${message}\n\n`;
 				};
 				return new Response(events as unknown as BodyInit, {
@@ -280,7 +288,10 @@ export function standIn() {
 			if (msg.method === "tools/list") {
 				return answer({ result: { tools: (account!.tools ?? TOOLS).map((name) => ({ name })) } });
 			}
-			if (account!.slow && !state.stream) await Bun.sleep(account!.slow);
+			if (!state.stream) {
+				await account!.hold;
+				await Bun.sleep(account!.slow ?? 0);
+			}
 			const reply = account!.call ?? ok(`answer from ${account!.name}`);
 			return "status" in reply ? http(reply) : answer(reply);
 		},
@@ -291,6 +302,7 @@ export function standIn() {
 		accounts,
 		requests,
 		reads,
+		dropped,
 		state,
 		get mostReads() {
 			return mostReads;

@@ -85,8 +85,10 @@ for (const stream of [false, true]) {
 }
 
 for (const stream of [false, true]) {
+	// A key met with a bare HTTP reply is answered before anything streams: the plain case covers it.
+	const bare = ({ door, call }: Account) => !!door || (!!call && "status" in call);
 	describe(stream ? "streamed" : "plain", () => {
-		for (const [rows, service, first, outcome] of cases) {
+		for (const [rows, service, first, outcome] of cases.filter(([, , account]) => !stream || !bare(account))) {
 			test(`rows ${rows}, ${service}`, async () => {
 				const { stand, give, search, written } = await rig({ service });
 				stand.state.stream = stream;

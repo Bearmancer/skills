@@ -338,7 +338,7 @@ for (const status of [403, 429]) {
 
 for (
 	const [what, account] of [
-		["no dollars and its free credits unreadable", { credits: 0, usage: [undefined, 500] }],
+		["no dollars and its free credits unreadable", { credits: 0, usage: [undefined, 500] as number[] }],
 		["no free credits and 0.02 dollars", { credits: 0.02, free: 0 }],
 	] as const
 ) {

@@ -164,8 +164,8 @@ export async function rig(options: Options = {}) {
 			return { status: r.status, body, headers: r.headers };
 		},
 		/** One request whose reply is read as it arrives. */
-		open: (method: string, params: object = {}) =>
-			fetch(`${url}/${primary}`, { method: "POST", body: request(method, params) }),
+		open: (method: string, params: object = {}, signal?: AbortSignal) =>
+			fetch(`${url}/${primary}`, { method: "POST", body: request(method, params), signal }),
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
 		written: () =>
 			printed

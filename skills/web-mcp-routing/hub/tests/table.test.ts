@@ -63,14 +63,17 @@ for (const stream of [false, true]) {
 
 	describe(stream ? "streamed" : "plain", () => {
 		for (const service of ALL) {
-			test(`row 1, ${service}: an invalid key is repeated on the next one and named`, async () => {
-				const { search, stand, written } = await hub(service, madeUp(service), { name: "second" });
+			// A key refused at the door is answered before anything streams: the plain case covers it.
+			if (!stream || !madeUp(service).door) {
+				test(`row 1, ${service}: an invalid key is repeated on the next one and named`, async () => {
+					const { search, stand, written } = await hub(service, madeUp(service), { name: "second" });
 
-				expect(await search()).toEqual(["answer from second", invalid(service)]);
-				expect(await search()).toEqual(["answer from second"]);
-				expect(stand.calls()).toEqual(["first", "second", "second"]);
-				expect(written()).toContain(`${service} key L1 marked invalid`);
-			});
+					expect(await search()).toEqual(["answer from second", invalid(service)]);
+					expect(await search()).toEqual(["answer from second"]);
+					expect(stand.calls()).toEqual(["first", "second", "second"]);
+					expect(written()).toContain(`${service} key L1 marked invalid`);
+				});
+			}
 
 			test(`row 7, ${service}: a timeout passes unchanged, on the same key, with no mark`, async () => {
 				const { search, stand, written } = await hub(service, { name: "first", call: timedOut }, {
@@ -111,7 +114,8 @@ for (const stream of [false, true]) {
 		});
 
 		for (const [service, refusals] of Object.entries(BY_REFUSAL)) {
-			for (const [what, refusal] of refusals) {
+			// An HTTP refusal is answered before anything streams: the plain case covers it.
+			for (const [what, refusal] of refusals.filter(([, reply]) => !stream || !("status" in reply))) {
 				test(`row 3, ${service}: ${what} marks the key, although its balance shows credit`, async () => {
 					const { search, stand, written } = await hub(service, { name: "first", call: refusal }, {
 						name: "second",
