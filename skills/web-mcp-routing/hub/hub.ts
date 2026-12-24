@@ -23,7 +23,9 @@ const server = Bun.serve({
 	idleTimeout: 0,
 	async fetch(req) {
 		// A web page, or another name for this address, must not spend credit. Not 401 or 403: an app would sign in.
-		if (req.headers.get("host") !== `127.0.0.1:${server.port}` || req.headers.has("origin")) {
+		const from = req.headers.get("sec-fetch-site");
+		const foreign = from === "cross-site" || from === "same-site";
+		if (req.headers.get("host") !== `127.0.0.1:${server.port}` || req.headers.has("origin") || foreign) {
 			return new Response("refused", { status: 400 });
 		}
 		const { pathname, search } = new URL(req.url);

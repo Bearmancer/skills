@@ -10,6 +10,8 @@ for (
 		["an Origin header", { origin: "http://127.0.0.1" }],
 		["another Host", { host: "attacker.example" }],
 		["the name localhost as Host", { host: "localhost" }],
+		["a mark that another site sent it", { "sec-fetch-site": "cross-site" }],
+		["a mark that a sibling site sent it", { "sec-fetch-site": "same-site" }],
 	] as const
 ) {
 	test(`a request with ${what} is refused and reaches nothing`, async () => {
@@ -169,4 +171,14 @@ test("no code names a single service: what differs between them stands in the se
 
 	expect(code.length).toBeGreaterThan(5);
 	expect(code.filter((file) => single.test(readFileSync(join(dirname(HUB), file), "utf8")))).toEqual([]);
+});
+
+test("a request that no other site sent is served, whatever else a browser marks it", async () => {
+	const { give, send } = await rig();
+	give([{ name: "first" }]);
+
+	for (const site of ["none", "same-origin"]) {
+		const { status } = await send("tools/call", { name: "tavily_search" }, "tavily", { "sec-fetch-site": site });
+		expect(status).toBe(200);
+	}
 });
