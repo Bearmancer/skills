@@ -1,9 +1,0 @@
-PS> uv run scripts/firstcurate.py D:\Records\haydn.json
-manifest refused, nothing changed:
-  Closing titles - Example Orchestra (1983).mkv: under a minute: make it a chapter of the work beside it
-  disc title 2 (0:03:10.0) is not in discTitles
-
-D:\Staging\Example Haydn holds:
-  A1_t00.mkv                                                                       1328.5 s, 5 chapters
-  Haydn's Symphony No. 88 - Example Conductor and Example Orchestra (1983).mkv     1310.4 s, 4 chapters, from a run before
-  tags.json

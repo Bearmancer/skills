@@ -4,7 +4,9 @@
 	"indentWidth": 4,
 	"newLineKind": "auto",
 	"typescript": {},
-	"json": {},
+	"json": {
+		"indentWidth": 2
+	},
 	"markdown": {},
 	"toml": {},
 	"yaml": {},
@@ -42,7 +44,6 @@
 		"**/node_modules",
 		"**/__pycache__",
 		"skills/research-rigorously/references/routing.md",
-		"**/evals/files",
 		"skills/github-create/repos"
 	],
 	"plugins": [
