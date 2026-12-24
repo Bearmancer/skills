@@ -4,7 +4,7 @@ The parts of OMC that are not skills: where each is defined in the installed cop
 
 ## Agents
 
-One file each in `<root>/agents/`, called through the Agent tool as `oh-my-claudecode:<agent>`. Read the folder, not a table in the docs.
+One file each in `<root>/agents/`, which is the list of what exists, called through the Agent tool as `oh-my-claudecode:<agent>`. Which agent, model and effort to take: [to run a skill](../SKILL.md#one-question-one-skill).
 
 A skill's name in place of an agent's is refused by a hook. `architect` is both: the agent advises, the skill runs a procedure.
 
@@ -12,7 +12,14 @@ A skill's name in place of an agent's is refused by a hook. `architect` is both:
 
 `omc --help` lists its commands. The npm package `oh-my-claude-sisyphus` brings `omc` to the user's own terminal. With the plugin alone, at most your Bash tool finds it; where it doesn't, the same program is `node "<root>/bridge/cli.cjs"`. `ralph`, `ultragoal`, `graph`, `ask` and others run it.
 
-`omc lookout scan` has no skill: it reports dangers in a brief and a worktree before an unattended run.
+These have no skill; `<root>/docs/REFERENCE.md` describes them.
+
+- `omc lookout scan` reports dangers in a brief and a worktree before an unattended run.
+- `omc checkpoint` snapshots the worktree, untracked files included, without a commit, and rolls back to it.
+- `omc term` keeps named Claude Code sessions that run from the user's shell.
+- `omc acp` runs prompts on outside coding agents, only with `OMC_ACP=1`.
+- `omc moa list` lists the mixture-of-agents presets of the provider profile, on only with `OMC_MOA=1`.
+- `omc plan attest` records a plan file's current text; it is a local hash, not an approval.
 
 ## Tools
 
