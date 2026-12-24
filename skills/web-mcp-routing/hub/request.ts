@@ -31,7 +31,7 @@ export type AppRequest = {
 
 export async function appRequest(service: Service, req: Request, path?: string): Promise<AppRequest> {
 	const plain = path !== undefined;
-	const body = req.method === "POST" ? await req.text() : undefined;
+	const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
 	const msg = (plain ? undefined : parsed(body)) ?? {};
 	const call = plain || msg.method === "tools/call";
 	const listing = msg.method === "tools/list";

@@ -219,7 +219,7 @@ export function standIn() {
 				return Response.json(account!.report ?? (balances[service] ?? balances.tavily!)[read]!(account!));
 			}
 
-			const sent = req.method === "POST" ? await req.text() : undefined;
+			const sent = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
 			const msg = part === "mcp" && sent ? (JSON.parse(sent) as { id?: number; method?: string }) : {};
 			requests.push({
 				service,
