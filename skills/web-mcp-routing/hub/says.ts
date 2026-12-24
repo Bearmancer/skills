@@ -27,6 +27,7 @@ export const says = {
 				? `${label} invalid`
 				: `${label} ${kind}, tried again ${new Date(until).toISOString()}`
 		);
-		return `[Hub] no usable ${service} key: ${each.join("; ")}.`;
+		// Every key that was tried may have left the file, or be unmarked, before the next one could be.
+		return `[Hub] no usable ${service} key: ${each.join("; ") || "none is left to try"}.`;
 	},
 };

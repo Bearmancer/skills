@@ -22,6 +22,9 @@ export function outcome(answer: any): { error: boolean; blocks: (string | undefi
 export function withLines(answer: any, lines: string, failed: boolean) {
 	if (answer.error) answer.error.message = [answer.error.message, lines].filter(Boolean).join("\n");
 	else {
+		// Something else in a result's place: the lines still need one to stand in.
+		const { result } = answer;
+		if (typeof result !== "object" || Array.isArray(result)) answer.result = { content: [block(String(result))] };
 		if (lines) answer.result.content = [...blocks(answer), block(lines)];
 		// A call refused and not answered did not work, however the service marked its reply.
 		if (failed) answer.result.isError = true;

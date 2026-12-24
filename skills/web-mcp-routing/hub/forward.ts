@@ -5,6 +5,7 @@ import { parsed } from "./json";
 import { type Failure, hubLines, judge, lost, noUsable, wanted } from "./judge";
 import { type Key, KeysFault, readKeys } from "./keys";
 import { listed } from "./listing";
+import { log } from "./log";
 import { markOf } from "./marks";
 import { fields, withHub } from "./plain";
 import { answers, appRequest, errorText, scrub } from "./request";
@@ -40,6 +41,23 @@ type Settle = (message: string) => Promise<string | undefined>;
 /** The Hub's answer to a request that lost its reply; nothing when the request is to be sent again instead. */
 type Lost = (error: unknown) => Promise<Failure | undefined>;
 
+/** A reply the service did not give, or gave only half of. Any other error is the Hub's own, and no key's fault. */
+class LostReply extends Error {
+	constructor(cause: unknown) {
+		super((cause as Error).message);
+	}
+}
+/** A request to the service, or a read of its reply. */
+const fromService = <T>(work: Promise<T>) => work.catch((error) => Promise.reject(new LostReply(error)));
+/** A stream of the service's, event by event. */
+async function* received(source: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+	try {
+		yield* events(source);
+	} catch (error) {
+		throw new LostReply(error);
+	}
+}
+
 /** A reply on a plain route with the Hub's own status and body. */
 function plainReply(status: number, text: string | undefined, lines: string[], from?: Headers): Response {
 	const headers = new Headers(from);
@@ -58,10 +76,13 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	/** `status` is what a plain route answers when a key is usable; an app's request always succeeds as HTTP. */
 	const failure = (of: Failure, status = 502) =>
 		plain ? plainReply(of.stuck ? 503 : status, of.text, of.lines) : Response.json(message(of));
-	const faultOf = (error: unknown): Failure =>
-		error instanceof KeysFault
-			? { lines: [says.keysFault(name, error.file)], stuck: true }
-			: { text: errorText(ask, error), lines: [] };
+	/** What goes back when no reply can: the file at fault, or what went wrong in the Hub. */
+	function faultOf(error: unknown): Failure {
+		if (error instanceof KeysFault) return { lines: [says.keysFault(name, error.file)], stuck: true };
+		const text = errorText(ask, error);
+		log(`the Hub failed: ${text}`);
+		return { text, lines: [] };
+	}
 
 	/** Send the request on the best key and pass its reply back. */
 	async function send(): Promise<Response> {
@@ -80,7 +101,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		try {
 			return await exchange(keys, key);
 		} catch (error) {
-			if (req.signal.aborted) throw error;
+			if (req.signal.aborted || !(error instanceof LostReply)) throw error;
 			const answer = await lost(ask, keys, key, error);
 			return answer ? failure(answer) : attempt();
 		}
@@ -89,14 +110,14 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function exchange(keys: Key[], key: Key): Promise<Response> {
 		const headers = carried(req.headers);
 		headers.set(...credential(service, key.key));
-		const r = await fetch(plain ? `${service.api}${path}` : service.url, {
+		const r = await fromService(fetch(plain ? `${service.api}${path}` : service.url, {
 			method: req.method,
 			headers,
 			body,
 			signal: req.signal,
 			redirect: "manual",
 			timeout: false,
-		} as RequestInit);
+		} as RequestInit));
 		const out = { status: r.status, headers: scrubbed(carried(r.headers)) };
 
 		if (!r.ok) {
@@ -132,14 +153,19 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		if (isStream(r)) {
 			return new Response(streamOf(relayed(r.body!, settle, (error) => lost(ask, keys, key, error))), out);
 		}
-		const reply = await settle(await r.text());
+		const whole = await fromService(r.text());
+		// A request that has a number is owed an answer with that number.
+		if (msg.method && id !== null && !answers(ask, parsed(whole))) {
+			throw new LostReply(new Error("the reply did not answer the request"));
+		}
+		const reply = await settle(whole);
 		return reply === undefined ? attempt() : new Response(reply || null, out);
 	}
 
 	/** A success on a plain route. A streamed one passes as it comes; only a whole body is judged. */
 	async function passed(keys: Key[], key: Key, r: Response, out: { status: number; headers: Headers }) {
 		if (isStream(r)) return new Response(streamOf(cleaned(r.body!)), out);
-		const text = scrub(ask, await r.text());
+		const text = scrub(ask, await fromService(r.text()));
 		const ruling = await judge(ask, keys, key, { error: false, judged, blocks: [text] });
 		if (ruling === "again") return attempt();
 		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
@@ -161,7 +187,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		/** An app resumes a stream whose events are numbered, and gets its answer there. */
 		let resumable = false;
 		try {
-			for await (const event of events(source)) {
+			for await (const event of received(source)) {
 				const clean = scrub(ask, event);
 				const finished = /\n\r?\n$/.test(clean);
 				// An app keeps the number of a finished event only, and an empty one is no number.
@@ -177,11 +203,13 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 				const passed = settled === message ? clean : withData(clean, settled);
 				yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			}
-			if (!ask.answered && !resumable && id !== null) throw new Error("the stream ended without an answer");
+			if (!ask.answered && !resumable && id !== null) {
+				throw new LostReply(new Error("the stream ended without an answer"));
+			}
 		} catch (error) {
 			if (ask.answered) return; // the app has its answer: nothing it waits for is lost
 			if (req.signal.aborted || id === null) throw error;
-			const answer = await onLost(error).catch(faultOf);
+			const answer = error instanceof LostReply ? await onLost(error).catch(faultOf) : faultOf(error);
 			if (!answer) return yield* repeated();
 			yield eventOf(JSON.stringify(message(answer)));
 		}
