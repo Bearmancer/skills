@@ -214,10 +214,16 @@ test("a JSON-RPC error that is a plain string is read like any other", async () 
 });
 
 for (
-	const [what, unfit] of [["a NUL", "made\0up"], ["a wide character", "made\u20acup"], [
-		"an unmatched quote",
-		"\"made-up",
-	]] as const
+	const [what, unfit] of [
+		["a NUL", "made\0up"],
+		["a wide character", "made\u20acup"],
+		[
+			"an unmatched quote",
+			"\"made-up",
+		],
+		["a quote after it", "made-up\""],
+		["nothing but a comment", " # made nothing"],
+	] as const
 ) {
 	test(`a key with ${what}, which cannot be sent, is passed over and never printed`, async () => {
 		const { give, search, keysFile, seen, written } = await rig();
@@ -319,16 +325,21 @@ test("a key that begins like another sent before it is scrubbed whole", async ()
 	expect(await search()).toEqual(["you sent [key]", invalid("tavily")]);
 });
 
-const answer = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "late" }] } });
+const lateAnswer = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "late" }] } });
 
 test("an answer in an event the stream never finished is passed on finished, so that the app reads it", async () => {
 	const { give, send } = await rig();
-	give([{ name: "first", call: streamed([progress, `data: ${answer}`]) }]);
+	give([{ name: "first", call: streamed([progress, `data: ${lateAnswer}`]) }]);
 
-	expect((await send("tools/call", { name: "tavily_search" })).body).toBe(`${progress}data: ${answer}\n\n`);
+	expect((await send("tools/call", { name: "tavily_search" })).body).toBe(`${progress}data: ${lateAnswer}\n\n`);
 });
 
-for (const [what, event] of [["in an unfinished event", "id: 7\n"], ["that is empty", "id:\n\n"]] as const) {
+for (
+	const [what, event] of [["in an unfinished event", "id: 7\n"], ["that is empty", "id:\n\n"], [
+		"that an empty one took back",
+		"id: 7\n\nid:\n\n",
+	]] as const
+) {
 	test(`an event number ${what} does not let the app resume, so the call is answered`, async () => {
 		const { give, search } = await rig();
 		give([{ name: "first", call: streamed([progress, event]) }]);

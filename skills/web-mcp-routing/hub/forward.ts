@@ -132,7 +132,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		if (listing) return pickForListing(service, keys, tried);
 		const key = await pick(service, keys, tried, !dozing);
 		if (key || call) return key;
-		return keys.find((key) => !tried.has(key.id) && markOf(key)?.kind !== "invalid");
+		return keys.find((other) => !tried.has(other.id) && markOf(other)?.kind !== "invalid");
 	}
 
 	/** Judge a reply and mark the key it blames. */
@@ -289,7 +289,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 				const clean = scrub(event);
 				const finished = /\n\r?\n$/.test(clean);
 				// An app keeps the number of a finished event only, and an empty one is no number.
-				resumable ||= finished && /^id:[ \t]*\S/m.test(clean);
+				if (finished && /^id:/m.test(clean)) resumable = /^id:[ \t]*\S/m.test(clean);
 				const message = dataOf(clean);
 				const settled = message ? await settle(message) : message;
 				if (settled === undefined) return yield* repeated();
