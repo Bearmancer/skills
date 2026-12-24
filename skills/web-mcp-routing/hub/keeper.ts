@@ -99,6 +99,10 @@ function start(now: number) {
 	// Detached, so that it outlives this check; no window, and no hold on the folder it runs from.
 	const child = Bun.spawn([process.execPath, config.script], {
 		cwd: folder,
+		// Bun lets 256 requests of a process be under way at once, and each app's listening stream is one: tool calls
+		// would wait behind them while the check address still answers.
+		// https://bun.com/docs/runtime/networking/fetch
+		env: { ...process.env, BUN_CONFIG_MAX_HTTP_REQUESTS: "2000" },
 		detached: true,
 		stdio: ["ignore", "ignore", "ignore"],
 		windowsHide: true,

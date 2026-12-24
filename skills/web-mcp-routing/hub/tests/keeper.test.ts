@@ -17,6 +17,15 @@ test("a missing Hub is started, and stays after the keeper has ended", async () 
 	expect(notices()).toEqual([]);
 });
 
+test("the Hub it starts may hold more requests at once than Bun would let it", async () => {
+	const { run, hub } = keeperRig();
+
+	await run();
+
+	// Each app's listening stream holds one, and at Bun's 256 a tool call would wait for one of them to close.
+	expect((await hub()).requests).toBe("2000");
+});
+
 test("a Hub that answers is left as it is", async () => {
 	const { run, hub, log } = keeperRig();
 	await run();
