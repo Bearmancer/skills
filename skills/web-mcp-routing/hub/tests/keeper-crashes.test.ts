@@ -130,3 +130,16 @@ test("a logon time that cannot be read still has the Hub started again, and its 
 	expect(log()).toContain("keeper: the logon time could not be read");
 	expect(log()).toContain(`the Hub, process ${pid}, ended\n`);
 });
+
+test("a logon time after now, from a clock since set back, does not hide a crash", async () => {
+	const { env, run, hub, gone, log } = keeperRig();
+	await run(T);
+	process.kill((await hub()).pid);
+	await gone();
+	env.HUB_LOGON_AT = String(T + 60 * MINUTE);
+
+	await run(T + MINUTE);
+
+	expect(log()).toMatch(/, ended\n/);
+	expect(log()).not.toContain("earlier logon");
+});

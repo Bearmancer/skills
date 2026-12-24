@@ -147,8 +147,10 @@ function logonTime() {
 function ended({ pid, at }: HubRecord, now: number) {
 	// Logging off and restarting the PC end it too, and are no crash.
 	const logonAt = logonTime();
-	if (logonAt !== undefined && at < logonAt) log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
-	else {
+	// A logon after now, by a clock that has since been set back, tells nothing.
+	if (logonAt !== undefined && logonAt <= now && at < logonAt) {
+		log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
+	} else {
 		log(`keeper: the Hub, process ${pid}, ended`);
 		state.crashes = [...recentCrashes(now), now];
 	}
