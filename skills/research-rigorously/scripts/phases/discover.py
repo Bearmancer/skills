@@ -79,13 +79,13 @@ def _task(ctx, d, wave, name, kind, text, max_new):
 	waits = []
 	rows = common.take_sources(ctx, reply, pending=waits)
 	maxima = common.source_maxima(ctx, reply, common.ASK_CLAIMS_FACTOR * max_new)
-	# A question would make the reader of a misconception page drop the misconceptions.
-	question = text if kind == "wave" else None
+	# A question would make the reader of a misconception page drop the misconceptions, so its ask names them instead.
+	focus = {"question" if kind == "wave" else "misconceptions_about": text}
 	for row, _text in rows:
 		if credit(None) >= max_new:
 			break
 		try:
-			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit, question=question, task_max=maxima[normalize_url(row["url"])])
+			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit, **focus, task_max=maxima[normalize_url(row["url"])])
 		except driver.NeedsAgent as exc:
 			waits += exc.asks
 	if waits:

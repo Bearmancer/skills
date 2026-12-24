@@ -268,7 +268,6 @@ def run_main(argv=None, services=real_services):
 		d.state.context["site_root"] = str(main_root)
 		d.state.context["site_url"] = cfg.site_url
 		d.state.context["naming"] = cfg.naming
-		d.state.context["claims_asks"] = 2
 		d.state.context["concurrency"] = {"batch_subagents": driver.BATCH_CONCURRENCY, "model": driver.BATCH_MODEL}
 		if args.mode:
 			d.state.context["mode_override"] = args.mode

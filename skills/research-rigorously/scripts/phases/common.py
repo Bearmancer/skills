@@ -123,15 +123,15 @@ def source_maxima(ctx, reply, total):
 	return dict(zip(urls, split_maximum(total, len(urls))))
 
 
-def first_maximum(ctx, question, piece, maximum):
-	"""The maximum the first ask of this page under this question stated; `maximum` on that first ask.
+def first_maximum(ctx, focus, piece, maximum):
+	"""The maximum the first ask of this page under this `focus` line stated; `maximum` on that first ask.
 
 	Kept beside `run/`, so a resume, a raised budget and `start --restart` write the same ask and find its reply (ADR 0052).
 	"""
 	layout = getattr(ctx, "layout", None)
 	if layout is None:
 		return maximum
-	key = hashlib.sha256(f"{question or ''}\0{piece}".encode()).hexdigest()[:16]
+	key = hashlib.sha256(f"{focus}\0{piece}".encode()).hexdigest()[:16]
 	with _MAXIMA_LOCK:
 		try:
 			kept = json.loads(layout.claim_maxima.read_text(encoding="utf-8"))
@@ -143,7 +143,7 @@ def first_maximum(ctx, question, piece, maximum):
 		return kept[key]
 
 
-def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None, question=None, task_max=None):
+def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None, question=None, misconceptions_about=None, task_max=None):
 	"""Claims from one source, at most `max_new` new ones.
 
 	With `credit` (a callback that records a claim for the calling task and returns
@@ -151,7 +151,8 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	claim the task gets back, a replayed duplicate included, counts against it, so
 	the share holds across resumes (ADR 0052).
 
-	`question` is what the claims must serve. The user's own inputs carry none, so nothing filters them.
+	`question` is what the claims must serve; `misconceptions_about` is the cluster whose reported misconceptions the
+	claims must be. The user's own inputs carry neither, so nothing filters them.
 	`task_max` is this source's part of a discovery task's maximum, split over its pieces; without it, each piece's
 	ask states its own maximum.
 	"""
@@ -171,18 +172,18 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	# taken until all have answered, so the order claims are added in never depends
 	# on which answer came first.
 	found = pieces(ctx, row, text)
-	question = " ".join(question.split()) if question else None
+	label, about = ("question", question) if question else ("misconceptions about", misconceptions_about)
+	focus = f"{label}: {' '.join(about.split())}\n" if about else ""
 	# A maximum comes from the share or the budget, never the ledger count: an ask that
 	# changed between resumes would miss its answered reply.
 	maxima = split_maximum(task_max, len(found)) if task_max else [ASK_CLAIMS_FACTOR * (ctx.cfg.max_claims if max_new is None else max_new)] * len(found)
-	kept = [(i, piece, first_maximum(ctx, question, piece, maximum)) for i, (piece, maximum) in enumerate(zip(found, maxima), 1)]
-	by_name = {"by_name": True} if ctx.step_data.get("claims_by_name") else None
+	kept = [(i, piece, first_maximum(ctx, focus, piece, maximum)) for i, (piece, maximum) in enumerate(zip(found, maxima), 1)]
 
 	def ask_piece(item):
 		i, piece, maximum = item
-		head = f"max claims: {maximum}\n" + (f"question: {question}\n" if question else "")
+		head = f"max claims: {maximum}\n{focus}"
 		try:
-			return agents.call(ctx.runner, "extractor", "claims", head + agents.source_block(piece), f"{step}.k{i}", by_name, required=("claims",))
+			return agents.call(ctx.runner, "extractor", "claims", head + agents.source_block(piece), f"{step}.k{i}", required=("claims",))
 		except agents.Unanswerable:
 			return None  # no evidence from this source piece
 

@@ -1286,14 +1286,16 @@ def _():
 			discover.discover(ctx, d)
 		finally:
 			common.take_sources = saved
-		# A misconception task states no question: one would make the reader drop the very claims it is after.
-		for name, question in (("a1", "aspect one"), ("a2", "aspect two"), ("m1", None)):
+		# A misconception task states no question, which would make the reader drop the very claims it is after: it asks for them by name.
+		for name, question, about in (("a1", "aspect one", None), ("a2", "aspect two", None), ("m1", None, "the whole prompt")):
 			prompt = claims_asks[f"discover.w1.{name}.s1.k1"]
 			assert _ask_line(prompt, "question") == question, (name, prompt[-200:])
+			assert _ask_line(prompt, "misconceptions about") == about, (name, prompt[-200:])
 			# The share is half the budget of 20, and the ask leaves room for rejected and duplicate claims.
 			assert 10 < int(_ask_line(prompt, "max claims") or 0) <= 40, (name, prompt[-200:])
 		step = agents.step_prompt("claims")
 		assert "`max claims`" in step and "`question`" in step, step
+		assert "`misconceptions about`" in step and "only the misconceptions the text reports about that cluster, wherever in the text" in step, step
 
 
 @check("claims.reader-told-not-to-script-checks", "new")
@@ -1648,33 +1650,6 @@ def _():
 		assert "claims may be missing: s1" in out.getvalue(), out.getvalue()
 
 
-@check("claims.older-run-accepts-its-answered-claims-replies", "new")
-def _():
-	with tempfile.TemporaryDirectory() as tmp:
-		tmp = Path(tmp)
-		for name, marked in (("old", False), ("new", True)):
-			ctx, d = _discover_ctx(tmp / name)
-			d.state.mode = "verify"
-			if marked:
-				d.state.context["claims_asks"] = 2
-			ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
-			sid = ctx.ledger.add_source("text:abc", kind="input", tier="T3", publisher="user-supplied")["id"]
-			d.state.context["inputs"] = [sid]
-			# An older run's reply: its digest is of an ask this code no longer writes.
-			(ctx.layout.run / f"extract.{sid}.k1-0123456789.reply.md").write_text(_claim_reply("old", 1), encoding="utf-8")
-			ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), replies=ctx.layout.replies)
-			extract = phases_pkg.make_handlers(ctx)["extract"]
-			if marked:
-				assert raises(driver.NeedsAgent, lambda run=extract, state=d: run(state)), "a new run takes only the reply to the ask it wrote"
-			else:
-				extract(d)
-				assert len(ctx.ledger.claims) == 1, ctx.ledger.claims
-		start = tmp / "cli"
-		start.mkdir()
-		_code, ctx = _naming_start(start)
-		assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"].get("claims_asks") == 2
-
-
 @check("discover.failures-are-recorded-before-a-brake-stops-the-wave", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
@@ -1794,30 +1769,74 @@ def _():
 		assert len(listed) == 1 and "\n" not in listed[0], listed
 
 
-def _take_one(tmp, url):
-	"""`url` read through `take_sources` with a saved copy, on a machine lacking the programs."""
+def _take_one(tmp, url, run_cmd=_no_command, then=()):
+	"""`url` and `then` read through `take_sources`, each with a saved copy, the programs failing as `run_cmd` does; returns (ctx, d, rows, run output)."""
 	ctx, d = _discover_ctx(Path(tmp))
-	ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=_no_command)
+	ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=run_cmd)
 	ctx.drop_dir.mkdir(parents=True, exist_ok=True)
-	saved = ctx.drop_dir / "saved.txt"
-	saved.write_text(_TASK_PAGE, encoding="utf-8")
-	with contextlib.redirect_stderr(io.StringIO()):
-		rows = common.take_sources(ctx, {"sources": [{"url": url, "file": str(saved)}]})
+	sources = []
+	for i, one in enumerate((url, *then)):
+		saved = ctx.drop_dir / f"saved{i}.txt"
+		saved.write_text(_TASK_PAGE, encoding="utf-8")
+		sources.append({"url": one, "file": str(saved)})
+	with contextlib.redirect_stderr(io.StringIO()) as err:
+		rows = common.take_sources(ctx, {"sources": sources})
 	ctx.ledger.save()
-	return ctx, d, rows
+	assert not list(ctx.drop_dir.glob("saved*.txt")), "a consumed drop file stays behind"
+	return ctx, d, rows, err.getvalue()
 
 
-@check("fetch.video-uses-the-saved-text-when-the-program-is-missing", "new")
+def _yt_dlp_errors(argv, **kwargs):
+	return SimpleNamespace(returncode=1, stdout="", stderr="ERROR: [youtube] abc: Video unavailable\n")
+
+
+def _yt_dlp_gets_nothing(argv, **kwargs):
+	return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+
+def _yt_dlp_hangs(argv, **kwargs):
+	raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+
+_VIDEO = "https://www.youtube.com/watch?v=abc"
+
+
+@check("fetch.video-never-uses-the-saved-text", "new")
+def _():
+	cases = (
+		(_no_command, "command not found: yt-dlp"),
+		(_yt_dlp_errors, "yt-dlp failed: no captions and no audio (ERROR: [youtube] abc: Video unavailable)"),
+		(_yt_dlp_gets_nothing, "yt-dlp failed: no captions and no audio (exit 0)"),
+		(_yt_dlp_hangs, "yt-dlp failed: timed out after 600 s"),
+	)
+	for run_cmd, reason in cases:
+		with tempfile.TemporaryDirectory() as tmp:
+			ctx, d, rows, out = _take_one(tmp, _VIDEO, run_cmd, then=["https://x.test/page"])
+			assert [row["url"] for row, _text in rows] == ["https://x.test/page"], (reason, rows)
+			assert reason in out and _VIDEO in out and "saved copy is discarded" in out, (reason, out)
+			unavailable = ship.build_record(ctx, d)["unavailable"]
+			assert unavailable == [f"{_VIDEO} ({reason})"], unavailable
+
+
+@check("fetch.video-failure-line-names-a-discard-only-when-there-is-one", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		_ctx, _d, rows = _take_one(tmp, "https://www.youtube.com/watch?v=abc")
-		assert [text.strip() for _row, text in rows] == [_TASK_PAGE.strip()], rows
+		ctx, _d = _discover_ctx(Path(tmp))
+		fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=_yt_dlp_errors)
+		outs = []
+		for saved in (None, None, _TASK_PAGE):
+			with contextlib.redirect_stderr(io.StringIO()) as err:
+				assert not fetcher.read(_VIDEO, ctx, saved=saved).ok
+			outs.append(err.getvalue())
+		assert "yt-dlp failed: " in outs[0] and "discarded" not in outs[0], outs[0]
+		assert outs[1] == "", outs[1]
+		assert "saved copy is discarded" in outs[2], outs[2]
 
 
 @check("log.a-source-read-despite-a-missing-program-is-not-unavailable", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		ctx, d, rows = _take_one(tmp, "https://x.test/a.pdf")
+		ctx, d, rows, _out = _take_one(tmp, "https://x.test/a.pdf")
 		assert len(rows) == 1, rows
 		assert ship.build_record(ctx, d)["unavailable"] == [], ship.build_record(ctx, d)["unavailable"]
 		assert "unavailable" not in driver.Driver(ctx.layout.run, d.state, {})._progress([])

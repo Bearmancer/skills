@@ -119,7 +119,7 @@ The publish gate runs the same audit ([ADR 0042](references/design.md)).
 
 The failure-class table, the drop levels and the subagent and URL stop rules are in [`references/failures.md`](references/failures.md). Read it when a call fails or you are deciding what to drop.
 
-A run degraded by a spent or unreachable surface, a missing program or a failed discovery task, still ends with exit 0 and prints an `unavailable:` line; name those surfaces, sources, claims and tasks in your final answer. A `command not found:` line in any command's output names a program to install and the source that needed it, and a `failed task:` line gives a task's error: quote both to the user. Installing the program during a run helps the URLs read later, not the ones already tried. A `claims may be missing:` line names the user's inputs that may hold more claims than were read: tell the user.
+A run degraded by a spent or unreachable surface, a missing program, an unread video or a failed discovery task, still ends with exit 0 and prints an `unavailable:` line; name those surfaces, sources, claims and tasks in your final answer. A `command not found:` line in any command's output names a program to install and the source that needed it, a `yt-dlp failed:` line gives a video that was not read and why, and a `failed task:` line gives a task's error: quote each to the user, with the line's note when it says a saved copy was discarded. Installing the program during a run helps the URLs read later, not the ones already tried. A `claims may be missing:` line names the user's inputs that may hold more claims than were read: tell the user.
 
 ## Files
 

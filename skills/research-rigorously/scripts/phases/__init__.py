@@ -94,8 +94,6 @@ def make_handlers(ctx):
 				# The deadline and the spawn cap bind the gathering phases only (ADR 0052).
 				ctx.runner.gathering = name in driver.CEILING_PHASES
 				ctx.runner.phase = name
-			# A run made before claims asks stated a maximum keeps the replies it has.
-			ctx.step_data["claims_by_name"] = d.state.context.get("claims_asks") != 2
 			try:
 				return fn(ctx, d)
 			except driver.BudgetSpent as exc:

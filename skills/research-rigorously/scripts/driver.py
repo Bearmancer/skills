@@ -763,11 +763,6 @@ class HandRunner:
 		reply.write_bytes(kept.read_bytes())
 		return True
 
-	def _by_name(self, base):
-		"""The newest reply to the step `base`, whatever its digest."""
-		found = [p for p in self.dir.glob("*.reply.md") if re.fullmatch(rf"{re.escape(base)}-[0-9a-f]{{10}}\.reply\.md", p.name)]
-		return max(found, key=lambda p: p.stat().st_mtime, default=None)
-
 	def run(self, role, prompt, step="", context=None):
 		files = [str(f) for f in (context or {}).get("files", ())]
 		# The digest covers attached files by content, not path: a restart that
@@ -784,10 +779,6 @@ class HandRunner:
 		if files and legacy.exists():
 			self.store.answered(askstore.ask_name(legacy), legacy)
 			return self._answered(legacy)
-		# A run made before claims asks stated a maximum holds replies to other words: the step name finds them.
-		if (context or {}).get("by_name") and (old := self._by_name(base)):
-			self.store.answered(askstore.ask_name(old), old)
-			return self._answered(old)
 		if self.gathering and self.budget is not None:
 			if self.budget.expired():
 				raise BudgetSpent("deadline", f"{self.budget.max_minutes} minutes")

@@ -27,25 +27,28 @@ SKIP_REASONS = ("surface unavailable, skipped",)
 RATE_LIMITED_PREFIX = "rate limited across all wave retries"
 # The attempt reason of a read a missing program stopped; the program's name follows (fetch.MissingCommand).
 MISSING_PREFIX = "command not found: "
+# The same for a video yt-dlp could not give; yt-dlp's reason follows (fetch.VideoFailed).
+VIDEO_PREFIX = "yt-dlp failed: "
+UNREAD_PREFIXES = (MISSING_PREFIX, VIDEO_PREFIX)
 RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
 
 
 def unavailable(attempts, claims, failed_tasks=None, sources=()):
-	"""The run's unavailable list: surfaces with an unavailable attempt row, sources a missing program left unread, claims a fully rate-limited wave ended, and wave tasks that failed."""
+	"""The run's unavailable list: surfaces with an unavailable attempt row, sources a missing program or a failed video read left unread, claims a fully rate-limited wave ended, and wave tasks that failed."""
 	from .workspace import normalize_url  # workspace imports this module
 
 	# A saved copy or the agent's read can still serve the source: its status says so, since a saved copy logs no row.
 	read = {normalize_url(s["url"]) for s in sources if s["status"] == "read"}
-	surfaces, missing = set(), set()
+	surfaces, unread = set(), set()
 	for a in attempts:
-		if str(a.get("reason") or "").startswith(MISSING_PREFIX):
+		if str(a.get("reason") or "").startswith(UNREAD_PREFIXES):
 			if normalize_url(a["url"]) not in read:
-				missing.add(f"{a['url']} ({a['reason']})")
+				unread.add(f"{a['url']} ({a['reason']})")
 		elif a.get("error_class") == registry.UNAVAILABLE:
 			surfaces.add(a["surface"])
 	ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}
 	failed = {f"{task} ({error})" for task, error in (failed_tasks or {}).items()}
-	return sorted(surfaces | missing | ended | failed)
+	return sorted(surfaces | unread | ended | failed)
 
 
 def url_failures(attempts, url):
