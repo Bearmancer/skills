@@ -1,6 +1,6 @@
 // The keys and their marks. Keys are read from the owner's keys file for a service; the key in use and the marks are
 // kept in the Hub's own folder, by fingerprint, so that they survive a restart. Nothing here writes a key anywhere.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accepted, readBalance } from "./balance";
 import { config, type Service } from "./settings";
@@ -58,6 +58,9 @@ export class KeysFault extends Error {
 	}
 }
 
+/** What a header value may hold (RFC 9110, section 5.5). The runtime's refusal of anything else quotes the value. */
+const CARRIED = /^[\t\x20-\x7e\x80-\xff]+$/;
+
 /** The `LABEL=key` lines of a keys file; none when it is missing, unreadable or not UTF-8. */
 function parse(path: string, service: string): Key[] {
 	let text: string;
@@ -68,8 +71,10 @@ function parse(path: string, service: string): Key[] {
 	}
 	return text.split(/\r?\n/).flatMap((line) => {
 		// A value that begins with "=" is the tail of a bare key that ends in "==", not a key.
-		const [, label, key] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
-		if (!label || !key) return [];
+		const [, label, written] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
+		// Quotes around a value are the file's, not the key's: sent along, they would hide the key from the scrubbing.
+		const key = written?.replace(/^(["'])(.*)\1$/, "$2");
+		if (!label || !key || !CARRIED.test(key)) return [];
 		const fingerprint = fingerprintOf(key);
 		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
 	});
@@ -101,6 +106,16 @@ export async function readKeys({ name }: Service): Promise<Key[]> {
 	}
 	if (!keys.length) throw new KeysFault(path);
 	return keys;
+}
+
+/** A keys file written within the last second may be half saved: wait the second out and read it again. Nothing when
+ *  the file has been quiet, or no longer reads. */
+export async function readAgain(service: Service): Promise<Key[] | undefined> {
+	const written = statSync(keysPath(service.name), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+	const age = Math.max(0, Date.now() - written);
+	if (age >= 1000) return undefined;
+	await Bun.sleep(1000 - age);
+	return readKeys(service).catch(() => undefined);
 }
 
 export const markOf = (key: Key): Mark | undefined => state.marks[key.id];
@@ -168,8 +183,8 @@ export function usable({ name }: Service, keys: Key[]): Key[] {
  *  marks by refusal alone ends it by the clock, and the next call decides. */
 async function endDue(service: Service, key: Key) {
 	const due = () => {
-		const mark = markOf(key);
-		return mark && mark.until <= Date.now() ? mark : undefined;
+		const held = markOf(key);
+		return held && held.until <= Date.now() ? held : undefined;
 	};
 	if (!due()) return;
 	if (service.byRefusal) return unmark(service, key);

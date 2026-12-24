@@ -1,10 +1,10 @@
 // The edges between the rules: refusals a service words in other ways, verdicts that meet in one call, work that runs at
 // the same time, and a keys file that breaks under a call.
 import { expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { rig } from "./harness";
 import { inDoubt, invalid, LIMIT, mayHaveRun, noUsable, timeless } from "./lines";
-import { documented, madeUp, recorded, toolError, TOOLS } from "./stand-in";
+import { documented, madeUp, progress, recorded, type Reply, spent, streamed, toolError, TOOLS } from "./stand-in";
 
 /** ZenRows's other refusals with HTTP 402, as its error-code page names them. */
 const worded = (code: string) => toolError(`Zenrows error 402: ... ${code} ...`);
@@ -143,4 +143,110 @@ test("firecrawl: an empty balance does not mark a key whose failure is not its o
 	expect(await search()).toEqual(["Search timed out"]);
 	expect(stand.calls()).toEqual(["first", "first"]);
 	expect(written()).not.toContain("marked");
+});
+
+test("a stream that ends without an answer is a lost reply: answered, and judged", async () => {
+	const { give, search } = await rig();
+	give([{ name: "first", credits: 0, call: streamed([progress]) }, { name: "second" }]);
+
+	const [text, line] = await search();
+
+	expect(text).toBe("tavily: the stream ended without an answer");
+	expect(line).toBe(mayHaveRun("tavily", "exhausted"));
+});
+
+test("an event the stream never finished does not spoil the answer that stands in for it", async () => {
+	const { give, search } = await rig();
+	give([{ name: "first", call: streamed([progress, "data: {\"jsonrpc\""]) }]);
+
+	expect(await search()).toEqual(["tavily: the stream ended without an answer"]);
+});
+
+test("a stream the app can resume is left as it ends", async () => {
+	const { stand, give, send, written } = await rig();
+	const events = `id: 7\n${progress}`;
+	give([{ name: "first", credits: 0, call: streamed([events]) }, { name: "second" }]);
+
+	expect((await send("tools/call", { name: "tavily_search" })).body).toBe(events);
+	expect(stand.reads).toEqual([]);
+	expect(written()).not.toContain("marked");
+});
+
+for (const [how, call] of [["ends", streamed([progress])], ["is cut", streamed([progress], true)]] as const) {
+	test(`a stream that ${how} on an invalid key is repeated on the next one`, async () => {
+		const { give, search } = await rig();
+		give([{ name: "first", usage: 401, call }, { name: "second" }]);
+
+		expect(await search()).toEqual(["answer from second", invalid("tavily")]);
+	});
+}
+
+test("an error body cut off midway keeps its HTTP status", async () => {
+	const { give, search, written } = await rig({ service: "firecrawl" });
+	give([{ name: "first", call: { status: 402, body: ["{"], drop: true } }, { name: "second" }]);
+
+	expect(await search()).toEqual(["answer from second"]);
+	expect(written()).toContain("firecrawl key L1 marked exhausted");
+});
+
+test("a key written in quotes is used without them, and is scrubbed however it is quoted back", async () => {
+	const { stand, give, search, keysFile } = await rig();
+	const [first, second] = give([{ name: "first" }, { name: "second" }]);
+	const echo = toolError(JSON.stringify({ request: JSON.stringify({ key: first }) }));
+	// A service that takes the key with or without its quotes, and quotes back the bare one.
+	for (const written of [first!, `"${first}"`]) stand.accounts.set(written, { name: "first", call: echo });
+	writeFileSync(keysFile(), `L1="${first}"\nL2='${second}'\n`);
+
+	const [text] = await search();
+
+	expect(text).not.toContain(first!);
+	expect(stand.requests.at(-1)!.headers.get("authorization")).toBe(`Bearer ${first}`);
+});
+
+test("a JSON-RPC error that is a plain string is read like any other", async () => {
+	const { give, rpc } = await rig();
+	const call = { error: "boom" } as unknown as Reply;
+	give([{ name: "first", credits: 0, call }, { name: "second" }]);
+
+	const reply = await rpc("tools/call", { name: "tavily_search" });
+
+	expect(reply.error).toEqual({ code: -32000, message: `boom\n${mayHaveRun("tavily", "exhausted")}` });
+});
+
+for (const [what, unfit] of [["a NUL", "made\0up"], ["a wide character", "made\u20acup"]] as const) {
+	test(`a key with ${what}, which no header can carry, is passed over and never printed`, async () => {
+		const { give, search, keysFile, seen, written } = await rig();
+		const [, second] = give([{ name: "first" }, { name: "second" }]);
+		writeFileSync(keysFile(), `L1=${unfit}\nL2=${second}\n`);
+
+		expect(await search()).toEqual(["answer from second"]);
+		expect(seen.join("") + written()).not.toContain("made");
+	});
+}
+
+test("a keys file half saved while a call runs does not hide the next key", async () => {
+	const { stand, give, search, keysFile } = await rig();
+	const [first, second] = give([{ ...spent("first"), slow: 300 }, { name: "second" }]);
+
+	const answer = search();
+	while (!stand.calls().length) await Bun.sleep(10);
+	writeFileSync(keysFile(), `L1=${first}\n`);
+	await Bun.sleep(600);
+	writeFileSync(keysFile(), `L1=${first}\nL2=${second}\n`);
+
+	expect(await answer).toEqual(["answer from second"]);
+});
+
+test("a keys file half saved as a call begins does not hide the next key", async () => {
+	const { give, search, keysFile } = await rig();
+	const [first, second] = give([spent("first"), { name: "second" }]);
+	writeFileSync(keysFile(), `L1=${first}\n`);
+	await search();
+	writeFileSync(keysFile(), `L1=${first}\n`);
+
+	const answer = search();
+	await Bun.sleep(300);
+	writeFileSync(keysFile(), `L1=${first}\nL2=${second}\n`);
+
+	expect(await answer).toEqual(["answer from second"]);
 });

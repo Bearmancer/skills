@@ -1,7 +1,7 @@
 // Runs the real Hub as its own process, on an ephemeral port, in a throwaway home folder, with the shipped settings
 // pointed at a stand-in service. Nothing here can reach a real service, a real key or port 8787.
 import { onTestFinished } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { type Account, standIn } from "./stand-in";
@@ -108,6 +108,9 @@ export async function rig(options: Options = {}) {
 			return key;
 		});
 		writeFileSync(keysFile(service), keys.map((key, i) => `L${i + 1}=${key}\n`).join(""));
+		// Saved a while ago: only a file just written may be half saved.
+		const saved = new Date(Date.now() - 60_000);
+		utimesSync(keysFile(service), saved, saved);
 		return keys;
 	}
 

@@ -11,6 +11,7 @@ import {
 	markOf,
 	pick,
 	pickForListing,
+	readAgain,
 	readKeys,
 	savedList,
 	saveList,
@@ -116,8 +117,18 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		return [...[...named].map((label) => says.invalid(name, label)), ...lines];
 	}
 
-	/** The key to send on. All but a tool call cost nothing, so a marked key that is not invalid still serves them. */
+	/** The key to send on. Before there is none, a keys file that may be half saved is read again, into `keys`. */
 	async function choose(keys: Key[]): Promise<Key | undefined> {
+		const found = await best(keys);
+		if (found) return found;
+		const later = await readAgain(service);
+		if (!later) return undefined;
+		keys.splice(0, keys.length, ...later);
+		return best(keys);
+	}
+
+	/** All but a tool call cost nothing, so a marked key that is not invalid still serves them. */
+	async function best(keys: Key[]): Promise<Key | undefined> {
 		if (listing) return pickForListing(service, keys, tried);
 		const best = await pick(service, keys, tried, !dozing);
 		if (best || call) return best;
@@ -213,7 +224,13 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		const out = { status: r.status, headers: scrubbed(carried(r.headers)) };
 
 		if (!r.ok) {
-			const text = scrub(await r.text());
+			// A body cut off midway costs the text, never the status.
+			const text = scrub(
+				await r.text().catch((error) => {
+					if (req.signal.aborted) throw error;
+					return errorText(error);
+				}),
+			);
 			const ruling = await judge(keys, key, { status: r.status, error: true, judged, blocks: [text] });
 			if (ruling === "again") return attempt();
 			const lines = hubLines(keys, ruling.lines);
@@ -261,21 +278,27 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function* relayed(
 		source: ReadableStream<Uint8Array>,
 		settle: Settle,
-		lost: Lost,
+		onLost: Lost,
 	): AsyncGenerator<string | Uint8Array> {
+		/** An app resumes a stream whose events are numbered, and gets its answer there. */
+		let resumable = false;
 		try {
 			for await (const event of events(source)) {
 				const clean = scrub(event);
+				resumable ||= /^id:/m.test(clean);
 				const message = dataOf(clean);
 				const settled = message ? await settle(message) : message;
 				if (settled === undefined) return yield* repeated();
 				answered ||= answers(parsed(settled));
+				// A last event that was never finished answers nothing, and would run into what stands in for it.
+				if (!answered && !/\n\r?\n$/.test(clean)) continue;
 				yield settled === message ? clean : withData(clean, settled);
 			}
+			if (!answered && !resumable && id !== null) throw new Error("the stream ended without an answer");
 		} catch (error) {
 			if (answered) return; // the app has its answer: nothing it waits for is lost
 			if (req.signal.aborted || id === null) throw error;
-			const answer = await lost(error).catch(faultOf);
+			const answer = await onLost(error).catch(faultOf);
 			if (!answer) return yield* repeated();
 			yield eventOf(JSON.stringify(message(answer)));
 		}

@@ -6,7 +6,11 @@ const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content
 /** Whether an answer is marked as an error, its blocks (the text of each, or nothing for one that is not text) and the
  *  data beside them. */
 export function outcome(answer: any): { error: boolean; blocks: (string | undefined)[]; structured?: unknown } {
-	if (answer.error) return { error: true, blocks: [String(answer.error.message)] };
+	if (answer.error) {
+		// Some servers send the message alone, where the protocol has an object. The app gets the object.
+		if (typeof answer.error !== "object") answer.error = { code: -32000, message: String(answer.error) };
+		return { error: true, blocks: [String(answer.error.message)] };
+	}
 	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : undefined));
 	return { error: answer.result.isError === true, blocks: texts, structured: answer.result.structuredContent };
 }
