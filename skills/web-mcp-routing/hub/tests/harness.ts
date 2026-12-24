@@ -1,0 +1,147 @@
+// Runs the real Hub as its own process, on an ephemeral port, in a throwaway home folder, with the shipped settings
+// pointed at a stand-in service. Nothing here can reach a real service, a real key or port 8787.
+import { afterEach } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, sep } from "node:path";
+import { type Account, standIn } from "./stand-in";
+
+export const HUB = join(import.meta.dir, "..", "hub.ts");
+export const SHIPPED = join(import.meta.dir, "..", "services.json");
+
+type Options = {
+	/** Extra services, each a copy of Tavily's settings under another name. */
+	also?: string[];
+	/** Overrides for every service's settings. */
+	settings?: Record<string, unknown>;
+	env?: Record<string, string>;
+};
+
+const cleanups: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+	for (const clean of cleanups.splice(0).reverse()) await clean();
+});
+
+export function throwawayHome(): string {
+	const home = mkdtempSync(join(tmpdir(), "hub-test-"));
+	cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+	mkdirSync(join(home, ".secrets"));
+	return home;
+}
+
+/** An environment in which every road to a home folder leads to the throwaway one. */
+export function sandbox(home: string, extra: Record<string, string> = {}): Record<string, string> {
+	if (!home.startsWith(tmpdir() + sep)) throw new Error(`not a throwaway home: ${home}`);
+	return { SystemRoot: process.env.SystemRoot ?? "", HOME: home, USERPROFILE: home, ...extra };
+}
+
+export async function rig(options: Options = {}) {
+	const stand = standIn();
+	cleanups.push(stand.stop);
+	const home = throwawayHome();
+
+	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
+	const services = Object.fromEntries(
+		["tavily", ...(options.also ?? [])].map((name) => [
+			name,
+			{
+				...tavily,
+				url: `${stand.url}/mcp/${name}`,
+				balance: tavily.balance.map((b: object) => ({ ...b, url: `${stand.url}/usage/${name}` })),
+				...options.settings,
+			},
+		]),
+	);
+	const settings = join(home, "services.json");
+	writeFileSync(settings, JSON.stringify(services));
+
+	let proc: ReturnType<typeof start>;
+	let url = "";
+	let printed = "";
+	function start() {
+		return Bun.spawn([process.execPath, HUB], {
+			env: sandbox(home, { HUB_HOME: home, HUB_PORT: "0", HUB_SETTINGS: settings, ...options.env }),
+			stdout: "pipe",
+			stderr: "inherit",
+		});
+	}
+	async function launch() {
+		proc = start();
+		const reader = proc.stdout.getReader();
+		let line = "";
+		while (!line.includes("\n")) {
+			const { value, done } = await reader.read();
+			if (done) throw new Error("the Hub ended before it listened");
+			line += new TextDecoder().decode(value);
+		}
+		reader.releaseLock();
+		printed += line;
+		url = line.match(/http:\S+/)![0];
+	}
+	async function halt() {
+		proc.kill();
+		await proc.exited;
+	}
+	await launch();
+	cleanups.push(halt);
+
+	let made = 0;
+	const keysFile = (service = "tavily") => join(home, ".secrets", `${service}.env`);
+	/** Give a service one made-up key per account, labelled L1, L2 and so on; returns the keys. */
+	function give(accounts: Account[], service = "tavily"): string[] {
+		const keys = accounts.map((account) => {
+			const key = `tvly-made-up-${++made}-${account.name}`;
+			stand.accounts.set(key, account);
+			return key;
+		});
+		writeFileSync(keysFile(service), keys.map((key, i) => `L${i + 1}=${key}\n`).join(""));
+		return keys;
+	}
+
+	/** Every byte the Hub sent an app. */
+	const seen: string[] = [];
+	async function send(method: string, params: object = {}, service = "tavily", headers: Record<string, string> = {}) {
+		const r = await fetch(`${url}/${service}`, {
+			method: "POST",
+			headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
+		});
+		const body = await r.text();
+		seen.push(JSON.stringify([...r.headers]), body);
+		return { status: r.status, body };
+	}
+	/** The reply to one request, whether it came plain or streamed. */
+	async function rpc(method: string, params: object = {}, service = "tavily"): Promise<any> {
+		const { body } = await send(method, params, service);
+		const data = body.startsWith("event:") ? body.match(/^data: .*$/gm)!.at(-1)!.slice(6) : body;
+		return JSON.parse(data);
+	}
+	const call = (service = "tavily") => rpc("tools/call", { name: "tavily_search", arguments: { query: "q" } }, service);
+	/** The texts of a tool call's result. */
+	const search = async (service = "tavily"): Promise<string[]> =>
+		(await call(service)).result.content.map((c: { text: string }) => c.text);
+
+	return {
+		stand,
+		home,
+		give,
+		keysFile,
+		send,
+		rpc,
+		call,
+		search,
+		seen,
+		url: () => url,
+		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
+		written: () =>
+			printed +
+			["hub.log", "state.json"]
+				.map((name) => join(home, ".rigor", "hub", name))
+				.map((path) => (existsSync(path) ? readFileSync(path, "utf8") : ""))
+				.join(""),
+		restart: async () => {
+			await halt();
+			await launch();
+		},
+	};
+}
