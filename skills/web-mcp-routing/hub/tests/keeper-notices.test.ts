@@ -120,7 +120,9 @@ async function orphanedListener(port: number, env: Record<string, string>): Prom
 	const script = `$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, ${port}); $listener.Start(); `
 		+ "$start = [Diagnostics.ProcessStartInfo]::new($env:SystemRoot + '\\System32\\PING.EXE', '-n 30 127.0.0.1'); "
 		+ "$start.UseShellExecute = $false; $start.RedirectStandardOutput = $true; "
-		+ "[Console]::Out.WriteLine([Diagnostics.Process]::Start($start).Id); [Environment]::Exit(0)";
+		+ "[Console]::Out.WriteLine([Diagnostics.Process]::Start($start).Id); "
+		// Ended at once: an orderly end of this PowerShell takes two seconds here.
+		+ "[Diagnostics.Process]::GetCurrentProcess().Kill()";
 	const powershell = `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
 	const parent = Bun.spawn([powershell, "-NoProfile", "-NonInteractive", "-Command", script], {
 		env,
