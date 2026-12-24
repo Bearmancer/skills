@@ -340,6 +340,14 @@ def _demote(ctx, url, surface, status, error_class):
 		layout.demote_host_route(url, surface)
 
 
+class MissingCommand(FileNotFoundError):
+	"""A program a read needs is not installed: it fails that read alone."""
+
+
+class VideoFailed(Exception):
+	"""No captions, and no audio that could be read: the video is not read."""
+
+
 class PageReader:
 	"""One page read (ADR 0048): the free routes the driver runs, a saved copy, then one ask for the agent's tools.
 
@@ -360,7 +368,25 @@ class PageReader:
 		return f"{label}.{workspace.url_tag(url, workspace.naming_of(ctx))}"
 
 	def _cmd(self, args, timeout=600.0):
-		return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+		try:
+			return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+		except FileNotFoundError as exc:
+			# Windows leaves the missing program out of the error text.
+			raise MissingCommand(f"{log_attempt.MISSING_PREFIX}{args[0]}") from exc
+
+	def _or_unread(self, source, sid, ctx, read, *args, note=""):
+		"""`read(*args)` by surface `sid`; a program that is not installed, or a video yt-dlp cannot give, fails this read alone, named in the run output and the `unavailable` list."""
+		try:
+			return read(*args)
+		except (MissingCommand, VideoFailed) as exc:
+			reason = str(exc)
+			# Once per read: a second route or a repeat of the read finds the row and says nothing, unless `note` has news.
+			new = not any(a.get("url") == source and a.get("reason") == reason for a in ctx.ledger.attempts())
+			if new or note:
+				print(f"{reason}: {'needed to read' if isinstance(exc, MissingCommand) else 'could not read'} {source}{note}", file=sys.stderr)
+			if new:
+				self._log(ctx, sid, next(iter(registry.surfaces(ctx.reg)[sid].routes)), source, "error", registry.UNAVAILABLE, reason=reason)
+			return FetchResult(False, error=reason, tried=[sid])
 
 	def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None, routes=None):
 		surf = registry.surfaces(ctx.reg).get(surface)
@@ -376,7 +402,7 @@ class PageReader:
 	def read_local(self, path, ctx):
 		suffix = path.suffix.lower()
 		if suffix == ".pdf":
-			return self.read_pdf(path, ctx, str(path))
+			return self._or_unread(str(path), "ocr.read", ctx, self.read_pdf, path, ctx, str(path))
 		if suffix in MEDIA_SUFFIXES:
 			return self.read_media_file(path, ctx, str(path))
 		if suffix in TEXT_SUFFIXES or not suffix:
@@ -412,14 +438,34 @@ class PageReader:
 		text = text.strip()
 		return FetchResult(bool(text), text, "media", None if text else "the media read returned nothing")
 
+	def _yt_dlp(self, *args):
+		try:
+			return self._cmd(["yt-dlp", "--no-warnings", *args])
+		except subprocess.TimeoutExpired as exc:
+			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}timed out after {exc.timeout:.0f} s") from exc
+
 	def read_video(self, url, ctx):
+		try:
+			return self._read_video(url, ctx)
+		except MissingCommand:
+			raise
+		except OSError as exc:
+			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}{exc}") from exc
+
+	def _read_video(self, url, ctx):
 		# Subs and metadata are scratch under run/; the audio a media ask attaches
 		# gets a stable name under run/media/ so its hash survives the process.
 		media_dir = ctx.layout.media
 		media_dir.mkdir(parents=True, exist_ok=True)
-		with tempfile.TemporaryDirectory(dir=media_dir) as tmp:
+		with tempfile.TemporaryDirectory(dir=media_dir, ignore_cleanup_errors=True) as tmp:
 			out = Path(tmp)
-			proc = self._cmd(["yt-dlp", "--no-warnings", "--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en", "--sub-format", "vtt", "--write-info-json", "-o", str(out / "subs.%(ext)s"), url])
+			# Audio an earlier pass fetched for a media ask is used again, so the answer is not lost when yt-dlp now fails.
+			stable = next(media_dir.glob(f"{self._step_id(ctx, 'fetch.media', url)}.*"), None)
+			try:
+				proc = self._yt_dlp("--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en", "--sub-format", "vtt", "--write-info-json", "-o", str(out / "subs.%(ext)s"), url)
+			except (MissingCommand, VideoFailed, OSError):
+				if stable is None:
+					raise
 			info = _video_info(out)
 			vtts = sorted(out.glob("subs*.vtt"))
 			if vtts:
@@ -427,15 +473,19 @@ class PageReader:
 				if text.strip():
 					self._log(ctx, "ytdlp.transcript", "local", url, "ok", content=text.encode("utf-8"))
 					return FetchResult(True, text, "ytdlp.transcript", tried=["ytdlp.transcript"], **info)
-			code = "blocked" if "429" in (proc.stderr or "") else None
-			self._log(ctx, "ytdlp.transcript", "local", url, "blocked" if code else "empty", error_class=code, reason="HTTP 429" if code else "no captions")
-			got = self._cmd(["yt-dlp", "--no-warnings", "-x", "--audio-format", "mp3", "-o", str(out / "audio.%(ext)s"), url])
-			audio = sorted(out.glob("audio.*"))
-			if got.returncode != 0 or not audio:
-				return FetchResult(False, tried=["ytdlp.transcript"], error=f"no captions and no audio ({(got.stderr or proc.stderr or '').strip()[:120]})")
-			stable = media_dir / f"{self._step_id(ctx, 'fetch.media', url)}{audio[0].suffix}"
-			shutil.move(str(audio[0]), stable)
+			if stable is None:
+				code = "blocked" if "429" in (proc.stderr or "") else None
+				self._log(ctx, "ytdlp.transcript", "local", url, "blocked" if code else "empty", error_class=code, reason="HTTP 429" if code else "no captions")
+				got = self._yt_dlp("-x", "--audio-format", "mp3", "-o", str(out / "audio.%(ext)s"), url)
+				audio = sorted(out.glob("audio.*"))
+				if got.returncode != 0 or not audio:
+					why = " ".join((got.stderr or proc.stderr or "").split())[:200] or f"exit {got.returncode}"
+					raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}no captions and no audio ({why})")
+				stable = media_dir / f"{self._step_id(ctx, 'fetch.media', url)}{audio[0].suffix}"
+				shutil.move(str(audio[0]), stable)
 			res = self.read_media_file(stable, ctx, url)
+			if not res.ok:
+				raise VideoFailed(f"{log_attempt.AUDIO_PREFIX}{res.error}")
 			res.tried = ["ytdlp.transcript"]
 			res.duration, res.chapters, res.description = info.get("duration"), info.get("chapters"), info.get("description")
 			return res
@@ -511,7 +561,16 @@ class PageReader:
 		if is_local(source):
 			return self.read_local(Path(source).expanduser(), ctx)
 		if is_video_url(source):
-			return self.read_video(source, ctx)
+			# A saved copy never stands in for a video (ADR 0032), so the line that reports the failure says it is dropped.
+			note = "; the searcher's saved copy is discarded" if saved else ""
+			# A failed read is final for the run, as for any URL: a replay does not run yt-dlp again.
+			failed = self._read_record(ctx, "fetch", source).get("failed")
+			if failed:
+				if note:
+					print(f"{failed}: could not read {source}{note}", file=sys.stderr)
+				return FetchResult(False, error=failed, tried=["ytdlp.transcript"])
+			res = self._or_unread(source, "ytdlp.transcript", ctx, self.read_video, source, ctx, note=note)
+			return res if res.ok else self._failed(ctx, "fetch", source, True, res)
 		return self.read_url(source, ctx, saved=saved)
 
 	def read_url(self, url, ctx, saved=None, purpose="fetch", memo=None):
@@ -547,7 +606,7 @@ class PageReader:
 				return self._failed(ctx, purpose, url, own, FetchResult(False, error="; ".join(problems)[:300], tried=tried, failures=failures))
 			if surf.id not in self.FREE_ROUTES:
 				raise registry.RegistryError(f"{surf.id}: no driver code reads this free route")
-			res = getattr(self, self.FREE_ROUTES[surf.id])(url, ctx)
+			res = self._or_unread(url, surf.id, ctx, getattr(self, self.FREE_ROUTES[surf.id]), url, ctx)
 			tried.append(surf.id)
 			if res.ok:
 				self._won(ctx, url, host, surf.id)

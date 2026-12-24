@@ -1,6 +1,6 @@
 import re
 
-from .. import agents, domains, driver, ledger, registry
+from .. import agents, domains, driver, ledger, log_attempt, registry
 from ..driver import PhaseResult
 from . import common
 
@@ -76,11 +76,13 @@ def _task(ctx, d, wave, name, kind, text, max_new):
 	# Fetches still waiting and the extractions of the pages already read go out
 	# in one wave (whole waves, ADR 0033).
 	waits = []
+	# A question would make the reader of a misconception page drop the misconceptions, so its ask names them instead.
+	focus = {"question" if kind == "wave" else "misconceptions_about": text}
 	for row, _text in common.take_sources(ctx, reply, pending=waits):
 		if credit(None) >= max_new:
 			break
 		try:
-			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
+			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit, **focus)
 		except driver.NeedsAgent as exc:
 			waits += exc.asks
 	if waits:
@@ -99,6 +101,16 @@ def _aspects(ctx, d, wave):
 	return out
 
 
+def _note_failures(d, wave, results):
+	"""A success takes a task off the run's list; a wait for replies leaves it as it is."""
+	for name, res in results.items():
+		task = f"discover.w{wave}.{name}"
+		if res.ok:
+			d.state.context.get("failed_tasks", {}).pop(task, None)
+		elif not res.waiting:
+			driver.note_failure(d, task, res.error)
+
+
 def _cluster_keys(ctx):
 	return {ledger.normalize_text(c) for c in ctx.ledger.clusters()}
 
@@ -111,8 +123,6 @@ def discover(ctx, d):
 		credit = _crediter(ctx, st, "inputs", "the prompt's own inputs")
 		waits = []
 		for sid in d.state.context.get("inputs", []):
-			if credit(None) >= cap:
-				break
 			try:
 				common.extract_input(ctx, d, sid, origin="discovered", step=f"discover.in.{sid}", evidence=True, max_new=cap, credit=credit)
 			except driver.NeedsAgent as exc:
@@ -146,12 +156,18 @@ def discover(ctx, d):
 			break
 		before_clusters = _cluster_keys(ctx)
 		before_claims = len(ctx.ledger.claims)
-		results, _size = driver.run_wave(
-			{name: name for name in tasks},
-			lambda name, w=wave, tasks=tasks: _task(ctx, d, w, name, *tasks[name]),
-			timeout=driver.WAVE_TIMEOUT,
-		)
+		try:
+			results, _size = driver.run_wave(
+				{name: name for name in tasks},
+				lambda name, w=wave, tasks=tasks: _task(ctx, d, w, name, *tasks[name]),
+				timeout=driver.WAVE_TIMEOUT,
+			)
+		except (driver.AskBudgetExhausted, driver.GateFailed) as exc:
+			_note_failures(d, wave, exc.results)
+			ctx.ledger.save()
+			raise
 		st["claims"] = len(ctx.ledger.claims)
+		_note_failures(d, wave, results)
 		if asks := driver.waiting(results):
 			ctx.ledger.save()
 			raise asks
@@ -168,5 +184,6 @@ def discover(ctx, d):
 		if len(ctx.ledger.claims) <= before_claims:
 			break  # a pass that adds no new claim ends discovery
 	if not ctx.ledger.claims:
-		raise RuntimeError("discovery produced no claims")
+		lost = log_attempt.unavailable(ctx.ledger.attempts(), ctx.ledger.claims, d.state.context.get("failed_tasks"), ctx.ledger.sources)
+		raise RuntimeError("discovery produced no claims" + (f"; unavailable: {', '.join(lost)}" if lost else ""))
 	return PhaseResult(data={"passes": st["pass"], "clusters": len(ctx.ledger.clusters()), "claims": len(ctx.ledger.claims), "claim_budget_hit": len(ctx.ledger.claims) >= ctx.cfg.max_claims})

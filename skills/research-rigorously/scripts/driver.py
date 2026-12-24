@@ -384,9 +384,13 @@ class Driver:
 		clock = f" · {self.budget.line()}" if self.budget is not None else ""
 		aspects = (self.state.context.get("discover") or {}).get("claims_by_aspect")
 		by_aspect = f" · claims_by_aspect {dict(sorted(aspects.items()))}" if aspects else ""
-		unavailable = log_attempt.unavailable(ledger.load_attempts(self.run_dir / "attempts.jsonl"), self._claims())
+		unavailable = log_attempt.unavailable(ledger.load_attempts(self.run_dir / "attempts.jsonl"), self._claims(), self.state.context.get("failed_tasks"), self._sources())
 		listed = f" · unavailable {len(unavailable)}" if unavailable else ""
 		return f"claims {len(self._claims())}/{budget.get('max_claims', 'default')}{by_aspect} · asks {steps_asked}/{budget.get('max_asks', 'default')}{clock} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{listed}{prov}"
+
+	def _sources(self):
+		path = self.run_dir / "sources.yaml"
+		return ledger.load_sources(path).get("sources") or [] if path.exists() else []
 
 	def _claims(self):
 		path = self.run_dir / "claims.yaml"
@@ -477,6 +481,9 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
 	tries = {k: 0 for k in tasks}
 	rl_tries = {k: 0 for k in tasks}
 	timed_out = {}
+	# A brake or a failed gate ends the wave, raised once the batch is read so what the other tasks did is not lost.
+	stop = None
+	retrying = {}  # the error of a task queued for its retry
 	while queue:
 		batch, queue = queue[:size], queue[size:]
 		halve = False
@@ -506,8 +513,8 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
 					results[key] = TaskResult(True, fut.result(), attempts=tries[key])
 				except NeedsAgent as exc:
 					results[key] = TaskResult(False, error=str(exc), attempts=tries[key], waiting=exc.asks)
-				except AskBudgetExhausted:
-					raise
+				except (AskBudgetExhausted, GateFailed) as exc:
+					stop = stop or exc
 				except RateLimited:
 					halve = True
 					rl_tries[key] += 1
@@ -515,23 +522,39 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
 						results[key] = TaskResult(False, error="rate limited", attempts=tries[key])
 					else:
 						queue.append(key)
+						retrying[key] = "rate limited"
 				except Exception as exc:  # noqa: BLE001 - any task error is retried or recorded
+					error = f"{type(exc).__name__}: {exc}"
 					if tries[key] <= retries:
 						queue.append(key)
+						retrying[key] = error
 					else:
-						results[key] = TaskResult(False, attempts=tries[key], error=f"{type(exc).__name__}: {exc}")
+						results[key] = TaskResult(False, attempts=tries[key], error=error)
 			for fut in pending:
 				key = futures[fut]
 				if tries[key] <= retries:
 					timed_out[key] = fut
 					queue.append(key)
+					retrying[key] = f"timeout after {timeout}s"
 				else:
 					results[key] = TaskResult(False, attempts=tries[key], error=f"timeout after {timeout}s (still running)")
 		finally:
 			pool.shutdown(wait=False, cancel_futures=True)
+		if stop:
+			for key, error in retrying.items():
+				results.setdefault(key, TaskResult(False, attempts=tries[key], error=error))
+			stop.results = results
+			raise stop
 		if halve:
 			size = max(1, size // 2)
 	return results, size
+
+
+def note_failure(d, task, error):
+	"""A wave task that raised is never dropped in silence (ADR 0050): said in the run output now, and on the run's `unavailable` list until a later try of it succeeds."""
+	error = " ".join(str(error).split())
+	d.state.context.setdefault("failed_tasks", {})[task] = error
+	print(f"failed task: {task}: {error}", file=sys.stderr)
 
 
 class NeedsAgent(Exception):

@@ -17,6 +17,8 @@ MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
 MAX_CLAIM_WORDS = 45
 MAX_SOURCE_CHARS = 60000
 MAX_SOURCES_PER_ROUND = 6
+# A claims ask states a maximum: this many times what its caller can keep, which leaves room for rejected and duplicate claims.
+ASK_CLAIMS_FACTOR = 3
 
 
 def find_inputs(prompt):
@@ -96,19 +98,32 @@ class Extracted:
 		self.predictions = 0
 		self.dropped = 0
 		self.ignored = []
+		# The stated maximum a reading reached, or 0; how many returned claims found no room; whether there was no room to read at all, or an ask was unanswerable.
+		self.full = 0
+		self.left_out = 0
+		self.skipped = False
+		self.unanswerable = False
 
 
 def _count(value):
 	return value if isinstance(value, int) and value >= 0 else 0
 
 
-def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None):
+def ask_maximum(ctx, max_new):
+	return ASK_CLAIMS_FACTOR * (ctx.cfg.max_claims if max_new is None else max_new)
+
+
+def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None, question=None, misconceptions_about=None, ask_max=None):
 	"""Claims from one source, at most `max_new` new ones.
 
 	With `credit` (a callback that records a claim for the calling task and returns
 	the task's running total), `max_new` is the task's whole share instead: every
 	claim the task gets back, a replayed duplicate included, counts against it, so
 	the share holds across resumes (ADR 0052).
+
+	`question` is what the claims must serve; `misconceptions_about` is the cluster whose reported misconceptions the
+	claims must be. The user's own inputs carry neither, so nothing filters them.
+	`ask_max` is the maximum each ask states, when the caller keeps it; else it follows `max_new` or the budget.
 	"""
 	out = Extracted()
 	text = source_text(ctx, row) if text is None else text
@@ -121,25 +136,33 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 
 	room = room_left(credit(None) if credit else None)
 	if room <= 0:
+		out.skipped = True
 		return out
 	# The pieces are independent: every one is asked in one wave, and no claim is
 	# taken until all have answered, so the order claims are added in never depends
 	# on which answer came first.
 	kept = list(enumerate(pieces(ctx, row, text), 1))
+	label, about = ("question", question) if question else ("misconceptions about", misconceptions_about)
+	focus = f"{label}: {' '.join(about.split())}\n" if about else ""
+	# The maximum comes from the share or the budget, never the ledger count: an ask that
+	# changed between resumes would miss its answered reply.
+	maximum = ask_max or ask_maximum(ctx, max_new)
+	head = f"max claims: {maximum}\n{focus}"
 
 	def ask_piece(item):
 		i, piece = item
 		try:
-			return agents.call(ctx.runner, "extractor", "claims", agents.source_block(piece), f"{step}.k{i}", required=("claims",))
+			return agents.call(ctx.runner, "extractor", "claims", head + agents.source_block(piece), f"{step}.k{i}", required=("claims",))
 		except agents.Unanswerable:
 			return None  # no evidence from this source piece
 
 	replies, wait = driver.gather(kept, ask_piece)
 	if wait:
 		raise wait
+	out.full = maximum if any(data and len(data["claims"] or []) >= maximum for data in replies) else 0
+	out.unanswerable = None in replies
+	left_out = set()
 	for (_i, piece), data in zip(kept, replies):
-		if room <= 0:
-			break
 		if data is None:
 			continue
 		skipped = data.get("skipped") or {}
@@ -159,7 +182,10 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 			cluster = " ".join(str(item.get("cluster") or "").split()) or "General"
 			with ctx.ledger.lock:
 				if room <= 0 or (len(ctx.ledger.claims) >= ctx.cfg.max_claims and not credit):
-					break
+					hashed = ledger.claim_hash(claim_text)
+					if not any(c["hash"] == hashed for c in ctx.ledger.claims):
+						left_out.add(hashed)
+					continue
 				claim, created = ctx.ledger.add_claim(claim_text, origin, cluster, [locator] if locator else None)
 				if evidence and locator:
 					ctx.ledger.add_evidence(claim["id"], row["id"], "supports", locator, quote)
@@ -167,23 +193,55 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 				if created:
 					out.new += 1
 				room = room_left(credit(claim)) if credit else room - (1 if created else 0)
+	out.left_out = len(left_out)
 	if out.ignored:
 		ctx.step_data.setdefault("ignored", []).extend({"source": row["id"], "text": t[:200]} for t in out.ignored)
 	return out
 
 
+_NO_ROOM = "no room is left for its claims"
+
+
+def _read_input(ctx, d, row, key, **kwargs):
+	"""One reading of the user's own input. Claims that are cut or not read are never dropped in silence: what is missing is said, and kept by `key` until a later reading finds room."""
+	got = extract_claims(ctx, row, **kwargs)
+	notes = d.state.context.setdefault("input_notes", {})
+	before = notes.get(key)
+	if got.skipped and before not in (None, _NO_ROOM):
+		return got  # a replay of an input that was read
+	if got.skipped:
+		why = _NO_ROOM
+	elif got.left_out:
+		why = f"{'at least ' if got.full else ''}{got.left_out} of its claims left out, over the limit"
+	elif got.unanswerable:
+		why = "a reading could not be answered"
+	elif got.full:
+		why = f"a reading returned its maximum of {got.full} claims"
+	else:
+		why = ""
+	notes[key] = why
+	if why and why != before:
+		print(f"claims may be missing: {row['url']}: {why}", file=sys.stderr)
+	return got
+
+
+def inputs_cut(ctx, d):
+	"""The user's inputs that may hold more claims than the run took."""
+	return sorted({ctx.ledger.source(key.split(".")[0])["url"] for key, why in d.state.context.get("input_notes", {}).items() if why})
+
+
 def extract_input(ctx, d, sid, *, origin, step, evidence, max_new=None, credit=None):
 	row = ctx.ledger.source(sid)
+	# Kept from the first ask: `resume --max-claims` must find the asks already pending.
+	ask_max = d.state.context.setdefault("input_ask_max", ask_maximum(ctx, max_new))
 	chapters = [ch for ch in d.state.context.get("media_chapters", []) if ch["source"] == sid]
 	if not chapters:
-		return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence, max_new=max_new, credit=credit)
+		return _read_input(ctx, d, row, sid, origin=origin, step=step, evidence=evidence, max_new=max_new, credit=credit, ask_max=ask_max)
 	total = Extracted()
 	waits = []
 	for ch in chapters:
-		if credit and max_new is not None and credit(None) >= max_new:
-			break
 		try:
-			got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit)
+			got = _read_input(ctx, d, row, f"{sid}.ch{ch['n']}", origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit, ask_max=ask_max)
 		except driver.NeedsAgent as exc:
 			waits += exc.asks  # the other chapters are asked in the same wave
 			continue

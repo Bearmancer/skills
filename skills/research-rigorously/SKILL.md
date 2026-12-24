@@ -25,7 +25,7 @@ Done when the user has answered the batch, and mode, depth and any attempt limit
 - Start: `rr start --site-root <site clone> --topic <slug> --mode <mode> --model <your model id> "<prompt>"`. Pass the confirmed mode as `--mode`.
 - Resume: `rr resume --topic <slug> --model <your model id>`.
 - Remove a topic: `rr remove --site-root <site clone> --topic <slug> [--dry-run] [--force]` ([ADR 0030](references/design.md)).
-- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. Use it when the prompt or mode changes, passing the flags [`Driver.restart_command`](scripts/driver.py) builds, with the new prompt in place of its `--prompt-file` and the new `--mode` in place of the old. After a failed `live-check`, see [When a run stops](#when-a-run-stops); after a brake, see [Budgets and brakes](#budgets-and-brakes). Only once per topic per session unless the user says yes.
+- `start --restart` wipes a topic's unfinished run and starts over, replaying each answered reply whose role, prompt and attached files are unchanged. A changed `--max-claims` changes the claims asks, so their pages are read again. Use it when the prompt or mode changes, passing the flags [`Driver.restart_command`](scripts/driver.py) builds, with the new prompt in place of its `--prompt-file` and the new `--mode` in place of the old. After a failed `live-check`, see [When a run stops](#when-a-run-stops); after a brake, see [Budgets and brakes](#budgets-and-brakes). Only once per topic per session unless the user says yes.
 
 ## AI steps
 
@@ -119,7 +119,7 @@ The publish gate runs the same audit ([ADR 0042](references/design.md)).
 
 The failure-class table, the drop levels and the subagent and URL stop rules are in [`references/failures.md`](references/failures.md). Read it when a call fails or you are deciding what to drop.
 
-A run degraded by a spent or unreachable surface still ends with exit 0 and prints an `unavailable:` line; name those surfaces and claims in your final answer.
+A run degraded by a spent or unreachable surface, a missing program, an unread video or a failed discovery task, still ends with exit 0 and prints an `unavailable:` line; name those surfaces, sources, claims and tasks in your final answer. A `command not found:` line in any command's output names a program to install and the source that needed it, a `yt-dlp failed:` or `video audio not read:` line gives a video that was not read and why, and a `failed task:` line gives a task's error: quote each to the user, with the line's note when it says a saved copy was discarded. Installing the program during a run helps the URLs read later, not the ones already tried. A `claims may be missing:` line names an input of the user's whose claims were cut or not read, and how many when that is known: tell the user. Only `start --restart` with a larger `--max-claims` reads them again.
 
 ## Files
 
