@@ -1,6 +1,6 @@
 // Runs the real Hub as its own process, on an ephemeral port, in a throwaway home folder, with the shipped settings
 // pointed at a stand-in service. Nothing here can reach a real service, a real key or port 8787.
-import { afterEach } from "bun:test";
+import { onTestFinished } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -17,15 +17,14 @@ type Options = {
 	env?: Record<string, string>;
 };
 
-const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-	for (const clean of cleanups.splice(0).reverse()) await clean();
-});
-
-export function throwawayHome(): string {
+/** A home folder for one test, removed when it ends, after `before` has stopped whatever uses it. */
+export function throwawayHome(before?: () => Promise<unknown>): string {
 	const home = mkdtempSync(join(tmpdir(), "hub-test-"));
-	cleanups.push(() => rmSync(home, { recursive: true, force: true }));
 	mkdirSync(join(home, ".secrets"));
+	onTestFinished(async () => {
+		await before?.();
+		rmSync(home, { recursive: true, force: true });
+	});
 	return home;
 }
 
@@ -37,8 +36,15 @@ export function sandbox(home: string, extra: Record<string, string> = {}): Recor
 
 export async function rig(options: Options = {}) {
 	const stand = standIn();
-	cleanups.push(stand.stop);
-	const home = throwawayHome();
+	let proc: ReturnType<typeof start> | undefined;
+	async function halt() {
+		proc?.kill();
+		await proc?.exited;
+	}
+	const home = throwawayHome(async () => {
+		await halt();
+		await stand.stop();
+	});
 
 	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
 	const services = Object.fromEntries(
@@ -55,7 +61,6 @@ export async function rig(options: Options = {}) {
 	const settings = join(home, "services.json");
 	writeFileSync(settings, JSON.stringify(services));
 
-	let proc: ReturnType<typeof start>;
 	let url = "";
 	let printed = "";
 	function start() {
@@ -78,12 +83,7 @@ export async function rig(options: Options = {}) {
 		printed += line;
 		url = line.match(/http:\S+/)![0];
 	}
-	async function halt() {
-		proc.kill();
-		await proc.exited;
-	}
 	await launch();
-	cleanups.push(halt);
 
 	let made = 0;
 	const keysFile = (service = "tavily") => join(home, ".secrets", `${service}.env`);
