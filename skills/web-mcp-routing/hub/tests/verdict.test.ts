@@ -326,3 +326,46 @@ test("the same verdict again does not push a mark back", async () => {
 
 	expect((await search())[1]).toBe(first[1]!);
 });
+
+for (const status of [403, 429]) {
+	test(`an HTTP ${status} is a refusal: on an empty key the call is repeated`, async () => {
+		const { give, search } = await rig();
+		give([{ name: "first", credits: 0, call: { status, body: "not now" } }, { name: "second" }]);
+
+		expect(await search()).toEqual(["answer from second"]);
+	});
+}
+
+for (
+	const [what, account] of [
+		["no dollars and its free credits unreadable", { credits: 0, usage: [undefined, 500] }],
+		["no free credits and 0.02 dollars", { credits: 0.02, free: 0 }],
+	] as const
+) {
+	test(`brightdata: a key with ${what} is not marked`, async () => {
+		const { give, search, written } = await rig({ service: "brightdata", settings: { watchMs: undefined } });
+		give([{ name: "first", ...account, call: timedOut }, { name: "second" }]);
+
+		expect(await search()).toEqual(["Search timed out"]);
+		expect(written()).not.toContain("marked");
+	});
+}
+
+test("a balance read is held for seconds where the service names no time of its own", async () => {
+	const { stand, give, search } = await rig({ service: "zenrows" });
+	give([{ name: "first", call: timedOut }]);
+
+	await search();
+	await Bun.sleep(1500);
+	await search();
+
+	expect(stand.reads).toEqual(["first"]);
+});
+
+test("a failed initialize is judged, and repeated on the next key", async () => {
+	const { give, rpc, written } = await rig();
+	give([{ name: "first", credits: 0, door: { status: 500, body: "boom" } }, { name: "second" }]);
+
+	expect((await rpc("initialize")).result.serverInfo).toBeDefined();
+	expect(written()).toContain("tavily key L1 marked exhausted");
+});

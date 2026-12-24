@@ -1,7 +1,8 @@
 // Results beside a refusal, how long each kind of mark lasts and how it ends, every key invalid at once, and the balance
 // read in the background for a service that runs into debt.
 import { expect, test } from "bun:test";
-import { rig } from "./harness";
+import { dirname, join } from "node:path";
+import { HUB, rig, sandbox, throwawayHome } from "./harness";
 import { HIDDEN, inDoubt, invalid, noUsable } from "./lines";
 import { documented, madeUp, recorded, type Reply, toolError } from "./stand-in";
 
@@ -293,4 +294,41 @@ test("the recorded asleep reply on calls that fail together moves the key once",
 	expect(answers).toEqual([answer, answer, answer]);
 	expect(await search()).toEqual(answer);
 	expect(stand.calls()).not.toContain("third");
+});
+
+test("Bright Data's read after a call passes over a balance read that is only held", async () => {
+	const { stand, give, search, written } = await rig({ service: "brightdata", settings: { watchMs: 0 } });
+	const [key] = give([{ name: "first" }]);
+	await search();
+	await until(() => stand.reads.length === 2);
+	await Bun.sleep(50);
+	stand.accounts.set(key!, { name: "first", credits: -0.5, free: 0 });
+
+	await search();
+
+	await until(() => written().includes("brightdata key L1 marked exhausted"));
+});
+
+test("an invalid key that no reply has named is still named after a restart", async () => {
+	const { give, search, restart, http } = await rig();
+	give([madeUp("tavily"), { name: "second" }]);
+	await http("/check/tavily", { method: "POST" });
+
+	await restart();
+
+	expect(await search()).toEqual(["answer from second", invalid("tavily")]);
+});
+
+test("by default a mark without an answer stays an hour, and keys all invalid are checked a minute apart", async () => {
+	const home = throwawayHome();
+	const settings = JSON.stringify(join(dirname(HUB), "settings.ts"));
+	const script = `const { config } = await import(${settings}); console.log(config.graceMs, config.recheckMs);`;
+
+	const proc = Bun.spawn([process.execPath, "-e", script], {
+		env: sandbox(home, { HUB_HOME: home }),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+
+	expect((await new Response(proc.stdout).text()).trim()).toBe(`${60 * 60_000} ${60_000}`);
 });
