@@ -690,6 +690,8 @@ def verify(ctx, d):
 			)
 		except driver.AskBudgetExhausted as exc:
 			_note_rounds(d, exc.results)
+			if fatal:
+				raise fatal[0] from exc
 			raise
 		_note_rounds(d, results)
 		for exc in fatal:
@@ -701,8 +703,8 @@ def verify(ctx, d):
 			# A brake can stop the settling part way: what failed before it is listed all the same.
 			for cid, error in errors.items():
 				driver.note_failure(d, f"verify.{cid}", error)
-		for cid in settled:
-			d.state.context.get("failed_tasks", {}).pop(f"verify.{cid}", None)
+			for cid in settled:
+				d.state.context.get("failed_tasks", {}).pop(f"verify.{cid}", None)
 		for cid, res in results.items():
 			if res.ok and cid not in errors:
 				failures.pop(cid, None)

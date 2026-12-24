@@ -2,7 +2,6 @@ import re
 
 from .. import agents, domains, driver, ledger, log_attempt, registry
 from ..driver import PhaseResult
-from ..workspace import normalize_url
 from . import common
 
 RULES_AUTHORITY = "Authority order for rules: publisher rulebook, then publisher rules or product page, then publisher or designer FAQ, then official errata (supersedes the printed rulebook; note its date), then designer or publisher forum posts. Player-to-player forum posts have kind `forum`. Public pages and the public XML API only; never log in."
@@ -77,15 +76,13 @@ def _task(ctx, d, wave, name, kind, text, max_new):
 	# Fetches still waiting and the extractions of the pages already read go out
 	# in one wave (whole waves, ADR 0033).
 	waits = []
-	rows = common.take_sources(ctx, reply, pending=waits)
-	maxima = common.source_maxima(ctx, reply, common.ASK_CLAIMS_FACTOR * max_new)
 	# A question would make the reader of a misconception page drop the misconceptions, so its ask names them instead.
 	focus = {"question" if kind == "wave" else "misconceptions_about": text}
-	for row, _text in rows:
+	for row, _text in common.take_sources(ctx, reply, pending=waits):
 		if credit(None) >= max_new:
 			break
 		try:
-			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit, **focus, task_max=maxima[normalize_url(row["url"])])
+			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit, **focus)
 		except driver.NeedsAgent as exc:
 			waits += exc.asks
 	if waits:
@@ -126,8 +123,6 @@ def discover(ctx, d):
 		credit = _crediter(ctx, st, "inputs", "the prompt's own inputs")
 		waits = []
 		for sid in d.state.context.get("inputs", []):
-			if credit(None) >= cap:
-				break
 			try:
 				common.extract_input(ctx, d, sid, origin="discovered", step=f"discover.in.{sid}", evidence=True, max_new=cap, credit=credit)
 			except driver.NeedsAgent as exc:
@@ -169,6 +164,7 @@ def discover(ctx, d):
 			)
 		except (driver.AskBudgetExhausted, driver.GateFailed) as exc:
 			_note_failures(d, wave, exc.results)
+			ctx.ledger.save()
 			raise
 		st["claims"] = len(ctx.ledger.claims)
 		_note_failures(d, wave, results)

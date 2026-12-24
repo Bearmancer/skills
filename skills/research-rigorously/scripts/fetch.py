@@ -345,7 +345,7 @@ class MissingCommand(FileNotFoundError):
 
 
 class VideoFailed(Exception):
-	"""yt-dlp could not give captions or audio: the video is not read."""
+	"""No captions, and no audio that could be read: the video is not read."""
 
 
 class PageReader:
@@ -443,13 +443,17 @@ class PageReader:
 			return self._cmd(["yt-dlp", "--no-warnings", *args])
 		except subprocess.TimeoutExpired as exc:
 			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}timed out after {exc.timeout:.0f} s") from exc
+		except MissingCommand:
+			raise
+		except OSError as exc:
+			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}could not start ({exc})") from exc
 
 	def read_video(self, url, ctx):
 		# Subs and metadata are scratch under run/; the audio a media ask attaches
 		# gets a stable name under run/media/ so its hash survives the process.
 		media_dir = ctx.layout.media
 		media_dir.mkdir(parents=True, exist_ok=True)
-		with tempfile.TemporaryDirectory(dir=media_dir) as tmp:
+		with tempfile.TemporaryDirectory(dir=media_dir, ignore_cleanup_errors=True) as tmp:
 			out = Path(tmp)
 			proc = self._yt_dlp("--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en", "--sub-format", "vtt", "--write-info-json", "-o", str(out / "subs.%(ext)s"), url)
 			info = _video_info(out)
@@ -469,6 +473,8 @@ class PageReader:
 			stable = media_dir / f"{self._step_id(ctx, 'fetch.media', url)}{audio[0].suffix}"
 			shutil.move(str(audio[0]), stable)
 			res = self.read_media_file(stable, ctx, url)
+			if not res.ok:
+				raise VideoFailed(f"{log_attempt.AUDIO_PREFIX}{res.error}")
 			res.tried = ["ytdlp.transcript"]
 			res.duration, res.chapters, res.description = info.get("duration"), info.get("chapters"), info.get("description")
 			return res
@@ -546,7 +552,14 @@ class PageReader:
 		if is_video_url(source):
 			# A saved copy never stands in for a video (ADR 0032), so the line that reports the failure says it is dropped.
 			note = "; the searcher's saved copy is discarded" if saved else ""
-			return self._or_unread(source, "ytdlp.transcript", ctx, self.read_video, source, ctx, note=note)
+			# A failed read is final for the run, as for any URL: a replay does not run yt-dlp again.
+			failed = self._read_record(ctx, "fetch", source).get("failed")
+			if failed:
+				if note:
+					print(f"{failed}: could not read {source}{note}", file=sys.stderr)
+				return FetchResult(False, error=failed, tried=["ytdlp.transcript"])
+			res = self._or_unread(source, "ytdlp.transcript", ctx, self.read_video, source, ctx, note=note)
+			return res if res.ok else self._failed(ctx, "fetch", source, True, res)
 		return self.read_url(source, ctx, saved=saved)
 
 	def read_url(self, url, ctx, saved=None, purpose="fetch", memo=None):

@@ -1222,7 +1222,8 @@ def _():
 		def answer(role, step, prompt):
 			if "aspects" in step:
 				return "```yaml\naspects: " + json.dumps(aspects) + "\n```"
-			if re.fullmatch(r"discover\.w1\.[am]\d+", step):
+			if "discover-wave" in step:
+				name = re.search(r"discover\.w1\.(a\d+)", step)[1]
 				return '```yaml\nsources:\n  - { url: "https://x.test/a", kind: web, publisher: X, file: "" }\nfailed: []\nattempts: []\n```'
 			if step.endswith(".k1"):
 				name = re.search(r"discover\.w1\.(a\d+)", step)[1]
@@ -1561,73 +1562,55 @@ def _():
 		assert f"failed task: verify.{ids[0]}: {_FAULT}" in err.getvalue(), err.getvalue()
 
 
-# ---------------------------------------------------------------- claim maxima and the unavailable list
+# ---------------------------------------------------------------- claims left out and the unavailable list
 
 
-def _wave_claims_asks(tmp, max_claims, pages, chunks=1, aspects=1):
-	"""Discovery whose first-wave tasks each list `pages`; returns (ctx, {step: claims ask}) for that wave."""
-	ctx, d = _discover_ctx(Path(tmp), max_claims=max_claims)
-	ctx.cfg.max_source_chunks = chunks
-	# Each line is one reading piece, and no two are alike: a maximum is kept by the piece's text.
-	texts = {page: "".join(f"{page} {n} " + "page text " * 6000 + "\n" for n in range(chunks)) for page in pages}
-	ctx.raw = SimpleNamespace(contains=lambda t, quote: True, get=texts.get)
-	urls = [f"https://x.test/{page}" for page in pages]
-
-	def answer(role, step, prompt):
-		if "aspects" in step:
-			return "```yaml\naspects: " + json.dumps([f"aspect {i}" for i in range(1, aspects + 1)] if ".w1" in step else []) + "\n```"
-		if re.search(r"\.k\d+$", step):
-			return '```yaml\nclaims:\n  - { text: "water is wet", cluster: "c", locator: "p1", quote: "page text" }\n```'
-		return "```yaml\nsources: " + json.dumps([{"url": u} for u in urls]) + "\nattempts: []\n```"
-
-	ctx.runner = ScriptedRunner(answer)
-	saved = common.take_sources
-	common.take_sources = lambda c, reply, pending=None: [({"id": page, "url": url, "raw_path": page}, texts[page]) for page, url in zip(pages, urls)]
-	try:
-		discover.discover(ctx, d)
-	finally:
-		common.take_sources = saved
-	return ctx, {step: prompt for step, prompt in zip(ctx.runner.steps, ctx.runner.prompts) if step.startswith("discover.w1.") and re.search(r"\.k\d+$", step)}
+def _listed_missing(ctx):
+	return ship.build_record(ctx, ctx.driver)["claims_may_be_missing"]
 
 
-@check("claims.task-maximum-is-shared-by-its-sources-and-pieces", "new")
+@check("claims.input-claims-left-out-are-counted-and-said-once", "new")
+def _():
+	# At a budget of 4 the ask's maximum is 12: 11 returned is under it, and 7 still find no room.
+	for returned, says in ((11, "7 of its claims left out"), (12, "8 of its claims left out"), (4, None)):
+		with tempfile.TemporaryDirectory() as tmp:
+			with contextlib.redirect_stderr(io.StringIO()) as err:
+				ctx = _verify_extract(Path(tmp), 4, returned)
+				# A resume replays the reading: nothing is said or listed twice.
+				ingest.extract(ctx, ctx.driver)
+			assert _listed_missing(ctx) == (["text:abc"] if says else []), (returned, _listed_missing(ctx))
+			assert err.getvalue().count("claims may be missing") == (1 if says else 0) and (says or "") in err.getvalue(), (returned, err.getvalue())
+
+
+@check("claims.input-with-no-room-left-is-listed", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		# 8 aspects and 1 misconception task at 50 claims: a share of 7, so each task's maximum is 21.
-		_ctx, asks = _wave_claims_asks(tmp, 50, [f"p{i}" for i in range(6)], aspects=8)
-		maxima = [int(_ask_line(prompt, "max claims")) for prompt in asks.values()]
-		assert len(maxima) == 54 and min(maxima) >= 1 and sum(maxima) == 9 * 21, (len(maxima), sum(maxima))
-	with tempfile.TemporaryDirectory() as tmp:
-		# A share of 2, so a maximum of 6, over 6 sources of 4 pieces: every ask still gets 1.
-		_ctx, asks = _wave_claims_asks(tmp, 16, [f"p{i}" for i in range(6)], chunks=4, aspects=8)
-		maxima = [int(_ask_line(prompt, "max claims")) for prompt in asks.values()]
-		assert len(maxima) == 9 * 24 and set(maxima) == {1}, (len(maxima), set(maxima))
-
-
-@check("claims.first-maximum-survives-a-restart", "new")
-def _():
-	with tempfile.TemporaryDirectory() as tmp:
-		ctx, first = _wave_claims_asks(tmp, 20, ["a"])
-		cli.wipe_run(ctx.layout)
-		_ctx, second = _wave_claims_asks(tmp, 200, ["a", "b"])
-		old = "discover.w1.a1.a.k1"
-		assert second[old] == first[old], (_ask_line(first[old], "max claims"), _ask_line(second[old], "max claims"))
-		# The raised budget reaches the page that is new.
-		assert int(_ask_line(second["discover.w1.a1.b.k1"], "max claims")) == 300, _ask_line(second["discover.w1.a1.b.k1"], "max claims")
-
-
-@check("claims.input-reading-at-its-maximum-says-claims-may-be-missing", "new")
-def _():
-	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		ctx.driver = d
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		d.state.context["inputs"] = [ctx.ledger.add_source(f"text:{n}", kind="input", tier="T3", publisher="user-supplied")["id"] for n in ("one", "two")]
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "```yaml\naspects: []\n```" if "aspects" in step else _claim_reply("input", 10) if step.endswith(".k1") else DISCOVERY)
 		with contextlib.redirect_stderr(io.StringIO()) as err:
-			full = _verify_extract(Path(tmp) / "full", 4, 12)
-			# A resume replays the reading: nothing is said or listed twice.
-			ingest.extract(full, full.driver)
-		assert ship.build_record(full, full.driver)["claims_may_be_missing"] == ["text:abc"], ship.build_record(full, full.driver)
-		assert err.getvalue().count("claims may be missing") == 1, err.getvalue()
+			discover.discover(ctx, d)
+		# Inputs may fill half the budget of 20, and the first one does so exactly.
+		assert _listed_missing(ctx) == ["text:two"], (_listed_missing(ctx), err.getvalue())
+
+
+@check("claims.input-chapters-left-out-are-said", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp), max_claims=4)
+		ctx.driver = d
+		d.state.mode = "verify"
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		sid = ctx.ledger.add_source("https://x.test/talk", kind="input", tier="T3", publisher="user-supplied")["id"]
+		d.state.context["inputs"] = [sid]
+		d.state.context["media_chapters"] = [{"source": sid, "n": n, "raw_path": f"ch{n}", "claim_ids": []} for n in (1, 2)]
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: _claim_reply(step, 6))
 		with contextlib.redirect_stderr(io.StringIO()) as err:
-			under = _verify_extract(Path(tmp) / "under", 4, 11)
-		assert ship.build_record(under, under.driver)["claims_may_be_missing"] == [] and "may be missing" not in err.getvalue(), err.getvalue()
+			ingest.extract(ctx, d)
+		assert _listed_missing(ctx) == ["https://x.test/talk"], _listed_missing(ctx)
+		assert "2 of its claims left out" in err.getvalue() and "no room is left" in err.getvalue(), err.getvalue()
 
 
 @check("cli.prints-that-claims-may-be-missing", "new")
@@ -1650,22 +1633,23 @@ def _():
 		assert "claims may be missing: s1" in out.getvalue(), out.getvalue()
 
 
-@check("discover.failures-are-recorded-before-a-brake-stops-the-wave", "new")
+@check("discover.failures-are-recorded-before-a-brake-or-gate-stops-the-wave", "new")
 def _():
-	with tempfile.TemporaryDirectory() as tmp:
-		ctx, d, _broken = _failing_discovery(tmp, 2, broken=["a1"])
-		answer = ctx.runner.answer
+	for stop in (driver.BudgetSpent("deadline"), driver.GateFailed("providers", ["none"])):
+		with tempfile.TemporaryDirectory() as tmp:
+			ctx, d, _broken = _failing_discovery(tmp, 2, broken=["a1"])
+			answer = ctx.runner.answer
 
-		def braked(role, step, prompt):
-			if step.startswith("discover.w1.a2"):
-				raise driver.BudgetSpent("deadline")
-			return answer(role, step, prompt)
+			def stopped(role, step, prompt, stop=stop, answer=answer):
+				if step.startswith("discover.w1.a2"):
+					raise stop
+				return answer(role, step, prompt)
 
-		ctx.runner.answer = braked
-		with contextlib.redirect_stderr(io.StringIO()) as err:
-			assert raises(driver.BudgetSpent, lambda: discover.discover(ctx, d))
-		assert f"failed task: discover.w1.a1: {_FAULT}" in err.getvalue(), err.getvalue()
-		assert d.state.context.get("failed_tasks") == {"discover.w1.a1": _FAULT}, d.state.context.get("failed_tasks")
+			ctx.runner.answer = stopped
+			with contextlib.redirect_stderr(io.StringIO()) as err:
+				assert raises(type(stop), lambda ctx=ctx, d=d: discover.discover(ctx, d))
+			assert f"failed task: discover.w1.a1: {_FAULT}" in err.getvalue(), err.getvalue()
+			assert d.state.context.get("failed_tasks") == {"discover.w1.a1": _FAULT}, d.state.context.get("failed_tasks")
 
 
 @check("discover.failed-task-stays-listed-while-its-retry-waits", "new")
@@ -1741,6 +1725,39 @@ def _():
 			assert d.state.context.get("failed_tasks") == {"verify.c1": _FAULT}, d.state.context.get("failed_tasks")
 
 
+@check("verify.settled-claim-leaves-the-list-though-a-brake-stops-the-wave", "new")
+def _():
+	def settle(i, claim):
+		if i:
+			raise driver.BudgetSpent("deadline")
+		claim["status"] = "unchecked"
+
+	def guarded(i, cid, d):
+		d.state.context["failed_tasks"] = {"verify.c1": _FAULT}
+		return verify._Round(cid, 1, settle_only=True)
+
+	with tempfile.TemporaryDirectory() as tmp:
+		_ctx, d, _err, raised = _verify_with(tmp, 2, guarded, settle)
+		assert raised is not None and d.state.context["failed_tasks"] == {}, d.state.context["failed_tasks"]
+
+
+@check("wave.a-brake-keeps-the-tasks-queued-for-retry", "new")
+def _():
+	def task(key):
+		if key == "limited":
+			raise driver.RateLimited()
+		if key == "slow":
+			time.sleep(0.6)
+			return key
+		raise driver.BudgetSpent("deadline")
+
+	try:
+		driver.run_wave({k: k for k in ("limited", "slow", "brake")}, task, timeout=0.2)
+	except driver.BudgetSpent as exc:
+		errors = {key: res.error for key, res in exc.results.items()}
+	assert errors == {"limited": "rate limited", "slow": "timeout after 0.2s"}, errors
+
+
 @check("discover.providers-matching-nothing-stops-the-run", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
@@ -1748,8 +1765,10 @@ def _():
 		ctx.cfg.providers = ["nothing"]
 		d.handlers = {"discover": lambda dd: discover.discover(ctx, dd)}
 		d.state.phase = "discover"
+		ctx.ledger.add_claim("Water is wet", origin="discovered")
 		with contextlib.redirect_stderr(io.StringIO()):
 			assert d.run() == 1
+		assert "Water is wet" in (ctx.layout.run / "claims.yaml").read_text(encoding="utf-8"), "the ledger is saved before the stop"
 		assert d.state.failure["reason"] == "gate providers failed", d.state.failure
 		assert d.state.failure["problems"] == ["no discovery surface matches providers nothing"], d.state.failure
 
@@ -1794,6 +1813,10 @@ def _yt_dlp_gets_nothing(argv, **kwargs):
 	return SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
+def _yt_dlp_blocked(argv, **kwargs):
+	raise PermissionError(13, "Access is denied")
+
+
 def _yt_dlp_hangs(argv, **kwargs):
 	raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
 
@@ -1808,6 +1831,7 @@ def _():
 		(_yt_dlp_errors, "yt-dlp failed: no captions and no audio (ERROR: [youtube] abc: Video unavailable)"),
 		(_yt_dlp_gets_nothing, "yt-dlp failed: no captions and no audio (exit 0)"),
 		(_yt_dlp_hangs, "yt-dlp failed: timed out after 600 s"),
+		(_yt_dlp_blocked, "yt-dlp failed: could not start ([Errno 13] Access is denied)"),
 	)
 	for run_cmd, reason in cases:
 		with tempfile.TemporaryDirectory() as tmp:
@@ -1816,6 +1840,41 @@ def _():
 			assert reason in out and _VIDEO in out and "saved copy is discarded" in out, (reason, out)
 			unavailable = ship.build_record(ctx, d)["unavailable"]
 			assert unavailable == [f"{_VIDEO} ({reason})"], unavailable
+
+
+@check("fetch.video-failure-is-final-for-the-run", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, _d = _discover_ctx(Path(tmp))
+		calls = []
+
+		def varies(argv, **kwargs):
+			calls.append(argv)
+			return SimpleNamespace(returncode=1, stdout="", stderr=f"ERROR: try {len(calls)}")
+
+		with contextlib.redirect_stderr(io.StringIO()):
+			first = fetch.PageReader(run_cmd=varies).read(_VIDEO, ctx)
+			ran, rows = len(calls), len(ctx.ledger.attempts())
+			again = fetch.PageReader(run_cmd=varies).read(_VIDEO, ctx)
+		assert not again.ok and again.error == first.error, again.error
+		assert len(calls) == ran and len(ctx.ledger.attempts()) == rows, (ran, len(calls))
+
+
+@check("fetch.video-audio-that-cannot-be-read-is-loud", "new")
+def _():
+	def audio_only(argv, **kwargs):
+		if "-x" in argv:
+			Path(argv[argv.index("-o") + 1].replace("%(ext)s", "mp3")).write_bytes(b"audio")
+		return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+	for reply, why in (("UNANSWERABLE: no audio model", "media ask unanswerable: no audio model"), ("", "the media read returned nothing")):
+		with tempfile.TemporaryDirectory() as tmp:
+			ctx, d = _discover_ctx(Path(tmp))
+			ctx.runner = ScriptedRunner(lambda *a, reply=reply: reply)
+			with contextlib.redirect_stderr(io.StringIO()) as err:
+				assert not fetch.PageReader(run_cmd=audio_only).read(_VIDEO, ctx, saved=_TASK_PAGE).ok
+			assert f"video audio not read: {why}" in err.getvalue() and "saved copy is discarded" in err.getvalue(), err.getvalue()
+			assert ship.build_record(ctx, d)["unavailable"] == [f"{_VIDEO} (video audio not read: {why})"], ship.build_record(ctx, d)["unavailable"]
 
 
 @check("fetch.video-failure-line-names-a-discard-only-when-there-is-one", "new")

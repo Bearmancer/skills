@@ -29,7 +29,9 @@ RATE_LIMITED_PREFIX = "rate limited across all wave retries"
 MISSING_PREFIX = "command not found: "
 # The same for a video yt-dlp could not give; yt-dlp's reason follows (fetch.VideoFailed).
 VIDEO_PREFIX = "yt-dlp failed: "
-UNREAD_PREFIXES = (MISSING_PREFIX, VIDEO_PREFIX)
+# The same when yt-dlp got the audio and the media ask could not read it.
+AUDIO_PREFIX = "video audio not read: "
+UNREAD_PREFIXES = (MISSING_PREFIX, VIDEO_PREFIX, AUDIO_PREFIX)
 RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
 
 

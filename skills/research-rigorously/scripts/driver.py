@@ -522,6 +522,7 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
 						results[key] = TaskResult(False, error="rate limited", attempts=tries[key])
 					else:
 						queue.append(key)
+						retrying[key] = "rate limited"
 				except Exception as exc:  # noqa: BLE001 - any task error is retried or recorded
 					error = f"{type(exc).__name__}: {exc}"
 					if tries[key] <= retries:
@@ -534,6 +535,7 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
 				if tries[key] <= retries:
 					timed_out[key] = fut
 					queue.append(key)
+					retrying[key] = f"timeout after {timeout}s"
 				else:
 					results[key] = TaskResult(False, attempts=tries[key], error=f"timeout after {timeout}s (still running)")
 		finally:
