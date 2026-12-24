@@ -7,20 +7,35 @@ import { join } from "node:path";
 export type Auth = { header: string; prefix: string };
 export const credential = (auth: Auth, key: string): [string, string] => [auth.header, auth.prefix + key];
 
-/** Credit left is `limit` minus `used`, each a dotted path into the reply. A missing `optional` limit means none. */
-export type Meter = { limit: string; used: string; optional?: boolean };
-/** One balance read: a GET with the key. Below `minimum` a key is nearly empty. */
-export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number };
+/** Credit left is `limit` minus `used`, each a dotted path into the reply; without `used`, `limit` is what is left. A
+ *  missing `optional` limit means none. */
+export type Meter = { limit: string; used?: string; optional?: boolean };
+/** One balance read: a GET with the key. Below `minimum` a key is nearly empty. `reset` is where the reply says when the
+ *  balance renews. */
+export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number; reset?: string };
+/** What a known wording says: the key is invalid or exhausted, a usage or spending limit is reached, or the account is
+ *  asleep for a while. Where the balance judges credit, "exhausted" says no more than that the call was refused. */
+export type Means = "invalid" | "exhausted" | "limit" | "asleep";
 /** The wording of a refusal, and where it stands in a reply that is marked as a success. */
-export type Refusal = { pattern: string; at: string };
+export type Refusal = { pattern: string; at: string; means: Means };
 export type Service = Auth & {
 	/** The service's address on the Hub: its name in the settings file. */
 	name: string;
 	url: string;
+	/** Where the plain route goes, with the same key header; only a service with such a route has it. */
+	api?: string;
 	balance: BalanceRead[];
 	/** How long a balance read is held. */
 	holdMs?: number;
 	refusals: Refusal[];
+	/** The key is marked only by the service's own refusal; its balance proves an invalid key and nothing else. */
+	byRefusal?: boolean;
+	/** How long an exhausted mark lasts, whatever the balance says of a reset. */
+	markMs?: number;
+	/** For a service that runs into debt instead of refusing: its balance is read after a call, this far apart. */
+	watchMs?: number;
+	/** For a service that shows no balance: the request on its plain route that "check now" makes with each key. */
+	probe?: { path: string; body: object };
 };
 
 const env = process.env;
@@ -44,6 +59,8 @@ export const config = {
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */
 	graceMs: Number(env.HUB_GRACE_MS ?? 36e5),
+	/** How far apart the Hub checks a service whose keys are all invalid: a minute. */
+	recheckMs: Number(env.HUB_RECHECK_MS ?? 60_000),
 };
 
 const settings: Record<string, Omit<Service, "name">> = JSON.parse(

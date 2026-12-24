@@ -1,17 +1,16 @@
 // What a failed reply means for Tavily: the key is invalid, exhausted, nearly empty, or not to blame.
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
-import { type Account, ok, recorded, spent, toolError, TOOLS } from "./stand-in";
+import { inDoubt, LIMIT } from "./lines";
+import { madeUp, ok, recorded, spent, toolError, TOOLS } from "./stand-in";
 
-/** A made-up key as Tavily was recorded to treat one: 401 on every MCP request and on the balance read. */
-const madeUp = (name: string): Account => ({ name, door: recorded.madeUpKey, usage: 401 });
 const spentText = recorded.tavilySpent.result.content[0]!.text;
 const timedOut = toolError("Search timed out");
 const time = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
 
 test("an invalid key is repeated on the next one, and named although the call worked", async () => {
 	const { stand, give, search, written } = await rig();
-	give([madeUp("first"), { name: "second" }]);
+	give([madeUp("tavily", "first"), { name: "second" }]);
 
 	expect(await search()).toEqual(["answer from second", "[Hub] tavily key L1 is invalid. Replace it."]);
 	expect(await search()).toEqual(["answer from second"]);
@@ -21,7 +20,7 @@ test("an invalid key is repeated on the next one, and named although the call wo
 
 test("an invalid key while connecting: tools are listed with the next key and the first call names the invalid one", async () => {
 	const { give, rpc, search } = await rig();
-	give([madeUp("first"), { name: "second" }]);
+	give([madeUp("tavily", "first"), { name: "second" }]);
 
 	expect((await rpc("initialize")).result.serverInfo).toBeDefined();
 	expect((await rpc("tools/list")).result.tools).toHaveLength(5);
@@ -31,7 +30,7 @@ test("an invalid key while connecting: tools are listed with the next key and th
 
 test("an invalid key with no other: the service's text, then the Hub's lines, inside a tool error", async () => {
 	const { give, send } = await rig();
-	give([madeUp("first")]);
+	give([madeUp("tavily", "first")]);
 
 	const { status, body } = await send("tools/call", { name: "tavily_search" });
 
@@ -137,11 +136,7 @@ test("nearly empty: the only key is never set aside", async () => {
 for (
 	const [what, account] of [
 		["a tool error while credit shows", { call: timedOut }],
-		["the refusal wording in an error while credit shows", {
-			call: toolError("exceeds your plan's set usage limit"),
-		}],
 		["a balance read that is down", { credits: 0, usage: 500, call: recorded.tavilySpent }],
-		["a balance read that is hidden", { credits: 0, usage: 403, call: timedOut }],
 		["a rate limit", { call: { status: 429, body: "slow down" } }],
 		["a fault at the service", { call: { status: 500, body: "boom" } }],
 	] as const
@@ -160,6 +155,15 @@ for (
 		expect(written()).not.toContain("marked");
 	});
 }
+
+test("the refusal wording in an error while credit shows is in doubt, not exhausted", async () => {
+	const { give, search, written } = await rig();
+	const wording = "exceeds your plan's set usage limit";
+	give([{ name: "first", call: toolError(wording) }, { name: "second" }]);
+
+	expect(await search()).toEqual([wording, inDoubt("tavily", LIMIT)]);
+	expect(written()).not.toContain("marked");
+});
 
 test("a balance read is held, so failures close together read once", async () => {
 	const { stand, give, search } = await rig();
@@ -231,7 +235,7 @@ test("tools are still listed with a marked key when the key in use turns out to 
 	const { stand, give, search, rpc } = await rig();
 	const [, second] = give([spent("first"), { name: "second" }]);
 	await search();
-	stand.accounts.set(second!, madeUp("second"));
+	stand.accounts.set(second!, madeUp("tavily", "second"));
 
 	expect((await rpc("tools/list")).result.tools).toHaveLength(TOOLS.length);
 });

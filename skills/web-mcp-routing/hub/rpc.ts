@@ -3,13 +3,19 @@ const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
-/** Whether an answer is marked as an error, and the text that says why. */
-export function outcome(answer: any): { error: boolean; text: string } {
-	const error = !!answer.error || answer.result.isError === true;
-	if (answer.error) return { error, text: String(answer.error.message) };
-	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : ""));
-	// A success with anything beside one block holds a result.
-	return { error, text: error ? texts.join("\n") : texts.length === 1 ? texts[0]! : "" };
+/** Some servers send an error's message alone, where the protocol has an object. True when the answer was mended. */
+export function mend(answer: any): boolean {
+	if (!answer.error || typeof answer.error === "object") return false;
+	answer.error = { code: -32000, message: String(answer.error) };
+	return true;
+}
+
+/** Whether an answer is marked as an error, its blocks (the text of each, or nothing for one that is not text) and the
+ *  data beside them. */
+export function outcome(answer: any): { error: boolean; blocks: (string | undefined)[]; structured?: unknown } {
+	if (answer.error) return { error: true, blocks: [String(answer.error.message)] };
+	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : undefined));
+	return { error: answer.result.isError === true, blocks: texts, structured: answer.result.structuredContent };
 }
 
 /** The answer with the Hub's lines after the service's own text. `failed`: the request did not work. */

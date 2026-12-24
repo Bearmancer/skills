@@ -1,4 +1,5 @@
-// A stand-in for a web-data service: its hosted MCP server and its balance read, on one ephemeral loopback port.
+// A stand-in for a web-data service: its hosted MCP server, its balance reads and its plain API, on one ephemeral
+// loopback port.
 // `recorded` holds what the real services answered; where nothing was recorded, the reply follows the service's
 // documented shape and says so. Keys are made up, and each has an account that says how the service treats it.
 // "{key}" in a reply or body becomes the key that was sent, as a service that quotes it back would.
@@ -23,9 +24,16 @@ export const streamed = (body: string | readonly string[], drop?: boolean): Http
 
 export type Account = {
 	name: string;
-	/** Credits left on the plan, or the HTTP status the balance read answers instead. */
+	/** What is left, in the unit of the service's balance: credits, or dollars. */
 	credits?: number;
-	usage?: number;
+	/** Bright Data's free credits left, which it reads apart from its dollars. */
+	free?: number;
+	/** The HTTP status the balance reads answer instead; one for each read when they differ. */
+	usage?: number | (number | undefined)[];
+	/** When the service says the balance renews. */
+	resets?: string;
+	/** How long a balance read takes, in milliseconds. */
+	readMs?: number;
 	/** What the balance read answers, in place of the documented shape. */
 	report?: object;
 	/** The key's own spending limit; the service shows null when a key has none. */
@@ -36,11 +44,16 @@ export type Account = {
 	door?: Http;
 	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
 	slow?: number;
+	/** The tools this key is shown; all of them unless said. */
+	tools?: readonly string[];
+	/** What the plain API answers this key. */
+	api?: Http;
 };
 
 const text = (t: string) => [{ type: "text", text: t }];
 export const ok = (t: string): Reply => ({ result: { content: text(t) } });
 export const toolError = (t: string): Reply => ({ result: { isError: true, content: text(t) } });
+const json = (status: number, body: object): Http => ({ status, body: JSON.stringify(body) });
 
 export const recorded = {
 	/** Tavily, exhausted key: HTTP 200, marked as a success, the same on all five tools. */
@@ -62,6 +75,101 @@ export const recorded = {
 	} satisfies Reply,
 	/** Tavily, a made-up key, on connecting, listing and calling: HTTP 401 `invalid_token`. */
 	madeUpKey: { status: 401, body: JSON.stringify({ error: "invalid_token" }) },
+	/** Bright Data, temporary: a tool error, although credits show. */
+	asleep: toolError(
+		"Account not active: The Bright Data account is not active. Tell the user to check the account status and "
+			+ "billing (https://brightdata.com/cp/billing). Don't retry. Details: Customer is not active",
+	),
+	/** Firecrawl `jobs_search` with no credit: a success that holds these two fields. Its other fields were not kept. */
+	firecrawlJobsSpent: ok(JSON.stringify({ error: "insufficient_credits", stopped: "team_quota" })),
+	/** Firecrawl's direct API with no credit: HTTP 402. Its hosted refusal of a call was never seen. */
+	firecrawlDirectSpent: json(402, {
+		success: false,
+		code: "insufficient_credits",
+		requested_credits: 1,
+		remaining_credits: 0,
+		error:
+			"Insufficient credits to perform this request: it can use up to 1 credits and your team has 0 left, with plan "
+			+ "credits resetting at 2027-01-01.",
+		resets_at: "2027-01-01",
+	}),
+	/** A made-up key at the three services that still connect and list, as each words its tool error. */
+	exaMadeUp: toolError("web_search_exa error (401): Invalid API key."),
+	zenrowsMadeUp: toolError("Zenrows error 401: ... AUTH002 ... Invalid API key."),
+	firecrawlMadeUp: toolError("The Firecrawl API key is invalid or revoked."),
+};
+
+/** Replies never recorded, in the service's documented wording. */
+export const documented = {
+	/** Exa, no credit: HTTP 402 `NO_MORE_CREDITS`, which its hosted server words as a tool error. */
+	exaSpent: toolError("web_search_exa error (402): You have exceeded your credits limit."),
+	exaApiSpent: json(402, {
+		requestId: "made-up",
+		error: "You have exceeded your credits limit.",
+		tag: "NO_MORE_CREDITS",
+	}),
+	exaApiMadeUp: json(401, { requestId: "made-up", error: "Invalid API key", tag: "INVALID_API_KEY" }),
+	/** Firecrawl's hosted refusal of a scrape or search, in its direct API's words. */
+	firecrawlSpent: toolError("Insufficient credits to perform this request: your team has 0 left."),
+	/** Bright Data's own server, on a reached limit. */
+	brightdataLimit: toolError(
+		"Usage limit reached: The Bright Data account is out of free credits or funds, or the zone hit a limit set on "
+			+ "it. Tell the user to check billing (https://brightdata.com/cp/billing) and zone limits "
+			+ "(https://brightdata.com/cp/zones). Don't retry. Details: client_10100",
+	),
+	/** ZenRows `AUTH004`, HTTP 402. */
+	zenrowsSpent: toolError("Zenrows error 402: ... AUTH004 ... Usage Exceeded."),
+	/** Apify's hard limit, as its hosted server passes it on. */
+	apifyLimit: toolError(
+		"You've reached your monthly usage limit of $5.00, so Actor runs and other Apify services are blocked until "
+			+ "your monthly usage cycle resets.",
+	),
+};
+
+/** A made-up key, as each service was recorded to treat one. */
+export function madeUp(service: string, name = "first"): Account {
+	const door = recorded.madeUpKey;
+	const treated: Record<string, Partial<Account>> = {
+		exa: { call: recorded.exaMadeUp, api: documented.exaApiMadeUp },
+		zenrows: { call: recorded.zenrowsMadeUp, usage: 401 },
+		firecrawl: { call: recorded.firecrawlMadeUp, usage: 401, tools: TOOLS.slice(0, 3) },
+	};
+	return { name, ...(treated[service] ?? { door, usage: 401 }) };
+}
+
+/** Each service's documented reply to a balance read; none was recorded. An account says only what differs from a key
+ *  with plenty left. */
+const balances: Record<string, ((account: Account) => object)[]> = {
+	tavily: [({ keyLimit, credits = 1000 }) => ({
+		key: { usage: keyLimit?.used ?? 0, limit: keyLimit?.limit ?? null },
+		account: { current_plan: "Researcher", plan_usage: 1000 - credits, plan_limit: 1000 },
+	})],
+	brightdata: [
+		({ credits = 10 }) => ({ balance: credits, credit: 0, prepayment: 0, pending_costs: 0 }),
+		({ free = 5000 }) => ({
+			is_enabled: true,
+			included_credits: 5000,
+			used_credits: 5000 - free,
+			left_credits: free,
+		}),
+	],
+	apify: [({ credits = 5, resets = "2099-01-01T00:00:00.000Z" }) => ({
+		data: {
+			monthlyUsageCycle: { startAt: "2026-01-01T00:00:00.000Z", endAt: resets },
+			limits: { maxMonthlyUsageUsd: 5 },
+			current: { monthlyUsageUsd: 5 - credits },
+		},
+	})],
+	zenrows: [({ credits = 5000, resets }) => ({
+		status: "ACTIVE",
+		period_ends_at: resets,
+		usage_credits: 5000 - credits,
+		credit_limit: 5000,
+	})],
+	firecrawl: [({ credits = 500, resets = null }) => ({
+		success: true,
+		data: { remainingCredits: credits, planCredits: 500, billingPeriodStart: null, billingPeriodEnd: resets },
+	})],
 };
 
 /** A key whose every call Tavily refuses, with `credits` left at its balance read. */
@@ -73,45 +181,47 @@ export const TOOLS = ["tavily_search", "tavily_extract", "tavily_crawl", "tavily
 
 export function standIn() {
 	const accounts = new Map<string, Account>();
-	const requests: { service: string; account: string; method: string; headers: Headers }[] = [];
+	const requests: { service: string; account: string; method: string; headers: Headers; body?: string }[] = [];
 	const reads: string[] = [];
 	const state = { stream: false };
+	/** Balance reads under way, and the most there ever were at once. */
+	let reading = 0;
+	let mostReads = 0;
 
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		idleTimeout: 0,
 		async fetch(req) {
-			const [, part, service = ""] = new URL(req.url).pathname.split("/");
-			const key = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+			const { pathname, search } = new URL(req.url);
+			const [, part, service = "", ...rest] = pathname.split("/");
+			const key = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? req.headers.get("x-api-key") ?? "";
 			const account = accounts.get(key);
 			if (part === "usage") {
 				reads.push(account?.name ?? "unknown");
+				mostReads = Math.max(mostReads, ++reading);
+				await Bun.sleep(account?.readMs ?? 0);
+				reading--;
+				const read = Number(rest[0]);
+				const status = !account ? 401 : [account.usage].flat()[Array.isArray(account.usage) ? read : 0];
 				// Tavily's documented 401 body; none was recorded.
-				if (!account || account.usage === 401) {
+				if (status === 401) {
 					return Response.json({ detail: { error: "Unauthorized: missing or invalid API key." } }, {
-						status: 401,
+						status,
 					});
 				}
-				if (account.usage) return new Response("balance read unavailable", { status: account.usage });
-				if (account.report) return Response.json(account.report);
-				// Tavily's documented reply to GET /usage; none was recorded.
-				return Response.json({
-					key: { usage: account.keyLimit?.used ?? 0, limit: account.keyLimit?.limit ?? null },
-					account: {
-						current_plan: "Researcher",
-						plan_usage: 1000 - (account.credits ?? 1000),
-						plan_limit: 1000,
-					},
-				});
+				if (status) return new Response("balance read unavailable", { status });
+				return Response.json(account!.report ?? (balances[service] ?? balances.tavily!)[read]!(account!));
 			}
 
-			const msg = req.method === "POST" ? ((await req.json()) as { id?: number; method?: string }) : {};
+			const sent = req.method === "POST" ? await req.text() : undefined;
+			const msg = part === "mcp" && sent ? (JSON.parse(sent) as { id?: number; method?: string }) : {};
 			requests.push({
 				service,
 				account: account?.name ?? "unknown",
-				method: msg.method ?? req.method,
+				method: part === "api" ? `${req.method} /${rest.join("/")}${search}` : msg.method ?? req.method,
 				headers: req.headers,
+				body: sent,
 			});
 			const door = account ? account.door : recorded.madeUpKey;
 			const quoted = (body: string) => body.replaceAll("{key}", key);
@@ -131,6 +241,19 @@ export function standIn() {
 				};
 				return new Response(chunks as unknown as BodyInit, { status, headers: quotedHeaders });
 			};
+			if (part === "api") {
+				const plain = account ? account.api : documented.exaApiMadeUp;
+				return http(
+					plain ?? {
+						status: 200,
+						body: JSON.stringify({
+							requestId: "made-up",
+							results: [{ title: `answer from ${account!.name}` }],
+						}),
+						headers: { "content-type": "application/json" },
+					},
+				);
+			}
 			if (door) return http(door);
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
@@ -154,7 +277,9 @@ export function standIn() {
 					},
 				});
 			}
-			if (msg.method === "tools/list") return answer({ result: { tools: TOOLS.map((name) => ({ name })) } });
+			if (msg.method === "tools/list") {
+				return answer({ result: { tools: (account!.tools ?? TOOLS).map((name) => ({ name })) } });
+			}
 			if (account!.slow && !state.stream) await Bun.sleep(account!.slow);
 			const reply = account!.call ?? ok(`answer from ${account!.name}`);
 			return "status" in reply ? http(reply) : answer(reply);
@@ -167,8 +292,11 @@ export function standIn() {
 		requests,
 		reads,
 		state,
-		/** The accounts whose keys made tool calls, in order. */
-		calls: () => requests.filter((r) => r.method === "tools/call").map((r) => r.account),
+		get mostReads() {
+			return mostReads;
+		},
+		/** The accounts whose keys made tool calls, or plain API requests, in order. */
+		calls: () => requests.filter((r) => r.method === "tools/call" || r.method.includes(" ")).map((r) => r.account),
 		stop: () => server.stop(true),
 	};
 }
