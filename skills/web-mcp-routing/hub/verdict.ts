@@ -39,7 +39,8 @@ function known(service: Service, reply: Reply): boolean {
 	return service.refusals.some((refusal) => says(refusal.pattern, at(body, refusal.at)));
 }
 
-export type Standing = { kind: Kind | "unknown"; left?: number };
+/** `good`: credit shows. `unknown`: nothing is proven either way. */
+export type Standing = { kind: Kind | "good" | "unknown"; left?: number };
 
 /** What the balance reads say about a key: rows 1, 4 and 5 of the verdict table, in that order. */
 export function standing(reads: Read[]): Standing {
@@ -53,7 +54,7 @@ export function standing(reads: Read[]): Standing {
 	if (all && shown.every((read) => read.left < read.minimum)) {
 		return { kind: "low", left: Math.max(...shown.map((read) => read.left)) };
 	}
-	return { kind: "unknown" };
+	return { kind: shown.some((read) => read.left > 0 && read.left >= read.minimum) ? "good" : "unknown" };
 }
 
 /** Nothing for a reply the key cannot be blamed for: a result, or a failure that is neither a tool's nor a refusal. */
@@ -61,5 +62,6 @@ export async function decide(service: Service, reply: Reply, balance: () => Prom
 	const refused = REFUSED.includes(reply.status ?? 0) || known(service, reply);
 	if (!refused && !(reply.error && reply.tool)) return undefined;
 	const found = standing(await balance());
-	return { kind: found.kind === "unknown" ? "not the key" : found.kind, left: found.left, refused };
+	const kind = found.kind === "good" || found.kind === "unknown" ? "not the key" : found.kind;
+	return { kind, left: found.left, refused };
 }

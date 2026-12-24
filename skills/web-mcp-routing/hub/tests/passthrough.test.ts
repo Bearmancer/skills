@@ -42,3 +42,15 @@ test("the check address answers with the Hub's name and version while a slow cal
 	expect(check).toEqual({ name: "web-data-hub", version: expect.stringMatching(/^[0-9a-f]{12}$/) });
 	expect(await slow).toEqual(["answer from first"]);
 });
+
+test("a notification is answered as the service answers it", async () => {
+	const { give, url } = await rig();
+	give([{ name: "first" }]);
+
+	const r = await fetch(`${url()}/tavily`, {
+		method: "POST",
+		body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+	});
+
+	expect([r.status, await r.text()]).toEqual([202, ""]);
+});

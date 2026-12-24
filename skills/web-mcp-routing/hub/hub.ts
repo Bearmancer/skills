@@ -18,6 +18,10 @@ const server = Bun.serve({
 	port: config.port,
 	idleTimeout: 0,
 	async fetch(req) {
+		// A web page, or another name for this address, must not spend credit. Not 401 or 403: an app would sign in.
+		if (req.headers.get("host") !== `127.0.0.1:${server.port}` || req.headers.has("origin")) {
+			return new Response("refused", { status: 400 });
+		}
 		const { pathname } = new URL(req.url);
 		if (pathname === "/check") return Response.json({ name: "web-data-hub", version });
 		const name = pathname.slice(1);

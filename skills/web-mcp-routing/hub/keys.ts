@@ -2,8 +2,9 @@
 // kept in the Hub's own folder, by fingerprint, so that they survive a restart. Nothing here writes a key anywhere.
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { config } from "./settings";
-import type { Kind } from "./verdict";
+import { readBalance } from "./balance";
+import { config, type Service } from "./settings";
+import { type Kind, standing } from "./verdict";
 
 export type Key = { label: string; key: string; fp: string };
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
@@ -33,13 +34,38 @@ export function log(line: string) {
 
 const fingerprint = (key: string) => new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 12);
 
-/** The `LABEL=key` lines of a service's keys file, read afresh each time. */
-export function readKeys(name: string): Key[] {
-	const text = readFileSync(join(config.home, ".secrets", `${name}.env`), "utf8");
+export class KeysFault extends Error {
+	constructor(readonly file: string) {
+		super(`cannot read ${file}`);
+	}
+}
+
+/** The `LABEL=key` lines of a keys file; none when it is missing, unreadable or not UTF-8. */
+function parse(path: string): Key[] {
+	let text: string;
+	try {
+		text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+	} catch {
+		return [];
+	}
 	return text.split(/\r?\n/).flatMap((line) => {
 		const [, label, key] = line.match(/^\s*([^#=\s][^=]*)=\s*(\S.*?)\s*$/) ?? [];
 		return label && key ? [{ label: label.trim(), key, fp: fingerprint(key) }] : [];
 	});
+}
+
+/** A service's keys, read afresh each time so that an edit counts at once. */
+export async function readKeys(name: string): Promise<Key[]> {
+	const path = join(config.home, ".secrets", `${name}.env`);
+	let keys = parse(path);
+	const current = state.inUse[name];
+	// Without the key in use, the file may be half saved: look once more before leaving that key.
+	if (current && !keys.some((key) => key.fp === current)) {
+		await Bun.sleep(1000);
+		keys = parse(path);
+	}
+	if (!keys.length) throw new KeysFault(path);
+	return keys;
 }
 
 export const markOf = (name: string, key: Key): Mark | undefined => state.marks[`${name}/${key.fp}`];
@@ -72,8 +98,27 @@ export function usable(name: string, keys: Key[]): Key[] {
 	return [...unmarked, ...low.sort((a, b) => markOf(name, b)!.left! - markOf(name, a)!.left!)];
 }
 
+/** A mark whose time is up is checked against the balance: cleared, set again, or kept for another hour. */
+async function endDue(name: string, service: Service, key: Key) {
+	const due = () => {
+		const found = markOf(name, key);
+		return found && found.until <= Date.now() ? found : undefined;
+	};
+	if (!due()) return;
+	const found = standing(await readBalance(name, service, key));
+	const old = due();
+	if (!old) return; // another call has settled it
+	if (found.kind === "good") {
+		delete state.marks[`${name}/${key.fp}`];
+		log(`${name} key ${key.label} unmarked`);
+	} else if (found.kind === "unknown") old.until = Date.now() + config.hour;
+	else return mark(name, key, found.kind, found.left);
+	save();
+}
+
 /** The best key this call has not tried. It becomes the key in use, which changes only by being left. */
-export function pick(name: string, keys: Key[], tried: Set<string>): Key | undefined {
+export async function pick(name: string, service: Service, keys: Key[], tried: Set<string>): Promise<Key | undefined> {
+	await Promise.all(keys.map((key) => endDue(name, service, key)));
 	const key = usable(name, keys).find((key) => !tried.has(key.fp));
 	if (key && state.inUse[name] !== key.fp) {
 		state.inUse[name] = key.fp;

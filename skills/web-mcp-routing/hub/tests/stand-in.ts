@@ -1,8 +1,10 @@
 // A stand-in for a web-data service: its hosted MCP server and its balance read, on one ephemeral loopback port.
 // `recorded` holds what the real services answered; where nothing was recorded, the reply follows the service's
 // documented shape and says so. Keys are made up, and each has an account that says how the service treats it.
+// "{key}" in a reply or body becomes the key that was sent, as a service that quotes it back would.
 
-export type Reply = { result: object } | { error: object } | { status: number; body: string };
+/** A JSON-RPC result or error, or an HTTP reply written out whole. */
+export type Reply = { result: object } | { error: object } | { status: number; body: string; type?: string };
 
 export type Account = {
 	name: string;
@@ -78,10 +80,11 @@ export function standIn() {
 			const msg = req.method === "POST" ? ((await req.json()) as { id?: number; method?: string }) : {};
 			requests.push({ service, account: account?.name ?? "unknown", method: msg.method ?? req.method, headers: req.headers });
 			const door = account ? account.door : recorded.madeUpKey;
-			if (door) return new Response(door.body, { status: door.status });
+			const quoted = (body: string) => body.replaceAll("{key}", key);
+			if (door) return new Response(quoted(door.body), { status: door.status });
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
-				const message = JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply });
+				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
 				if (!state.stream) return new Response(message, { headers: { "content-type": "application/json" } });
 				const progress = JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } });
 				return new Response(`event: message\ndata: ${progress}\n\nevent: message\ndata: ${message}\n\n`, {
@@ -94,7 +97,9 @@ export function standIn() {
 			if (msg.method === "tools/list") return answer({ result: { tools: TOOLS.map((name) => ({ name })) } });
 			if (account!.slow) await Bun.sleep(account!.slow);
 			const reply = account!.call ?? ok(`answer from ${account!.name}`);
-			return "status" in reply ? new Response(reply.body, { status: reply.status }) : answer(reply);
+			if (!("status" in reply)) return answer(reply);
+			const headers: Record<string, string> = reply.type ? { "content-type": reply.type } : {};
+			return new Response(quoted(reply.body), { status: reply.status, headers });
 		},
 	});
 

@@ -1,7 +1,7 @@
 // Carries one request of an app to a service and the service's reply back, and repeats it on the next key when the
 // verdict allows.
 import { readBalance } from "./balance";
-import { type Key, mark, markOf, pick, readKeys, takeUntold, usable } from "./keys";
+import { type Key, KeysFault, mark, markOf, pick, readKeys, takeUntold, usable } from "./keys";
 import { says } from "./says";
 import type { Service } from "./settings";
 import { decide, type Reply } from "./verdict";
@@ -71,14 +71,6 @@ function events(body: ReadableStream<Uint8Array>, settle: (message: string) => P
 	return body.pipeThrough(new TextDecoderStream() as any).pipeThrough(whole).pipeThrough(new TextEncoderStream());
 }
 
-/** The message that answers `id`, out of a repeated request's reply, whichever way it came back. */
-async function answerIn(r: Response, id: unknown): Promise<string> {
-	const text = await r.text();
-	const streamed = r.headers.get("content-type")?.includes("event-stream");
-	const messages = streamed ? text.split(/\r?\n\r?\n/).map(dataOf) : [text];
-	return messages.find((message) => parsed(message)?.id === id) ?? text;
-}
-
 /** What follows from a reply: send the request again, or pass it back with the Hub's lines. */
 type Ruling = "again" | { failed: boolean; lines: string[] };
 
@@ -91,6 +83,9 @@ export async function forward(name: string, service: Service, req: Request): Pro
 	const tried = new Set<string>();
 	/** The labels of the keys this request found to be invalid. */
 	const invalid = new Set<string>();
+	/** The keys this request has sent: nothing that goes back may quote one. */
+	const sent: string[] = [];
+	const scrub = (text: string) => sent.reduce((clean, key) => clean.replaceAll(key, "[key]"), text);
 
 	const noUsable = (keys: Key[]) =>
 		says.noUsableKey(
@@ -126,7 +121,7 @@ export async function forward(name: string, service: Service, req: Request): Pro
 		const { kind, refused } = verdict;
 		mark(name, key, kind, verdict.left);
 		if (kind === "invalid") invalid.add(key.label);
-		const next = pick(name, keys, tried);
+		const next = await pick(name, service, keys, tried);
 		// Only a tool call can cost anything, so everything else is repeated whether it was refused or not.
 		if (next && (refused || kind === "invalid" || !call)) return "again";
 		const nothing = !usable(name, keys).length;
@@ -136,14 +131,16 @@ export async function forward(name: string, service: Service, req: Request): Pro
 		return { failed: true, lines: nothing ? [noUsable(keys)] : [] };
 	}
 
-	async function attempt(): Promise<Response> {
-		const keys = readKeys(name);
+	/** Send the request on the best key and pass its reply back. */
+	async function send(): Promise<Response> {
+		const keys = await readKeys(name);
 		// Listing and connecting cost nothing, so a marked key that is not invalid still serves them.
 		const key =
-			pick(name, keys, tried) ??
+			(await pick(name, service, keys, tried)) ??
 			(call ? undefined : keys.find((key) => !tried.has(key.fp) && markOf(name, key)?.kind !== "invalid"));
 		if (!key) return failure(undefined, hubLines(keys, [noUsable(keys)]));
 		tried.add(key.fp);
+		sent.push(key.key);
 
 		const headers = carried(req.headers);
 		headers.set(service.header, service.prefix + key.key);
@@ -158,19 +155,19 @@ export async function forward(name: string, service: Service, req: Request): Pro
 		const out = { status: r.status, headers: carried(r.headers) };
 
 		if (!r.ok) {
-			const text = await r.text();
+			const text = scrub(await r.text());
 			const ruling = await judge(keys, key, { status: r.status, error: true, tool: call, text });
 			if (ruling === "again") return attempt();
 			const lines = hubLines(keys, ruling.lines);
 			if (!lines.length && r.status !== 401 && r.status !== 403) return new Response(text || null, out);
 			return failure(text || `${name} answered HTTP ${r.status}`, lines);
 		}
-		if (!call) return new Response(r.body, out);
-
-		/** One message of a tool call's reply: the final one is judged, every other passes as it was. */
-		async function settle(message: string): Promise<string> {
-			const m = parsed(message);
-			if (m?.id !== msg.id || !(m.result || m.error)) return message;
+		/** One message of the reply, without the key. Of a tool call the final one is judged, and nothing comes back when
+		 *  the request is to be sent again instead. */
+		async function settle(raw: string): Promise<string | undefined> {
+			const message = scrub(raw);
+			const m = call ? parsed(message) : undefined;
+			if (!m || m.id !== msg.id || !(m.result || m.error)) return message;
 			const error = !!m.error || m.result.isError === true;
 			const content: { type?: string; text?: string }[] = m.result?.content ?? [];
 			const text = m.error
@@ -179,7 +176,7 @@ export async function forward(name: string, service: Service, req: Request): Pro
 					? content.map((part) => part.text ?? "").join("\n")
 					: (content[0]?.text ?? "");
 			const ruling = await judge(keys, key!, { error, tool: true, text });
-			if (ruling === "again") return answerIn(await attempt(), msg.id);
+			if (ruling === "again") return undefined;
 			const lines = hubLines(keys, ruling.lines).join("\n");
 			if (!lines && !ruling.failed) return message;
 			if (m.error) m.error.message = [m.error.message, lines].filter(Boolean).join("\n");
@@ -190,8 +187,31 @@ export async function forward(name: string, service: Service, req: Request): Pro
 			}
 			return JSON.stringify(m);
 		}
-		if (r.headers.get("content-type")?.includes("event-stream")) return new Response(events(r.body!, settle), out);
-		return new Response(await settle(await r.text()), out);
+		if (r.headers.get("content-type")?.includes("event-stream")) {
+			return new Response(events(r.body!, async (message) => (await settle(message)) ?? repeated()), out);
+		}
+		const reply = await settle(await r.text());
+		return reply === undefined ? attempt() : new Response(reply || null, out);
+	}
+
+	/** The answer to this call out of a repeat of it, whichever way it came back: for a stream already under way. */
+	async function repeated(): Promise<string> {
+		const r = await attempt();
+		const text = await r.text();
+		const streamed = r.headers.get("content-type")?.includes("event-stream");
+		const messages = streamed ? text.split(/\r?\n\r?\n/).map(dataOf) : [text];
+		const answer = messages.find((message) => parsed(message)?.id === msg.id);
+		return answer ?? (await failure(`${name} answered HTTP ${r.status}: ${text}`, []).text());
+	}
+
+	async function attempt(): Promise<Response> {
+		try {
+			return await send();
+		} catch (error) {
+			if (req.signal.aborted) throw error;
+			if (error instanceof KeysFault) return failure(undefined, [says.keysFault(name, error.file)]);
+			return failure(scrub(`${name}: ${(error as Error).message}`), []);
+		}
 	}
 
 	return attempt();

@@ -51,6 +51,48 @@ test("a key that refills does not pull work back", async () => {
 	expect(await search()).toEqual(["answer from second"]);
 });
 
+for (const stream of [false, true]) {
+	const how = stream ? "streamed" : "plain";
+	test(`a ${how} call whose repeat meets a fault at the service gets that fault as a reply to it`, async () => {
+		const { stand, give, send } = await rig();
+		give([spent(), { name: "second", call: { status: 500, body: "boom" } }]);
+		stand.state.stream = stream;
+
+		const { status, body } = await send("tools/call", { name: "tavily_search" });
+
+		if (!stream) expect([status, body]).toEqual([500, "boom"]);
+		else {
+			const last = JSON.parse(body.match(/^data: .*$/gm)!.at(-1)!.slice(6));
+			expect(last.id).toBe(7);
+			expect(last.result).toEqual({ isError: true, content: [{ type: "text", text: "tavily answered HTTP 500: boom" }] });
+		}
+	});
+}
+
+test("a stream is read however it is cut: data over several lines, a line that is not JSON, no final blank line", async () => {
+	const { give, send } = await rig();
+	const message = JSON.stringify({ jsonrpc: "2.0", id: 7, ...(recorded.tavilySpent as { result: object }) }, null, 1);
+	const body = `data: "isError" note\r\n\r\nevent: message\r\n${message.split("\n").map((line) => `data: ${line}`).join("\r\n")}`;
+	give([{ name: "first", credits: 0, call: { status: 200, body, type: "text/event-stream" } }, { name: "second" }]);
+
+	const reply = await send("tools/call", { name: "tavily_search" });
+
+	expect(reply.body).toContain("answer from second");
+	expect(reply.body).toContain('data: "isError" note');
+});
+
+test("a call running during a switch finishes on the key it started with, and does not switch back", async () => {
+	const { stand, give, search } = await rig();
+	const [first] = give([{ name: "first", slow: 500 }, { name: "second" }]);
+	const slow = search();
+	await Bun.sleep(150);
+	stand.accounts.set(first!, spent());
+
+	expect(await search()).toEqual(["answer from second"]);
+	expect(await slow).toEqual(["answer from first"]);
+	expect(await search()).toEqual(["answer from second"]);
+});
+
 test("calls that fail together move the key once and share one balance read", async () => {
 	const { stand, give, search } = await rig();
 	give([{ ...spent(), slow: 100 }, { name: "second" }, { name: "third" }]);

@@ -10,6 +10,7 @@ export const says = {
 	mayHaveRun: (service: string, label: string, kind: Exclude<Kind, "invalid">, next?: string) =>
 		`[Hub] ${service} key ${label} is ${STATE[kind]}; ${next ? `now on ${next}` : "no other key has more"}. ` +
 		"This call may already have run: repeat it only if that is safe.",
+	keysFault: (service: string, file: string) => `[Hub] ${service} is stopped: cannot read ${file}.`,
 	noUsableKey: (service: string, keys: { label: string; kind: Kind; until: number }[]) => {
 		const each = keys.map(({ label, kind, until }) =>
 			kind === "invalid" ? `${label} invalid` : `${label} ${STATE[kind]}, tried again ${new Date(until).toISOString()}`,

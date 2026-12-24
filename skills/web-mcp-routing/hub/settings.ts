@@ -29,6 +29,8 @@ export const config = {
 	port: Number(set.HUB_PORT ?? 8787),
 	/** How long a mark lasts. */
 	week: Number(set.HUB_WEEK_MS ?? 7 * 864e5),
+	/** How much longer a mark stays when the balance read at its end gives no answer. */
+	hour: Number(set.HUB_HOUR_MS ?? 36e5),
 };
 
 export const services: Record<string, Service> = JSON.parse(
