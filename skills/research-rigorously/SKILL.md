@@ -124,4 +124,3 @@ A run degraded by a spent or unreachable surface still ends with exit 0 and prin
 ## Files
 
 - [`references/routing.md`](references/routing.md): regenerate with `rr gen-routing`; never hand-edit.
-- [`evals/evals.json`](evals/evals.json) and [`evals/collect.py`](evals/collect.py): the brake benchmark's evals and its collector; read when changing a brake.
