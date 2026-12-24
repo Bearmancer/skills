@@ -79,6 +79,43 @@ test("no key appears in the log or the state after a switch, a mark and a restar
 	for (const key of keys) expect(seen.join("") + written()).not.toContain(key);
 });
 
+const event = "id: {key}\n: {key}\nevent: {key}\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[]}}\n\n";
+for (
+	const [what, call] of [
+		["a reply header", {
+			status: 200,
+			body: "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[]}}",
+			headers: { "content-type": "application/json", "x-echo": "{key}" },
+		}],
+		["the other lines of a stream event", {
+			status: 200,
+			body: event,
+			headers: { "content-type": "text/event-stream" },
+		}],
+	] as const
+) {
+	test(`no key reaches the app in ${what}`, async () => {
+		const { give, send, seen } = await rig();
+		const keys = give([{ name: "first", call }]);
+
+		await send("tools/call", { name: "tavily_search" });
+
+		expect(seen.join("")).toContain("[key]");
+		for (const key of keys) expect(seen.join("")).not.toContain(key);
+	});
+}
+
+test("a redirect of the service is not passed on for the app to follow", async () => {
+	const { give, send, seen } = await rig();
+	const door = { status: 307, body: "", headers: { location: "http://127.0.0.1:1/?key={key}" } };
+	const keys = give([{ name: "first", door }]);
+
+	const { headers } = await send("tools/list");
+
+	expect(headers.get("location")).toBeNull();
+	for (const key of keys) expect(seen.join("")).not.toContain(key);
+});
+
 test("a key that no header can carry is not quoted in the reply", async () => {
 	const { give, keysFile, send, seen, written } = await rig();
 	give([{ name: "first" }]);

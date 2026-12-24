@@ -1,16 +1,15 @@
-// The verdict rows that hold for Tavily: 1 invalid, 4 exhausted by balance, 5 nearly empty, 7 not the key.
+// What a failed reply means for Tavily: the key is invalid, exhausted, nearly empty, or not to blame.
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
-import { type Account, ok, recorded, toolError } from "./stand-in";
+import { type Account, ok, recorded, spent, toolError, TOOLS } from "./stand-in";
 
 /** A made-up key as Tavily was recorded to treat one: 401 on every MCP request and on the balance read. */
 const madeUp = (name: string): Account => ({ name, door: recorded.madeUpKey, usage: 401 });
-const spent = (name: string, credits = 0): Account => ({ name, credits, call: recorded.tavilySpent });
-const spentText = (recorded.tavilySpent.result as { content: { text: string }[] }).content[0]!.text;
+const spentText = recorded.tavilySpent.result.content[0]!.text;
 const timedOut = toolError("Search timed out");
 const time = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
 
-test("row 1: an invalid key is repeated on the next one, and named although the call worked", async () => {
+test("an invalid key is repeated on the next one, and named although the call worked", async () => {
 	const { stand, give, search, written } = await rig();
 	give([madeUp("first"), { name: "second" }]);
 
@@ -20,7 +19,7 @@ test("row 1: an invalid key is repeated on the next one, and named although the 
 	expect(written()).toContain("tavily key L1 marked invalid");
 });
 
-test("row 1 while connecting: tools are listed with the next key and the first call names the invalid one", async () => {
+test("an invalid key while connecting: tools are listed with the next key and the first call names the invalid one", async () => {
 	const { give, rpc, search } = await rig();
 	give([madeUp("first"), { name: "second" }]);
 
@@ -30,7 +29,7 @@ test("row 1 while connecting: tools are listed with the next key and the first c
 	expect(await search()).toEqual(["answer from second"]);
 });
 
-test("row 1 with no other key: the service's text, then the Hub's lines, inside a tool error", async () => {
+test("an invalid key with no other: the service's text, then the Hub's lines, inside a tool error", async () => {
 	const { give, send } = await rig();
 	give([madeUp("first")]);
 
@@ -49,14 +48,14 @@ test("row 1 with no other key: the service's text, then the Hub's lines, inside 
 	});
 });
 
-test("row 1 wins over the refusal wording when the balance read rejects the key", async () => {
+test("invalid wins over the refusal wording when the balance read rejects the key", async () => {
 	const { give, search } = await rig();
 	give([{ name: "first", usage: 401, call: recorded.tavilySpent }, { name: "second" }]);
 
 	expect(await search()).toEqual(["answer from second", "[Hub] tavily key L1 is invalid. Replace it."]);
 });
 
-test("row 4: a call that spends the last credit and times out runs once, and the next call moves on", async () => {
+test("exhausted: a call that spends the last credit and times out runs once, and the next call moves on", async () => {
 	const { stand, give, call, search } = await rig();
 	give([{ name: "first", credits: 0, call: timedOut }, { name: "second" }]);
 
@@ -71,7 +70,7 @@ test("row 4: a call that spends the last credit and times out runs once, and the
 	expect(await search()).toEqual(["answer from second"]);
 });
 
-test("row 4 with no other key says so", async () => {
+test("exhausted with no other key says so", async () => {
 	const { give, search } = await rig();
 	give([{ name: "first", credits: 0, call: timedOut }]);
 
@@ -81,7 +80,7 @@ test("row 4 with no other key says so", async () => {
 	]);
 });
 
-test("row 4: the key's own spending limit counts, not only the plan's", async () => {
+test("exhausted: the key's own spending limit counts, not only the plan's", async () => {
 	const { give, search } = await rig();
 	give([{ ...spent("first", 500), keyLimit: { limit: 100, used: 100 } }, { name: "second" }]);
 
@@ -104,7 +103,7 @@ test("every key exhausted: each is tried once, then the Hub says when each is tr
 	expect(stand.calls()).toHaveLength(3);
 });
 
-test("row 5: below two credits a key is nearly empty, not exhausted", async () => {
+test("nearly empty: below two credits a key is nearly empty, not exhausted", async () => {
 	const { give, search } = await rig();
 	give([{ name: "first", credits: 1, call: timedOut }, { name: "second" }]);
 
@@ -114,7 +113,7 @@ test("row 5: below two credits a key is nearly empty, not exhausted", async () =
 	]);
 });
 
-test("row 5: nearly empty keys are used last, the fullest first", async () => {
+test("nearly empty: nearly empty keys are used last, the fullest first", async () => {
 	const { stand, give, search } = await rig();
 	const [, fuller] = give([spent("half", 0.5), spent("fuller", 1.5), spent("none")]);
 	await search();
@@ -125,7 +124,7 @@ test("row 5: nearly empty keys are used last, the fullest first", async () => {
 	expect(await search()).toEqual(["answer from fuller"]);
 });
 
-test("row 5: the only key is never set aside", async () => {
+test("nearly empty: the only key is never set aside", async () => {
 	const { stand, give, search } = await rig();
 	const [key] = give([{ name: "first", credits: 1, call: toolError("bad url") }]);
 	expect((await search())[0]).toBe("bad url");
@@ -147,7 +146,7 @@ for (
 		["a fault at the service", { call: { status: 500, body: "boom" } }],
 	] as const
 ) {
-	test(`row 7: ${what} passes unchanged, on the same key, with no mark`, async () => {
+	test(`not the key: ${what} passes unchanged, on the same key, with no mark`, async () => {
 		const { stand, give, send, written } = await rig();
 		give([{ name: "first", ...account }, { name: "second" }]);
 		const reply = "call" in account ? account.call : undefined;
@@ -155,8 +154,8 @@ for (
 		const first = await send("tools/call", { name: "tavily_search" });
 		await send("tools/call", { name: "tavily_search" });
 
-		if (reply && "status" in reply) expect(first).toEqual({ status: reply.status, body: reply.body });
-		else expect(JSON.parse(first.body)).toEqual({ jsonrpc: "2.0", id: 7, ...(reply as { result: object }) });
+		if (reply && "status" in reply) expect<unknown>([first.status, first.body]).toEqual([reply.status, reply.body]);
+		else expect(JSON.parse(first.body)).toEqual({ jsonrpc: "2.0", id: 7, ...reply });
 		expect(stand.calls()).toEqual(["first", "first"]);
 		expect(written()).not.toContain("marked");
 	});
@@ -201,3 +200,73 @@ test("a failure to list tools comes back as a protocol error with the service's 
 	expect(status).toBe(200);
 	expect(JSON.parse(body)).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "blocked here" } });
 });
+
+test("a refused call is never told it may have run", async () => {
+	const { give, search } = await rig();
+	give([spent("low", 1), spent("empty")]);
+
+	const lines = (await search())[1]!;
+
+	expect(lines).not.toContain("may already have run");
+	expect(lines.replace(time, "T")).toBe(
+		"[Hub] no usable tavily key: L1 nearly empty, tried again T; L2 exhausted, tried again T.",
+	);
+});
+
+test("with only nearly empty keys, an error does not move work off the fullest one", async () => {
+	const { stand, give, search } = await rig();
+	const [fuller, half] = give([spent("fuller", 1.5), spent("half", 0.5)]);
+	await search();
+	stand.accounts.set(fuller!, { name: "fuller", credits: 1.5, call: toolError("bad url") });
+	stand.accounts.set(half!, { name: "half", credits: 0.5 });
+
+	const lines = await search();
+	await search();
+
+	expect(lines[1]).toContain("L1 is nearly empty; no other key has more.");
+	expect(stand.calls().slice(-2)).toEqual(["fuller", "fuller"]);
+});
+
+test("tools are still listed with a marked key when the key in use turns out to be invalid", async () => {
+	const { stand, give, search, rpc } = await rig();
+	const [, second] = give([spent("first"), { name: "second" }]);
+	await search();
+	stand.accounts.set(second!, madeUp("second"));
+
+	expect((await rpc("tools/list")).result.tools).toHaveLength(TOOLS.length);
+});
+
+const refusalAsError =
+	"{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32000,\"message\":\"exceeds your plan's set usage limit\"}}";
+for (
+	const [what, door] of [
+		["an HTTP 500", { status: 500, body: "boom" }],
+		["a protocol error", { status: 200, body: refusalAsError, headers: { "content-type": "application/json" } }],
+	] as const
+) {
+	test(`listing that meets ${what} on an empty key is repeated on the next one`, async () => {
+		const { give, rpc } = await rig();
+		give([{ name: "first", credits: 0, door }, { name: "second" }]);
+
+		expect((await rpc("tools/list")).result?.tools).toHaveLength(TOOLS.length);
+	});
+}
+
+for (
+	const [what, content] of [
+		["a second block", [{ type: "text", text: spentText }, { type: "text", text: "a result" }]],
+		["a field beside the error", [{
+			type: "text",
+			text: JSON.stringify({ ...JSON.parse(spentText), results: ["a result"] }),
+		}]],
+	] as const
+) {
+	test(`a reply that holds a result in ${what} neither marks nor repeats`, async () => {
+		const { stand, give, call, written } = await rig();
+		give([{ name: "first", credits: 0, call: { result: { content } } }, { name: "second" }]);
+
+		expect((await call()).result).toEqual({ content });
+		expect(stand.calls()).toEqual(["first"]);
+		expect(written()).not.toContain("marked");
+	});
+}

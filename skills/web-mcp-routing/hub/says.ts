@@ -1,4 +1,4 @@
-// What the Hub says. Other skills read these exact words, so they are part of its contract.
+// What the Hub says. The exact words are a contract.
 // Each line stands after the service's own text.
 import type { Kind } from "./verdict";
 

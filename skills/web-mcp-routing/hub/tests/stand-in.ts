@@ -3,8 +3,10 @@
 // documented shape and says so. Keys are made up, and each has an account that says how the service treats it.
 // "{key}" in a reply or body becomes the key that was sent, as a service that quotes it back would.
 
-/** A JSON-RPC result or error, or an HTTP reply written out whole. */
-export type Reply = { result: object } | { error: object } | { status: number; body: string; type?: string };
+/** An HTTP reply written out whole. An array of chunks arrives one by one; `drop` cuts the connection after them. */
+export type Http = { status: number; body: string | string[]; headers?: Record<string, string>; drop?: boolean };
+/** A JSON-RPC result or error, or an HTTP reply. */
+export type Reply = { result: object } | { error: object } | Http;
 
 export type Account = {
 	name: string;
@@ -15,8 +17,8 @@ export type Account = {
 	keyLimit?: { limit: number; used: number };
 	/** What every tool call with this key answers. */
 	call?: Reply;
-	/** The HTTP status and body this key meets on every MCP request, connecting and listing included. */
-	door?: { status: number; body: string };
+	/** The HTTP reply this key meets on every MCP request, connecting and listing included. */
+	door?: Http;
 	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
 	slow?: number;
 };
@@ -46,6 +48,11 @@ export const recorded = {
 	/** Tavily, a made-up key, on connecting, listing and calling: HTTP 401 `invalid_token`. */
 	madeUpKey: { status: 401, body: JSON.stringify({ error: "invalid_token" }) },
 };
+
+/** A key whose every call Tavily refuses, with `credits` left at its balance read. */
+export const spent = (name: string, credits = 0): Account => ({ name, credits, call: recorded.tavilySpent });
+export const progress =
+	"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}\n\n";
 
 export const TOOLS = ["tavily_search", "tavily_extract", "tavily_crawl", "tavily_map", "tavily_research"];
 
@@ -92,7 +99,23 @@ export function standIn() {
 			});
 			const door = account ? account.door : recorded.madeUpKey;
 			const quoted = (body: string) => body.replaceAll("{key}", key);
-			if (door) return new Response(quoted(door.body), { status: door.status });
+			const http = ({ status, body, headers = {}, drop }: Http) => {
+				const quotedHeaders = Object.fromEntries(
+					Object.entries(headers).map(([name, value]) => [name, quoted(value)]),
+				);
+				if (typeof body === "string" && !drop) {
+					return new Response(quoted(body), { status, headers: quotedHeaders });
+				}
+				const chunks = async function*() {
+					for (const chunk of [body].flat()) {
+						yield quoted(chunk);
+						await Bun.sleep(30);
+					}
+					if (drop) throw new Error("connection cut");
+				};
+				return new Response(chunks as unknown as BodyInit, { status, headers: quotedHeaders });
+			};
+			if (door) return http(door);
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
@@ -123,9 +146,7 @@ export function standIn() {
 			if (msg.method === "tools/list") return answer({ result: { tools: TOOLS.map((name) => ({ name })) } });
 			if (account!.slow && !state.stream) await Bun.sleep(account!.slow);
 			const reply = account!.call ?? ok(`answer from ${account!.name}`);
-			if (!("status" in reply)) return answer(reply);
-			const headers: Record<string, string> = reply.type ? { "content-type": reply.type } : {};
-			return new Response(quoted(reply.body), { status: reply.status, headers });
+			return "status" in reply ? http(reply) : answer(reply);
 		},
 	});
 

@@ -9,6 +9,10 @@ import { type Account, standIn } from "./stand-in";
 export const HUB = join(import.meta.dir, "..", "hub.ts");
 export const SHIPPED = join(import.meta.dir, "..", "services.json");
 
+const request = (method: string, params: object) => JSON.stringify({ jsonrpc: "2.0", id: 7, method, params });
+/** The last message of a streamed reply. */
+export const lastMessage = (body: string): any => JSON.parse(body.match(/^data: .*$/gm)!.at(-1)!.slice(6));
+
 type Options = {
 	/** Extra services, each a copy of Tavily's settings under another name. */
 	also?: string[];
@@ -67,8 +71,11 @@ export async function rig(options: Options = {}) {
 		return Bun.spawn([process.execPath, HUB], {
 			env: sandbox(home, { HUB_HOME: home, HUB_PORT: "0", HUB_SETTINGS: settings, ...options.env }),
 			stdout: "pipe",
-			stderr: "inherit",
+			stderr: "pipe",
 		});
+	}
+	async function gather(stream: ReadableStream<Uint8Array>) {
+		for await (const chunk of stream) printed += new TextDecoder().decode(chunk);
 	}
 	async function launch() {
 		proc = start();
@@ -81,6 +88,8 @@ export async function rig(options: Options = {}) {
 		}
 		reader.releaseLock();
 		printed += line;
+		void gather(proc.stdout);
+		void gather(proc.stderr);
 		url = line.match(/http:\S+/)![0];
 	}
 	await launch();
@@ -104,17 +113,17 @@ export async function rig(options: Options = {}) {
 		const r = await fetch(`${url}/${service}`, {
 			method: "POST",
 			headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
-			body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }),
+			body: request(method, params),
+			redirect: "manual",
 		});
 		const body = await r.text();
 		seen.push(JSON.stringify([...r.headers]), body);
-		return { status: r.status, body };
+		return { status: r.status, body, headers: r.headers };
 	}
 	/** The reply to one request, whether it came plain or streamed. */
 	async function rpc(method: string, params: object = {}, service = "tavily"): Promise<any> {
 		const { body } = await send(method, params, service);
-		const data = body.startsWith("event:") ? body.match(/^data: .*$/gm)!.at(-1)!.slice(6) : body;
-		return JSON.parse(data);
+		return body.startsWith("event:") ? lastMessage(body) : JSON.parse(body);
 	}
 	const call = (service = "tavily") =>
 		rpc("tools/call", { name: "tavily_search", arguments: { query: "q" } }, service);
@@ -135,7 +144,7 @@ export async function rig(options: Options = {}) {
 		url: () => url,
 		/** One request whose reply is read as it arrives. */
 		open: (method: string, params: object = {}) =>
-			fetch(`${url}/tavily`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }) }),
+			fetch(`${url}/tavily`, { method: "POST", body: request(method, params) }),
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
 		written: () =>
 			printed

@@ -1,6 +1,7 @@
-// What a failed reply means. One function decides, on every path, and the first row that fits wins.
-// Nothing outside this file judges a failure.
-import { at, type Read } from "./balance";
+// What a failed reply means: the key is invalid, exhausted, nearly empty or not to blame, and the first of these that
+// fits wins. One function decides, on every path. Nothing outside this file judges a failure.
+import type { Balance } from "./balance";
+import { parsed, valueAt } from "./json";
 import type { Service } from "./settings";
 
 export type Kind = "invalid" | "exhausted" | "low";
@@ -10,9 +11,9 @@ export type Reply = {
 	status?: number;
 	/** The reply is marked as an error: an HTTP status, a protocol error or a tool error. */
 	error: boolean;
-	/** It answers a tool call. */
-	tool: boolean;
-	/** All of an error's text; of a success, its first text block. */
+	/** A failure of it counts even unrefused: it answers a tool call, a listing or a connection. */
+	judged: boolean;
+	/** All of an error's text; of a success, its text block when it holds nothing else. */
 	text: string;
 };
 export type Verdict = {
@@ -25,25 +26,22 @@ export type Verdict = {
 
 const REFUSED = [401, 402, 403, 429];
 
-/** A known wording, anywhere in an error. In a success it counts only when the first text block is an error object. */
+/** A known wording, anywhere in an error. In a success it counts only when the text is an error object: one with no
+ *  list of results beside its error. */
 function known(service: Service, reply: Reply): boolean {
 	const says = (pattern: string, text: unknown) => typeof text === "string" && new RegExp(pattern, "i").test(text);
 	if (reply.error) return service.refusals.some((refusal) => says(refusal.pattern, reply.text));
-	let body: unknown;
-	try {
-		body = JSON.parse(reply.text);
-	} catch {
-		return false;
-	}
+	const body: unknown = parsed(reply.text);
 	if (typeof body !== "object" || body === null || !("error" in body)) return false;
-	return service.refusals.some((refusal) => says(refusal.pattern, at(body, refusal.at)));
+	if (Object.values(body).some((value) => Array.isArray(value) && value.length)) return false;
+	return service.refusals.some((refusal) => says(refusal.pattern, valueAt(body, refusal.at)));
 }
 
 /** `good`: credit shows. `unknown`: nothing is proven either way. */
 export type Standing = { kind: Kind | "good" | "unknown"; left?: number };
 
-/** What the balance reads say about a key: rows 1, 4 and 5 of the verdict table, in that order. */
-export function standing(reads: Read[]): Standing {
+/** What the balance reads say about a key. */
+export function standing(reads: Balance[]): Standing {
 	if (reads.length && reads.every((read) => read.state === "rejected")) return { kind: "invalid" };
 	const shown = reads.filter((read) => read.state === "shown");
 	if (!shown.length) return { kind: "unknown" };
@@ -57,14 +55,14 @@ export function standing(reads: Read[]): Standing {
 	return { kind: shown.some((read) => read.left > 0 && read.left >= read.minimum) ? "good" : "unknown" };
 }
 
-/** Nothing for a reply the key cannot be blamed for: a result, or a failure that is neither a tool's nor a refusal. */
+/** Nothing for a reply the key cannot be blamed for: a result, or a failure that is neither judged nor a refusal. */
 export async function decide(
 	service: Service,
 	reply: Reply,
-	balance: () => Promise<Read[]>,
+	balance: () => Promise<Balance[]>,
 ): Promise<Verdict | undefined> {
 	const refused = REFUSED.includes(reply.status ?? 0) || known(service, reply);
-	if (!refused && !(reply.error && reply.tool)) return undefined;
+	if (!refused && !(reply.error && reply.judged)) return undefined;
 	const found = standing(await balance());
 	const kind = found.kind === "good" || found.kind === "unknown" ? "not the key" : found.kind;
 	return { kind, left: found.left, refused };

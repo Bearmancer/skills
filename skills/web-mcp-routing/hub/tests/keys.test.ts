@@ -1,10 +1,8 @@
 // The keys file and the marks: what the Hub does when the file is wrong, edited or saved half way, and how a mark ends.
 import { expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { rig } from "./harness";
-import { recorded, toolError } from "./stand-in";
-
-const spent = (name: string, credits = 0) => ({ name, credits, call: recorded.tavilySpent });
+import { rig, SHIPPED } from "./harness";
+import { spent, toolError } from "./stand-in";
 
 for (
 	const [what, spoil] of [
@@ -61,7 +59,7 @@ test("a key taken out of the file is left for the next one", async () => {
 });
 
 test("when a mark's time is up the balance is read, and a refilled key is usable again", async () => {
-	const { stand, give, search, written } = await rig({ env: { HUB_WEEK_MS: "300" }, settings: { hold_ms: 0 } });
+	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { hold_ms: 0 } });
 	const [first] = give([spent("first"), { name: "second", credits: 500, call: toolError("Search timed out") }]);
 	await search();
 	stand.accounts.set(first!, { name: "first", credits: 500 });
@@ -76,7 +74,7 @@ test("when a mark's time is up the balance is read, and a refilled key is usable
 
 test("when the balance read gives no answer the mark stays for another hour", async () => {
 	const { stand, give, search, written } = await rig({
-		env: { HUB_WEEK_MS: "300", HUB_HOUR_MS: "1000" },
+		env: { HUB_MARK_MS: "300", HUB_GRACE_MS: "1000" },
 		settings: { hold_ms: 0 },
 	});
 	const [first] = give([spent("first"), { name: "second" }]);
@@ -96,7 +94,7 @@ test("when the balance read gives no answer the mark stays for another hour", as
 });
 
 test("a mark whose key is still empty is set again", async () => {
-	const { stand, give, search, home } = await rig({ env: { HUB_WEEK_MS: "300" }, settings: { hold_ms: 0 } });
+	const { stand, give, search, home } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { hold_ms: 0 } });
 	give([spent("first"), { name: "second" }]);
 	await search();
 	const until = () =>
@@ -109,4 +107,61 @@ test("a mark whose key is still empty is set again", async () => {
 
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
 	expect(until()).toBeGreaterThan(before);
+});
+
+test("with the key in use gone from a sound file, only the first call waits to read it again", async () => {
+	const { give, keysFile, search } = await rig();
+	const [, second] = give([spent("first"), spent("second")]);
+	await search();
+	writeFileSync(keysFile(), "");
+	writeFileSync(keysFile(), `L9=${second}-renewed\n`);
+	await search();
+	writeFileSync(keysFile(), `L1=${second}\n`);
+	await search();
+	const started = Date.now();
+
+	await search();
+
+	expect(Date.now() - started).toBeLessThan(900);
+});
+
+for (
+	const [what, content] of [
+		["not JSON", "{ half"],
+		["JSON of another shape", "{}"],
+	] as const
+) {
+	test(`a state file that is ${what} is started over, not fatal`, async () => {
+		const { give, home, search, restart } = await rig();
+		give([{ name: "first" }]);
+		await search();
+		writeFileSync(`${home}/.rigor/hub/state.json`, content);
+
+		await restart();
+
+		expect(await search()).toEqual(["answer from first"]);
+	});
+}
+
+test("a state file that cannot be read is logged", async () => {
+	const { home, restart, written } = await rig();
+	writeFileSync(`${home}/.rigor/hub/state.json`, "{ half");
+
+	await restart();
+
+	expect(written()).toContain("state file could not be read");
+});
+
+test("a mark lasts a week when the service names no reset date", async () => {
+	const { give, search } = await rig();
+	give([spent("first")]);
+
+	const line = (await search())[1]!;
+
+	const until = Date.parse(line.match(/tried again (\S+Z)/)![1]!);
+	expect(Math.abs(until - Date.now() - 7 * 864e5)).toBeLessThan(60_000);
+});
+
+test("Tavily's shipped settings hold a balance read for a minute, as it allows ten reads in ten minutes", () => {
+	expect(JSON.parse(readFileSync(SHIPPED, "utf8")).tavily.hold_ms).toBe(60_000);
 });

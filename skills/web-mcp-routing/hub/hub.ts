@@ -26,7 +26,7 @@ const server = Bun.serve({
 		if (pathname === "/check") return Response.json({ name: "web-data-hub", version });
 		const name = pathname.slice(1);
 		if (!Object.hasOwn(services, name)) return new Response("unknown service", { status: 404 });
-		return forward(name, services[name]!, req);
+		return forward(services[name]!, req);
 	},
 });
 
