@@ -32,6 +32,8 @@ export type Account = {
 	usage?: number | (number | undefined)[];
 	/** When the service says the balance renews. */
 	resets?: string;
+	/** How long a balance read takes, in milliseconds. */
+	readMs?: number;
 	/** What the balance read answers, in place of the documented shape. */
 	report?: object;
 	/** The key's own spending limit; the service shows null when a key has none. */
@@ -182,6 +184,9 @@ export function standIn() {
 	const requests: { service: string; account: string; method: string; headers: Headers; body?: string }[] = [];
 	const reads: string[] = [];
 	const state = { stream: false };
+	/** Balance reads under way, and the most there ever were at once. */
+	let reading = 0;
+	let mostReads = 0;
 
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
@@ -194,6 +199,9 @@ export function standIn() {
 			const account = accounts.get(key);
 			if (part === "usage") {
 				reads.push(account?.name ?? "unknown");
+				mostReads = Math.max(mostReads, ++reading);
+				await Bun.sleep(account?.readMs ?? 0);
+				reading--;
 				const read = Number(rest[0]);
 				const status = !account ? 401 : [account.usage].flat()[Array.isArray(account.usage) ? read : 0];
 				// Tavily's documented 401 body; none was recorded.
@@ -284,6 +292,9 @@ export function standIn() {
 		requests,
 		reads,
 		state,
+		get mostReads() {
+			return mostReads;
+		},
 		/** The accounts whose keys made tool calls, or plain API requests, in order. */
 		calls: () => requests.filter((r) => r.method === "tools/call" || r.method.includes(" ")).map((r) => r.account),
 		stop: () => server.stop(true),

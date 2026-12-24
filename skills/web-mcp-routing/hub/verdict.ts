@@ -19,18 +19,15 @@ export type Reply = {
 	judged: boolean;
 	/** The text of each of its blocks, or nothing for a block that is not text. */
 	blocks: (string | undefined)[];
+	/** The data a tool gave beside its blocks. */
+	structured?: unknown;
 };
-export type Verdict = {
-	kind: Kind | "asleep" | "in doubt" | "not the key";
-	/** The service turned the request away before doing any work, so it may be sent again. */
-	refused: boolean;
-	/** What a nearly empty key still has. */
-	left?: number;
-	/** When the service says the key's balance renews. */
-	reset?: number;
-	/** Why the key is in doubt. */
-	doubt?: Doubt;
-};
+/** A verdict that marks a key: what a nearly empty one still has, and when the service says the balance renews. */
+export type Found = { kind: Kind; left?: number; reset?: number };
+/** `refused`: the service turned the request away before doing any work, so it may be sent again. */
+export type Verdict =
+	& { refused: boolean }
+	& (Found | { kind: "asleep" } | { kind: "not the key" } | { kind: "in doubt"; doubt: Doubt });
 
 const REFUSED = [401, 402, 403, 429];
 
@@ -43,13 +40,12 @@ function holdsResult(service: Service, reply: Reply): boolean {
 	if (reply.status) return false;
 	if (!reply.error && reply.blocks.length > 1) return true;
 	const own = ["error", ...service.refusals.map((refusal) => refusal.at.split(".")[0]!)];
-	return reply.blocks.some((block) => {
-		if (block === undefined) return true; // an image or a file
-		const body: unknown = parsed(block);
-		if (!filled(body)) return false;
-		if (Array.isArray(body)) return true;
-		return Object.entries(body).some(([field, value]) => !own.includes(field) && filled(value));
-	});
+	const carries = (body: unknown) =>
+		filled(body)
+		&& (Array.isArray(body)
+			|| Object.entries(body).some(([field, value]) => !own.includes(field) && filled(value)));
+	// A block that is not text is an image or a file.
+	return carries(reply.structured) || reply.blocks.some((block) => block === undefined || carries(parsed(block)));
 }
 
 /** What the known wordings in a reply say. They count anywhere in an error. In a success they count only when its text is

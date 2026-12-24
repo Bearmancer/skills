@@ -28,16 +28,16 @@ const server = Bun.serve({
 		}
 		const { pathname, search } = new URL(req.url);
 		const [, name = "", route, ...rest] = pathname.split("/");
-		const named = (name: string) => (Object.hasOwn(services, name) ? services[name]! : undefined);
+		const serviceOf = (wanted: string) => (Object.hasOwn(services, wanted) ? services[wanted]! : undefined);
 		if (name === "check" && req.method === "POST") {
-			const asked = route === undefined ? Object.values(services) : [named(route)].filter((found) => !!found);
+			const asked = route === undefined ? Object.values(services) : [serviceOf(route)].filter((found) => !!found);
 			if (!asked.length) return new Response("unknown service", { status: 404 });
 			return Response.json(await checkNow(asked));
 		}
 		if (pathname === "/check") {
 			return Response.json({ name: "web-data-hub", version, faults: keysFaults(Object.keys(services)) });
 		}
-		const service = named(name);
+		const service = serviceOf(name);
 		if (service && route === undefined) return forward(service, req);
 		if (service?.api && route === "api") return forward(service, req, `/${rest.join("/")}${search}`);
 		return new Response("unknown service", { status: 404 });

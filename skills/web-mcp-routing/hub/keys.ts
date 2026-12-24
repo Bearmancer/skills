@@ -4,10 +4,10 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } fr
 import { join } from "node:path";
 import { accepted, readBalance } from "./balance";
 import { config, type Service } from "./settings";
-import { type Kind, type Standing, standing } from "./verdict";
+import { type Found, type Kind, type Standing, standing } from "./verdict";
 
 /** `id` names the key of this service, by its fingerprint, wherever it must be told apart without quoting it. */
-export type Key = { label: string; key: string; id: string };
+export type Key = { label: string; key: string; fingerprint: string; id: string };
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
 export type Mark = { kind: Kind; until: number; left?: number; untold?: boolean };
 
@@ -69,7 +69,9 @@ function parse(path: string, service: string): Key[] {
 	return text.split(/\r?\n/).flatMap((line) => {
 		// A value that begins with "=" is the tail of a bare key that ends in "==", not a key.
 		const [, label, key] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
-		return label && key ? [{ label: label.trim(), key, id: `${service}/${fingerprintOf(key)}` }] : [];
+		if (!label || !key) return [];
+		const fingerprint = fingerprintOf(key);
+		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
 	});
 }
 
@@ -103,7 +105,7 @@ export async function readKeys({ name }: Service): Promise<Key[]> {
 
 export const markOf = (key: Key): Mark | undefined => state.marks[key.id];
 
-/** How long a new mark lasts: a week when invalid; else the service's own length, or until its reset date when that is
+/** How long a new mark lasts: the default length when invalid; else the service's own length, or until its reset date when that is
  *  near enough to be one. */
 function lasting(service: Service, kind: Kind, reset?: number): number {
 	if (kind === "invalid") return config.markMs;
@@ -111,7 +113,7 @@ function lasting(service: Service, kind: Kind, reset?: number): number {
 	return service.markMs ?? (ahead > 0 && ahead <= 32 * 864e5 ? ahead : config.markMs);
 }
 
-export function mark(service: Service, key: Key, kind: Kind, left?: number, reset?: number) {
+export function mark(service: Service, key: Key, { kind, left, reset }: Found) {
 	const old = markOf(key);
 	// The same verdict again does not push a running mark back.
 	const running = old?.kind === kind && old.until > Date.now();
@@ -131,12 +133,17 @@ export function unmark({ name }: Service, key: Key) {
 
 /** Make the key's mark say what its balance says. False when the balance proves nothing. */
 export function correct(service: Service, key: Key, found: Standing): boolean {
+	// A service that hides the figure still knows the key.
+	if (found.kind === "hidden" && markOf(key)?.kind === "invalid") {
+		unmark(service, key);
+		return true;
+	}
 	if (found.kind === "unknown" || found.kind === "hidden") return false;
 	// A balance that never judges credit says of a key only whether it is invalid.
 	if (service.byRefusal && found.kind !== "invalid") {
 		if (markOf(key)?.kind === "invalid") unmark(service, key);
 	} else if (found.kind === "good") unmark(service, key);
-	else mark(service, key, found.kind, found.left, found.reset);
+	else mark(service, key, { ...found, kind: found.kind });
 	return true;
 }
 
@@ -173,18 +180,22 @@ async function endDue(service: Service, key: Key) {
 	save();
 }
 
-/** When each service whose keys were all invalid was last checked. */
-const revived = new Map<string, number>();
+/** The last such check of each service: calls that arrive while it runs wait for it. */
+const revivals = new Map<string, { at: number; done: Promise<unknown> }>();
 
 /** Every key of a service invalid at once, where it has two or more, is taken for a fault at the service: check again,
  *  now and then. Without a balance to read, the call itself is the check. */
 async function revive(service: Service, keys: Key[]) {
-	if (keys.length < 2 || !keys.every((key) => markOf(key)?.kind === "invalid")) return;
-	if (Date.now() - (revived.get(service.name) ?? -Infinity) < config.recheckMs) return;
-	revived.set(service.name, Date.now());
-	await Promise.all(keys.map(async (key) => {
-		if (!service.balance.length || accepted(await readBalance(service, key, true))) unmark(service, key);
-	}));
+	if (keys.length < 2) return;
+	let last = revivals.get(service.name);
+	const due = !last || Date.now() - last.at >= config.recheckMs;
+	if (due && keys.every((key) => markOf(key)?.kind === "invalid")) {
+		const done = Promise.all(keys.map(async (key) => {
+			if (!service.balance.length || accepted(await readBalance(service, key, true))) unmark(service, key);
+		}));
+		revivals.set(service.name, last = { at: Date.now(), done });
+	}
+	await last?.done;
 }
 
 /** When each key's balance was last read after a call. */
@@ -224,17 +235,18 @@ export async function pick(service: Service, keys: Key[], tried: Set<string>, mo
 
 /** A key to list tools with: one whose balance read has just been accepted, since some services answer an invalid key
  *  with a short list. Without a balance to read, any key not marked invalid. Listing moves no work. */
-export async function lister(service: Service, keys: Key[], tried: Set<string>): Promise<Key | undefined> {
+export async function pickForListing(service: Service, keys: Key[], tried: Set<string>): Promise<Key | undefined> {
 	await refresh(service, keys, tried);
 	const spent = keys.filter((key) => markOf(key)?.kind === "exhausted");
-	for (const key of [...usable(service, keys), ...spent]) {
-		if (tried.has(key.id)) continue;
-		if (!service.balance.length) return key;
+	const [first, ...rest] = [...usable(service, keys), ...spent].filter((key) => !tried.has(key.id));
+	if (!service.balance.length) return first;
+	const proven = async (key: Key) => {
 		const reads = await readBalance(service, key);
-		if (standing(reads).kind === "invalid") mark(service, key, "invalid");
-		else if (accepted(reads)) return key;
-	}
-	return undefined;
+		if (standing(reads).kind === "invalid") mark(service, key, { kind: "invalid" });
+		return accepted(reads) ? key : undefined;
+	};
+	// One read usually does. Without it the others are read together, so that a slow balance host cannot hold a listing.
+	return (first && await proven(first)) ?? (await Promise.all(rest.map(proven))).find((key) => key);
 }
 
 export const savedList = ({ name }: Service, page: string): object | undefined => state.lists?.[name]?.[page];

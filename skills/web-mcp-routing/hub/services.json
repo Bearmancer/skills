@@ -124,6 +124,14 @@
 				"source": "https://docs.zenrows.com/fetch/features/other"
 			}
 		],
-		"refusals": [{ "pattern": "AUTH004|AUTH014", "at": "error", "means": "limit" }]
+		"refusals": [
+			{
+				"pattern": "AUTH004|AUTH014|payment_required|api_key_cap_reached",
+				"at": "error",
+				"means": "limit",
+				"source": "https://docs.zenrows.com/api-error-codes"
+			},
+			{ "pattern": "AUTH005|AUTH01[012]", "at": "error", "means": "exhausted" }
+		]
 	}
 }

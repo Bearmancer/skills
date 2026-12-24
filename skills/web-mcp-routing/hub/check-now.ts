@@ -22,7 +22,7 @@ async function probe(service: Service, key: Key): Promise<number | undefined> {
 		else {
 			const reply = { status: r.status, error: true, judged: true, blocks: [text] };
 			const kind = (await decide(service, reply, async () => []))?.kind;
-			if (kind === "invalid" || kind === "exhausted") mark(service, key, kind);
+			if (kind === "invalid" || kind === "exhausted") mark(service, key, { kind });
 		}
 		return r.status;
 	} catch {
@@ -33,14 +33,14 @@ async function probe(service: Service, key: Key): Promise<number | undefined> {
 async function stateOf(service: Service, key: Key) {
 	const reads = await readBalance(service, key, true);
 	correct(service, key, standing(reads));
-	const search = service.probe ? await probe(service, key) : undefined;
+	const probeStatus = service.probe ? await probe(service, key) : undefined;
 	const found = markOf(key);
 	return {
 		label: key.label,
-		fingerprint: key.id.slice(service.name.length + 1),
+		fingerprint: key.fingerprint,
 		mark: found ? { kind: found.kind, until: new Date(found.until).toISOString() } : null,
 		balance: reads.map((read) => (read.state === "shown" ? { state: read.state, left: read.left } : read)),
-		search,
+		probeStatus,
 	};
 }
 

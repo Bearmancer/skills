@@ -3,11 +3,12 @@ const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
-/** Whether an answer is marked as an error, and its blocks: the text of each, or nothing for one that is not text. */
-export function outcome(answer: any): { error: boolean; blocks: (string | undefined)[] } {
+/** Whether an answer is marked as an error, its blocks (the text of each, or nothing for one that is not text) and the
+ *  data beside them. */
+export function outcome(answer: any): { error: boolean; blocks: (string | undefined)[]; structured?: unknown } {
 	if (answer.error) return { error: true, blocks: [String(answer.error.message)] };
 	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : undefined));
-	return { error: answer.result.isError === true, blocks: texts };
+	return { error: answer.result.isError === true, blocks: texts, structured: answer.result.structuredContent };
 }
 
 /** The answer with the Hub's lines after the service's own text. `failed`: the request did not work. */

@@ -7,7 +7,7 @@ import { invalid } from "./lines";
 import { documented, madeUp, recorded, spent } from "./stand-in";
 
 const fingerprint = (key: string) => new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 12);
-const week = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+const anyTime = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
 
 async function checking(service: string, settings?: Record<string, unknown>) {
 	const it = await rig({ service, settings });
@@ -28,7 +28,7 @@ test("it shows every key's label, fingerprint, mark and balance, and which is in
 				{
 					label: "L1",
 					fingerprint: fingerprint(keys[0]!),
-					mark: { kind: "exhausted", until: week },
+					mark: { kind: "exhausted", until: anyTime },
 					balance: [{ state: "shown", left: 0 }],
 				},
 				{
@@ -40,7 +40,7 @@ test("it shows every key's label, fingerprint, mark and balance, and which is in
 				{
 					label: "L3",
 					fingerprint: fingerprint(keys[2]!),
-					mark: { kind: "invalid", until: week },
+					mark: { kind: "invalid", until: anyTime },
 					balance: [{ state: "rejected" }],
 				},
 			],
@@ -117,7 +117,7 @@ test("Exa has no balance, so one tiny search says how each key stands", async ()
 	expect(asked.map((r) => [r.account, r.method, JSON.parse(r.body!)]).sort()).toEqual(
 		["first", "fourth", "second", "third"].map((name) => [name, "POST /search", { query: "exa", numResults: 1 }]),
 	);
-	expect(keys.map((key: any) => [key.mark?.kind ?? null, key.search])).toEqual([
+	expect(keys.map((key: any) => [key.mark?.kind ?? null, key.probeStatus])).toEqual([
 		[null, 200],
 		["invalid", 401],
 		["exhausted", 402],
