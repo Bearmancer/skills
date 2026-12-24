@@ -10,8 +10,9 @@ export const credential = (auth: Auth, key: string): [string, string] => [auth.h
 /** Credit left is `limit` minus `used`, each a dotted path into the reply; without `used`, `limit` is what is left. A
  *  missing `optional` limit means none. */
 export type Meter = { limit: string; used?: string; optional?: boolean };
-/** One balance read: a GET with the key. Below `minimum` a key is nearly empty. */
-export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number };
+/** One balance read: a GET with the key. Below `minimum` a key is nearly empty. `reset` is where the reply says when the
+ *  balance renews. */
+export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number; reset?: string };
 /** What a known wording says: the key is invalid or exhausted, a usage or spending limit is reached, or the account is
  *  asleep for a while. */
 export type Means = "invalid" | "exhausted" | "limit" | "asleep";
@@ -27,6 +28,10 @@ export type Service = Auth & {
 	refusals: Refusal[];
 	/** The key is marked only by the service's own refusal; its balance proves an invalid key and nothing else. */
 	byRefusal?: boolean;
+	/** How long an exhausted mark lasts, whatever the balance says of a reset. */
+	markMs?: number;
+	/** For a service that runs into debt instead of refusing: its balance is read after a call, this far apart. */
+	watchMs?: number;
 };
 
 const env = process.env;
@@ -41,6 +46,8 @@ export const config = {
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */
 	graceMs: Number(env.HUB_GRACE_MS ?? 36e5),
+	/** How far apart the Hub checks a service whose keys are all invalid: a minute. */
+	recheckMs: Number(env.HUB_RECHECK_MS ?? 60_000),
 };
 
 const settings: Record<string, Omit<Service, "name">> = JSON.parse(

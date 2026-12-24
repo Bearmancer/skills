@@ -2,7 +2,7 @@
 // verdict allows.
 import { readBalance } from "./balance";
 import { parsed } from "./json";
-import { type Key, KeysFault, leave, mark, markOf, pick, readKeys, takeUntold, usable, use } from "./keys";
+import { type Key, KeysFault, leave, log, mark, markOf, pick, readKeys, takeUntold, usable, use, watch } from "./keys";
 import { failureOf, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { credential, type Service } from "./settings";
@@ -96,10 +96,14 @@ export async function forward(service: Service, req: Request): Promise<Response>
 		const verdict = await decide(service, reply, () => readBalance(service, key));
 		const asleep = verdict?.kind === "asleep";
 		if (dozing && !asleep) use(service, key);
-		if (!verdict || verdict.kind === "not the key") return { failed: false, lines: [] };
+		if (!verdict || verdict.kind === "not the key") {
+			const unread = (error: Error) => log(`${name}: balance not read after a call: ${error.message}`);
+			if (call) void watch(service, key).catch(unread);
+			return { failed: false, lines: [] };
+		}
 		const { kind, refused } = verdict;
 		if (asleep) dozing = true;
-		else if (kind !== "in doubt") mark(service, key, kind, verdict.left);
+		else if (kind !== "in doubt") mark(service, key, kind, verdict.left, verdict.reset);
 		// The file may have been edited while the request ran: the next key comes from it as it is now.
 		const current = await readKeys(service);
 		if (kind === "invalid") invalid.add(key.label);

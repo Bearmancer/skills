@@ -2,9 +2,9 @@
 // kept in the Hub's own folder, by fingerprint, so that they survive a restart. Nothing here writes a key anywhere.
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { readBalance } from "./balance";
+import { accepted, readBalance } from "./balance";
 import { config, type Service } from "./settings";
-import { type Kind, standing } from "./verdict";
+import { type Kind, type Standing, standing } from "./verdict";
 
 /** `id` names the key of this service, by its fingerprint, wherever it must be told apart without quoting it. */
 export type Key = { label: string; key: string; id: string };
@@ -98,15 +98,41 @@ export async function readKeys({ name }: Service): Promise<Key[]> {
 
 export const markOf = (key: Key): Mark | undefined => state.marks[key.id];
 
-export function mark({ name }: Service, key: Key, kind: Kind, left?: number) {
+/** How long a new mark lasts: a week when invalid; else the service's own length, or until its reset date when that is
+ *  near enough to be one. */
+function lasting(service: Service, kind: Kind, reset?: number): number {
+	if (kind === "invalid") return config.markMs;
+	const ahead = (reset ?? 0) - Date.now();
+	return service.markMs ?? (ahead > 0 && ahead <= 32 * 864e5 ? ahead : config.markMs);
+}
+
+export function mark(service: Service, key: Key, kind: Kind, left?: number, reset?: number) {
 	const old = markOf(key);
 	// The same verdict again does not push a running mark back.
 	const running = old?.kind === kind && old.until > Date.now();
-	const until = running ? old.until : Date.now() + config.markMs;
+	const until = running ? old.until : Date.now() + lasting(service, kind, reset);
 	const untold = kind === "invalid" && (running ? old.untold : true);
 	state.marks[key.id] = { kind, until, left, untold };
 	save();
-	if (!running) log(`${name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
+	if (!running) log(`${service.name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
+}
+
+function unmark({ name }: Service, key: Key) {
+	if (!markOf(key)) return;
+	delete state.marks[key.id];
+	save();
+	log(`${name} key ${key.label} unmarked`);
+}
+
+/** Make the key's mark say what its balance says. False when the balance proves nothing. */
+export function correct(service: Service, key: Key, found: Standing): boolean {
+	if (found.kind === "unknown" || found.kind === "hidden") return false;
+	// A balance that never judges credit says of a key only whether it is invalid.
+	if (service.byRefusal && found.kind !== "invalid") {
+		if (markOf(key)?.kind === "invalid") unmark(service, key);
+	} else if (found.kind === "good") unmark(service, key);
+	else mark(service, key, found.kind, found.left, found.reset);
+	return true;
 }
 
 /** The labels of invalid keys that no tool reply has named yet; taking them counts as naming them. */
@@ -126,22 +152,46 @@ export function usable({ name }: Service, keys: Key[]): Key[] {
 	return [...unmarked, ...low.sort((a, b) => markOf(b)!.left! - markOf(a)!.left!)];
 }
 
-/** A mark whose time is up is checked against the balance: cleared, set again, or kept a while longer. */
+/** A mark whose time is up is checked against the balance: cleared, set again, or kept a while longer. A service that
+ *  marks by refusal alone ends it by the clock, and the next call decides. */
 async function endDue(service: Service, key: Key) {
 	const due = () => {
 		const mark = markOf(key);
 		return mark && mark.until <= Date.now() ? mark : undefined;
 	};
 	if (!due()) return;
-	const balance = standing(await readBalance(service, key));
+	if (service.byRefusal) return unmark(service, key);
+	const found = standing(await readBalance(service, key));
 	const ended = due();
-	if (!ended) return; // another call has settled it
-	if (balance.kind === "good") {
-		delete state.marks[key.id];
-		log(`${service.name} key ${key.label} unmarked`);
-	} else if (balance.kind === "unknown" || balance.kind === "hidden") ended.until = Date.now() + config.graceMs;
-	else return mark(service, key, balance.kind, balance.left);
+	if (!ended || correct(service, key, found)) return; // another call may have settled it
+	ended.until = Date.now() + config.graceMs;
 	save();
+}
+
+/** When each service whose keys were all invalid was last checked. */
+const revived = new Map<string, number>();
+
+/** Every key of a service invalid at once, where it has two or more, is taken for a fault at the service: check again,
+ *  now and then. Without a balance to read, the call itself is the check. */
+async function revive(service: Service, keys: Key[]) {
+	if (keys.length < 2 || !keys.every((key) => markOf(key)?.kind === "invalid")) return;
+	if (Date.now() - (revived.get(service.name) ?? -Infinity) < config.recheckMs) return;
+	revived.set(service.name, Date.now());
+	await Promise.all(keys.map(async (key) => {
+		if (!service.balance.length || accepted(await readBalance(service, key, true))) unmark(service, key);
+	}));
+}
+
+/** When each key's balance was last read after a call. */
+const watched = new Map<string, number>();
+
+/** For a service that runs into debt instead of refusing: read the balance beside the work, not after a failure. */
+export async function watch(service: Service, key: Key) {
+	if (service.watchMs === undefined || Date.now() - (watched.get(key.id) ?? -Infinity) < service.watchMs) return;
+	watched.set(key.id, Date.now());
+	const found = standing(await readBalance(service, key, true));
+	if (found.kind === "hidden") leave(service, await readKeys(service), key);
+	else correct(service, key, found);
 }
 
 /** Make this the key in use. */
@@ -155,6 +205,8 @@ export function use({ name }: Service, key: Key) {
 /** The best key not yet tried. It becomes the key in use, which changes only by being left, unless `move` is off. */
 export async function pick(service: Service, keys: Key[], tried: Set<string>, move = true): Promise<Key | undefined> {
 	await Promise.all(keys.map((key) => endDue(service, key)));
+	// The check is for the next call, not for a repeat of the one that found the last key invalid.
+	if (!tried.size) await revive(service, keys);
 	const key = usable(service, keys).find((key) => !tried.has(key.id));
 	if (key && move) use(service, key);
 	return key;

@@ -6,15 +6,20 @@ import { type BalanceRead, credential, type Service } from "./settings";
 export type Balance =
 	/** `rejected`: 401. `hidden`: 403. `down`: no readable answer. */
 	| { state: "rejected" | "hidden" | "down" }
-	| { state: "shown"; left: number; minimum: number };
+	| { state: "shown"; left: number; minimum: number; reset?: number };
 
 const HOLD_MS = 10_000;
 const held = new Map<string, { at?: number; reads: Promise<Balance[]> }>();
 
-/** Every balance read of the service for one key: the held answer, or a new one. */
-export function readBalance(service: Service, key: Key): Promise<Balance[]> {
+/** Whether the service knows the key: some read answered it, if only to withhold the figure. */
+export const accepted = (reads: Balance[]) => reads.some((read) => read.state === "shown" || read.state === "hidden");
+
+/** Every balance read of the service for one key: the held answer, or a new one. `fresh` passes over an answer that is
+ *  held only to be shared, never one held because the service limits its reads. */
+export function readBalance(service: Service, key: Key, fresh = false): Promise<Balance[]> {
 	const old = held.get(key.id);
-	if (old && (old.at === undefined || Date.now() - old.at < (service.holdMs ?? HOLD_MS))) return old.reads;
+	const holdMs = service.holdMs ?? (fresh ? 0 : HOLD_MS);
+	if (old && (old.at === undefined || Date.now() - old.at < holdMs)) return old.reads;
 	const entry: { at?: number; reads: Promise<Balance[]> } = {
 		reads: Promise.all(service.balance.map((read) => readOne(read, key))),
 	};
@@ -40,7 +45,9 @@ async function readOne(read: BalanceRead, key: Key): Promise<Balance> {
 		// A missing or null amount is unreadable, never 0.
 		const spent = (meter: { used?: string }) => (meter.used ? amount(valueAt(data, meter.used)) : 0);
 		const left = Math.min(...meters.map((meter) => amount(valueAt(data, meter.limit)) - spent(meter)));
-		return Number.isFinite(left) ? { state: "shown", left, minimum: read.minimum } : { state: "down" };
+		if (!Number.isFinite(left)) return { state: "down" };
+		const reset = read.reset ? Date.parse(String(valueAt(data, read.reset))) : Number.NaN;
+		return { state: "shown", left, minimum: read.minimum, reset: Number.isNaN(reset) ? undefined : reset };
 	} catch {
 		return { state: "down" };
 	}

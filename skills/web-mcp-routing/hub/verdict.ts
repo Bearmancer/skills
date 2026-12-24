@@ -26,6 +26,8 @@ export type Verdict = {
 	refused: boolean;
 	/** What a nearly empty key still has. */
 	left?: number;
+	/** When the service says the key's balance renews. */
+	reset?: number;
 	/** Why the key is in doubt. */
 	doubt?: Doubt;
 };
@@ -64,7 +66,7 @@ function worded(service: Service, reply: Reply): Set<Means> {
 }
 
 /** `good`: credit shows. `hidden`: none shows and part of the answer is withheld. `unknown`: nothing is proven. */
-export type Standing = { kind: Kind | "good" | "hidden" | "unknown"; left?: number };
+export type Standing = { kind: Kind | "good" | "hidden" | "unknown"; left?: number; reset?: number };
 
 const shownOf = (reads: Balance[]) => reads.filter((read) => read.state === "shown");
 
@@ -75,9 +77,11 @@ export function standing(reads: Balance[]): Standing {
 	const credit = shown.some((read) => read.left > 0);
 	const debt = shown.some((read) => read.left < 0);
 	const unseen = reads.some((read) => read.state === "hidden" || read.state === "down");
-	if (shown.length && !credit && (debt || !unseen)) return { kind: "exhausted" };
+	const resets = shown.flatMap((read) => read.reset ?? []);
+	const reset = resets.length ? Math.min(...resets) : undefined;
+	if (shown.length && !credit && (debt || !unseen)) return { kind: "exhausted", reset };
 	if (shown.length && shown.length === reads.length && shown.every((read) => read.left < read.minimum)) {
-		return { kind: "nearly empty", left: Math.max(...shown.map((read) => read.left)) };
+		return { kind: "nearly empty", left: Math.max(...shown.map((read) => read.left)), reset };
 	}
 	if (!credit && reads.some((read) => read.state === "hidden")) return { kind: "hidden" };
 	return { kind: shown.some((read) => read.left > 0 && read.left >= read.minimum) ? "good" : "unknown" };
@@ -102,7 +106,7 @@ export async function decide(
 		return { kind: reply.status === 402 || said.has("exhausted") ? "exhausted" : "not the key", refused };
 	}
 	if (found.kind === "exhausted" || found.kind === "nearly empty") {
-		return { kind: found.kind, left: found.left, refused };
+		return { kind: found.kind, left: found.left, reset: found.reset, refused };
 	}
 	if (said.has("limit") && shownOf(reads).some((read) => read.left > 0)) {
 		return { kind: "in doubt", doubt: "limit", refused };

@@ -52,6 +52,7 @@
 			}
 		],
 		"byRefusal": true,
+		"markMs": 86400000,
 		"refusals": [{ "pattern": "insufficient_credits|Insufficient credits", "at": "error", "means": "exhausted" }]
 	},
 	"brightdata": {
@@ -77,6 +78,7 @@
 				"source": "https://docs.brightdata.com/api-reference/account-management-api/Get_free_tier_credits"
 			}
 		],
+		"watchMs": 60000,
 		"refusals": [
 			{ "pattern": "Account not active", "at": "error", "means": "asleep" },
 			{ "pattern": "Usage limit reached", "at": "error", "means": "limit" }
@@ -94,6 +96,7 @@
 				"prefix": "Bearer ",
 				"meters": [{ "limit": "data.limits.maxMonthlyUsageUsd", "used": "data.current.monthlyUsageUsd" }],
 				"minimum": 0.05,
+				"reset": "data.monthlyUsageCycle.endAt",
 				"source": "https://docs.apify.com/api/v2/users-me-limits-get"
 			}
 		],
@@ -111,6 +114,7 @@
 				"prefix": "",
 				"meters": [{ "limit": "credit_limit", "used": "usage_credits" }],
 				"minimum": 25,
+				"reset": "period_ends_at",
 				"source": "https://docs.zenrows.com/fetch/features/other"
 			}
 		],
