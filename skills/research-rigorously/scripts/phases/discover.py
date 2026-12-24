@@ -80,7 +80,7 @@ def _task(ctx, d, wave, name, kind, text, max_new):
 		if credit(None) >= max_new:
 			break
 		try:
-			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit)
+			common.extract_claims(ctx, row, step=f"{step}.{row['id']}", origin="misconception" if kind == "mis" else "discovered", evidence=kind != "mis", max_new=max_new, credit=credit, question=text)
 		except driver.NeedsAgent as exc:
 			waits += exc.asks
 	if waits:
@@ -97,6 +97,17 @@ def _aspects(ctx, d, wave):
 	if d.state.mode == "rules" and wave == 1 and not any(re.search(r"strateg", a, re.IGNORECASE) for a in out):
 		out = out[: max(n - 1, 0)] + [RULES_STRATEGY]
 	return out
+
+
+def _note_failures(d, wave, results):
+	"""A task that raised is never dropped in silence (ADR 0050): printed now, and on the run's `unavailable` list until a later try of it succeeds."""
+	failed = d.state.context.setdefault("failed_tasks", {})
+	for name, res in results.items():
+		task = f"discover.w{wave}.{name}"
+		failed.pop(task, None)
+		if not res.ok and not res.waiting:
+			failed[task] = res.error
+			driver.report_failure(task, res.error)
 
 
 def _cluster_keys(ctx):
@@ -152,6 +163,7 @@ def discover(ctx, d):
 			timeout=driver.WAVE_TIMEOUT,
 		)
 		st["claims"] = len(ctx.ledger.claims)
+		_note_failures(d, wave, results)
 		if asks := driver.waiting(results):
 			ctx.ledger.save()
 			raise asks
@@ -168,5 +180,6 @@ def discover(ctx, d):
 		if len(ctx.ledger.claims) <= before_claims:
 			break  # a pass that adds no new claim ends discovery
 	if not ctx.ledger.claims:
-		raise RuntimeError("discovery produced no claims")
+		failed = "; ".join(f"{task}: {error}" for task, error in d.state.context.get("failed_tasks", {}).items())
+		raise RuntimeError("discovery produced no claims" + (f"; failed tasks: {failed}" if failed else ""))
 	return PhaseResult(data={"passes": st["pass"], "clusters": len(ctx.ledger.clusters()), "claims": len(ctx.ledger.claims), "claim_budget_hit": len(ctx.ledger.claims) >= ctx.cfg.max_claims})

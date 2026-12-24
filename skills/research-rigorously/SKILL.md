@@ -119,7 +119,7 @@ The publish gate runs the same audit ([ADR 0042](references/design.md)).
 
 The failure-class table, the drop levels and the subagent and URL stop rules are in [`references/failures.md`](references/failures.md). Read it when a call fails or you are deciding what to drop.
 
-A run degraded by a spent or unreachable surface still ends with exit 0 and prints an `unavailable:` line; name those surfaces and claims in your final answer.
+A run degraded by a spent or unreachable surface, or by a failed discovery task, still ends with exit 0 and prints an `unavailable:` line; name those surfaces, claims and tasks in your final answer. A `failed task:` line in any command's output gives a task's error and names a missing command: quote it to the user.
 
 ## Files
 

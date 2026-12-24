@@ -17,6 +17,8 @@ MAX_QUOTE_WORDS = ledger.MAX_QUOTE_WORDS
 MAX_CLAIM_WORDS = 45
 MAX_SOURCE_CHARS = 60000
 MAX_SOURCES_PER_ROUND = 6
+# A claims ask states a maximum: this many times what its caller can keep, which leaves room for rejected and duplicate claims.
+ASK_CLAIMS_FACTOR = 3
 
 
 def find_inputs(prompt):
@@ -102,13 +104,15 @@ def _count(value):
 	return value if isinstance(value, int) and value >= 0 else 0
 
 
-def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None):
+def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None, question=None):
 	"""Claims from one source, at most `max_new` new ones.
 
 	With `credit` (a callback that records a claim for the calling task and returns
 	the task's running total), `max_new` is the task's whole share instead: every
 	claim the task gets back, a replayed duplicate included, counts against it, so
 	the share holds across resumes (ADR 0052).
+
+	`question` is what the claims must serve. The user's own inputs carry none, so nothing filters them.
 	"""
 	out = Extracted()
 	text = source_text(ctx, row) if text is None else text
@@ -126,11 +130,16 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	# taken until all have answered, so the order claims are added in never depends
 	# on which answer came first.
 	kept = list(enumerate(pieces(ctx, row, text), 1))
+	# The maximum comes from the share or the budget, never the ledger count: an ask that
+	# changed between resumes would miss its answered reply.
+	head = f"max claims: {ASK_CLAIMS_FACTOR * (ctx.cfg.max_claims if max_new is None else max_new)}\n"
+	if question:
+		head += f"question: {' '.join(question.split())}\n"
 
 	def ask_piece(item):
 		i, piece = item
 		try:
-			return agents.call(ctx.runner, "extractor", "claims", agents.source_block(piece), f"{step}.k{i}", required=("claims",))
+			return agents.call(ctx.runner, "extractor", "claims", head + agents.source_block(piece), f"{step}.k{i}", required=("claims",))
 		except agents.Unanswerable:
 			return None  # no evidence from this source piece
 

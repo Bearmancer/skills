@@ -360,7 +360,11 @@ class PageReader:
 		return f"{label}.{workspace.url_tag(url, workspace.naming_of(ctx))}"
 
 	def _cmd(self, args, timeout=600.0):
-		return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+		try:
+			return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+		except FileNotFoundError as exc:
+			# Windows leaves the missing program out of the error text.
+			raise FileNotFoundError(f"command not found: {args[0]}") from exc
 
 	def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None, routes=None):
 		surf = registry.surfaces(ctx.reg).get(surface)

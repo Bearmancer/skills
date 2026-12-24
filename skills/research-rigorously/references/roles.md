@@ -21,6 +21,8 @@ Appended to author steps only (`draft`, `course`, `layout`, `conformance`; `scri
 ## step: claims
 
 Role extractor. Split the source text into atomic, checkable claims. One fact per claim, 45 words or fewer. Skip opinions, predictions and value judgments; count them.
+Return no more claims than the payload's `max claims`. With a `question` line, return only claims that help answer it, the most useful first; without one, take the claims in the order the source states them.
+The driver checks every quote and word limit itself: write your replies and stop, without writing or running a check of your own.
 Per claim: `text`, `cluster` (short noun phrase naming the concept the claim belongs to), `locator` (page, section, paragraph or timestamp), `quote` (verbatim from the source, 25 words or fewer), `speaker` (author or speaker of the passage, if any). Never add a claim the text does not contain.
 Reply:
 

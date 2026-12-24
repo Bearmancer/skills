@@ -694,12 +694,14 @@ def verify(ctx, d):
 						claim["unchecked_reason"] = log_attempt.RATE_LIMITED_REASON
 				continue
 			failures[cid] = failures.get(cid, 0) + 1
+			error = errors.get(cid) or res.error
+			driver.report_failure(f"verify.{cid}", error)
 			if failures[cid] >= ROUND_FAILURE_LIMIT:
 				# One claim's broken round ends that claim, not the run (ADR 0052).
 				claim = ctx.ledger.claim(cid)
 				with ctx.ledger.lock:
 					claim["status"] = "unchecked"
-					claim["unchecked_reason"] = f"round failed {ROUND_FAILURE_LIMIT} times: {str(errors.get(cid) or res.error)[:200]}"
+					claim["unchecked_reason"] = f"round failed {ROUND_FAILURE_LIMIT} times: {str(error)[:200]}"
 				failures.pop(cid, None)
 		ctx.ledger.save()
 		d.save()

@@ -1252,6 +1252,201 @@ def _():
 	assert max(1, -(-40 // 8)) == 5
 
 
+def _discover_ctx(tmp, max_claims=20):
+	cfg = workspace.Config(state_root=tmp / "state", max_claims=max_claims, max_source_chunks=1)
+	ctx = workspace.Context(site_root=tmp / "site", main_root=tmp / "clone", topic="t", reg=registry.load(), runner=None, fetcher=None, publisher=None, cfg=cfg)
+	ctx.layout.run.mkdir(parents=True, exist_ok=True)
+	return ctx, driver.Driver(ctx.layout.run, driver.RunState("r1", "t", "the whole prompt", mode="learn"), {})
+
+
+def _ask_line(prompt, key):
+	"""The value of a claims ask's `key:` payload line, or None."""
+	found = re.search(rf"^{key}: (.*)$", prompt, re.MULTILINE)
+	return found[1] if found else None
+
+
+@check("claims.discovery-ask-states-maximum-and-question", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		claims_asks = {}
+
+		def answer(role, step, prompt):
+			if "aspects" in step:
+				return '```yaml\naspects: ["aspect one", "aspect two"]\n```'
+			if step.endswith(".k1"):
+				claims_asks[step] = prompt
+				return _claim_reply(step.split(".")[2], 2)
+			return '```yaml\nsources:\n  - { url: "https://x.test/a" }\nattempts: []\n```'
+
+		ctx.runner = ScriptedRunner(answer)
+		saved = common.take_sources
+		common.take_sources = lambda c, reply, pending=None: [({"id": "s1", "url": "https://x.test/a"}, "text")]
+		try:
+			discover.discover(ctx, d)
+		finally:
+			common.take_sources = saved
+		for name, question in (("a1", "aspect one"), ("a2", "aspect two"), ("m1", "the whole prompt")):
+			prompt = claims_asks[f"discover.w1.{name}.s1.k1"]
+			assert _ask_line(prompt, "question") == question, (name, prompt[-200:])
+			# The share is half the budget of 20, and the ask leaves room for rejected and duplicate claims.
+			assert 10 < int(_ask_line(prompt, "max claims") or 0) <= 40, (name, prompt[-200:])
+		step = agents.step_prompt("claims")
+		assert "`max claims`" in step and "`question`" in step, step
+
+
+@check("claims.reader-told-not-to-script-checks", "new")
+def _():
+	# The driver drops a claim whose quote or length fails, so a reader's own checker script only spends time.
+	step = agents.step_prompt("claims")
+	assert "driver checks every quote and word limit" in step and "write your replies and stop" in step, step
+
+
+@check("claims.ask-is-the-same-whatever-the-ledger-holds", "new")
+def _():
+	# An ask that changed with the ledger would miss its answered reply on resume, and the run would stall.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx = tmp_ledger_ctx(Path(tmp))
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		ctx.runner = ScriptedRunner(lambda *a: "claims: []")
+
+		def ask():
+			common.extract_claims(ctx, {"id": "s1"}, origin="discovered", step="x", evidence=False, max_new=4, question="why\n  is it")
+			return ctx.runner.prompts[-1]
+
+		first = ask()
+		for i in range(7):
+			ctx.ledger.add_claim(f"Claim number {i} about water", origin="discovered")
+		assert ask() == first, "the ledger count leaked into the ask"
+		assert _ask_line(first, "max claims") and _ask_line(first, "question") == "why is it", first[-200:]
+
+
+@check("claims.user-inputs-have-a-maximum-and-no-question", "new")
+def _():
+	# The user's own inputs are read whole: no question filters them, and the maximum is above all they may fill.
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		d.state.context["inputs"] = [ctx.ledger.add_source("text:abc", kind="input", tier="T3", publisher="user-supplied")["id"]]
+		asked = {}
+
+		def answer(role, step, prompt):
+			if "aspects" in step:
+				return "```yaml\naspects: []\n```"
+			if step.endswith(".k1"):
+				asked[step.split(".")[0]] = prompt
+				return _claim_reply(step.split(".")[0], 20)
+			return DISCOVERY
+
+		ctx.runner = ScriptedRunner(answer)
+		discover.discover(ctx, d)
+		# Discovery's inputs may fill half the budget of 20.
+		assert _ask_line(asked["discover"], "question") is None and 10 < int(_ask_line(asked["discover"], "max claims") or 0) <= 40, asked["discover"][-200:]
+		assert len(ctx.ledger.claims) == 10, len(ctx.ledger.claims)
+		ingest.extract(ctx, d)
+		assert _ask_line(asked["extract"], "question") is None and 20 < int(_ask_line(asked["extract"], "max claims") or 0) <= 80, asked["extract"][-200:]
+		assert len(ctx.ledger.claims) == 20, "every user claim within the budget is kept"
+
+
+def _no_command(argv, **kwargs):
+	"""A missing program as Windows reports it: the error text does not name it."""
+	raise FileNotFoundError(2, "The system cannot find the file specified")
+
+
+def _pdf_or_page(url, timeout=30.0):
+	if url.endswith(".pdf"):
+		return fetch.HttpResponse(200, b"%PDF-1.7", "application/pdf")
+	return fetch.HttpResponse(200, f"<html><body>{_TASK_PAGE}</body></html>".encode(), "text/html")
+
+
+_TASK_PAGE = "page text long enough " * 20
+_MISSING = "FileNotFoundError: command not found: toolbox"
+
+
+def _failing_discovery(tmp, urls, hold=()):
+	"""Discovery over one aspect per url; a task named in `hold` waits once. Returns (ctx, d, missing)."""
+	ctx, d = _discover_ctx(Path(tmp))
+	missing = [True]
+	ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=lambda argv, **kw: _no_command(argv) if missing[0] else SimpleNamespace(returncode=0, stdout=_TASK_PAGE, stderr=""))
+	held = set(hold)
+
+	def answer(role, step, prompt):
+		if "aspects" in step:
+			return "```yaml\naspects: " + json.dumps([f"aspect {i}" for i in range(1, len(urls) + 1)] if ".w1" in step else []) + "\n```"
+		if step.endswith(".k1"):
+			return f'```yaml\nclaims:\n  - {{ text: "claim from {step}", cluster: "c", locator: "p1", quote: "page text" }}\n```'
+		name = re.search(r"discover\.w\d+\.(\w+)", step)[1]
+		if name in held:
+			held.discard(name)
+			raise driver.NeedsAgent([f"{step}.ask.md"])
+		if name.startswith("a"):
+			return f'```yaml\nsources:\n  - {{ url: "{urls[int(name[1:]) - 1]}" }}\nattempts: []\n```'
+		return DISCOVERY
+
+	ctx.runner = ScriptedRunner(answer)
+	return ctx, d, missing
+
+
+@check("discover.every-task-failed-names-them", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, _missing = _failing_discovery(tmp, ["https://x.test/a.pdf", "https://x.test/b.pdf"])
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			try:
+				discover.discover(ctx, d)
+			except RuntimeError as exc:
+				reason = str(exc)
+			else:
+				raise AssertionError("discovery with no claim must fail")
+		for task in ("discover.w1.a1", "discover.w1.a2"):
+			assert f"{task}: {_MISSING}" in reason, reason
+			assert f"failed task: {task}: {_MISSING}" in err.getvalue(), err.getvalue()
+
+
+@check("discover.failed-task-listed-unavailable", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, _missing = _failing_discovery(tmp, ["https://x.test/a.pdf", "https://x.test/page"])
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			discover.discover(ctx, d)
+		assert ctx.ledger.claims, "the other task's claims are kept"
+		assert f"failed task: discover.w1.a1: {_MISSING}" in err.getvalue(), err.getvalue()
+		assert ship.build_record(ctx, d)["unavailable"] == [f"discover.w1.a1 ({_MISSING})"], ship.build_record(ctx, d)["unavailable"]
+		run = driver.Driver(ctx.layout.run, d.state, {})
+		assert "unavailable 1" in run._progress([]), run._progress([])
+
+
+@check("discover.failed-task-that-later-succeeds-leaves-the-list", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, missing = _failing_discovery(tmp, ["https://x.test/a.pdf", "https://x.test/page"], hold=["a2"])
+		with contextlib.redirect_stderr(io.StringIO()):
+			assert raises(driver.NeedsAgent, lambda: discover.discover(ctx, d))
+			assert ship.build_record(ctx, d)["unavailable"], "listed while the wave waits"
+			missing[0] = False
+			discover.discover(ctx, d)
+		assert ship.build_record(ctx, d)["unavailable"] == [], ship.build_record(ctx, d)["unavailable"]
+
+
+@check("verify.failed-round-named", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, ids = _wave_limited_ctx(Path(tmp), claims=1)
+		saved = (verify._guarded_round, common.bind_domain)
+
+		def broken(c, cid, fatal):
+			raise FileNotFoundError("command not found: toolbox")
+
+		verify._guarded_round, common.bind_domain = broken, lambda c, dd: None
+		try:
+			with contextlib.redirect_stderr(io.StringIO()) as err:
+				verify.verify(ctx, d)
+		finally:
+			verify._guarded_round, common.bind_domain = saved
+		assert f"failed task: verify.{ids[0]}: {_MISSING}" in err.getvalue(), err.getvalue()
+
+
 # ---------------------------------------------------------------- asks (2 new)
 
 

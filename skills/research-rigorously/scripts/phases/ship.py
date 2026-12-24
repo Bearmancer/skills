@@ -417,7 +417,7 @@ def build_record(ctx, d):
 		"sources_read": [s["url"] for s in sources if s["status"] == "read" and s.get("kind") != "input"],
 		"sources_failed": [{"url": s["url"], "reason": s.get("fail_reason")} for s in sources if s["status"] == "failed"],
 		"fetch_failures": ctx.step_data.get("fetch_failures", []),
-		"unavailable": log_attempt.unavailable(ctx.ledger.attempts(), claims),
+		"unavailable": log_attempt.unavailable(ctx.ledger.attempts(), claims, st.get("failed_tasks")),
 		"gates": st.get("gates", {}),
 		"skipped": st.get("skipped"),
 		"layouts": st.get("layouts"),

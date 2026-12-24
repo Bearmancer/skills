@@ -28,11 +28,12 @@ RATE_LIMITED_PREFIX = "rate limited across all wave retries"
 RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
 
 
-def unavailable(attempts, claims):
-	"""The run's unavailable list: surfaces with an unavailable attempt row, and claims a fully rate-limited wave ended."""
+def unavailable(attempts, claims, failed_tasks=None):
+	"""The run's unavailable list: surfaces with an unavailable attempt row, claims a fully rate-limited wave ended, and wave tasks that failed."""
 	surfaces = {a["surface"] for a in attempts if a.get("error_class") == registry.UNAVAILABLE}
 	ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}
-	return sorted(surfaces | ended)
+	failed = {f"{task} ({error})" for task, error in (failed_tasks or {}).items()}
+	return sorted(surfaces | ended | failed)
 
 
 def url_failures(attempts, url):

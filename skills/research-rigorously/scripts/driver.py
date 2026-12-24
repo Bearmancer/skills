@@ -384,7 +384,7 @@ class Driver:
 		clock = f" · {self.budget.line()}" if self.budget is not None else ""
 		aspects = (self.state.context.get("discover") or {}).get("claims_by_aspect")
 		by_aspect = f" · claims_by_aspect {dict(sorted(aspects.items()))}" if aspects else ""
-		unavailable = log_attempt.unavailable(ledger.load_attempts(self.run_dir / "attempts.jsonl"), self._claims())
+		unavailable = log_attempt.unavailable(ledger.load_attempts(self.run_dir / "attempts.jsonl"), self._claims(), self.state.context.get("failed_tasks"))
 		listed = f" · unavailable {len(unavailable)}" if unavailable else ""
 		return f"claims {len(self._claims())}/{budget.get('max_claims', 'default')}{by_aspect} · asks {steps_asked}/{budget.get('max_asks', 'default')}{clock} · asks_by_role {askstore.by_role(view)} · asks_status {askstore.counts(view)}{listed}{prov}"
 
@@ -532,6 +532,11 @@ def run_wave(tasks, fn, size=8, timeout=None, retries=1, max_rate_limit_retries=
 		if halve:
 			size = max(1, size // 2)
 	return results, size
+
+
+def report_failure(task, error):
+	"""Say in the run output that a wave task failed: `run_wave` records it and the run goes on without it."""
+	print(f"failed task: {task}: {error}", file=sys.stderr)
 
 
 class NeedsAgent(Exception):
