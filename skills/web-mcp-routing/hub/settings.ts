@@ -14,7 +14,7 @@ export type Meter = { limit: string; used?: string; optional?: boolean };
  *  balance renews. */
 export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number; reset?: string };
 /** What a known wording says: the key is invalid or exhausted, a usage or spending limit is reached, or the account is
- *  asleep for a while. */
+ *  asleep for a while. Where the balance judges credit, "exhausted" says no more than that the call was refused. */
 export type Means = "invalid" | "exhausted" | "limit" | "asleep";
 /** The wording of a refusal, and where it stands in a reply that is marked as a success. */
 export type Refusal = { pattern: string; at: string; means: Means };

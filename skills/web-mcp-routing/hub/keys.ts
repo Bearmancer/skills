@@ -63,6 +63,15 @@ export class KeysFault extends Error {
 /** What a header value may hold (RFC 9110, section 5.5). The runtime's refusal of anything else quotes the value. */
 const CARRIED = /^[\t\x20-\x7e\x80-\xff]+$/;
 
+/** The key in a line's value: what stands between its quotes, or all of it, either way without a comment after it.
+ *  Quotes and spaces are the file's, not the key's: sent along, they would hide the key from the scrubbing. Nothing
+ *  when a header cannot carry it, or a quote is left over. */
+function keyIn(value: string): string | undefined {
+	const [, , quoted] = value.match(/^(["'])(.*?)\1(?:\s+#.*)?$/) ?? [];
+	const key = (quoted ?? value.replace(/\s+#.*$/, "")).trim();
+	return CARRIED.test(key) && !/^["']/.test(key) ? key : undefined;
+}
+
 /** The `LABEL=key` lines of a keys file; none when it is missing, unreadable or not UTF-8. */
 function parse(path: string, service: string): Key[] {
 	let text: string;
@@ -74,9 +83,8 @@ function parse(path: string, service: string): Key[] {
 	return text.split(/\r?\n/).flatMap((line) => {
 		// A value that begins with "=" is the tail of a bare key that ends in "==", not a key.
 		const [, label, written] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
-		// Quotes around a value are the file's, not the key's: sent along, they would hide the key from the scrubbing.
-		const key = written?.replace(/^(["'])(.*)\1$/, "$2");
-		if (!label || !key || !CARRIED.test(key)) return [];
+		const key = written && keyIn(written);
+		if (!label || !key) return [];
 		const fingerprint = fingerprintOf(key);
 		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
 	});
@@ -122,8 +130,8 @@ export async function readAgain(service: Service): Promise<Key[] | undefined> {
 
 export const markOf = (key: Key): Mark | undefined => state.marks[key.id];
 
-/** How long a new mark lasts: the default length when invalid; else the service's own length, or until its reset date when that is
- *  near enough to be one. */
+/** How long a new mark lasts: the default length when invalid; else the service's own length, or until its reset date
+ *  when that is near enough to be one. */
 function lasting(service: Service, kind: Kind, reset?: number): number {
 	if (kind === "invalid") return config.markMs;
 	const ahead = (reset ?? 0) - Date.now();
@@ -137,6 +145,8 @@ export function mark(service: Service, key: Key, { kind, left, reset }: Found) {
 	const until = running ? old.until : Date.now() + lasting(service, kind, reset);
 	const untold = kind === "invalid" && (running ? old.untold : true);
 	state.marks[key.id] = { kind, until, left, untold };
+	// A new mark says more about the key than the doubt did.
+	if (!running && state.doubted?.[service.name] === key.id) delete state.doubted[service.name];
 	save();
 	if (!running) log(`${service.name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
 }
@@ -288,7 +298,8 @@ export function leave(service: Service, keys: Key[], key: Key): string | undefin
 	const unmarked = [...keys.slice(at + 1), ...keys.slice(0, at)].find((other) => !markOf(other));
 	// With no unmarked key left, the fullest nearly empty one.
 	const next = unmarked ?? usable(service, keys).find((other) => other.id !== key.id);
-	if (next && state.inUse[service.name] === key.id) {
+	// With no key in use, the one that was has left the file while this call ran.
+	if (next && (state.inUse[service.name] ?? key.id) === key.id) {
 		if (!unmarked) (state.doubted ??= {})[service.name] = key.id;
 		use(service, next);
 	}

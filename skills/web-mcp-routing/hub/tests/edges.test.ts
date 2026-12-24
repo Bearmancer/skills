@@ -213,8 +213,13 @@ test("a JSON-RPC error that is a plain string is read like any other", async () 
 	expect(reply.error).toEqual({ code: -32000, message: `boom\n${mayHaveRun("tavily", "exhausted")}` });
 });
 
-for (const [what, unfit] of [["a NUL", "made\0up"], ["a wide character", "made\u20acup"]] as const) {
-	test(`a key with ${what}, which no header can carry, is passed over and never printed`, async () => {
+for (
+	const [what, unfit] of [["a NUL", "made\0up"], ["a wide character", "made\u20acup"], [
+		"an unmatched quote",
+		"\"made-up",
+	]] as const
+) {
+	test(`a key with ${what}, which cannot be sent, is passed over and never printed`, async () => {
 		const { give, search, keysFile, seen, written } = await rig();
 		const [, second] = give([{ name: "first" }, { name: "second" }]);
 		writeFileSync(keysFile(), `L1=${unfit}\nL2=${second}\n`);
@@ -283,3 +288,84 @@ for (const [free, marked] of [[100, false], [3, true]] as const) {
 		expect(written().includes("marked nearly empty")).toBe(marked);
 	});
 }
+
+for (
+	const [how, line] of [
+		["with spaces inside its quotes", (key: string) => `" ${key} "`],
+		["in quotes with a comment after them", (key: string) => `"${key}" # spare`],
+		["bare with a comment after it", (key: string) => `${key} # spare`],
+	] as const
+) {
+	test(`a key written ${how} is sent and scrubbed as the key alone`, async () => {
+		const { stand, give, search, keysFile } = await rig();
+		const [first] = give([{ name: "first" }]);
+		stand.accounts.set(first!, { name: "first", call: toolError(JSON.stringify({ sent: JSON.stringify(first) })) });
+		writeFileSync(keysFile(), `L1=${line(first!)}\n`);
+
+		const [text] = await search();
+
+		expect(text).not.toContain(first!);
+		expect(stand.requests.at(-1)!.headers.get("authorization")).toBe(`Bearer ${first}`);
+	});
+}
+
+test("a key that begins like another sent before it is scrubbed whole", async () => {
+	const { stand, give, search, keysFile } = await rig();
+	const [first] = give([{ name: "first" }]);
+	stand.accounts.set(first!, { name: "first", call: toolError(`you sent ${first}`) });
+	// What a half-saved file can leave: the start of a key, then the key.
+	writeFileSync(keysFile(), `L1=${first!.slice(0, -6)}\nL2=${first}\n`);
+
+	expect(await search()).toEqual(["you sent [key]", invalid("tavily")]);
+});
+
+const answer = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "late" }] } });
+
+test("an answer in an event the stream never finished is passed on finished, so that the app reads it", async () => {
+	const { give, send } = await rig();
+	give([{ name: "first", call: streamed([progress, `data: ${answer}`]) }]);
+
+	expect((await send("tools/call", { name: "tavily_search" })).body).toBe(`${progress}data: ${answer}\n\n`);
+});
+
+for (const [what, event] of [["in an unfinished event", "id: 7\n"], ["that is empty", "id:\n\n"]] as const) {
+	test(`an event number ${what} does not let the app resume, so the call is answered`, async () => {
+		const { give, search } = await rig();
+		give([{ name: "first", call: streamed([progress, event]) }]);
+
+		expect(await search()).toEqual(["tavily: the stream ended without an answer"]);
+	});
+}
+
+test("a plain-string error that is not the key's fault reaches the app as an object", async () => {
+	const { give, rpc } = await rig();
+	give([{ name: "first", call: { error: "boom" } as unknown as Reply }]);
+
+	expect((await rpc("tools/call", { name: "tavily_search" })).error).toEqual({ code: -32000, message: "boom" });
+});
+
+test("a doubt about a key ends when the key is marked", async () => {
+	const { stand, give, search, http } = await rig({ settings: { holdMs: 0 } });
+	const [doubted] = give([{ name: "doubted", call: recorded.tavilySpent }, { name: "low", credits: 1 }]);
+	const check = () => http("/check/tavily", { method: "POST" });
+	await check();
+	await search();
+
+	stand.accounts.set(doubted!, { name: "doubted", credits: 0 });
+	await check();
+	stand.accounts.set(doubted!, { name: "doubted" });
+	await check();
+
+	expect(await search()).toEqual(["answer from doubted"]);
+});
+
+test("a key in doubt that was taken out of the file during its call still says which key comes next", async () => {
+	const { stand, give, search, keysFile } = await rig();
+	const [, second] = give([{ name: "first", slow: 300, call: recorded.tavilySpent }, { name: "second" }]);
+
+	const reply = search();
+	while (!stand.calls().length) await Bun.sleep(10);
+	writeFileSync(keysFile(), `L2=${second}\n`);
+
+	expect((await reply).at(-1)).toBe(inDoubt("tavily", LIMIT, "Now on L2"));
+});

@@ -3,14 +3,17 @@ const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
+/** Some servers send an error's message alone, where the protocol has an object. True when the answer was mended. */
+export function mend(answer: any): boolean {
+	if (!answer.error || typeof answer.error === "object") return false;
+	answer.error = { code: -32000, message: String(answer.error) };
+	return true;
+}
+
 /** Whether an answer is marked as an error, its blocks (the text of each, or nothing for one that is not text) and the
  *  data beside them. */
 export function outcome(answer: any): { error: boolean; blocks: (string | undefined)[]; structured?: unknown } {
-	if (answer.error) {
-		// Some servers send the message alone, where the protocol has an object. The app gets the object.
-		if (typeof answer.error !== "object") answer.error = { code: -32000, message: String(answer.error) };
-		return { error: true, blocks: [String(answer.error.message)] };
-	}
+	if (answer.error) return { error: true, blocks: [String(answer.error.message)] };
 	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : undefined));
 	return { error: answer.result.isError === true, blocks: texts, structured: answer.result.structuredContent };
 }

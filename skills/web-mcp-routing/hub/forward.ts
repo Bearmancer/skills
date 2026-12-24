@@ -21,7 +21,7 @@ import {
 	watch,
 } from "./keys";
 import { fields, withHub } from "./plain";
-import { failureOf, outcome, withLines } from "./rpc";
+import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { credential, type Service } from "./settings";
 import { chunksOf, dataOf, eventOf, events, isStream, streamOf, withData } from "./stream";
@@ -130,8 +130,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	/** All but a tool call cost nothing, so a marked key that is not invalid still serves them. */
 	async function best(keys: Key[]): Promise<Key | undefined> {
 		if (listing) return pickForListing(service, keys, tried);
-		const best = await pick(service, keys, tried, !dozing);
-		if (best || call) return best;
+		const key = await pick(service, keys, tried, !dozing);
+		if (key || call) return key;
 		return keys.find((key) => !tried.has(key.id) && markOf(key)?.kind !== "invalid");
 	}
 
@@ -200,6 +200,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		}
 		tried.add(key.id);
 		sent.push(key.key, JSON.stringify(key.key).slice(1, -1));
+		// The longest first: a key may begin like another, as a half-saved file can leave it.
+		sent.sort((a, b) => b.length - a.length);
 		try {
 			return await exchange(keys, key);
 		} catch (error) {
@@ -244,10 +246,11 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			const message = scrub(raw);
 			const answer = judged ? parsed(message) : undefined;
 			if (!answers(answer)) return message;
+			const mended = mend(answer);
 			const ruling = await judge(keys, key, { ...outcome(answer), judged });
 			if (ruling === "again") return undefined;
 			const lines = hubLines(keys, ruling.lines).join("\n");
-			if (!lines && !ruling.failed) return message;
+			if (!lines && !ruling.failed) return mended ? JSON.stringify(answer) : message;
 			return JSON.stringify(withLines(answer, lines, ruling.failed));
 		}
 		if (isStream(r)) {
@@ -284,14 +287,19 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		try {
 			for await (const event of events(source)) {
 				const clean = scrub(event);
-				resumable ||= /^id:/m.test(clean);
+				const finished = /\n\r?\n$/.test(clean);
+				// An app keeps the number of a finished event only, and an empty one is no number.
+				resumable ||= finished && /^id:[ \t]*\S/m.test(clean);
 				const message = dataOf(clean);
 				const settled = message ? await settle(message) : message;
 				if (settled === undefined) return yield* repeated();
-				answered ||= answers(parsed(settled));
-				// A last event that was never finished answers nothing, and would run into what stands in for it.
-				if (!answered && !/\n\r?\n$/.test(clean)) continue;
-				yield settled === message ? clean : withData(clean, settled);
+				const answering = answers(parsed(settled));
+				answered ||= answering;
+				// An app drops an event that was never finished. So the answer is given its end, and a scrap before the
+				// answer is left out, where it would run into what stands in for it.
+				if (!finished && !answered) continue;
+				const passed = settled === message ? clean : withData(clean, settled);
+				yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			}
 			if (!answered && !resumable && id !== null) throw new Error("the stream ended without an answer");
 		} catch (error) {
