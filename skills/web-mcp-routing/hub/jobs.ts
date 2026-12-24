@@ -64,7 +64,9 @@ export function keepJobs(service: Service, what: string, bodies: unknown[], key:
 	for (const path of paths) {
 		for (const body of bodies) {
 			for (const job of numbers(body, path.split("."))) {
-				jobs.set(idOf(service, job), { key: key.id, label: key.label });
+				// A reply may give a number many times over: it is written when the record changes.
+				const id = idOf(service, job);
+				if (jobs.get(id)?.key !== key.id) jobs.set(id, { key: key.id, label: key.label });
 			}
 		}
 	}

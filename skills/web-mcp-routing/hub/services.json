@@ -48,7 +48,7 @@
 				"source": "https://docs.exa.ai/reference/exa-mcp"
 			},
 			{
-				"of": "^/(agent/runs|batches)$|^/v0/websets",
+				"of": "^/(agent/runs|batches)$|^/v0/websets(/[^/]+/(searches|enrichments))?$",
 				"at": ["id", "data.id"],
 				"source": "https://exa.ai/docs/exa-spec.yaml"
 			}
