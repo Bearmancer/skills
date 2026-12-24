@@ -23,7 +23,8 @@ export function log(line: string) {
 	}
 }
 
-type State = { inUse: Record<string, string>; marks: Record<string, Mark> };
+/** `lists`: the last tool list of each service, by the page asked for. */
+type State = { inUse: Record<string, string>; marks: Record<string, Mark>; lists?: Record<string, Record<string, object>> };
 const state: State = load();
 function load(): State {
 	try {
@@ -194,6 +195,13 @@ export async function watch(service: Service, key: Key) {
 	else correct(service, key, found);
 }
 
+/** Before a key is chosen: end the marks that are due and, for a request that has sent no key yet, check a service whose
+ *  keys are all invalid. */
+async function refresh(service: Service, keys: Key[], tried: Set<string>) {
+	await Promise.all(keys.map((key) => endDue(service, key)));
+	if (!tried.size) await revive(service, keys);
+}
+
 /** Make this the key in use. */
 export function use({ name }: Service, key: Key) {
 	if (state.inUse[name] === key.id) return;
@@ -204,12 +212,32 @@ export function use({ name }: Service, key: Key) {
 
 /** The best key not yet tried. It becomes the key in use, which changes only by being left, unless `move` is off. */
 export async function pick(service: Service, keys: Key[], tried: Set<string>, move = true): Promise<Key | undefined> {
-	await Promise.all(keys.map((key) => endDue(service, key)));
-	// The check is for the next call, not for a repeat of the one that found the last key invalid.
-	if (!tried.size) await revive(service, keys);
+	await refresh(service, keys, tried);
 	const key = usable(service, keys).find((key) => !tried.has(key.id));
 	if (key && move) use(service, key);
 	return key;
+}
+
+/** A key to list tools with: one whose balance read has just been accepted, since some services answer an invalid key
+ *  with a short list. Without a balance to read, any key not marked invalid. Listing moves no work. */
+export async function lister(service: Service, keys: Key[], tried: Set<string>): Promise<Key | undefined> {
+	await refresh(service, keys, tried);
+	const spent = keys.filter((key) => markOf(key)?.kind === "exhausted");
+	for (const key of [...usable(service, keys), ...spent]) {
+		if (tried.has(key.id)) continue;
+		if (!service.balance.length) return key;
+		const reads = await readBalance(service, key);
+		if (standing(reads).kind === "invalid") mark(service, key, "invalid");
+		else if (accepted(reads)) return key;
+	}
+}
+
+export const savedList = ({ name }: Service, page: string): object | undefined => state.lists?.[name]?.[page];
+
+export function saveList({ name }: Service, page: string, list: object) {
+	if (JSON.stringify(state.lists?.[name]?.[page]) === JSON.stringify(list)) return;
+	((state.lists ??= {})[name] ??= {})[page] = list;
+	save();
 }
 
 /** Leave a key in doubt: the next calls use the next one without a mark, and calls that failed together move once.

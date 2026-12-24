@@ -2,7 +2,23 @@
 // verdict allows.
 import { readBalance } from "./balance";
 import { parsed } from "./json";
-import { type Key, KeysFault, leave, log, mark, markOf, pick, readKeys, takeUntold, usable, use, watch } from "./keys";
+import {
+	type Key,
+	KeysFault,
+	leave,
+	lister,
+	log,
+	mark,
+	markOf,
+	pick,
+	readKeys,
+	savedList,
+	saveList,
+	takeUntold,
+	usable,
+	use,
+	watch,
+} from "./keys";
 import { failureOf, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { credential, type Service } from "./settings";
@@ -43,8 +59,9 @@ export async function forward(service: Service, req: Request): Promise<Response>
 	const body = req.method === "POST" ? await req.text() : undefined;
 	const msg = parsed(body) ?? {};
 	const call = msg.method === "tools/call";
+	const listing = msg.method === "tools/list";
 	/** A failure of these is judged even when the service did not refuse. */
-	const judged = call || msg.method === "tools/list" || msg.method === "initialize";
+	const judged = call || listing || msg.method === "initialize";
 	const id = msg.id ?? null;
 	/** The keys this request has used: a repeat tries each at most once. */
 	const tried = new Set<string>();
@@ -86,6 +103,7 @@ export async function forward(service: Service, req: Request): Promise<Response>
 
 	/** The key to send on. All but a tool call cost nothing, so a marked key that is not invalid still serves them. */
 	async function choose(keys: Key[]): Promise<Key | undefined> {
+		if (listing) return lister(service, keys, tried);
 		const best = await pick(service, keys, tried, !dozing);
 		if (best || call) return best;
 		return keys.find((key) => !tried.has(key.id) && markOf(key)?.kind !== "invalid");
@@ -135,7 +153,12 @@ export async function forward(service: Service, req: Request): Promise<Response>
 	async function send(): Promise<Response> {
 		const keys = await readKeys(service);
 		const key = await choose(keys);
-		if (!key) return failure(undefined, hubLines(keys, [noUsable(keys)]));
+		if (!key) {
+			// A key may be unmarked and still unproven, when its balance read gives no answer.
+			const marked = keys.some(markOf);
+			const unread = `${name}: no key's balance read was accepted, so its tools cannot be listed`;
+			return failure(marked ? undefined : unread, hubLines(keys, marked ? [noUsable(keys)] : []));
+		}
 		tried.add(key.id);
 		sent.push(key.key, JSON.stringify(key.key).slice(1, -1));
 		try {
@@ -230,5 +253,19 @@ export async function forward(service: Service, req: Request): Promise<Response>
 		}
 	}
 
-	return attempt();
+	/** A listing that brought tools is kept; one that brought none gets the last list, so that tools never vanish. */
+	async function listed(r: Response): Promise<Response> {
+		const page = String(msg.params?.cursor ?? "");
+		const body = await r.text();
+		const messages = isStream(r) ? body.split(/\r?\n\r?\n/).map(dataOf) : [body];
+		const answer = messages.map(parsed).find(answers);
+		if (answer?.result?.tools) {
+			saveList(service, page, answer.result);
+			return new Response(body, r);
+		}
+		const result = savedList(service, page);
+		return result ? Response.json({ jsonrpc: "2.0", id, result }) : new Response(body, r);
+	}
+
+	return listing ? listed(await attempt()) : attempt();
 }
