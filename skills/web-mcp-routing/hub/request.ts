@@ -1,6 +1,7 @@
 // One request of an app as the Hub carries it: what it asks, and what has happened to it so far.
 import { parsed } from "./json";
 import type { Service } from "./settings";
+import { begun } from "./streams";
 
 export type AppRequest = {
 	service: Service;
@@ -9,8 +10,14 @@ export type AppRequest = {
 	path?: string;
 	plain: boolean;
 	body?: string;
-	/** The message to the hosted server; empty on a plain route. */
+	/** The message to the hosted server, or for a resumed stream what it answers; empty on a plain route. */
 	msg: any;
+	/** A stream to listen on, which answers no request. */
+	listen: boolean;
+	/** The stream this request resumes, when the Hub followed it. */
+	resumes?: ReturnType<typeof begun>;
+	/** The one key this request may be sent on. */
+	pinned?: { key: string; label: string };
 	id: unknown;
 	/** A tool call, or any request on the plain route: what costs credit. */
 	call: boolean;
@@ -32,9 +39,11 @@ export type AppRequest = {
 export async function appRequest(service: Service, req: Request, path?: string): Promise<AppRequest> {
 	const plain = path !== undefined;
 	const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
-	const msg = (plain ? undefined : parsed(body)) ?? {};
+	const get = !plain && req.method === "GET";
+	const resumes = get ? begun(service, req.headers) : undefined;
+	const msg = (resumes ? { id: resumes.request, method: resumes.method } : plain ? undefined : parsed(body)) ?? {};
 	const call = plain || msg.method === "tools/call";
-	const listing = msg.method === "tools/list";
+	const listing = !resumes && msg.method === "tools/list";
 	return {
 		service,
 		req,
@@ -42,6 +51,9 @@ export async function appRequest(service: Service, req: Request, path?: string):
 		plain,
 		body,
 		msg,
+		listen: get && !resumes,
+		resumes,
+		pinned: resumes && { key: resumes.key, label: resumes.label },
 		id: msg.id ?? null,
 		call,
 		listing,

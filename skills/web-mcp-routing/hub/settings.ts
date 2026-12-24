@@ -46,6 +46,8 @@ if (env.HUB_SETTINGS && !env.HUB_HOME) {
 export const config = {
 	home: env.HUB_HOME ?? homedir(),
 	port: Number(env.HUB_PORT ?? 8787),
+	/** How long a session, a job or a stream is remembered after its last use: a week. */
+	keepMs: Number(env.HUB_KEEP_MS ?? 7 * 864e5),
 	/** How long a mark lasts when the service names no date: a week. */
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */

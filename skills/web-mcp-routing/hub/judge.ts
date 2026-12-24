@@ -15,6 +15,7 @@ export type Ruling = "again" | { failed: boolean; stuck?: boolean; lines: string
 export type Failure = { text?: string; lines: string[]; stuck?: boolean };
 
 export const wanted = (ask: AppRequest) => ({
+	pinned: ask.pinned?.key,
 	listing: ask.listing,
 	call: ask.call,
 	tried: ask.tried,
@@ -68,13 +69,15 @@ export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply
 		// Not repeated, unless the request costs nothing: move for the next one.
 		const next = await leave(service, current, key, ask.asleep);
 		const line = says.inDoubt(name, key.label, verdict.doubt, next);
-		if (call) return { failed: true, lines: [line, ...stopped] };
+		if (call && !ask.pinned) return { failed: true, lines: [line, ...stopped] };
 	} else if (verdict.kind !== "asleep" && call && !refused) {
 		// The call may have done work, so it is not repeated: move for the next one.
 		const next = await pick(service, current, new Set(ask.asleep));
 		const moved = next && next.id !== key.id ? next.label : undefined;
 		return { failed: true, lines: [says.mayHaveRun(name, key.label, verdict.kind, moved), ...stopped] };
 	}
+	// A request that belongs to one key is never sent on another.
+	if (ask.pinned) return { failed: true, lines: [says.jobKey(name, key.label, verdict.kind), ...stopped] };
 	if (stopped.length) return { failed: true, stuck: true, lines: stopped };
 	if (await choose(service, current, wanted(ask))) return "again";
 	// Every key asleep is the service's own error. One that is marked was not asleep.
@@ -91,4 +94,11 @@ export async function lost(ask: AppRequest, keys: Key[], key: Key, error: unknow
 	const ruling = await judge(ask, keys, key, { error: true, judged: ask.judged, blocks: [text] }, false);
 	if (ruling === "again") return undefined;
 	return { text, lines: hubLines(ask, keys, ruling.lines), stuck: ruling.stuck };
+}
+
+/** A cut stream that the app can resume: the key is judged, nothing is said in place of the answer, and the call is not
+ *  sent again, since the rest of its answer is still to be had from that key. */
+export async function judgeCut(ask: AppRequest, keys: Key[], key: Key, error: unknown): Promise<void> {
+	ask.pinned ??= { key: key.id, label: key.label };
+	await judge(ask, keys, key, { error: true, judged: ask.judged, blocks: [errorText(ask, error)] }, false);
 }

@@ -42,6 +42,8 @@ export type Account = {
 	call?: Reply;
 	/** The HTTP reply this key meets on every MCP request, connecting and listing included. */
 	door?: Http;
+	/** What a GET with this key answers: a stream to listen on, or the rest of a cut one. */
+	listen?: Http;
 	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
 	slow?: number;
 	/** A tool call with this key is answered only once this has settled, so that a test can hold it and let it go. */
@@ -260,6 +262,7 @@ export function standIn() {
 				);
 			}
 			if (door) return http(door);
+			if (req.method === "GET" && account!.listen) return http(account!.listen);
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));

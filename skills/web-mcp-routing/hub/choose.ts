@@ -149,12 +149,15 @@ export async function leave(
 	return keys.find((other) => other.id === state.inUse[name] && other.id !== key.id)?.label;
 }
 
-/** What a request needs of a key: whether it lists tools, whether it is a tool call, the keys it has tried, and whether
- *  the key it gets becomes the key in use. */
-export type Wanted = { listing: boolean; call: boolean; tried: Set<string>; move: boolean };
+/** What a request needs of a key: the one key it belongs to, whether it lists tools, whether it is a tool call, the
+ *  keys it has tried, and whether the key it gets becomes the key in use. */
+export type Wanted = { pinned?: string; listing: boolean; call: boolean; tried: Set<string>; move: boolean };
 
-/** All but a tool call cost nothing, so a marked key that is not invalid still serves them. */
-async function best(service: Service, keys: Key[], { listing, call, tried, move }: Wanted): Promise<Key | undefined> {
+/** A request that belongs to a key gets that key, marked or not, and moves nothing. All but a tool call cost nothing,
+ *  so a marked key that is not invalid still serves them. */
+async function best(service: Service, keys: Key[], wanted: Wanted): Promise<Key | undefined> {
+	const { pinned, listing, call, tried, move } = wanted;
+	if (pinned !== undefined) return keys.find((key) => key.id === pinned && !tried.has(key.id));
 	if (listing) return pickForListing(service, keys, tried);
 	const key = await pick(service, keys, tried, move);
 	if (key || call) return key;

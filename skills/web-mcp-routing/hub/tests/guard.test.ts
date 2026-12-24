@@ -37,6 +37,11 @@ for (const code of [401, 403]) {
 				? JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
 				: undefined;
 			const r = await fetch(`${url()}/tavily`, { method, body });
+			// A GET listens: the protocol lets a server offer no stream, and an app then asks no more.
+			if (method === "GET") {
+				expect(r.status).toBe(405);
+				continue;
+			}
 			expect(r.status).toBe(200);
 			expect(((await r.json()) as { error: { message: string } }).error.message).toContain("not you");
 		}

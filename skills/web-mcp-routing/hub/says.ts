@@ -19,6 +19,9 @@ export const says = {
 			next ? `Now on ${next}` : "No other key has more"
 		}. `
 		+ "Retry once if that is safe.",
+	/** `state` is why the key cannot serve it. */
+	jobKey: (service: string, label: string, state: string) =>
+		`[Hub] this ${service} job belongs to key ${label}, which is ${state}.`,
 	unlisted: (service: string) => `[Hub] ${service} tools cannot be listed: no key could be checked.`,
 	keysFault: (service: string, file: string) => `[Hub] ${service} is stopped: cannot read ${file}.`,
 	noUsableKey: (service: string, keys: { label: string; kind: Kind; until: number }[]) => {

@@ -2,7 +2,7 @@
 // verdict allows. A request is a message to the hosted MCP server or, on a plain route, a request to the service's API.
 import { choose } from "./choose";
 import { parsed } from "./json";
-import { type Failure, hubLines, judge, lost, noUsable, wanted } from "./judge";
+import { type Failure, hubLines, judge, judgeCut, lost, noUsable, wanted } from "./judge";
 import { type Key, KeysFault, readKeys } from "./keys";
 import { listed } from "./listing";
 import { log } from "./log";
@@ -13,6 +13,7 @@ import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { credential, type Service } from "./settings";
 import { chunksOf, dataOf, eventOf, events, isStream, streamOf, withData } from "./stream";
+import { follow } from "./streams";
 
 /** Headers of one hop, of the app's own credentials or of a sign-in: never carried across. */
 const DROP = [
@@ -35,6 +36,13 @@ function carried(from: Headers): Headers {
 	for (const name of DROP) headers.delete(name);
 	return headers;
 }
+
+/** The first revision of the protocol whose streams cannot be resumed. */
+const NO_RESUMING = "2026-07-28";
+
+/** A stream to listen on that the service would not open: the protocol lets a server offer none, and an app that hears so
+ *  asks no more. */
+const noStream = () => new Response(null, { status: 405, headers: { allow: "POST, DELETE" } });
 
 /** One message of a reply as it goes back; nothing when the request is to be sent again instead. */
 type Settle = (message: string) => Promise<string | undefined>;
@@ -74,8 +82,14 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 
 	const message = ({ text, lines }: Failure) => failureOf(id, call, text, lines);
 	/** `status` is what a plain route answers when a key is usable; an app's request always succeeds as HTTP. */
-	const failure = (of: Failure, status = 502) =>
-		plain ? plainReply(of.stuck ? 503 : status, of.text, of.lines) : Response.json(message(of));
+	function failure(of: Failure, status = 502): Response {
+		if (plain) return plainReply(of.stuck ? 503 : status, of.text, of.lines);
+		if (ask.listen) return noStream();
+		// A resumed stream takes its answer as an event.
+		if (!ask.resumes) return Response.json(message(of));
+		const headers = { "content-type": "text/event-stream" };
+		return new Response(eventOf(JSON.stringify(message(of))), { headers });
+	}
 	/** What goes back when no reply can: the file at fault, or what went wrong in the Hub. */
 	function faultOf(error: unknown): Failure {
 		if (error instanceof KeysFault) return { lines: [says.keysFault(name, error.file)], stuck: true };
@@ -89,6 +103,10 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		const keys = await readKeys(service);
 		const key = await choose(service, keys, wanted(ask));
 		if (!key) {
+			if (ask.pinned) {
+				const line = says.jobKey(name, ask.pinned.label, "not in the keys file");
+				return failure({ lines: hubLines(ask, keys, [line]), stuck: true });
+			}
 			// A key may be other than invalid and still unproven, when its balance read gives no answer.
 			const unchecked = listing && keys.some((other) => markOf(other)?.kind !== "invalid");
 			const line = unchecked ? says.unlisted(name) : noUsable(ask, keys);
@@ -131,9 +149,10 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			);
 			const ruling = await judge(ask, keys, key, { status: r.status, error: true, judged, blocks: [text] });
 			if (ruling === "again") return attempt();
+			if (ask.listen) return noStream();
 			const lines = hubLines(ask, keys, ruling.lines);
 			// A 401 or 403 makes an app sign in, and a redirect would take the caller past the Hub.
-			const asItIs = r.status >= 400 && (plain || (r.status !== 401 && r.status !== 403));
+			const asItIs = !ask.resumes && r.status >= 400 && (plain || (r.status !== 401 && r.status !== 403));
 			if (asItIs && !lines.length) return new Response(text || null, out);
 			if (asItIs && plain) return plainReply(ruling.stuck ? 503 : r.status, text, lines, out.headers);
 			return failure({ text: text || `${name} answered HTTP ${r.status}`, lines, stuck: ruling.stuck });
@@ -151,7 +170,10 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			return JSON.stringify(withLines(answer, lines, ruling.failed));
 		}
 		if (isStream(r)) {
-			return new Response(streamOf(relayed(r.body!, settle, (error) => lost(ask, keys, key, error))), out);
+			const onLost = (error: unknown) => lost(ask, keys, key, error);
+			const onCut = (error: unknown) => judgeCut(ask, keys, key, error);
+			const of = { key: key.id, label: key.label, request: id, method: String(msg.method) };
+			return new Response(streamOf(relayed(r.body!, of, settle, onLost, onCut)), out);
 		}
 		const whole = await fromService(r.text());
 		// A request that has a number is owed an answer with that number.
@@ -181,22 +203,35 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	/** A streamed reply, event by event. In place of a message to be sent again comes what the repeat brings. */
 	async function* relayed(
 		source: ReadableStream<Uint8Array>,
+		of: Parameters<ReturnType<typeof follow>["at"]>[1],
 		settle: Settle,
 		onLost: Lost,
+		onCut: (error: unknown) => Promise<void>,
 	): AsyncGenerator<string | Uint8Array> {
 		/** An app resumes a stream whose events are numbered, and gets its answer there. */
-		let resumable = false;
+		let resumable = !!ask.resumes;
+		const canResume = (req.headers.get("mcp-protocol-version") ?? "") < NO_RESUMING;
+		const followed = follow(service, req.headers, ask.resumes);
 		try {
 			for await (const event of received(source)) {
 				const clean = scrub(ask, event);
 				const finished = /\n\r?\n$/.test(clean);
 				// An app keeps the number of a finished event only, and an empty one is no number.
-				if (finished && /^id:/m.test(clean)) resumable = /^id:[ \t]*\S/m.test(clean);
+				const numbered = finished ? clean.match(/^id:[ \t]*(.*?)\r?$/m) : null;
+				if (numbered) {
+					resumable = canResume && numbered[1] !== "";
+					if (resumable && id !== null) followed.at(numbered[1]!, of);
+					else followed.done();
+				}
 				const message = dataOf(clean);
 				const settled = message ? await settle(message) : message;
-				if (settled === undefined) return yield* repeated();
+				if (settled === undefined) {
+					followed.done();
+					return yield* repeated();
+				}
 				const answering = answers(ask, parsed(settled));
 				ask.answered ||= answering;
+				if (answering) followed.done();
 				// An app drops an event that was never finished. So the answer is given its end, and a scrap before the
 				// answer is left out, where it would run into what stands in for it.
 				if (!finished && !ask.answered) continue;
@@ -209,6 +244,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		} catch (error) {
 			if (ask.answered) return; // the app has its answer: nothing it waits for is lost
 			if (req.signal.aborted || id === null) throw error;
+			// Left without an answer: the app fetches the rest of it, and the result it paid for.
+			if (resumable && error instanceof LostReply) return void await onCut(error).catch(faultOf);
 			const answer = error instanceof LostReply ? await onLost(error).catch(faultOf) : faultOf(error);
 			if (!answer) return yield* repeated();
 			yield eventOf(JSON.stringify(message(answer)));
