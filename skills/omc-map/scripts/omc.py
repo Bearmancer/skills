@@ -2,8 +2,8 @@
 
 skills [word ...]  the install's folder and version, what changed since the map was checked, then every skill by the name to call it with; with words, only those with a word that starts so (one under four letters must match whole)
 path <skill>       the file with the skill's full body
-forks [name ...]   each question that has several valid paths, with the skills among them; with a skill, the tables where it is a path; with words of a question, its table
-check              names in this skill's files that OMC no longer has, OMC skills and recipes that these files do not place, and skills that no fork sets beside another path; exit 1 if there are any
+forks [name ...]   each question that has several valid paths, with the skills among them; with a skill or other words, the tables where it is a path, then those whose question or text holds it
+check              skill, agent and command names in this skill's files that OMC no longer has, OMC skills and recipes that these files do not place, and skills that no fork sets beside another path; exit 1 if there are any
 changes            what was added, removed or changed in OMC since checked.json was written; exit 1 if there is anything
 accept             write checked.json from this OMC, once `check` finds nothing: the routing now stands for this version
 
@@ -25,6 +25,8 @@ NAME = re.compile(r"(?<!`)`([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?: (?:--|[<\"])[^`]*)
 # What a cell of a fork calls: the first word of each piece of code. An agent keeps its prefix, so it does not match.
 CALL = re.compile(r"`/?([a-z][a-z0-9-]*)(?=[ `])")
 RECIPE = re.compile(r"--playbook ([a-z][a-z0-9-]*)")
+# A name under OMC's prefix, and the word "agent" where it follows.
+PREFIXED = re.compile(r"oh-my-claudecode:([a-z][a-z0-9-]*)(`? agents?\b)?")
 # Words that this skill's files put in backticks although they name no skill.
 NOT_SKILLS = {"uv", "omc", "claude", "forks", "tmux", "t", "skills", "path", "changes", "check", "repository", "oh-my-claude-sisyphus", "node"}
 
@@ -215,10 +217,11 @@ def forks(names: list[str]) -> int:
 		hits = [table for table in tables() if any({name, f"omc-{name}"} & row for row in table["rows"])]
 		# A word under four letters must match whole, or "i" finds every question.
 		words = re.compile(re.escape(name) if len(name) > 3 else rf"(?<!\w){re.escape(name)}(?!\w)")
-		hits = hits or [table for table in tables() if name and words.search(table["question"].lower())]
+		# The text holds the question too; the tables with a row for the name stay first.
+		hits += [table for table in tables() if name and table not in hits and words.search(table["text"].lower())]
 		if not hits:
 			missing += 1
-			print(f"No fork has {name} as a path or in its question. `forks` alone lists the questions, `skills <word>` finds a skill's name.")
+			print(f"No fork has {name} as a path or in its table. `forks` alone lists the questions, `skills <word>` finds a skill's name.")
 		shown += [table for table in hits if table not in shown]
 	for table in shown:
 		# The formatter pads the columns, which would double what the reader has to load.
@@ -239,12 +242,19 @@ def check(root: Path, skills: list[dict]) -> int:
 	known = {name for skill in skills for name in (skill["name"], skill["folder"], *skill["aliases"])}
 	named: dict[str, str] = {}
 	named_recipes: set[str] = set()
+	agents = {file.stem for file in (root / "agents").glob("*.md")}
+	commands = {file.stem for file in (root / "commands").glob("*.md")}
+	gone_prefixed: dict[str, str] = {}
 	for file in sorted(HERE.glob("**/*.md")):
 		text = re.sub(r"```.*?```", "", read(file), flags=re.S)
 		named_recipes |= set(RECIPE.findall(text))
 		for name in NAME.findall(text):
 			named.setdefault(name, file.relative_to(HERE).as_posix())
+		for name, agent in PREFIXED.findall(text):
+			if name not in (agents if agent else agents | commands | known):
+				gone_prefixed.setdefault(f"oh-my-claudecode:{name}{' agent' if agent else ''}", file.relative_to(HERE).as_posix())
 	gone = [f"{name} ({file})" for name, file in sorted(named.items()) if name not in known | NOT_SKILLS]
+	gone += [f"{name} ({file})" for name, file in sorted(gone_prefixed.items())]
 	paths = {name for table in tables() for row in table["rows"] for name in row if any(name not in other for other in table["rows"])}
 	unplaced = [skill["name"] for skill in skills if not {skill["name"], skill["folder"]} & (named.keys() | paths)]
 	known_recipes = {file.stem for file in recipes(root)}

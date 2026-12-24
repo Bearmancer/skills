@@ -43,6 +43,9 @@ def install(folder, version="1.2.3"):
 	skill(root, "ralph", "name: ralph", 'description: "Loop — until \\"done\\""')
 	skill(root, "plan", "name: omc-plan", "description: Plan it", "aliases: [planner-x, old-plan]")
 	skill(root, "launch", "name: launch", "description: 'The captain''s run'", "disable-model-invocation: true")
+	for place in ("agents/critic.md", "commands/tidy.md"):
+		(root / place).parent.mkdir(exist_ok=True)
+		(root / place).write_text("Body.", encoding="utf-8")
 	return root
 
 
@@ -171,6 +174,15 @@ def check_reports_dropped_and_unplaced_names(tmp):
 
 
 @case
+def check_reports_agents_that_omc_no_longer_has(tmp):
+	root = install(tmp)
+	script = bare_copy(tmp, "`ralph`, `launch`, `omc-plan`, the `oh-my-claudecode:critic` agent, `/oh-my-claudecode:tidy <note>`, `oh-my-claudecode:ralph`")
+	assert "not in OMC: none" in run("--root", root, "check", script=script)
+	(script.parent.parent / "SKILL.md").write_text("`ralph`, `launch`, `omc-plan`, `oh-my-claudecode:gone`, the `oh-my-claudecode:ralph` agent", encoding="utf-8")
+	assert "not in OMC: oh-my-claudecode:gone (SKILL.md), oh-my-claudecode:ralph agent (SKILL.md)\n" in run("--root", root, "check", script=script, code=1)
+
+
+@case
 def check_wants_every_skill_beside_another_path(tmp):
 	root = install(tmp)
 	script = bare_copy(tmp, "`ralph`, `launch`, `omc-plan`")
@@ -193,11 +205,14 @@ def prints_the_forks_of_a_skill_or_a_word(tmp):
 	same(run("forks", script=script).splitlines(), ["Keep going?  launch, ralph", "Which plan?  omc-plan, ralph, omc"])
 	(script.parent.parent / "checked.json").write_text('{"version": "1", "files": {"skill ralph": "a", "agent omc": "b"}}', encoding="utf-8")
 	same(run("forks", script=script).splitlines(), ["Keep going?  ralph", "Which plan?  ralph"])
-	for names, questions in ((["omc-plan"], ["## Which plan?"]), (["/oh-my-claudecode:launch"], ["## Keep going?"]), (["GOING"], ["## Keep going?"]), (["launch", "ralph"], ["## Keep going?", "## Which plan?"])):
+	for names, questions in ((["omc-plan"], ["## Which plan?"]), (["/oh-my-claudecode:launch"], ["## Keep going?", "## Which plan?"]), (["GOING"], ["## Keep going?"]), (["launch", "ralph"], ["## Keep going?", "## Which plan?"])):
 		same([line for line in run("forks", *names, script=script).splitlines() if line.startswith("##")], questions)
 	assert "| No skill | Now |\n" in run("forks", "launch", script=script)
 	same([line for line in run("forks", "plan", script=script).splitlines() if line.startswith("##")], ["## Which plan?"])
-	for name in ("critic", "zebra", "/", "hic"):
+	# A table's text is searched too, also beside a row or heading that matches.
+	for name in ("critic", "Later"):
+		assert len([line for line in run("forks", name, script=script).splitlines() if line.startswith("##")]) == 1
+	for name in ("zebra", "/", "hic"):
 		assert "No fork has" in run("forks", name, script=script, code=1)
 
 
