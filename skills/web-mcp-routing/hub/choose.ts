@@ -7,15 +7,25 @@ import { config, type Service } from "./settings";
 import { save, state } from "./state";
 import { standing } from "./verdict";
 
+/** Whether a key was left in doubt, not long enough ago to be trusted again. */
+const doubted = (key: Key) => (state.doubted?.[key.id] ?? 0) > Date.now();
+
+/** A key that has answered is in doubt no longer. */
+export function trust(key: Key) {
+	if (state.doubted?.[key.id] === undefined) return;
+	delete state.doubted[key.id];
+	save();
+}
+
 /** The keys a call may use, best first: those without a mark from the key in use onwards, then the nearly empty, the
- *  fullest first. */
+ *  fullest first; and behind them all, in the same order, the keys in doubt. */
 export function usable({ name }: Service, keys: Key[]): Key[] {
-	const last = (key: Key) => Number(key.id === state.doubted?.[name]);
 	const from = Math.max(0, keys.findIndex((key) => key.id === state.inUse[name]));
 	const unmarked = [...keys.slice(from), ...keys.slice(0, from)].filter((key) => !markOf(key));
 	const low = keys.filter((key) => markOf(key)?.kind === "nearly empty");
-	// A key left in doubt for the nearly empty ones stands behind them all: the sort keeps the order of the rest.
-	return [...unmarked, ...low.sort((a, b) => markOf(b)!.left! - markOf(a)!.left!)].sort((a, b) => last(a) - last(b));
+	const order = [...unmarked, ...low.sort((a, b) => markOf(b)!.left! - markOf(a)!.left!)];
+	// The sort keeps the order of the rest.
+	return order.sort((a, b) => Number(doubted(a)) - Number(doubted(b)));
 }
 
 /** A mark whose time is up is checked against the balance: cleared, set again, or kept a while longer. A service that
@@ -60,24 +70,21 @@ export async function watch(service: Service, key: Key) {
 	if (service.watchMs === undefined || Date.now() - (watched.get(key.id) ?? -Infinity) < service.watchMs) return;
 	watched.set(key.id, Date.now());
 	const found = standing(await readBalance(service, key, true));
-	if (found.kind === "hidden") leave(service, await readKeys(service), key);
+	if (found.kind === "hidden") await leave(service, await readKeys(service), key);
 	else correct(service, key, found);
 }
+
+const endDueMarks = (service: Service, keys: Key[]) => Promise.all(keys.map((key) => endDue(service, key)));
 
 /** Before a key is chosen: end the marks that are due and, for a request that has sent no key yet, check a service whose
  *  keys are all invalid. */
 async function refresh(service: Service, keys: Key[], tried: Set<string>) {
-	await Promise.all(keys.map((key) => endDue(service, key)));
+	await endDueMarks(service, keys);
 	if (!tried.size) await revive(service, keys);
 }
 
 /** Make this the key in use. */
 export function use({ name }: Service, key: Key) {
-	// With a key that is not short in use again, the doubt that sent the work to the short ones is over.
-	if (!markOf(key) && state.doubted?.[name]) {
-		delete state.doubted[name];
-		save();
-	}
 	if (state.inUse[name] === key.id) return;
 	state.inUse[name] = key.id;
 	save();
@@ -108,19 +115,38 @@ export async function pickForListing(service: Service, keys: Key[], tried: Set<s
 	return (first && await proven(first)) ?? (await Promise.all(rest.map(proven))).find((key) => key);
 }
 
-/** Leave a key in doubt: the next calls use the next one without a mark, and calls that failed together move once.
- *  Returns the label of the key they use, when it is another. */
-export function leave(service: Service, keys: Key[], key: Key): string | undefined {
+/** After asleep keys, the key that answers becomes the key in use, unless the calls have moved on since. */
+export function takeOver(service: Service, key: Key, asleep: Set<string>) {
+	const current = state.inUse[service.name];
+	if (current === undefined || asleep.has(current)) use(service, key);
+}
+
+/** Leave a key in doubt: the next calls use the next one that is neither marked nor in doubt, else a nearly empty one,
+ *  else another in doubt, and calls that failed together move once. `asleep` are the keys the request found asleep, one
+ *  of which may still be the key in use. Returns the label of the key the calls use, when it is another. */
+export async function leave(
+	service: Service,
+	keys: Key[],
+	key: Key,
+	asleep: Set<string> = new Set(),
+): Promise<string | undefined> {
+	// A mark that has run out is ended first: its key may be the one to move to.
+	await endDueMarks(service, keys);
+	(state.doubted ??= {})[key.id] = Date.now() + config.graceMs;
+	save();
+	const { name } = service;
 	const at = keys.findIndex((other) => other.id === key.id);
-	const unmarked = [...keys.slice(at + 1), ...keys.slice(0, at)].find((other) => !markOf(other));
-	// With no unmarked key left, the fullest nearly empty one.
-	const next = unmarked ?? usable(service, keys).find((other) => other.id !== key.id);
+	const passed = (other: Key) => other.id === key.id || asleep.has(other.id);
+	const after = [...keys.slice(at + 1), ...keys.slice(0, at + 1)].filter((other) => !passed(other));
+	const low = usable(service, keys).filter((other) => !passed(other) && markOf(other));
+	const next = after.find((other) => !markOf(other) && !doubted(other))
+		?? low.find((other) => !doubted(other))
+		?? after.find((other) => !markOf(other))
+		?? low[0];
 	// With no key in use, the one that was has left the file while this call ran.
-	if (next && (state.inUse[service.name] ?? key.id) === key.id) {
-		if (!unmarked) (state.doubted ??= {})[service.name] = key.id;
-		use(service, next);
-	}
-	return keys.find((other) => other.id === state.inUse[service.name] && other.id !== key.id)?.label;
+	const current = state.inUse[name] ?? key.id;
+	if (next && (current === key.id || asleep.has(current))) use(service, next);
+	return keys.find((other) => other.id === state.inUse[name] && other.id !== key.id)?.label;
 }
 
 /** What a request needs of a key: whether it lists tools, whether it is a tool call, the keys it has tried, and whether

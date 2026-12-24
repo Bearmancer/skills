@@ -1,7 +1,7 @@
 // Each pair of rows that could both fit: the first one wins. On plain and streamed MCP replies.
 import { describe, expect, test } from "bun:test";
 import { rig } from "./harness";
-import { HIDDEN, inDoubt, invalid, mayHaveRun } from "./lines";
+import { HIDDEN, inDoubt, invalid, LIMIT, mayHaveRun } from "./lines";
 import { type Account, documented, recorded, type Reply, toolError } from "./stand-in";
 
 const rateLimit: Reply = { status: 429, body: "slow down" };
@@ -66,6 +66,23 @@ const cases: [string, string, Account, Outcome][] = [
 	]),
 	["6 over 7", "tavily", { name: "first", usage: 403, call: rateLimit }, { line: inDoubt("tavily", HIDDEN) }],
 ];
+
+/** A key asleep and then one in doubt: the calls move on past both. */
+for (const stream of [false, true]) {
+	test(`rows 2 then 6, ${stream ? "streamed" : "plain"}: after an asleep key, a key in doubt is left too`, async () => {
+		const { stand, give, search } = await rig({ service: "brightdata", settings: { watchMs: undefined } });
+		stand.state.stream = stream;
+		give([{ name: "first", call: recorded.asleep }, { name: "second", call: documented.brightdataLimit }, {
+			name: "third",
+		}]);
+
+		expect((await search()).at(-1)).toBe(
+			`[Hub] brightdata key L2 is in doubt: ${LIMIT}. Now on L3. Retry once if that is safe.`,
+		);
+		expect(await search()).toEqual(["answer from third"]);
+		expect(stand.calls()).toEqual(["first", "second", "third"]);
+	});
+}
 
 for (const stream of [false, true]) {
 	describe(stream ? "streamed" : "plain", () => {

@@ -25,8 +25,8 @@ export type AppRequest = {
 	sent: string[];
 	/** Whether the app has had its answer out of a stream. */
 	answered: boolean;
-	/** A key was asleep: the key that answers becomes the key in use, and none before it. */
-	dozing: boolean;
+	/** The keys this request found asleep: the key that answers becomes the key in use, and none before it. */
+	asleep: Set<string>;
 };
 
 export async function appRequest(service: Service, req: Request, path?: string): Promise<AppRequest> {
@@ -50,7 +50,7 @@ export async function appRequest(service: Service, req: Request, path?: string):
 		invalid: new Set(),
 		sent: [],
 		answered: false,
-		dozing: false,
+		asleep: new Set(),
 	};
 }
 

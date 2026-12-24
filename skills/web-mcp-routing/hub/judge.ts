@@ -1,7 +1,7 @@
 // What follows from a reply: the key it blames is marked or left, and the request is sent again or passed back with the
 // Hub's lines.
 import { readBalance } from "./balance";
-import { choose, leave, pick, usable, use, watch } from "./choose";
+import { choose, leave, pick, takeOver, trust, usable, watch } from "./choose";
 import { type Key, KeysFault, readKeys } from "./keys";
 import { log } from "./log";
 import { mark, markOf, takeUntold } from "./marks";
@@ -18,7 +18,7 @@ export const wanted = (ask: AppRequest) => ({
 	listing: ask.listing,
 	call: ask.call,
 	tried: ask.tried,
-	move: !ask.dozing,
+	move: !ask.asleep.size,
 });
 
 export const noUsable = ({ service }: AppRequest, keys: Key[]) =>
@@ -37,18 +37,20 @@ export function hubLines(ask: AppRequest, keys: Key[], lines: string[]): string[
 	return [...[...named].map((label) => says.invalid(ask.service.name, label)), ...lines];
 }
 
-/** Judge a reply and mark the key it blames. */
-export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply): Promise<Ruling> {
+/** Judge a reply and mark the key it blames. `answered` is false for a request whose reply was lost: the key has then
+ *  proven nothing. */
+export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply, answered = true): Promise<Ruling> {
 	const { service, call } = ask;
 	const { name } = service;
 	const verdict = await decide(service, reply, () => readBalance(service, key));
-	if (ask.dozing && (!verdict || verdict.kind === "not the key")) use(service, key);
 	if (!verdict || verdict.kind === "not the key") {
+		if (answered && ask.asleep.size) takeOver(service, key, ask.asleep);
+		if (!reply.error) trust(key);
 		const unread = (error: Error) => log(`${name}: balance not read after a call: ${error.message}`);
 		if (call) void watch(service, key).catch(unread);
 		return { failed: false, lines: [] };
 	}
-	if (verdict.kind === "asleep") ask.dozing = true;
+	if (verdict.kind === "asleep") ask.asleep.add(key.id);
 	else if (verdict.kind !== "in doubt") mark(service, key, verdict);
 	// The file may have been edited while the request ran: the next key comes from it as it is now. A file that no
 	// longer reads stops the service, yet what this reply said still stands.
@@ -64,12 +66,12 @@ export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply
 	if (verdict.kind === "invalid") ask.invalid.add(key.label);
 	else if (verdict.kind === "in doubt") {
 		// Not repeated, unless the request costs nothing: move for the next one.
-		const next = leave(service, current, key);
+		const next = await leave(service, current, key, ask.asleep);
 		const line = says.inDoubt(name, key.label, verdict.doubt, next);
 		if (call) return { failed: true, lines: [line, ...stopped] };
 	} else if (verdict.kind !== "asleep" && call && !refused) {
 		// The call may have done work, so it is not repeated: move for the next one.
-		const next = await pick(service, current, new Set());
+		const next = await pick(service, current, new Set(ask.asleep));
 		const moved = next && next.id !== key.id ? next.label : undefined;
 		return { failed: true, lines: [says.mayHaveRun(name, key.label, verdict.kind, moved), ...stopped] };
 	}
@@ -86,8 +88,7 @@ export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply
 export async function lost(ask: AppRequest, keys: Key[], key: Key, error: unknown): Promise<Failure | undefined> {
 	if (error instanceof KeysFault) throw error;
 	const text = errorText(ask, error);
-	ask.dozing = false; // no reply is no answer: the key that was to prove itself has not
-	const ruling = await judge(ask, keys, key, { error: true, judged: ask.judged, blocks: [text] });
+	const ruling = await judge(ask, keys, key, { error: true, judged: ask.judged, blocks: [text] }, false);
 	if (ruling === "again") return undefined;
 	return { text, lines: hubLines(ask, keys, ruling.lines), stuck: ruling.stuck };
 }

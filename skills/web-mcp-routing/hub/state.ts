@@ -32,9 +32,9 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
 export type Mark = { kind: Kind; until: number; left?: number; untold?: boolean };
-/** `doubted`: a service's key that was left in doubt with only nearly empty keys to go to. Starting over costs little:
- *  a key that was marked fails once and is marked again. */
-type State = { inUse: Record<string, string>; marks: Record<string, Mark>; doubted?: Record<string, string> };
+/** `doubted`: the keys left in doubt, each until a time. Starting over costs little: a key that was marked fails once and
+ *  is marked again. */
+type State = { inUse: Record<string, string>; marks: Record<string, Mark>; doubted?: Record<string, number> };
 
 export const { data: state, save } = stored<State>(
 	"state.json",

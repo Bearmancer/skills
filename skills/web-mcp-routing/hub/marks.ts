@@ -23,8 +23,8 @@ export function mark(service: Service, key: Key, { kind, left, reset }: Found) {
 	const until = running ? old.until : Date.now() + lasting(service, kind, reset);
 	const untold = kind === "invalid" && (running ? old.untold : true);
 	state.marks[key.id] = { kind, until, left, untold };
-	// A new mark says more about the key than the doubt did.
-	if (!running && state.doubted?.[service.name] === key.id) delete state.doubted[service.name];
+	// A new mark says more about the key than a doubt did.
+	if (!running) delete state.doubted?.[key.id];
 	save();
 	if (!running) log(`${service.name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
 }
