@@ -64,7 +64,7 @@ test("a crashed Hub is started again, and its end is logged", async () => {
 
 // The task's action, without the task: wscript.exe, which has no window, runs launch.js, which hides the keeper's.
 test("the launcher runs the keeper, waits for it and passes its exit code on", async () => {
-	const { env, hub, log, home } = keeperRig();
+	const { env, hub, gone, port, log, home } = keeperRig();
 	const launch = () => {
 		const script = join(import.meta.dir, "..", "launch.js");
 		const wscript = `${env.SystemRoot}\\System32\\wscript.exe`;
@@ -75,9 +75,12 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	const { pid } = await hub();
 	expect(log()).toContain(`started the Hub, process ${pid}`);
 
-	rmSync(stateOf(home));
-	mkdirSync(`${stateOf(home)}.tmp`); // so that the keeper cannot save, and fails
 	process.kill(pid);
+	await gone();
+	// The port is taken and the notification about it cannot be written, so the keeper fails.
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+	env.HUB_NOTIFY_FILE = join(home, ".secrets"); // a folder
 	expect(await launch()).not.toBe(0);
 	expect(log()).toContain("keeper: failed");
 });
@@ -138,4 +141,37 @@ test("a listener that 127.0.0.1 does not reach leaves the port free for the Hub"
 
 	expect((await hub()).name).toBe("web-data-hub");
 	expect(notices()).toEqual([]);
+});
+
+test("a state file that cannot be written does not keep the Hub down", async () => {
+	const { run, hub, gone, home, log, notices } = keeperRig();
+	mkdirSync(`${stateOf(home)}.tmp`, { recursive: true }); // as on a full disk: no save succeeds
+
+	await run(T);
+	const { pid } = await hub();
+	process.kill(pid);
+	await gone();
+	await run(T + MINUTE);
+
+	expect((await hub()).pid).not.toBe(pid);
+	expect(log().match(/cannot write its state/g)).toHaveLength(2); // once a run
+	expect(log()).not.toContain("failed");
+	expect(notices()).toEqual([]);
+});
+
+test("a notification that cannot be noted down as told waits, and does not show at every check", async () => {
+	const { run, port, home, log, notices } = keeperRig();
+	mkdirSync(`${stateOf(home)}.tmp`, { recursive: true });
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+
+	await run(T);
+	await run(T + MINUTE);
+
+	expect(notices()).toEqual([]);
+	expect(log()).toContain("held by another program");
+	rmSync(`${stateOf(home)}.tmp`, { recursive: true });
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+	expect(notices()).toEqual([expect.stringContaining("held by another program")]);
 });

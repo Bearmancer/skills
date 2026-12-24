@@ -73,9 +73,24 @@ function load(): State {
 		return {};
 	}
 }
-function save() {
-	writeFileSync(`${stateFile}.tmp`, JSON.stringify(state));
-	renameSync(`${stateFile}.tmp`, stateFile);
+let unsaved = false;
+/** A state that cannot be written, as on a full disk, must not keep the Hub down: the check goes on, and a Hub that is
+ *  off the record is taken on record later. False when it was not written. */
+function save(): boolean {
+	try {
+		writeFileSync(`${stateFile}.tmp`, JSON.stringify(state));
+		renameSync(`${stateFile}.tmp`, stateFile);
+		return true;
+	} catch (error) {
+		if (!unsaved) log(`keeper: cannot write its state: ${(error as Error).message}`);
+		unsaved = true;
+		return false;
+	}
+}
+
+/** What cannot be noted down as told would show again at every check, so it waits until the state can be written. */
+async function tell(notice: string) {
+	if (save()) await notify(notice);
 }
 
 /** Whether `at` lies less than `span` before now. A time after now, from before the clock was set back, does not. */
@@ -171,7 +186,7 @@ async function replace(pid: number, now: number) {
 async function tellOfCrashes(now: number) {
 	const { length } = recentCrashes(now);
 	if (length < CRASHES || within(state.crashNoticeAt, CRASH_NOTICE_MS, now)) return;
-	await notify(says.keepsCrashing(length, logFile));
+	await tell(says.keepsCrashing(length, logFile));
 	state.crashNoticeAt = now;
 	save();
 }
@@ -187,7 +202,7 @@ async function tellOfForeign(pid: number) {
 	}
 	if (program === state.named) return;
 	log(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
-	await notify(says.portHeld(config.port, program, pid));
+	await tell(says.portHeld(config.port, program, pid));
 	state.named = program;
 	save();
 }
@@ -196,7 +211,7 @@ async function tellOfForeign(pid: number) {
 async function tellOfStuck(pid: number) {
 	if (state.toldOf === pid) return;
 	log(`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`);
-	await notify(says.frozenUnproven(pid));
+	await tell(says.frozenUnproven(pid));
 	state.toldOf = pid;
 	save();
 }
@@ -208,7 +223,7 @@ async function tellOfFaults(faults: Answer["faults"]) {
 	save();
 	for (const { service, file } of faults) {
 		if (known[file] !== "seen") continue;
-		await notify(says.keysFault(service, file));
+		await tell(says.keysFault(service, file));
 		state.faults[file] = "told";
 		save();
 	}
