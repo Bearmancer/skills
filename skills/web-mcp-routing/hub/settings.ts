@@ -18,6 +18,9 @@ export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number
 export type Means = "invalid" | "exhausted" | "limit" | "asleep";
 /** The wording of a refusal, and where it stands in a reply that is marked as a success. */
 export type Refusal = { pattern: string; at: string; means: Means };
+/** Where a job number stands in the reply to a tool, or to a path on the plain route, that `of` matches: dotted paths
+ *  into a JSON body of the reply, where `*` stands for every field. */
+export type Jobs = { of: string; at: string[] };
 export type Service = Auth & {
 	/** The service's address on the Hub: its name in the settings file. */
 	name: string;
@@ -34,6 +37,9 @@ export type Service = Auth & {
 	markMs?: number;
 	/** For a service that runs into debt instead of refusing: its balance is read after a call, this far apart. */
 	watchMs?: number;
+	jobs?: Jobs[];
+	/** The tools that act in a browser session which has no number of its own. */
+	browser?: { tools: string };
 	/** For a service that shows no balance: the request on its plain route that "check now" makes with each key. */
 	probe?: { path: string; body: object };
 };

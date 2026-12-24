@@ -21,6 +21,8 @@ export type Reply = {
 	blocks: (string | undefined)[];
 	/** The data a tool gave beside its blocks. */
 	structured?: unknown;
+	/** The request never reached the service: no session could be opened to send it in. */
+	unsent?: boolean;
 };
 /** A verdict that marks a key: what a nearly empty one still has, and when the service says the balance renews. */
 export type Found = { kind: Kind; left?: number; reset?: number };
@@ -100,8 +102,10 @@ export async function decide(
 ): Promise<Verdict | undefined> {
 	if (holdsResult(service, reply)) return undefined;
 	const said = worded(service, reply);
-	const refused = REFUSED.includes(reply.status ?? 0) || said.size > 0;
-	if (!refused && !(reply.error && reply.judged)) return undefined;
+	const turned = REFUSED.includes(reply.status ?? 0) || said.size > 0;
+	if (!turned && !(reply.error && reply.judged)) return undefined;
+	// What never reached the service did no work, whatever kept it out.
+	const refused = turned || !!reply.unsent;
 	const reads = await balance();
 	const found = standing(reads);
 	if (said.has("invalid") || found.kind === "invalid") return { kind: "invalid", refused };

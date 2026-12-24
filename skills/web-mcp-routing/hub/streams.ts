@@ -3,7 +3,7 @@
 import { records } from "./records";
 import type { Service } from "./settings";
 
-type Begun = { key: string; label: string; request: unknown; method: string };
+type Begun = { key: string; label: string; request: unknown; method: string; tool?: string };
 
 const streams = records<Begun>("streams.json", "streams");
 

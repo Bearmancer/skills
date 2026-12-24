@@ -1,7 +1,7 @@
 // Runs the real Hub as its own process, on an ephemeral port, in a throwaway home folder, with the shipped settings
 // pointed at a stand-in service. Nothing here can reach a real service, a real key or port 8787.
 import { onTestFinished } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { type Account, standIn } from "./stand-in";
@@ -144,7 +144,21 @@ export async function rig(options: Options = {}) {
 		return Date.parse(reply[service].keys.find((key: { label: string }) => key.label === label).mark.until);
 	}
 
+	/** An app's connection: its handshake is sent, and what it sends afterwards carries the session it was given. */
+	async function connect(service = primary) {
+		const params = { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "app", version: "1" } };
+		const { headers } = await send("initialize", params, service);
+		const session = headers.get("mcp-session-id")!;
+		const carried = { "mcp-session-id": session };
+		return {
+			session,
+			send: (method: string, sent: object = {}, extra: Record<string, string> = {}) =>
+				send(method, sent, service, { ...carried, ...extra }),
+		};
+	}
+
 	return {
+		connect,
 		markedUntil,
 		stand,
 		home,
@@ -167,12 +181,11 @@ export async function rig(options: Options = {}) {
 		open: (method: string, params: object = {}, signal?: AbortSignal) =>
 			fetch(`${url}/${primary}`, { method: "POST", body: request(method, params), signal }),
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
-		written: () =>
-			printed
-			+ ["hub.log", "state.json"]
-				.map((name) => join(home, ".rigor", "hub", name))
-				.map((path) => (existsSync(path) ? readFileSync(path, "utf8") : ""))
-				.join(""),
+		written: () => {
+			const own = join(home, ".rigor", "hub");
+			const files = existsSync(own) ? readdirSync(own, { withFileTypes: true }).filter((entry) => entry.isFile()) : [];
+			return printed + files.map(({ name }) => readFileSync(join(own, name), "utf8")).join("");
+		},
 		restart: async () => {
 			await halt();
 			await launch();

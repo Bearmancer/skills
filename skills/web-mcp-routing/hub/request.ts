@@ -1,5 +1,7 @@
 // One request of an app as the Hub carries it: what it asks, and what has happened to it so far.
+import { jobIn, type Owner } from "./jobs";
 import { parsed } from "./json";
+import { holderOf, SESSION } from "./sessions";
 import type { Service } from "./settings";
 import { begun } from "./streams";
 
@@ -17,7 +19,13 @@ export type AppRequest = {
 	/** The stream this request resumes, when the Hub followed it. */
 	resumes?: ReturnType<typeof begun>;
 	/** The one key this request may be sent on. */
-	pinned?: { key: string; label: string };
+	pinned?: Owner;
+	/** The app's session: the one it sent, or the one an `initialize` has just opened for it. */
+	session?: string;
+	/** The keys on which this request has had a lost session opened anew. */
+	reopened: Set<string>;
+	/** Whether the session was lost again, and the request has its answer saying so. */
+	lostSession: boolean;
 	id: unknown;
 	/** A tool call, or any request on the plain route: what costs credit. */
 	call: boolean;
@@ -41,9 +49,20 @@ export async function appRequest(service: Service, req: Request, path?: string):
 	const body = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
 	const get = !plain && req.method === "GET";
 	const resumes = get ? begun(service, req.headers) : undefined;
-	const msg = (resumes ? { id: resumes.request, method: resumes.method } : plain ? undefined : parsed(body)) ?? {};
+	const resumed = resumes && { id: resumes.request, method: resumes.method, params: { name: resumes.tool } };
+	const msg = resumed ?? (plain ? undefined : parsed(body)) ?? {};
 	const call = plain || msg.method === "tools/call";
 	const listing = !resumes && msg.method === "tools/list";
+	const session = plain ? undefined : req.headers.get(SESSION) ?? undefined;
+	/** A resumed stream, a cancel and a job's call each belong to one key. */
+	function pinnedTo(): Owner | undefined {
+		if (resumes) return { key: resumes.key, label: resumes.label };
+		if (plain) return jobIn(service, [path, parsed(body)]);
+		if (msg.method === "notifications/cancelled" && session !== undefined) {
+			return holderOf(service, session, msg.params?.requestId);
+		}
+		return listing || msg.method === "initialize" ? undefined : jobIn(service, msg.params);
+	}
 	return {
 		service,
 		req,
@@ -53,11 +72,14 @@ export async function appRequest(service: Service, req: Request, path?: string):
 		msg,
 		listen: get && !resumes,
 		resumes,
-		pinned: resumes && { key: resumes.key, label: resumes.label },
+		pinned: pinnedTo(),
+		session,
+		reopened: new Set(),
+		lostSession: false,
 		id: msg.id ?? null,
 		call,
 		listing,
-		judged: call || listing || msg.method === "initialize",
+		judged: call || listing || msg.method === "initialize" || msg.method === "server/discover",
 		tried: new Set(),
 		invalid: new Set(),
 		sent: [],

@@ -70,7 +70,7 @@ export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply
 		const next = await leave(service, current, key, ask.asleep);
 		const line = says.inDoubt(name, key.label, verdict.doubt, next);
 		if (call && !ask.pinned) return { failed: true, lines: [line, ...stopped] };
-	} else if (verdict.kind !== "asleep" && call && !refused) {
+	} else if (verdict.kind !== "asleep" && call && !refused && !ask.pinned) {
 		// The call may have done work, so it is not repeated: move for the next one.
 		const next = await pick(service, current, new Set(ask.asleep));
 		const moved = next && next.id !== key.id ? next.label : undefined;

@@ -27,6 +27,8 @@ function saveList(service: Service, page: string, list: object) {
 
 /** A listing that brought tools is kept; one that brought none gets the last list. */
 export async function listed(ask: AppRequest, r: Response): Promise<Response> {
+	// A lost session must show: a saved list in its place would keep the app in it.
+	if (r.status === 404 || ask.lostSession) return r;
 	const page = String(ask.msg.params?.cursor ?? "");
 	const body = await r.text();
 	const messages = isStream(r) ? body.split(/\r?\n\r?\n/).map(dataOf) : [body];

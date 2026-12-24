@@ -42,6 +42,8 @@ export type Account = {
 	call?: Reply;
 	/** The HTTP reply this key meets on every MCP request, connecting and listing included. */
 	door?: Http;
+	/** This key's sessions are lost as soon as they are opened. */
+	forgets?: boolean;
 	/** What a GET with this key answers: a stream to listen on, or the rest of a cut one. */
 	listen?: Http;
 	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
@@ -189,7 +191,11 @@ export function standIn() {
 	const reads: string[] = [];
 	/** The accounts whose requests the Hub dropped before they were done with. */
 	const dropped: string[] = [];
-	const state = { stream: false };
+	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404. */
+	const state = { stream: false, sessions: false };
+	/** The sessions that are open, each with the account that holds it. */
+	const sessions = new Map<string, string>();
+	let opened = 0;
 	/** Balance reads under way, and the most there ever were at once. */
 	let reading = 0;
 	let mostReads = 0;
@@ -262,11 +268,26 @@ export function standIn() {
 				);
 			}
 			if (door) return http(door);
+			const session = req.headers.get("mcp-session-id");
+			const open = state.sessions && msg.method === "initialize" ? `s${++opened}-${account!.name}` : undefined;
+			if (open && !account!.forgets) sessions.set(open, account!.name);
+			if (state.sessions && session !== null && sessions.get(session) !== account!.name) {
+				// The protocol's 404 for a session the server has ended.
+				const lost = { jsonrpc: "2.0", id: msg.id ?? null, error: { code: -32001, message: "Session not found" } };
+				return Response.json(lost, { status: 404 });
+			}
+			if (state.sessions && req.method === "DELETE") {
+				sessions.delete(session!);
+				return new Response(null, { status: 200 });
+			}
 			if (req.method === "GET" && account!.listen) return http(account!.listen);
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
-				if (!state.stream) return new Response(message, { headers: { "content-type": "application/json" } });
+				const named: Record<string, string> = open ? { "mcp-session-id": open } : {};
+				if (!state.stream) {
+					return new Response(message, { headers: { "content-type": "application/json", ...named } });
+				}
 				const events = async function*() {
 					yield progress;
 					if (msg.method === "tools/call") {
@@ -276,7 +297,7 @@ export function standIn() {
 					yield `event: message\ndata: ${message}\n\n`;
 				};
 				return new Response(events as unknown as BodyInit, {
-					headers: { "content-type": "text/event-stream" },
+					headers: { "content-type": "text/event-stream", ...named },
 				});
 			};
 			if (msg.method === "initialize") {
@@ -306,6 +327,7 @@ export function standIn() {
 		requests,
 		reads,
 		dropped,
+		sessions,
 		state,
 		get mostReads() {
 			return mostReads;

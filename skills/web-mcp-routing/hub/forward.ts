@@ -1,6 +1,8 @@
 // Carries one request of an app to a service and the service's reply back, and repeats it on the next key when the
 // verdict allows. A request is a message to the hosted MCP server or, on a plain route, a request to the service's API.
+import { browserEnded } from "./browser";
 import { choose } from "./choose";
+import { keepJobs } from "./jobs";
 import { parsed } from "./json";
 import { type Failure, hubLines, judge, judgeCut, lost, noUsable, wanted } from "./judge";
 import { type Key, KeysFault, readKeys } from "./keys";
@@ -11,6 +13,7 @@ import { fields, withHub } from "./plain";
 import { answers, appRequest, errorText, scrub } from "./request";
 import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
+import { close, handshakeOf, hold, lose, opened, SESSION, sessionFor } from "./sessions";
 import { credential, type Service } from "./settings";
 import { chunksOf, dataOf, eventOf, events, isStream, streamOf, withData } from "./stream";
 import { follow } from "./streams";
@@ -77,6 +80,10 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	const ask = await appRequest(service, req, path);
 	const { name } = service;
 	const { plain, body, msg, call, judged, id, listing } = ask;
+	/** The session the app sent; an `initialize` sends none. */
+	const app = ask.session;
+	const tool = String(msg.params?.name ?? "");
+	const route = path?.split("?")[0] ?? "";
 	const scrubbed = (headers: Headers) =>
 		new Headers([...headers].map(([header, value]) => [header, scrub(ask, value)]));
 
@@ -116,6 +123,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		ask.sent.push(key.key, JSON.stringify(key.key).slice(1, -1));
 		// The longest first: a key may begin like another, as a half-saved file can leave it.
 		ask.sent.sort((a, b) => b.length - a.length);
+		if (app !== undefined && msg.method && id !== null && id !== undefined) hold(service, app, id, key);
 		try {
 			return await exchange(keys, key);
 		} catch (error) {
@@ -128,15 +136,45 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function exchange(keys: Key[], key: Key): Promise<Response> {
 		const headers = carried(req.headers);
 		headers.set(...credential(service, key.key));
-		const r = await fromService(fetch(plain ? `${service.api}${path}` : service.url, {
-			method: req.method,
-			headers,
-			body,
-			signal: req.signal,
-			redirect: "manual",
-			timeout: false,
-		} as RequestInit));
+		const upstream = app === undefined ? undefined : await fromService(sessionFor(service, app, key));
+		let r: Response;
+		/** No session could be opened: what the service answered stands for the reply to what was never sent. */
+		const unsent = upstream !== undefined && "refused" in upstream;
+		if (unsent) r = new Response(upstream.refused.text, upstream.refused);
+		else {
+			if (upstream?.sid) headers.set(SESSION, upstream.sid);
+			else if (upstream) headers.delete(SESSION);
+			r = await fromService(fetch(plain ? `${service.api}${path}` : service.url, {
+				method: req.method,
+				headers,
+				body,
+				signal: req.signal,
+				redirect: "manual",
+				timeout: false,
+			} as RequestInit));
+		}
+		const handed = r.headers.get(SESSION);
+		if (!plain && msg.method === "initialize" && r.ok && handed) {
+			ask.session = opened(service, ask.session, handshakeOf(req.headers, body!), key, handed);
+		}
 		const out = { status: r.status, headers: scrubbed(carried(r.headers)) };
+		// The app knows one session, whichever key's answered.
+		if (ask.session !== undefined && out.headers.has(SESSION)) out.headers.set(SESSION, ask.session);
+
+		// A 404 means a lost session only when the request carried one.
+		if (!unsent && r.status === 404 && !plain && headers.has(SESSION)) {
+			const text = scrub(ask, await fromService(r.text()));
+			// What the Hub never saw opened it cannot open: the app is told, and connects again.
+			if (!upstream) return new Response(text || null, out);
+			if ("sid" in upstream) lose(service, app!, key, upstream.sid);
+			// The rest of a stream went with its session.
+			if (!ask.resumes && !ask.reopened.has(key.id)) {
+				ask.reopened.add(key.id);
+				return exchange(keys, key);
+			}
+			ask.lostSession = true;
+			return ask.listen ? noStream() : failure({ text: text || `${name} answered HTTP 404`, lines: [] });
+		}
 
 		if (!r.ok) {
 			// A body cut off midway costs the text, never the status.
@@ -147,12 +185,14 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 					return errorText(ask, error);
 				}),
 			);
-			const ruling = await judge(ask, keys, key, { status: r.status, error: true, judged, blocks: [text] });
+			const reply = { status: r.status, error: true, judged, blocks: [text], unsent };
+			const ruling = await judge(ask, keys, key, reply);
 			if (ruling === "again") return attempt();
 			if (ask.listen) return noStream();
 			const lines = hubLines(ask, keys, ruling.lines);
 			// A 401 or 403 makes an app sign in, and a redirect would take the caller past the Hub.
-			const asItIs = !ask.resumes && r.status >= 400 && (plain || (r.status !== 401 && r.status !== 403));
+			const asItIs = !unsent && !ask.resumes && r.status >= 400
+				&& (plain || (r.status !== 401 && r.status !== 403));
 			if (asItIs && !lines.length) return new Response(text || null, out);
 			if (asItIs && plain) return plainReply(ruling.stuck ? 503 : r.status, text, lines, out.headers);
 			return failure({ text: text || `${name} answered HTTP ${r.status}`, lines, stuck: ruling.stuck });
@@ -165,14 +205,21 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			const mended = mend(answer);
 			const ruling = await judge(ask, keys, key, { ...outcome(answer), judged });
 			if (ruling === "again") return undefined;
-			const lines = hubLines(ask, keys, ruling.lines).join("\n");
+			const said = hubLines(ask, keys, ruling.lines);
+			if (call) {
+				const { blocks, structured } = outcome(answer);
+				keepJobs(service, tool, [structured, ...blocks.map(parsed)], key);
+				const ended = ruling.failed ? undefined : browserEnded(service, app ?? "", tool, key);
+				if (ended) said.push(ended);
+			}
+			const lines = said.join("\n");
 			if (!lines && !ruling.failed) return mended ? JSON.stringify(answer) : message;
 			return JSON.stringify(withLines(answer, lines, ruling.failed));
 		}
 		if (isStream(r)) {
 			const onLost = (error: unknown) => lost(ask, keys, key, error);
 			const onCut = (error: unknown) => judgeCut(ask, keys, key, error);
-			const of = { key: key.id, label: key.label, request: id, method: String(msg.method) };
+			const of = { key: key.id, label: key.label, request: id, method: String(msg.method), tool };
 			return new Response(streamOf(relayed(r.body!, of, settle, onLost, onCut)), out);
 		}
 		const whole = await fromService(r.text());
@@ -186,18 +233,23 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 
 	/** A success on a plain route. A streamed one passes as it comes; only a whole body is judged. */
 	async function passed(keys: Key[], key: Key, r: Response, out: { status: number; headers: Headers }) {
-		if (isStream(r)) return new Response(streamOf(cleaned(r.body!)), out);
+		if (isStream(r)) return new Response(streamOf(cleaned(r.body!, key)), out);
 		const text = scrub(ask, await fromService(r.text()));
 		const ruling = await judge(ask, keys, key, { error: false, judged, blocks: [text] });
 		if (ruling === "again") return attempt();
+		keepJobs(service, route, [parsed(text)], key);
 		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
 		const lines = fields(text) ? hubLines(ask, keys, ruling.lines) : [];
 		if (!lines.length) return new Response(text, out);
 		return plainReply(ruling.stuck ? 503 : out.status, text, lines, out.headers);
 	}
 
-	async function* cleaned(source: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-		for await (const event of events(source)) yield scrub(ask, event);
+	async function* cleaned(source: ReadableStream<Uint8Array>, key: Key): AsyncGenerator<string> {
+		for await (const event of events(source)) {
+			const clean = scrub(ask, event);
+			keepJobs(service, route, [parsed(dataOf(clean))], key);
+			yield clean;
+		}
 	}
 
 	/** A streamed reply, event by event. In place of a message to be sent again comes what the repeat brings. */
@@ -271,5 +323,10 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		}
 	}
 
+	/** An app that ends its session, when the Hub opened sessions for it. A keys file at fault is told by the request
+	 *  itself. */
+	const ends = async () =>
+		req.method === "DELETE" && app !== undefined && close(service, app, await readKeys(service).catch(() => []));
+	if (await ends()) return new Response(null, { status: 200 });
 	return listing ? listed(ask, await attempt()) : attempt();
 }

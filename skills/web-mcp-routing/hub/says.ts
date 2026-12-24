@@ -19,6 +19,9 @@ export const says = {
 			next ? `Now on ${next}` : "No other key has more"
 		}. `
 		+ "Retry once if that is safe.",
+	/** `label` is the key the browser tools last ran on. */
+	browserEnded: (service: string, label: string) =>
+		`[Hub] the ${service} browser session ended with key ${label}. Open a new one.`,
 	/** `state` is why the key cannot serve it. */
 	jobKey: (service: string, label: string, state: string) =>
 		`[Hub] this ${service} job belongs to key ${label}, which is ${state}.`,
