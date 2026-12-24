@@ -86,15 +86,27 @@ for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", 
 	});
 }
 
-for (const content of ["null", "[]", "{ half"]) {
+for (
+	const content of [
+		"null",
+		"[]",
+		"{ half",
+		"{\"crashes\":5}",
+		"{\"hub\":{\"pid\":\"1; exit\",\"at\":0}}",
+		"{\"faults\":{\"a\":1}}",
+	]
+) {
 	test(`a state file that holds ${content} is started over`, async () => {
-		const { run, hub, home } = keeperRig();
+		const { run, hub, home, log } = keeperRig();
 		mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
 		writeFileSync(stateOf(home), content);
 
 		await run(T);
+		await run(T + MINUTE);
 
 		expect((await hub()).name).toBe("web-data-hub");
+		expect(log()).toContain("its state could not be read, started over");
+		expect(log()).not.toContain("failed");
 	});
 }
 

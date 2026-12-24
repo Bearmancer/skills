@@ -38,12 +38,34 @@ const CRASHES = 3;
 const CRASH_SPAN_MS = 10 * 60_000;
 const CRASH_NOTICE_MS = 60 * 60_000;
 
+/** Whether what a file holds is a state: a damaged one must not stop every check after it. */
+function isState(saved: unknown): saved is State {
+	const record = (value: unknown): value is Record<string, unknown> =>
+		typeof value === "object" && value !== null && !Array.isArray(value);
+	const absentOr = (value: unknown, fits: (value: unknown) => boolean) => value === undefined || fits(value);
+	const number = (value: unknown) => typeof value === "number";
+	const text = (value: unknown) => typeof value === "string";
+	if (!record(saved)) return false;
+	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults } = saved;
+	// The Hub's number goes into a command, and may be stopped.
+	const hubFits = (value: unknown) =>
+		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
+	return absentOr(hub, hubFits)
+		&& [missedAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
+		&& absentOr(named, text)
+		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
+		&& absentOr(
+			faults,
+			(value) => record(value) && Object.values(value).every((v) => v === "seen" || v === "told"),
+		);
+}
+
 const stateFile = join(folder, "keeper.json");
 const state: State = load();
 function load(): State {
 	try {
 		const saved = JSON.parse(readFileSync(stateFile, "utf8"));
-		if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+		if (isState(saved)) return saved;
 		throw new Error("not a state");
 	} catch (error) {
 		if ((error as { code?: string }).code !== "ENOENT") log("keeper: its state could not be read, started over");
