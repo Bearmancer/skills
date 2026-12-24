@@ -1,5 +1,6 @@
 // The Hub: one process on 127.0.0.1 with one address per web-data service, each forwarded to that service's hosted
-// MCP server with a key from the owner's keys file. Run it with `bun hub.ts`.
+// MCP server with a key from the owner's keys file. A service with a plain route has it under `/<service>/api/`. Run it
+// with `bun hub.ts`.
 // GET /check answers with its name, its version and the keys files at fault. The version is a hash of the files the Hub
 // runs from.
 import { readdirSync, readFileSync } from "node:fs";
@@ -24,13 +25,15 @@ const server = Bun.serve({
 		if (req.headers.get("host") !== `127.0.0.1:${server.port}` || req.headers.has("origin")) {
 			return new Response("refused", { status: 400 });
 		}
-		const { pathname } = new URL(req.url);
+		const { pathname, search } = new URL(req.url);
 		if (pathname === "/check") {
 			return Response.json({ name: "web-data-hub", version, faults: keysFaults(Object.keys(services)) });
 		}
-		const name = pathname.slice(1);
-		if (!Object.hasOwn(services, name)) return new Response("unknown service", { status: 404 });
-		return forward(services[name]!, req);
+		const [, name = "", route, ...rest] = pathname.split("/");
+		const service = Object.hasOwn(services, name) ? services[name]! : undefined;
+		if (service && route === undefined) return forward(service, req);
+		if (service?.api && route === "api") return forward(service, req, `/${rest.join("/")}${search}`);
+		return new Response("unknown service", { status: 404 });
 	},
 });
 

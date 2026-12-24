@@ -1,5 +1,5 @@
 // Carries one request of an app to a service and the service's reply back, and repeats it on the next key when the
-// verdict allows.
+// verdict allows. A request is a message to the hosted MCP server or, on a plain route, a request to the service's API.
 import { readBalance } from "./balance";
 import { parsed } from "./json";
 import {
@@ -19,6 +19,7 @@ import {
 	use,
 	watch,
 } from "./keys";
+import { fields, withHub } from "./plain";
 import { failureOf, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { credential, type Service } from "./settings";
@@ -47,18 +48,29 @@ function carried(from: Headers): Headers {
 	return headers;
 }
 
-/** What follows from a reply: send the request again, or pass it back with the Hub's lines. */
-type Ruling = "again" | { failed: boolean; lines: string[] };
+/** What follows from a reply: send the request again, or pass it back with the Hub's lines. `stuck`: no key is usable. */
+type Ruling = "again" | { failed: boolean; stuck?: boolean; lines: string[] };
+/** What the Hub answers when it has no reply to pass on. `stuck`: no key is usable, or the keys file is at fault. */
+type Failure = { text?: string; lines: string[]; stuck?: boolean };
 /** One message of a reply as it goes back; nothing when the request is to be sent again instead. */
 type Settle = (message: string) => Promise<string | undefined>;
 /** The Hub's answer to a request that lost its reply; nothing when the request is to be sent again instead. */
-type Lost = (error: unknown) => Promise<object | undefined>;
+type Lost = (error: unknown) => Promise<Failure | undefined>;
 
-export async function forward(service: Service, req: Request): Promise<Response> {
+/** A reply on a plain route with the Hub's own status and body. */
+function plainReply(status: number, text: string | undefined, lines: string[], from?: Headers): Response {
+	const headers = new Headers(from);
+	headers.set("content-type", "application/json");
+	return new Response(withHub(text, lines), { status, headers });
+}
+
+/** `path` is what follows the plain route in the address; none for the hosted MCP server. */
+export async function forward(service: Service, req: Request, path?: string): Promise<Response> {
 	const { name } = service;
+	const plain = path !== undefined;
 	const body = req.method === "POST" ? await req.text() : undefined;
-	const msg = parsed(body) ?? {};
-	const call = msg.method === "tools/call";
+	const msg = (plain ? undefined : parsed(body)) ?? {};
+	const call = plain || msg.method === "tools/call";
 	const listing = msg.method === "tools/list";
 	/** A failure of these is judged even when the service did not refuse. */
 	const judged = call || listing || msg.method === "initialize";
@@ -78,12 +90,15 @@ export async function forward(service: Service, req: Request): Promise<Response>
 
 	/** Whether this message answers the app's request. */
 	const answers = (message: any) => !!(message?.result || message?.error) && message.id === msg.id;
-	const failure = (text: string | undefined, lines: string[]) => Response.json(failureOf(id, call, text, lines));
+	const message = ({ text, lines }: Failure) => failureOf(id, call, text, lines);
+	/** `status` is what a plain route answers when a key is usable; an app's request always succeeds as HTTP. */
+	const failure = (of: Failure, status = 502) =>
+		plain ? plainReply(of.stuck ? 503 : status, of.text, of.lines) : Response.json(message(of));
 	const errorText = (error: unknown) => scrub(`${name}: ${(error as Error).message}`);
-	const faultOf = (error: unknown) =>
+	const faultOf = (error: unknown): Failure =>
 		error instanceof KeysFault
-			? failureOf(id, call, undefined, [says.keysFault(name, error.file)])
-			: failureOf(id, call, errorText(error), []);
+			? { lines: [says.keysFault(name, error.file)], stuck: true }
+			: { text: errorText(error), lines: [] };
 
 	const noUsable = (keys: Key[]) =>
 		says.noUsableKey(
@@ -137,16 +152,17 @@ export async function forward(service: Service, req: Request): Promise<Response>
 		}
 		if (await choose(current)) return "again";
 		if (asleep) return { failed: true, lines: [] };
-		const noneUsable = !usable(service, current).length;
-		return { failed: true, lines: noneUsable || (call && refused) ? [noUsable(current)] : [] };
+		const stuck = !usable(service, current).length || (call && refused);
+		return { failed: true, stuck, lines: stuck ? [noUsable(current)] : [] };
 	}
 
 	/** A service that gave no reply, or half of one, failed the request like any other error. */
-	async function lost(keys: Key[], key: Key, error: unknown): Promise<object | undefined> {
+	async function lost(keys: Key[], key: Key, error: unknown): Promise<Failure | undefined> {
 		if (error instanceof KeysFault) throw error;
 		const text = errorText(error);
 		const ruling = await judge(keys, key, { error: true, judged, blocks: [text] });
-		return ruling === "again" ? undefined : failureOf(id, call, text, hubLines(keys, ruling.lines));
+		if (ruling === "again") return undefined;
+		return { text, lines: hubLines(keys, ruling.lines), stuck: ruling.stuck };
 	}
 
 	/** Send the request on the best key and pass its reply back. */
@@ -157,7 +173,8 @@ export async function forward(service: Service, req: Request): Promise<Response>
 			// A key may be unmarked and still unproven, when its balance read gives no answer.
 			const marked = keys.some(markOf);
 			const unread = `${name}: no key's balance read was accepted, so its tools cannot be listed`;
-			return failure(marked ? undefined : unread, hubLines(keys, marked ? [noUsable(keys)] : []));
+			const lines = hubLines(keys, marked ? [noUsable(keys)] : []);
+			return failure({ text: marked ? undefined : unread, lines, stuck: true });
 		}
 		tried.add(key.id);
 		sent.push(key.key, JSON.stringify(key.key).slice(1, -1));
@@ -166,14 +183,14 @@ export async function forward(service: Service, req: Request): Promise<Response>
 		} catch (error) {
 			if (req.signal.aborted) throw error;
 			const answer = await lost(keys, key, error);
-			return answer ? Response.json(answer) : attempt();
+			return answer ? failure(answer) : attempt();
 		}
 	}
 
 	async function exchange(keys: Key[], key: Key): Promise<Response> {
 		const headers = carried(req.headers);
 		headers.set(...credential(service, key.key));
-		const r = await fetch(service.url, {
+		const r = await fetch(plain ? service.api + path : service.url, {
 			method: req.method,
 			headers,
 			body,
@@ -188,11 +205,13 @@ export async function forward(service: Service, req: Request): Promise<Response>
 			const ruling = await judge(keys, key, { status: r.status, error: true, judged, blocks: [text] });
 			if (ruling === "again") return attempt();
 			const lines = hubLines(keys, ruling.lines);
-			// A 401 or 403 makes an app sign in, and a redirect would take it past the Hub.
-			const asItIs = !lines.length && r.status >= 400 && r.status !== 401 && r.status !== 403;
-			if (asItIs) return new Response(text || null, out);
-			return failure(text || `${name} answered HTTP ${r.status}`, lines);
+			// A 401 or 403 makes an app sign in, and a redirect would take the caller past the Hub.
+			const asItIs = r.status >= 400 && (plain || (r.status !== 401 && r.status !== 403));
+			if (asItIs && !lines.length) return new Response(text || null, out);
+			if (asItIs && plain) return plainReply(ruling.stuck ? 503 : r.status, text, lines, out.headers);
+			return failure({ text: text || `${name} answered HTTP ${r.status}`, lines, stuck: ruling.stuck });
 		}
+		if (plain) return passed(keys, key, r, out);
 		async function settle(raw: string): Promise<string | undefined> {
 			const message = scrub(raw);
 			const answer = judged ? parsed(message) : undefined;
@@ -208,6 +227,22 @@ export async function forward(service: Service, req: Request): Promise<Response>
 		}
 		const reply = await settle(await r.text());
 		return reply === undefined ? attempt() : new Response(reply || null, out);
+	}
+
+	/** A success on a plain route. A streamed one passes as it comes; only a whole body is judged. */
+	async function passed(keys: Key[], key: Key, r: Response, out: { status: number; headers: Headers }) {
+		if (isStream(r)) return new Response(streamOf(cleaned(r.body!)), out);
+		const text = scrub(await r.text());
+		const ruling = await judge(keys, key, { error: false, judged, blocks: [text] });
+		if (ruling === "again") return attempt();
+		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
+		const lines = fields(text) ? hubLines(keys, ruling.lines) : [];
+		if (!lines.length) return new Response(text, out);
+		return plainReply(ruling.stuck ? 503 : out.status, text, lines, out.headers);
+	}
+
+	async function* cleaned(source: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+		for await (const event of events(source)) yield scrub(event);
 	}
 
 	/** A streamed reply, event by event. In place of a message to be sent again comes what the repeat brings. */
@@ -230,7 +265,7 @@ export async function forward(service: Service, req: Request): Promise<Response>
 			if (req.signal.aborted || id === null) throw error;
 			const answer = await lost(error).catch(faultOf);
 			if (!answer) return yield* repeated();
-			yield eventOf(JSON.stringify(answer));
+			yield eventOf(JSON.stringify(message(answer)));
 		}
 	}
 
@@ -249,7 +284,7 @@ export async function forward(service: Service, req: Request): Promise<Response>
 			return await send();
 		} catch (error) {
 			if (req.signal.aborted) throw error;
-			return Response.json(faultOf(error));
+			return failure(faultOf(error));
 		}
 	}
 

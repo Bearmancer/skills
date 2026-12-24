@@ -22,6 +22,8 @@ export type Service = Auth & {
 	/** The service's address on the Hub: its name in the settings file. */
 	name: string;
 	url: string;
+	/** Where the plain route goes, with the same key header; only a service with such a route has it. */
+	api?: string;
 	balance: BalanceRead[];
 	/** How long a balance read is held. */
 	holdMs?: number;

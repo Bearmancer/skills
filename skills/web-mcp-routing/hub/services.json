@@ -25,6 +25,7 @@
 		"header": "x-api-key",
 		"prefix": "",
 		"source": "https://exa.ai/auth.md",
+		"api": "https://api.exa.ai",
 		"balance": [],
 		"byRefusal": true,
 		"refusals": [
