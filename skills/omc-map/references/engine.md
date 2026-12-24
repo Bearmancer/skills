@@ -4,7 +4,7 @@ The parts of OMC that are not skills: where each is defined in the installed cop
 
 ## Agents
 
-One file each in `<root>/agents/`, which is the list of what exists, called through the Agent tool as `oh-my-claudecode:<agent>`. Which agent, model and effort to take: [to run a skill](../SKILL.md#one-question-one-skill).
+One file each in `<root>/agents/`, which is the list of what exists, called through the Agent tool as `oh-my-claudecode:<agent>`. What overrides the agent or model that a skill names: [to run a skill](../SKILL.md#one-question-one-skill).
 
 A skill's name in place of an agent's is refused by a hook. `architect` is both: the agent advises, the skill runs a procedure.
 
@@ -15,7 +15,7 @@ A skill's name in place of an agent's is refused by a hook. `architect` is both:
 These have no skill; `<root>/docs/REFERENCE.md` describes them.
 
 - `omc lookout scan` reports dangers in a brief and a worktree before an unattended run.
-- `omc checkpoint` snapshots the worktree, untracked files included, without a commit, and rolls back to it.
+- `omc checkpoint` snapshots the worktree, untracked files included and ignored ones not, without a commit, and rolls back to it.
 - `omc term` keeps named Claude Code sessions that run from the user's shell.
 - `omc acp` runs prompts on outside coding agents, only with `OMC_ACP=1`.
 - `omc moa list` lists the mixture-of-agents presets of the provider profile, on only with `OMC_MOA=1`.

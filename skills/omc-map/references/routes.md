@@ -31,17 +31,17 @@ Two kinds of leg carry other skills inside them:
 
 ## Repair something
 
-| The work                                      | Spine                                                                                                                                              |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A bug in the app                              | `debug --playbook bug-fix` → landing                                                                                                               |
-| A bug with several competing causes           | `debug --playbook bug-fix` with `trace` in place of its second step → landing                                                                      |
-| One thing is slow, and a repair will do       | `debug --playbook perf-issue` → landing                                                                                                            |
-| A live process spins, leaks or glitches       | `debug --playbook runtime-forensics` → the bug or the slow recipe                                                                                  |
-| A profile, trace or heap dump was handed over | `trace --playbook trace-forensics` → the bug or the slow recipe                                                                                    |
-| One flaky test                                | `trace`, three agents in team mode, → `execute` → `verify` with repeated runs → landing. On an open PR: `fix-ci`                                   |
-| Production is down                            | `trace`, three agents in team mode, → `execute`, the smallest change that can be undone → `verify` → landing. Say which triggers you skip for time |
-| Red checks, comments or conflicts on a PR     | `babysit`, which calls the fixing skills itself                                                                                                    |
-| OMC or the session misbehaves                 | `debug`; for the installation `omc-doctor`; for an agent that got worse, `agent-quality` ⌨                                                         |
+| The work                                      | Spine                                                                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A bug in the app                              | `debug --playbook bug-fix` → landing                                                                                                                 |
+| A bug with several competing causes           | `debug --playbook bug-fix` with `trace` in place of its second step → landing                                                                        |
+| One thing is slow, and a repair will do       | `debug --playbook perf-issue` → landing                                                                                                              |
+| A live process spins, leaks or glitches       | `debug --playbook runtime-forensics` → the bug or the slow recipe                                                                                    |
+| A profile, trace or heap dump was handed over | `trace --playbook trace-forensics` → the bug or the slow recipe                                                                                      |
+| One flaky test                                | `trace` (several agents in team mode) → `execute` → `verify` with repeated runs → landing. On an open PR: `fix-ci`                                   |
+| Production is down                            | `trace` (several agents in team mode) → `execute`, the smallest change that can be undone → `verify` → landing. Say which triggers you skip for time |
+| Red checks, comments or conflicts on a PR     | `babysit`, which calls the fixing skills itself                                                                                                      |
+| OMC or the session misbehaves                 | `debug`; for the installation `omc-doctor`; for an agent that got worse, `agent-quality` ⌨                                                           |
 
 ## Improve what works
 
@@ -65,7 +65,7 @@ Two kinds of leg carry other skills inside them:
 | An open question or a comparison                 | `research --playbook investigation`                                                                                                                                                                                                           |
 | A security audit of code that exists             | The `oh-my-claudecode:security-reviewer` agent → per accepted finding the bug row. For a diff or design: `interrogate`                                                                                                                        |
 | A repo that agents will keep working in          | `how` on its main parts → `drydock` ⛔ → `deepinit`, with one main file at the root: `CLAUDE.md` or `AGENTS.md`, the other a one-line pointer to it → `create-verification-skill` → `ai-slop-cleaner --agent-docs`                            |
-| A document for people                            | `how` for the facts → `execute` with `technical-writing` → `omc-review` → `verify`, which runs each documented command → for DOCX, PPTX or PDF, `doc-delivery` ⌨ by [Hand it over as a file](forks-words.md#hand-it-over-as-a-file) → landing |
+| A document for people                            | `how` for the facts → `execute` with `technical-writing` → `omc-review` → `verify`, which runs each documented command → for DOCX, PPTX or PDF, the path that [Hand it over as a file](forks-words.md#hand-it-over-as-a-file) picks → landing |
 | Which of two skills or prompts is better         | `benchmark-checklist` → `arena --playbook eval` ⛔                                                                                                                                                                                            |
 | A new skill                                      | `skill --playbook authoring-a-skill` with `agent-doc-discipline` → `omc-review` → `verify`, which tries it on a real case                                                                                                                     |
 | A release                                        | `verify`, a full run → `release` ⛔ → `release-watch` ⌨ → `doc-sync` ⌨ with the previous release's tag as its base                                                                                                                            |

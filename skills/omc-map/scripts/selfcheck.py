@@ -205,11 +205,11 @@ def prints_the_forks_of_a_skill_or_a_word(tmp):
 	same(run("forks", script=script).splitlines(), ["Keep going?  launch, ralph", "Which plan?  omc-plan, ralph, omc"])
 	(script.parent.parent / "checked.json").write_text('{"version": "1", "files": {"skill ralph": "a", "agent omc": "b"}}', encoding="utf-8")
 	same(run("forks", script=script).splitlines(), ["Keep going?  ralph", "Which plan?  ralph"])
-	for names, questions in ((["omc-plan"], ["## Which plan?"]), (["/oh-my-claudecode:launch"], ["## Keep going?"]), (["GOING"], ["## Keep going?"]), (["launch", "ralph"], ["## Keep going?", "## Which plan?"])):
+	for names, questions in ((["omc-plan"], ["## Which plan?"]), (["/oh-my-claudecode:launch"], ["## Keep going?", "## Which plan?"]), (["GOING"], ["## Keep going?"]), (["launch", "ralph"], ["## Keep going?", "## Which plan?"])):
 		same([line for line in run("forks", *names, script=script).splitlines() if line.startswith("##")], questions)
 	assert "| No skill | Now |\n" in run("forks", "launch", script=script)
 	same([line for line in run("forks", "plan", script=script).splitlines() if line.startswith("##")], ["## Which plan?"])
-	# A word that no row calls and no question holds is looked for in the tables' text.
+	# A table's text is searched too, also beside a row or heading that matches.
 	for name in ("critic", "Later"):
 		assert len([line for line in run("forks", name, script=script).splitlines() if line.startswith("##")]) == 1
 	for name in ("zebra", "/", "hic"):

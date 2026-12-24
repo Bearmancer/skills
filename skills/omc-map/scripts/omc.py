@@ -2,7 +2,7 @@
 
 skills [word ...]  the install's folder and version, what changed since the map was checked, then every skill by the name to call it with; with words, only those with a word that starts so (one under four letters must match whole)
 path <skill>       the file with the skill's full body
-forks [name ...]   each question that has several valid paths, with the skills among them; with a skill, the tables where it is a path; with other words, the tables whose question holds them, else whose text does
+forks [name ...]   each question that has several valid paths, with the skills among them; with a skill or other words, the tables where it is a path, then those whose question or text holds it
 check              skill, agent and command names in this skill's files that OMC no longer has, OMC skills and recipes that these files do not place, and skills that no fork sets beside another path; exit 1 if there are any
 changes            what was added, removed or changed in OMC since checked.json was written; exit 1 if there is anything
 accept             write checked.json from this OMC, once `check` finds nothing: the routing now stands for this version
@@ -217,8 +217,8 @@ def forks(names: list[str]) -> int:
 		hits = [table for table in tables() if any({name, f"omc-{name}"} & row for row in table["rows"])]
 		# A word under four letters must match whole, or "i" finds every question.
 		words = re.compile(re.escape(name) if len(name) > 3 else rf"(?<!\w){re.escape(name)}(?!\w)")
-		for part in ("question", "text"):
-			hits = hits or [table for table in tables() if name and words.search(table[part].lower())]
+		# The text holds the question too; the tables with a row for the name stay first.
+		hits += [table for table in tables() if name and table not in hits and words.search(table["text"].lower())]
 		if not hits:
 			missing += 1
 			print(f"No fork has {name} as a path or in its table. `forks` alone lists the questions, `skills <word>` finds a skill's name.")
