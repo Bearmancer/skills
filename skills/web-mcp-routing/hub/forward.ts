@@ -2,7 +2,7 @@
 // verdict allows.
 import { readBalance } from "./balance";
 import { parsed } from "./json";
-import { type Key, KeysFault, mark, markOf, pick, readKeys, takeUntold, usable } from "./keys";
+import { type Key, KeysFault, leave, mark, markOf, pick, readKeys, takeUntold, usable, use } from "./keys";
 import { failureOf, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { credential, type Service } from "./settings";
@@ -54,6 +54,8 @@ export async function forward(service: Service, req: Request): Promise<Response>
 	const sent: string[] = [];
 	/** Whether the app has had its answer out of a stream. */
 	let answered = false;
+	/** A key was asleep: the key that answers becomes the key in use, and none before it. */
+	let dozing = false;
 	const scrub = (text: string) => sent.reduce((clean, key) => clean.replaceAll(key, "[key]"), text);
 	const scrubbed = (headers: Headers) => new Headers([...headers].map(([header, value]) => [header, scrub(value)]));
 
@@ -84,7 +86,7 @@ export async function forward(service: Service, req: Request): Promise<Response>
 
 	/** The key to send on. All but a tool call cost nothing, so a marked key that is not invalid still serves them. */
 	async function choose(keys: Key[]): Promise<Key | undefined> {
-		const best = await pick(service, keys, tried);
+		const best = await pick(service, keys, tried, !dozing);
 		if (best || call) return best;
 		return keys.find((key) => !tried.has(key.id) && markOf(key)?.kind !== "invalid");
 	}
@@ -92,19 +94,27 @@ export async function forward(service: Service, req: Request): Promise<Response>
 	/** Judge a reply and mark the key it blames. */
 	async function judge(keys: Key[], key: Key, reply: Reply): Promise<Ruling> {
 		const verdict = await decide(service, reply, () => readBalance(service, key));
+		const asleep = verdict?.kind === "asleep";
+		if (dozing && !asleep) use(service, key);
 		if (!verdict || verdict.kind === "not the key") return { failed: false, lines: [] };
 		const { kind, refused } = verdict;
-		mark(service, key, kind, verdict.left);
+		if (asleep) dozing = true;
+		else if (kind !== "in doubt") mark(service, key, kind, verdict.left);
 		// The file may have been edited while the request ran: the next key comes from it as it is now.
 		const current = await readKeys(service);
 		if (kind === "invalid") invalid.add(key.label);
-		else if (call && !refused) {
+		else if (kind === "in doubt") {
+			// Not repeated, unless the request costs nothing: move for the next one.
+			const next = leave(service, current, key);
+			if (call) return { failed: true, lines: [says.inDoubt(name, key.label, verdict.doubt!, next)] };
+		} else if (kind !== "asleep" && call && !refused) {
 			// The call may have done work, so it is not repeated: move for the next one.
 			const next = await pick(service, current, new Set());
 			const moved = next && next.id !== key.id ? next.label : undefined;
 			return { failed: true, lines: [says.mayHaveRun(name, key.label, kind, moved)] };
 		}
 		if (await choose(current)) return "again";
+		if (asleep) return { failed: true, lines: [] };
 		const noneUsable = !usable(service, current).length;
 		return { failed: true, lines: noneUsable || (call && refused) ? [noUsable(current)] : [] };
 	}
@@ -113,7 +123,7 @@ export async function forward(service: Service, req: Request): Promise<Response>
 	async function lost(keys: Key[], key: Key, error: unknown): Promise<object | undefined> {
 		if (error instanceof KeysFault) throw error;
 		const text = errorText(error);
-		const ruling = await judge(keys, key, { error: true, judged, text });
+		const ruling = await judge(keys, key, { error: true, judged, blocks: [text] });
 		return ruling === "again" ? undefined : failureOf(id, call, text, hubLines(keys, ruling.lines));
 	}
 
@@ -148,7 +158,7 @@ export async function forward(service: Service, req: Request): Promise<Response>
 
 		if (!r.ok) {
 			const text = scrub(await r.text());
-			const ruling = await judge(keys, key, { status: r.status, error: true, judged, text });
+			const ruling = await judge(keys, key, { status: r.status, error: true, judged, blocks: [text] });
 			if (ruling === "again") return attempt();
 			const lines = hubLines(keys, ruling.lines);
 			// A 401 or 403 makes an app sign in, and a redirect would take it past the Hub.

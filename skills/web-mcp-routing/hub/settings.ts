@@ -7,12 +7,16 @@ import { join } from "node:path";
 export type Auth = { header: string; prefix: string };
 export const credential = (auth: Auth, key: string): [string, string] => [auth.header, auth.prefix + key];
 
-/** Credit left is `limit` minus `used`, each a dotted path into the reply. A missing `optional` limit means none. */
-export type Meter = { limit: string; used: string; optional?: boolean };
+/** Credit left is `limit` minus `used`, each a dotted path into the reply; without `used`, `limit` is what is left. A
+ *  missing `optional` limit means none. */
+export type Meter = { limit: string; used?: string; optional?: boolean };
 /** One balance read: a GET with the key. Below `minimum` a key is nearly empty. */
 export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number };
+/** What a known wording says: the key is invalid or exhausted, a usage or spending limit is reached, or the account is
+ *  asleep for a while. */
+export type Means = "invalid" | "exhausted" | "limit" | "asleep";
 /** The wording of a refusal, and where it stands in a reply that is marked as a success. */
-export type Refusal = { pattern: string; at: string };
+export type Refusal = { pattern: string; at: string; means: Means };
 export type Service = Auth & {
 	/** The service's address on the Hub: its name in the settings file. */
 	name: string;
@@ -21,6 +25,8 @@ export type Service = Auth & {
 	/** How long a balance read is held. */
 	holdMs?: number;
 	refusals: Refusal[];
+	/** The key is marked only by the service's own refusal; its balance proves an invalid key and nothing else. */
+	byRefusal?: boolean;
 };
 
 const env = process.env;

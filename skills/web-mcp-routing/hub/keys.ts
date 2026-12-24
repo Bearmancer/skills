@@ -139,20 +139,32 @@ async function endDue(service: Service, key: Key) {
 	if (balance.kind === "good") {
 		delete state.marks[key.id];
 		log(`${service.name} key ${key.label} unmarked`);
-	} else if (balance.kind === "unknown") ended.until = Date.now() + config.graceMs;
+	} else if (balance.kind === "unknown" || balance.kind === "hidden") ended.until = Date.now() + config.graceMs;
 	else return mark(service, key, balance.kind, balance.left);
 	save();
 }
 
-/** The best key not yet tried. It becomes the key in use, which changes only by being left. */
-export async function pick(service: Service, keys: Key[], tried: Set<string>): Promise<Key | undefined> {
-	const { name } = service;
+/** Make this the key in use. */
+export function use({ name }: Service, key: Key) {
+	if (state.inUse[name] === key.id) return;
+	state.inUse[name] = key.id;
+	save();
+	log(`${name} now on key ${key.label}`);
+}
+
+/** The best key not yet tried. It becomes the key in use, which changes only by being left, unless `move` is off. */
+export async function pick(service: Service, keys: Key[], tried: Set<string>, move = true): Promise<Key | undefined> {
 	await Promise.all(keys.map((key) => endDue(service, key)));
 	const key = usable(service, keys).find((key) => !tried.has(key.id));
-	if (key && state.inUse[name] !== key.id) {
-		state.inUse[name] = key.id;
-		save();
-		log(`${name} now on key ${key.label}`);
-	}
+	if (key && move) use(service, key);
 	return key;
+}
+
+/** Leave a key in doubt: the next calls use the next one without a mark, and calls that failed together move once.
+ *  Returns the label of the key they use, when it is another. */
+export function leave(service: Service, keys: Key[], key: Key): string | undefined {
+	const at = keys.findIndex((other) => other.id === key.id);
+	const next = [...keys.slice(at + 1), ...keys.slice(0, at)].find((other) => !markOf(other));
+	if (next && state.inUse[service.name] === key.id) use(service, next);
+	return keys.find((other) => other.id === state.inUse[service.name] && other.id !== key.id)?.label;
 }

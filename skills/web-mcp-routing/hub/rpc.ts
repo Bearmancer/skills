@@ -3,13 +3,11 @@ const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
-/** Whether an answer is marked as an error, and the text that says why. */
-export function outcome(answer: any): { error: boolean; text: string } {
-	const error = !!answer.error || answer.result.isError === true;
-	if (answer.error) return { error, text: String(answer.error.message) };
-	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : ""));
-	// A success with anything beside one block holds a result.
-	return { error, text: error ? texts.join("\n") : texts.length === 1 ? texts[0]! : "" };
+/** Whether an answer is marked as an error, and its blocks: the text of each, or nothing for one that is not text. */
+export function outcome(answer: any): { error: boolean; blocks: (string | undefined)[] } {
+	if (answer.error) return { error: true, blocks: [String(answer.error.message)] };
+	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : undefined));
+	return { error: answer.result.isError === true, blocks: texts };
 }
 
 /** The answer with the Hub's lines after the service's own text. `failed`: the request did not work. */

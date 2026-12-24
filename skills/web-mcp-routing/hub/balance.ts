@@ -38,9 +38,8 @@ async function readOne(read: BalanceRead, key: Key): Promise<Balance> {
 		const data = await r.json();
 		const meters = read.meters.filter((meter) => !(meter.optional && valueAt(data, meter.limit) == null));
 		// A missing or null amount is unreadable, never 0.
-		const left = Math.min(
-			...meters.map((meter) => amount(valueAt(data, meter.limit)) - amount(valueAt(data, meter.used))),
-		);
+		const spent = (meter: { used?: string }) => (meter.used ? amount(valueAt(data, meter.used)) : 0);
+		const left = Math.min(...meters.map((meter) => amount(valueAt(data, meter.limit)) - spent(meter)));
 		return Number.isFinite(left) ? { state: "shown", left, minimum: read.minimum } : { state: "down" };
 	} catch {
 		return { state: "down" };

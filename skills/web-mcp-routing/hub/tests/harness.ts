@@ -14,7 +14,9 @@ const request = (method: string, params: object) => JSON.stringify({ jsonrpc: "2
 export const lastMessage = (body: string): any => JSON.parse(body.match(/^data: .*$/gm)!.at(-1)!.slice(6));
 
 type Options = {
-	/** Extra services, each a copy of Tavily's settings under another name. */
+	/** The service under test; its shipped settings are used. */
+	service?: string;
+	/** Extra services; a name that has no shipped settings is a copy of the first one's. */
 	also?: string[];
 	/** Overrides for every service's settings. */
 	settings?: Record<string, unknown>;
@@ -50,17 +52,19 @@ export async function rig(options: Options = {}) {
 		await stand.stop();
 	});
 
-	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
+	const primary = options.service ?? "tavily";
+	const shipped = JSON.parse(readFileSync(SHIPPED, "utf8"));
 	const services = Object.fromEntries(
-		["tavily", ...(options.also ?? [])].map((name) => [
-			name,
-			{
-				...tavily,
+		[primary, ...(options.also ?? [])].map((name) => {
+			const own = shipped[name] ?? shipped[primary];
+			return [name, {
+				...own,
 				url: `${stand.url}/mcp/${name}`,
-				balance: tavily.balance.map((b: object) => ({ ...b, url: `${stand.url}/usage/${name}` })),
+				balance: own.balance.map((b: object, i: number) => ({ ...b, url: `${stand.url}/usage/${name}/${i}` })),
+				...(own.api ? { api: `${stand.url}/api/${name}` } : {}),
 				...options.settings,
-			},
-		]),
+			}];
+		}),
 	);
 	const settings = join(home, "services.json");
 	writeFileSync(settings, JSON.stringify(services));
@@ -95,9 +99,9 @@ export async function rig(options: Options = {}) {
 	await launch();
 
 	let made = 0;
-	const keysFile = (service = "tavily") => join(home, ".secrets", `${service}.env`);
+	const keysFile = (service = primary) => join(home, ".secrets", `${service}.env`);
 	/** Give a service one made-up key per account, labelled L1, L2 and so on; returns the keys. */
-	function give(accounts: Account[], service = "tavily"): string[] {
+	function give(accounts: Account[], service = primary): string[] {
 		const keys = accounts.map((account) => {
 			const key = `tvly-made-up-${++made}-${account.name}`;
 			stand.accounts.set(key, account);
@@ -109,7 +113,7 @@ export async function rig(options: Options = {}) {
 
 	/** Every byte the Hub sent an app. */
 	const seen: string[] = [];
-	async function send(method: string, params: object = {}, service = "tavily", headers: Record<string, string> = {}) {
+	async function send(method: string, params: object = {}, service = primary, headers: Record<string, string> = {}) {
 		const r = await fetch(`${url}/${service}`, {
 			method: "POST",
 			headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
@@ -121,14 +125,14 @@ export async function rig(options: Options = {}) {
 		return { status: r.status, body, headers: r.headers };
 	}
 	/** The reply to one request, whether it came plain or streamed. */
-	async function rpc(method: string, params: object = {}, service = "tavily"): Promise<any> {
+	async function rpc(method: string, params: object = {}, service = primary): Promise<any> {
 		const { body } = await send(method, params, service);
 		return body.startsWith("event:") ? lastMessage(body) : JSON.parse(body);
 	}
-	const call = (service = "tavily") =>
+	const call = (service = primary) =>
 		rpc("tools/call", { name: "tavily_search", arguments: { query: "q" } }, service);
 	/** The texts of a tool call's result. */
-	const search = async (service = "tavily"): Promise<string[]> =>
+	const search = async (service = primary): Promise<string[]> =>
 		(await call(service)).result.content.map((c: { text: string }) => c.text);
 
 	return {
@@ -142,9 +146,16 @@ export async function rig(options: Options = {}) {
 		search,
 		seen,
 		url: () => url,
+		/** One request to any address of the Hub. */
+		http: async (path: string, init?: RequestInit) => {
+			const r = await fetch(`${url}${path}`, init);
+			const body = await r.text();
+			seen.push(JSON.stringify([...r.headers]), body);
+			return { status: r.status, body, headers: r.headers };
+		},
 		/** One request whose reply is read as it arrives. */
 		open: (method: string, params: object = {}) =>
-			fetch(`${url}/tavily`, { method: "POST", body: request(method, params) }),
+			fetch(`${url}/${primary}`, { method: "POST", body: request(method, params) }),
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
 		written: () =>
 			printed

@@ -1,6 +1,7 @@
 // What a failed reply means for Tavily: the key is invalid, exhausted, nearly empty, or not to blame.
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
+import { inDoubt, LIMIT } from "./lines";
 import { type Account, ok, recorded, spent, toolError, TOOLS } from "./stand-in";
 
 /** A made-up key as Tavily was recorded to treat one: 401 on every MCP request and on the balance read. */
@@ -137,11 +138,7 @@ test("nearly empty: the only key is never set aside", async () => {
 for (
 	const [what, account] of [
 		["a tool error while credit shows", { call: timedOut }],
-		["the refusal wording in an error while credit shows", {
-			call: toolError("exceeds your plan's set usage limit"),
-		}],
 		["a balance read that is down", { credits: 0, usage: 500, call: recorded.tavilySpent }],
-		["a balance read that is hidden", { credits: 0, usage: 403, call: timedOut }],
 		["a rate limit", { call: { status: 429, body: "slow down" } }],
 		["a fault at the service", { call: { status: 500, body: "boom" } }],
 	] as const
@@ -160,6 +157,15 @@ for (
 		expect(written()).not.toContain("marked");
 	});
 }
+
+test("the refusal wording in an error while credit shows is in doubt, not exhausted", async () => {
+	const { give, search, written } = await rig();
+	const wording = "exceeds your plan's set usage limit";
+	give([{ name: "first", call: toolError(wording) }, { name: "second" }]);
+
+	expect(await search()).toEqual([wording, inDoubt("tavily", LIMIT)]);
+	expect(written()).not.toContain("marked");
+});
 
 test("a balance read is held, so failures close together read once", async () => {
 	const { stand, give, search } = await rig();

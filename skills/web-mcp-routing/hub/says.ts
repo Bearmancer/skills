@@ -1,6 +1,11 @@
 // What the Hub says. The exact words are a contract.
 // Each line stands after the service's own text.
-import type { Kind, Shortage } from "./verdict";
+import type { Doubt, Kind, Shortage } from "./verdict";
+
+const reasons: Record<Doubt, string> = {
+	limit: "a limit is reached although credit shows",
+	hidden: "no credit shows and a balance read is hidden",
+};
 
 export const says = {
 	invalid: (service: string, label: string) => `[Hub] ${service} key ${label} is invalid. Replace it.`,
@@ -8,6 +13,10 @@ export const says = {
 	mayHaveRun: (service: string, label: string, kind: Shortage, next?: string) =>
 		`[Hub] ${service} key ${label} is ${kind}; ${next ? `now on ${next}` : "no other key has more"}. `
 		+ "This call may already have run: repeat it only if that is safe.",
+	/** `next` is the label of the key now in use; none when there is no other to move to. */
+	inDoubt: (service: string, label: string, doubt: Doubt, next?: string) =>
+		`[Hub] ${service} key ${label} is in doubt: ${reasons[doubt]}. ${next ? `Now on ${next}` : "No other key has more"}. `
+		+ "Retry once if that is safe.",
 	keysFault: (service: string, file: string) => `[Hub] ${service} is stopped: cannot read ${file}.`,
 	noUsableKey: (service: string, keys: { label: string; kind: Kind; until: number }[]) => {
 		const each = keys.map(({ label, kind, until }) =>
