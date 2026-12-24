@@ -270,3 +270,21 @@ for (
 		expect(written()).not.toContain("marked");
 	});
 }
+
+for (
+	const [what, accounts, each] of [
+		["the only key", [spent("low", 1)], "L1 nearly empty, tried again T"],
+		[
+			"every key",
+			[spent("fuller", 1.5), spent("half", 0.5)],
+			"L1 nearly empty, tried again T; L2 nearly empty, tried again T",
+		],
+	] as const
+) {
+	test(`a call refused by ${what}, nearly empty, is told there is no usable key`, async () => {
+		const { give, search } = await rig();
+		give([...accounts]);
+
+		expect((await search())[1]!.replace(time, "T")).toBe(`[Hub] no usable tavily key: ${each}.`);
+	});
+}

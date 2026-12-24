@@ -69,9 +69,18 @@ function parse(path: string, service: string): Key[] {
 	});
 }
 
+const keysPath = (service: string) => join(config.home, ".secrets", `${service}.env`);
+
+/** The services whose keys file gives no key just now. */
+export const keysFaults = (services: string[]) =>
+	services.flatMap((service) => {
+		const file = keysPath(service);
+		return parse(file, service).length ? [] : [{ service, file }];
+	});
+
 /** A service's keys, read afresh each time so that an edit counts at once. */
 export async function readKeys({ name }: Service): Promise<Key[]> {
-	const path = join(config.home, ".secrets", `${name}.env`);
+	const path = keysPath(name);
 	let keys = parse(path, name);
 	const current = state.inUse[name];
 	const gone = () => current !== undefined && !keys.some((key) => key.fingerprint === current);

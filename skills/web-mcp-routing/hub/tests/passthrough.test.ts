@@ -33,7 +33,7 @@ test("a streamed reply passes through whole, progress first", async () => {
 });
 
 test("the check address answers with the Hub's name and version while a slow call runs", async () => {
-	const { stand, give, search, url } = await rig();
+	const { stand, give, search, url, keysFile } = await rig({ also: ["other"] }); // "other" has no keys file
 	give([{ name: "first", slow: 1500 }]);
 	let done = false;
 	const slow = search().then((texts) => ((done = true), texts));
@@ -42,7 +42,11 @@ test("the check address answers with the Hub's name and version while a slow cal
 	const check = await (await fetch(`${url()}/check`)).json();
 
 	expect(done).toBe(false);
-	expect(check).toEqual({ name: "web-data-hub", version: expect.stringMatching(/^[0-9a-f]{12}$/) });
+	expect(check).toEqual({
+		name: "web-data-hub",
+		version: expect.stringMatching(/^[0-9a-f]{12}$/),
+		faults: [{ service: "other", file: keysFile("other") }],
+	});
 	expect(await slow).toEqual(["answer from first"]);
 });
 

@@ -1,9 +1,11 @@
 // The Hub: one process on 127.0.0.1 with one address per web-data service, each forwarded to that service's hosted
 // MCP server with a key from the owner's keys file. Run it with `bun hub.ts`.
-// GET /check answers with its name and version. The version is a hash of the files the Hub runs from.
+// GET /check answers with its name, its version and the keys files at fault. The version is a hash of the files the Hub
+// runs from.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { forward } from "./forward";
+import { keysFaults } from "./keys";
 import { config, services } from "./settings";
 
 const hash = new Bun.CryptoHasher("sha256");
@@ -23,7 +25,9 @@ const server = Bun.serve({
 			return new Response("refused", { status: 400 });
 		}
 		const { pathname } = new URL(req.url);
-		if (pathname === "/check") return Response.json({ name: "web-data-hub", version });
+		if (pathname === "/check") {
+			return Response.json({ name: "web-data-hub", version, faults: keysFaults(Object.keys(services)) });
+		}
 		const name = pathname.slice(1);
 		if (!Object.hasOwn(services, name)) return new Response("unknown service", { status: 404 });
 		return forward(services[name]!, req);

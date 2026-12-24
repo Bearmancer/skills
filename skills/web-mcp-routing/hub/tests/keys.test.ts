@@ -165,3 +165,18 @@ test("a mark lasts a week when the service names no reset date", async () => {
 test("Tavily's shipped settings hold a balance read for a minute, as it allows ten reads in ten minutes", () => {
 	expect(JSON.parse(readFileSync(SHIPPED, "utf8")).tavily.hold_ms).toBe(60_000);
 });
+
+test("the check address drops a keys file fault once the file reads well again, and never shows a key", async () => {
+	const { give, keysFile, url } = await rig();
+	const [key] = give([{ name: "first" }]);
+	const check = async () => (await fetch(`${url()}/check`)).text();
+	const faults = async () => JSON.parse(await check()).faults;
+	expect(await faults()).toEqual([]);
+
+	writeFileSync(keysFile(), `L1 ${key}\n`);
+
+	expect(await faults()).toEqual([{ service: "tavily", file: keysFile() }]);
+	expect(await check()).not.toContain(key);
+	writeFileSync(keysFile(), `L1=${key}\n`);
+	expect(await faults()).toEqual([]);
+});
