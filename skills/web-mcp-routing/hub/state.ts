@@ -2,21 +2,46 @@
 // renamed into place. None holds a key.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parsed } from "./json";
 import { folder, log } from "./log";
+import { config } from "./settings";
 import type { Kind } from "./verdict";
+
+/** How often a file that another program holds is read, a tenth of a second apart, before the Hub gives up. */
+const READS = 50;
 
 /** One file of the Hub's: what it holds, read once, and the call that writes it after a change. */
 export function stored<T>(file: string, what: string, empty: () => T, sound: (saved: any) => boolean) {
 	const path = join(folder, file);
-	function load(): T {
-		try {
-			const saved = JSON.parse(readFileSync(path, "utf8"));
-			if (sound(saved)) return saved;
-			throw new Error("not what it holds");
-		} catch (error) {
-			if ((error as { code?: string }).code !== "ENOENT") log(`${what} file could not be read, started over`);
-			return empty();
+	/** The file's text; none when there is no file. A file that is there is never taken for none. */
+	function text(): string | undefined {
+		for (let read = 1; ; read++) {
+			try {
+				return readFileSync(path, "utf8");
+			} catch (error) {
+				const { code } = error as { code?: string };
+				if (code === "ENOENT") return undefined;
+				if (read < READS) {
+					Bun.sleepSync(100);
+					continue;
+				}
+				log(`${what} file is held by another program: ${code}`);
+				throw error;
+			}
 		}
+	}
+	function load(): T {
+		const written = text();
+		if (written === undefined) return empty();
+		const saved = parsed(written);
+		if (sound(saved)) return saved;
+		log(`${what} file could not be read, set aside and started over`);
+		try {
+			renameSync(path, `${path}.corrupt`);
+		} catch (error) {
+			log(`cannot set its ${what} file aside: ${(error as Error).message}`);
+		}
+		return empty();
 	}
 	const data = load();
 	function save() {
@@ -42,3 +67,11 @@ export const { data: state, save } = stored<State>(
 	() => ({ inUse: {}, marks: {} }),
 	(saved) => !!(saved?.inUse && saved.marks),
 );
+
+// A mark long past its time, and a doubt that is over, belong to keys that are gone or idle: they go as the Hub starts.
+const over = (marks: [string, number][], before: number) => marks.filter(([, until]) => until < before).map(([id]) => id);
+const oldMarks = over(Object.entries(state.marks).map(([id, mark]) => [id, mark.until]), Date.now() - config.markMs);
+const oldDoubts = over(Object.entries(state.doubted ?? {}), Date.now());
+for (const id of oldMarks) delete state.marks[id];
+for (const id of oldDoubts) delete state.doubted![id];
+if (oldMarks.length || oldDoubts.length) save();
