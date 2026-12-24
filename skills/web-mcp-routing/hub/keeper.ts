@@ -139,7 +139,12 @@ async function tellOfCrashes(now: number) {
 /** Another program has the port: it is named once, and left alone. */
 async function tellOfForeign(pid: number) {
 	const program = processOf(pid)?.name;
-	if (!program) return log(`keeper: port ${config.port} is held by process ${pid}, which cannot be named`);
+	if (!program) {
+		if (state.toldOf === pid) return;
+		log(`keeper: port ${config.port} is held by process ${pid}, which cannot be named`);
+		state.toldOf = pid;
+		return save();
+	}
 	if (program === state.named) return;
 	log(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
 	await notify(
