@@ -194,3 +194,23 @@ test("a value too short to be a key is passed over, and spoils no reply", async 
 
 	expect(JSON.parse(body).result.content).toEqual([{ type: "text", text: "answer from first" }]);
 });
+
+test("a line skipped as unusable is logged by its number, never its text, and not again at every call", async () => {
+	const { give, keysFile, search, written } = await rig();
+	const [key] = give([{ name: "first" }]);
+	const half = key!.slice(0, 7);
+	writeFileSync(keysFile(), `# a comment\n\nL1=${half}\nL2 ${key}\nL3=${key}\n`);
+
+	await search();
+	await search();
+
+	const logged = () => written().match(/tavily keys file: [^\n]*/g);
+	expect(logged()).toEqual(["tavily keys file: skipped as unusable: line 3, line 4"]);
+	expect(written()).not.toContain(half);
+
+	writeFileSync(keysFile(), `L3=${key}\nL4=\n`);
+	await search();
+
+	expect(logged()!.at(-1)).toBe("tavily keys file: skipped as unusable: line 2");
+	expect(logged()).toHaveLength(2);
+});

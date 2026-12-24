@@ -1,6 +1,7 @@
 // The owner's keys files. A file is read afresh for each call, and nothing here writes a key anywhere.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { log } from "./log";
 import { config, type Service } from "./settings";
 import { save, state } from "./state";
 
@@ -31,6 +32,17 @@ function keyIn(value: string): string | undefined {
 	return key.length >= SHORTEST && CARRIED.test(key) && !/^["'#]|["']$/.test(key) ? key : undefined;
 }
 
+/** The lines of each keys file that were skipped, as they were last logged. */
+const skipped = new Map<string, string>();
+
+/** Log the numbers of the lines that give no key, never their text: once for each change. */
+function note(path: string, service: string, lines: number[]) {
+	const found = lines.map((line) => `line ${line}`).join(", ");
+	if (found === (skipped.get(path) ?? "")) return;
+	skipped.set(path, found);
+	if (found) log(`${service} keys file: skipped as unusable: ${found}`);
+}
+
 /** The `LABEL=key` lines of a keys file; none when it is missing, unreadable or not UTF-8. */
 function parse(path: string, service: string): Key[] {
 	let text: string;
@@ -39,14 +51,20 @@ function parse(path: string, service: string): Key[] {
 	} catch {
 		return [];
 	}
-	const keys = text.split(/\r?\n/).flatMap((line) => {
+	const unusable: number[] = [];
+	const keys = text.split(/\r?\n/).flatMap((line, at) => {
+		if (/^\s*(#|$)/.test(line)) return [];
 		// A value that begins with "=" is the tail of a bare key that ends in "==", not a key.
 		const [, label, written] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
 		const key = written && keyIn(written);
-		if (!label || !key) return [];
+		if (!label || !key) {
+			unusable.push(at + 1);
+			return [];
+		}
 		const fingerprint = fingerprintOf(key);
 		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
 	});
+	note(path, service, unusable);
 	// The same key under a second label is the same key, under the label it has first.
 	return keys.filter((key, at) => keys.findIndex((other) => other.id === key.id) === at);
 }
