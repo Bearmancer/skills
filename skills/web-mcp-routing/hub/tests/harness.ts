@@ -138,7 +138,14 @@ export async function rig(options: Options = {}) {
 	const search = async (service = primary): Promise<string[]> =>
 		(await call(service)).result.content.map((c: { text: string }) => c.text);
 
+	/** When the mark of a key ends, as "check now" shows it. */
+	async function markedUntil(label: string, service = primary): Promise<number> {
+		const reply = await (await fetch(`${url}/check/${service}`, { method: "POST" })).json() as any;
+		return Date.parse(reply[service].keys.find((key: { label: string }) => key.label === label).mark.until);
+	}
+
 	return {
+		markedUntil,
 		stand,
 		home,
 		give,

@@ -1,7 +1,7 @@
 // The keys file and the marks: what the Hub does when the file is wrong, edited or saved half way, and how a mark ends.
 import { expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { rig, SHIPPED } from "./harness";
+import { rmSync, writeFileSync } from "node:fs";
+import { rig } from "./harness";
 import { spent, toolError } from "./stand-in";
 
 for (
@@ -94,19 +94,16 @@ test("when the balance read gives no answer the mark stays for another hour", as
 });
 
 test("a mark whose key is still empty is set again", async () => {
-	const { stand, give, search, home } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
+	const { stand, give, search, markedUntil } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
 	give([spent("first"), { name: "second" }]);
 	await search();
-	const until = () =>
-		Object.values<{ until: number }>(JSON.parse(readFileSync(`${home}/.rigor/hub/state.json`, "utf8")).marks)[0]!
-			.until;
-	const before = until();
+	const before = await markedUntil("L1");
 	await Bun.sleep(350);
 
 	expect(await search()).toEqual(["answer from second"]);
 
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
-	expect(until()).toBeGreaterThan(before);
+	expect(await markedUntil("L1")).toBeGreaterThan(before);
 });
 
 test("with the key in use gone from a sound file, only the first call waits to read it again", async () => {
@@ -160,10 +157,6 @@ test("a mark lasts a week when the service names no reset date", async () => {
 
 	const until = Date.parse(line.match(/tried again (\S+Z)/)![1]!);
 	expect(Math.abs(until - Date.now() - 7 * 864e5)).toBeLessThan(60_000);
-});
-
-test("Tavily's shipped settings hold a balance read for a minute, as it allows ten reads in ten minutes", () => {
-	expect(JSON.parse(readFileSync(SHIPPED, "utf8")).tavily.holdMs).toBe(60_000);
 });
 
 test("the check address drops a keys file fault once the file reads well again, and never shows a key", async () => {

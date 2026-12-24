@@ -84,13 +84,11 @@ test("a nearly empty key too is marked until the reset date", async () => {
 });
 
 test("an invalid key is marked for a week, whatever the reset date", async () => {
-	const { give, search, home } = await rig({ service: "apify" });
+	const { give, search, markedUntil } = await rig({ service: "apify" });
 	give([madeUp("apify")]);
 	await search();
 
-	const state = await Bun.file(`${home}/.rigor/hub/state.json`).json();
-
-	near(Object.values<{ until: number }>(state.marks)[0]!.until - Date.now(), 7);
+	near((await markedUntil("L1")) - Date.now(), 7);
 });
 
 test("Firecrawl's mark lasts 24 hours from the refusal, whatever date its balance names", async () => {
