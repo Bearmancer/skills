@@ -30,12 +30,17 @@ MISSING_PREFIX = "command not found: "
 RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
 
 
-def unavailable(attempts, claims, failed_tasks=None):
-	"""The run's unavailable list: surfaces with an unavailable attempt row, sources a missing program could not serve, claims a fully rate-limited wave ended, and wave tasks that failed."""
+def unavailable(attempts, claims, failed_tasks=None, sources=()):
+	"""The run's unavailable list: surfaces with an unavailable attempt row, sources a missing program left unread, claims a fully rate-limited wave ended, and wave tasks that failed."""
+	from .workspace import normalize_url  # workspace imports this module
+
+	# A saved copy or the agent's read can still serve the source: its status says so, since a saved copy logs no row.
+	read = {normalize_url(s["url"]) for s in sources if s["status"] == "read"}
 	surfaces, missing = set(), set()
 	for a in attempts:
 		if str(a.get("reason") or "").startswith(MISSING_PREFIX):
-			missing.add(f"{a['url']} ({a['reason']})")
+			if normalize_url(a["url"]) not in read:
+				missing.add(f"{a['url']} ({a['reason']})")
 		elif a.get("error_class") == registry.UNAVAILABLE:
 			surfaces.add(a["surface"])
 	ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}

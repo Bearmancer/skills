@@ -589,7 +589,7 @@ def _note_reply(ctx, job, data):
 		print(f"{row['id']} piece {i}: {len(stray)} verdict row(s) name a claim that was not asked about, dropped", file=sys.stderr)
 
 
-def _finish(ctx, rounds):
+def _finish(ctx, rounds, errors=None, settled=None):
 	"""Take the evidence of a wave's collected rounds, count the whole ones, settle them.
 
 	The evidence asks are one per source: each lists every claim of the wave that read
@@ -598,7 +598,8 @@ def _finish(ctx, rounds):
 	partial set. A round still waiting asks its next search beside them (`_prime_next`).
 	The whole rounds are counted first, then settled together, so claims that rest on the
 	same sources share one independence ask. Returns (asks, errors): the asks still
-	pending, and the error text of each claim whose round failed.
+	pending, and the error text of each claim whose round failed. A caller that must keep those errors when a brake
+	stops the settling passes `errors` to fill; `settled` collects the claims whose round finished.
 	"""
 	order = {c["id"]: i for i, c in enumerate(ctx.ledger.claims)}
 	rounds = sorted(rounds, key=lambda r: order[r.cid])
@@ -606,7 +607,8 @@ def _finish(ctx, rounds):
 	got, wait = driver.gather(jobs, lambda job: (job, _ask_evidence(ctx, job[0], job[1], job[2], [ctx.ledger.claim(c) for c in job[3]])))
 	replies = {(job[0]["id"], job[1], job[3]): data for job, data in got}
 	asks = list(wait.asks) if wait else []
-	errors, whole, noted = {}, [], set()
+	errors = {} if errors is None else errors
+	whole, noted = [], set()
 	for rnd in rounds:
 		claim = ctx.ledger.claim(rnd.cid)
 		mine = {sid: [(job, replies.get((sid, job[1], job[3]), MISSING)) for job in jobs if job[0]["id"] == sid and rnd.cid in job[3]] for sid in rnd.rows}
@@ -627,6 +629,8 @@ def _finish(ctx, rounds):
 		for rnd in whole:
 			try:
 				_settle_round(ctx, ctx.ledger.claim(rnd.cid), rnd.n)
+				if settled is not None:
+					settled.add(rnd.cid)
 			except driver.NeedsAgent as exc:
 				asks += exc.asks
 			except (driver.AskBudgetExhausted, GateFailed):
@@ -656,6 +660,13 @@ def _guarded_round(ctx, cid, fatal):
 			_INFLIGHT.discard(key)
 
 
+def _note_rounds(d, results):
+	"""List each round of a wave that raised; a rate-limited one has its own rule."""
+	for cid, res in results.items():
+		if not res.ok and not res.waiting and res.error != "rate limited":
+			driver.note_failure(d, f"verify.{cid}", res.error)
+
+
 def verify(ctx, d):
 	common.bind_domain(ctx, d)
 	failures = d.state.context.setdefault("round_failures", {})
@@ -671,14 +682,27 @@ def verify(ctx, d):
 		if not todo:
 			break
 		fatal = []
-		results, _size = driver.run_wave(
-			{cid: cid for cid in todo},
-			lambda cid, fatal=fatal: _guarded_round(ctx, cid, fatal),
-			timeout=driver.WAVE_TIMEOUT,
-		)
+		try:
+			results, _size = driver.run_wave(
+				{cid: cid for cid in todo},
+				lambda cid, fatal=fatal: _guarded_round(ctx, cid, fatal),
+				timeout=driver.WAVE_TIMEOUT,
+			)
+		except driver.AskBudgetExhausted as exc:
+			_note_rounds(d, exc.results)
+			raise
+		_note_rounds(d, results)
 		for exc in fatal:
 			raise exc
-		asks, errors = _finish(ctx, [res.value for res in results.values() if res.ok])
+		errors, settled = {}, set()
+		try:
+			asks, _errors = _finish(ctx, [res.value for res in results.values() if res.ok], errors, settled)
+		finally:
+			# A brake can stop the settling part way: what failed before it is listed all the same.
+			for cid, error in errors.items():
+				driver.note_failure(d, f"verify.{cid}", error)
+		for cid in settled:
+			d.state.context.get("failed_tasks", {}).pop(f"verify.{cid}", None)
 		for cid, res in results.items():
 			if res.ok and cid not in errors:
 				failures.pop(cid, None)
@@ -695,7 +719,6 @@ def verify(ctx, d):
 				continue
 			failures[cid] = failures.get(cid, 0) + 1
 			error = errors.get(cid) or res.error
-			driver.report_failure(f"verify.{cid}", error)
 			if failures[cid] >= ROUND_FAILURE_LIMIT:
 				# One claim's broken round ends that claim, not the run (ADR 0052).
 				claim = ctx.ledger.claim(cid)

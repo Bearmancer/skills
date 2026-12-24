@@ -78,8 +78,9 @@ class Layout:
 		self.publish_lock = publish_lock_file(self.state_root)
 		self.link_failures = self.state_root / "link-failures.jsonl"
 		self.host_routes = self.state_root / "host-routes.json"
-		# Kept beside `run/`, so `start --restart` (which wipes `run/`) keeps both (ADR 0052).
+		# Kept beside `run/`, so `start --restart` (which wipes `run/`) keeps them (ADR 0052).
 		self.clock = self.root / "clock.json"
+		self.claim_maxima = self.root / "claim-maxima.json"
 		self.replies = self.root / "replies"
 		self.run_yaml = self.run / "run.yaml"
 		self.asks = self.run / "ASKS.md"

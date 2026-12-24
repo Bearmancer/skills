@@ -1222,8 +1222,7 @@ def _():
 		def answer(role, step, prompt):
 			if "aspects" in step:
 				return "```yaml\naspects: " + json.dumps(aspects) + "\n```"
-			if "discover-wave" in step:
-				name = re.search(r"discover\.w1\.(a\d+)", step)[1]
+			if re.fullmatch(r"discover\.w1\.[am]\d+", step):
 				return '```yaml\nsources:\n  - { url: "https://x.test/a", kind: web, publisher: X, file: "" }\nfailed: []\nattempts: []\n```'
 			if step.endswith(".k1"):
 				name = re.search(r"discover\.w1\.(a\d+)", step)[1]
@@ -1287,7 +1286,8 @@ def _():
 			discover.discover(ctx, d)
 		finally:
 			common.take_sources = saved
-		for name, question in (("a1", "aspect one"), ("a2", "aspect two"), ("m1", "the whole prompt")):
+		# A misconception task states no question: one would make the reader drop the very claims it is after.
+		for name, question in (("a1", "aspect one"), ("a2", "aspect two"), ("m1", None)):
 			prompt = claims_asks[f"discover.w1.{name}.s1.k1"]
 			assert _ask_line(prompt, "question") == question, (name, prompt[-200:])
 			# The share is half the budget of 20, and the ask leaves room for rejected and duplicate claims.
@@ -1310,6 +1310,7 @@ def _():
 		ctx = tmp_ledger_ctx(Path(tmp))
 		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
 		ctx.runner = ScriptedRunner(lambda *a: "claims: []")
+		ctx.cfg.max_claims = 9
 
 		def ask():
 			common.extract_claims(ctx, {"id": "s1"}, origin="discovered", step="x", evidence=False, max_new=4, question="why\n  is it")
@@ -1344,9 +1345,22 @@ def _():
 		# Discovery's inputs may fill half the budget of 20.
 		assert _ask_line(asked["discover"], "question") is None and 10 < int(_ask_line(asked["discover"], "max claims") or 0) <= 40, asked["discover"][-200:]
 		assert len(ctx.ledger.claims) == 10, len(ctx.ledger.claims)
-		ingest.extract(ctx, d)
-		assert _ask_line(asked["extract"], "question") is None and 20 < int(_ask_line(asked["extract"], "max claims") or 0) <= 80, asked["extract"][-200:]
-		assert len(ctx.ledger.claims) == 20, "every user claim within the budget is kept"
+		prompt = _verify_extract(Path(tmp) / "verify", 20, 20).runner.prompts[0]
+		# Verify mode's input may fill the whole budget of 20.
+		assert _ask_line(prompt, "question") is None and _ask_line(prompt, "max claims") == "60", prompt[-200:]
+
+
+def _verify_extract(tmp, max_claims, returned):
+	"""Verify mode's extraction of one input whose reading returns `returned` claims; returns the context."""
+	ctx, d = _discover_ctx(tmp, max_claims=max_claims)
+	d.state.mode = "verify"
+	ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+	d.state.context["inputs"] = [ctx.ledger.add_source("text:abc", kind="input", tier="T3", publisher="user-supplied")["id"]]
+	ctx.runner = ScriptedRunner(lambda *a: _claim_reply("input", returned))
+	ingest.extract(ctx, d)
+	ctx.driver = d
+	assert len(ctx.ledger.claims) == min(returned, max_claims), "every user claim within the budget is kept"
+	return ctx
 
 
 def _no_command(argv, **kwargs):
@@ -1490,6 +1504,14 @@ def _():
 			assert len(ctx.ledger.attempts()) == rows, ctx.ledger.attempts()[rows:]
 			video = fetcher.read("https://www.youtube.com/watch?v=abc", ctx)
 		assert not video.ok and video.error == "command not found: yt-dlp", video.error
+		pdf = Path(tmp) / "a.pdf"
+		pdf.write_bytes(b"%PDF-1.7")
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			assert not fetcher.read(str(pdf), ctx).ok
+			rows = len(ctx.ledger.attempts())
+			assert not fetcher.read(str(pdf), ctx).ok
+		assert len(ctx.ledger.attempts()) == rows, ctx.ledger.attempts()[rows:]
+		assert err.getvalue().count(_MISSING) == 1, err.getvalue()
 
 
 def _input_asks_across_a_budget_raise(phase):
@@ -1535,6 +1557,270 @@ def _():
 		finally:
 			verify._guarded_round, common.bind_domain = saved
 		assert f"failed task: verify.{ids[0]}: {_FAULT}" in err.getvalue(), err.getvalue()
+
+
+# ---------------------------------------------------------------- claim maxima and the unavailable list
+
+
+def _wave_claims_asks(tmp, max_claims, pages, chunks=1, aspects=1):
+	"""Discovery whose first-wave tasks each list `pages`; returns (ctx, {step: claims ask}) for that wave."""
+	ctx, d = _discover_ctx(Path(tmp), max_claims=max_claims)
+	ctx.cfg.max_source_chunks = chunks
+	# Each line is one reading piece, and no two are alike: a maximum is kept by the piece's text.
+	texts = {page: "".join(f"{page} {n} " + "page text " * 6000 + "\n" for n in range(chunks)) for page in pages}
+	ctx.raw = SimpleNamespace(contains=lambda t, quote: True, get=texts.get)
+	urls = [f"https://x.test/{page}" for page in pages]
+
+	def answer(role, step, prompt):
+		if "aspects" in step:
+			return "```yaml\naspects: " + json.dumps([f"aspect {i}" for i in range(1, aspects + 1)] if ".w1" in step else []) + "\n```"
+		if re.search(r"\.k\d+$", step):
+			return '```yaml\nclaims:\n  - { text: "water is wet", cluster: "c", locator: "p1", quote: "page text" }\n```'
+		return "```yaml\nsources: " + json.dumps([{"url": u} for u in urls]) + "\nattempts: []\n```"
+
+	ctx.runner = ScriptedRunner(answer)
+	saved = common.take_sources
+	common.take_sources = lambda c, reply, pending=None: [({"id": page, "url": url, "raw_path": page}, texts[page]) for page, url in zip(pages, urls)]
+	try:
+		discover.discover(ctx, d)
+	finally:
+		common.take_sources = saved
+	return ctx, {step: prompt for step, prompt in zip(ctx.runner.steps, ctx.runner.prompts) if step.startswith("discover.w1.") and re.search(r"\.k\d+$", step)}
+
+
+@check("claims.task-maximum-is-shared-by-its-sources-and-pieces", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		# 8 aspects and 1 misconception task at 50 claims: a share of 7, so each task's maximum is 21.
+		_ctx, asks = _wave_claims_asks(tmp, 50, [f"p{i}" for i in range(6)], aspects=8)
+		maxima = [int(_ask_line(prompt, "max claims")) for prompt in asks.values()]
+		assert len(maxima) == 54 and min(maxima) >= 1 and sum(maxima) == 9 * 21, (len(maxima), sum(maxima))
+	with tempfile.TemporaryDirectory() as tmp:
+		# A share of 2, so a maximum of 6, over 6 sources of 4 pieces: every ask still gets 1.
+		_ctx, asks = _wave_claims_asks(tmp, 16, [f"p{i}" for i in range(6)], chunks=4, aspects=8)
+		maxima = [int(_ask_line(prompt, "max claims")) for prompt in asks.values()]
+		assert len(maxima) == 9 * 24 and set(maxima) == {1}, (len(maxima), set(maxima))
+
+
+@check("claims.first-maximum-survives-a-restart", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, first = _wave_claims_asks(tmp, 20, ["a"])
+		cli.wipe_run(ctx.layout)
+		_ctx, second = _wave_claims_asks(tmp, 200, ["a", "b"])
+		old = "discover.w1.a1.a.k1"
+		assert second[old] == first[old], (_ask_line(first[old], "max claims"), _ask_line(second[old], "max claims"))
+		# The raised budget reaches the page that is new.
+		assert int(_ask_line(second["discover.w1.a1.b.k1"], "max claims")) == 300, _ask_line(second["discover.w1.a1.b.k1"], "max claims")
+
+
+@check("claims.input-reading-at-its-maximum-says-claims-may-be-missing", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			full = _verify_extract(Path(tmp) / "full", 4, 12)
+			# A resume replays the reading: nothing is said or listed twice.
+			ingest.extract(full, full.driver)
+		assert ship.build_record(full, full.driver)["claims_may_be_missing"] == ["text:abc"], ship.build_record(full, full.driver)
+		assert err.getvalue().count("claims may be missing") == 1, err.getvalue()
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			under = _verify_extract(Path(tmp) / "under", 4, 11)
+		assert ship.build_record(under, under.driver)["claims_may_be_missing"] == [] and "may be missing" not in err.getvalue(), err.getvalue()
+
+
+@check("cli.prints-that-claims-may-be-missing", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		(tmp / "site" / ".git").mkdir(parents=True)
+
+		def ran(self):
+			self.state.context["record"] = {"claims_may_be_missing": ["s1"]}
+			return 0
+
+		saved = (driver.Driver.run, cli.make_publisher)
+		driver.Driver.run, cli.make_publisher = ran, lambda main_root, cfg=None: None
+		try:
+			with contextlib.redirect_stdout(io.StringIO()) as out:
+				cli.run_main(["start", "--topic", "naming-t", "--state-root", str(tmp / "state"), "--site-root", str(tmp / "site"), "why is the sky blue"], services=_naming_services)
+		finally:
+			driver.Driver.run, cli.make_publisher = saved
+		assert "claims may be missing: s1" in out.getvalue(), out.getvalue()
+
+
+@check("claims.older-run-accepts-its-answered-claims-replies", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		for name, marked in (("old", False), ("new", True)):
+			ctx, d = _discover_ctx(tmp / name)
+			d.state.mode = "verify"
+			if marked:
+				d.state.context["claims_asks"] = 2
+			ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+			sid = ctx.ledger.add_source("text:abc", kind="input", tier="T3", publisher="user-supplied")["id"]
+			d.state.context["inputs"] = [sid]
+			# An older run's reply: its digest is of an ask this code no longer writes.
+			(ctx.layout.run / f"extract.{sid}.k1-0123456789.reply.md").write_text(_claim_reply("old", 1), encoding="utf-8")
+			ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), replies=ctx.layout.replies)
+			extract = phases_pkg.make_handlers(ctx)["extract"]
+			if marked:
+				assert raises(driver.NeedsAgent, lambda run=extract, state=d: run(state)), "a new run takes only the reply to the ask it wrote"
+			else:
+				extract(d)
+				assert len(ctx.ledger.claims) == 1, ctx.ledger.claims
+		start = tmp / "cli"
+		start.mkdir()
+		_code, ctx = _naming_start(start)
+		assert yaml.safe_load(ctx.layout.run_yaml.read_text(encoding="utf-8"))["context"].get("claims_asks") == 2
+
+
+@check("discover.failures-are-recorded-before-a-brake-stops-the-wave", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, _broken = _failing_discovery(tmp, 2, broken=["a1"])
+		answer = ctx.runner.answer
+
+		def braked(role, step, prompt):
+			if step.startswith("discover.w1.a2"):
+				raise driver.BudgetSpent("deadline")
+			return answer(role, step, prompt)
+
+		ctx.runner.answer = braked
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			assert raises(driver.BudgetSpent, lambda: discover.discover(ctx, d))
+		assert f"failed task: discover.w1.a1: {_FAULT}" in err.getvalue(), err.getvalue()
+		assert d.state.context.get("failed_tasks") == {"discover.w1.a1": _FAULT}, d.state.context.get("failed_tasks")
+
+
+@check("discover.failed-task-stays-listed-while-its-retry-waits", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, _broken = _failing_discovery(tmp, 1, hold=["a1"])
+		d.state.context["failed_tasks"] = {"discover.w1.a1": _FAULT}
+		assert raises(driver.NeedsAgent, lambda: discover.discover(ctx, d))
+		assert d.state.context["failed_tasks"] == {"discover.w1.a1": _FAULT}, d.state.context["failed_tasks"]
+
+
+def _verify_with(tmp, claims, guarded, settle=None):
+	"""Verify over `claims` claims with each round's collection, and its settling, replaced."""
+	ctx, d, ids = _wave_limited_ctx(Path(tmp), claims=claims)
+	saved = (verify._guarded_round, verify._settle_round, common.bind_domain)
+	verify._guarded_round, verify._settle_round, common.bind_domain = (lambda c, cid, fatal: guarded(ids.index(cid), cid, d)), (lambda c, claim, n: settle(ids.index(claim["id"]), claim)) if settle else saved[1], lambda c, dd: None
+	raised = None
+	try:
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			try:
+				verify.verify(ctx, d)
+			except driver.BudgetSpent as exc:
+				raised = exc
+	finally:
+		verify._guarded_round, verify._settle_round, common.bind_domain = saved
+	return ctx, d, err.getvalue(), raised
+
+
+@check("verify.failed-round-listed-unavailable-until-one-succeeds", "new")
+def _():
+	def done(i, claim):
+		claim["status"] = "unchecked"
+
+	with tempfile.TemporaryDirectory() as tmp:
+		calls, listed = [], []
+
+		def twice(i, cid, d):
+			calls.append(cid)
+			listed.append(dict(d.state.context.get("failed_tasks") or {}))
+			if len(calls) <= 2:
+				raise OSError("disk gone")
+			return verify._Round(cid, 1, settle_only=True)
+
+		ctx, d, _err, _raised = _verify_with(tmp, 1, twice, done)
+		assert listed[-1] == {"verify.c1": _FAULT}, listed
+		assert ship.build_record(ctx, d)["unavailable"] == [], ship.build_record(ctx, d)["unavailable"]
+	with tempfile.TemporaryDirectory() as tmp:
+
+		def always(i, cid, d):
+			raise OSError("disk gone")
+
+		ctx, d, _err, _raised = _verify_with(tmp, 1, always)
+		assert ship.build_record(ctx, d)["unavailable"] == [f"verify.c1 ({_FAULT})"], ship.build_record(ctx, d)["unavailable"]
+
+
+@check("verify.failures-are-recorded-before-a-brake-stops-the-wave", "new")
+def _():
+	def round_brake(i, cid, d):
+		if i:
+			raise driver.BudgetSpent("deadline")
+		raise OSError("disk gone")
+
+	def settle_brake(i, claim):
+		if i:
+			raise driver.BudgetSpent("deadline")
+		raise OSError("disk gone")
+
+	for guarded, settle in ((round_brake, None), (lambda i, cid, d: verify._Round(cid, 1, settle_only=True), settle_brake)):
+		with tempfile.TemporaryDirectory() as tmp:
+			_ctx, d, err, raised = _verify_with(tmp, 2, guarded, settle)
+			assert raised is not None, "the brake still stops the wave"
+			assert f"failed task: verify.c1: {_FAULT}" in err, err
+			assert d.state.context.get("failed_tasks") == {"verify.c1": _FAULT}, d.state.context.get("failed_tasks")
+
+
+@check("discover.providers-matching-nothing-stops-the-run", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, _broken = _failing_discovery(tmp, 2)
+		ctx.cfg.providers = ["nothing"]
+		d.handlers = {"discover": lambda dd: discover.discover(ctx, dd)}
+		d.state.phase = "discover"
+		with contextlib.redirect_stderr(io.StringIO()):
+			assert d.run() == 1
+		assert d.state.failure["reason"] == "gate providers failed", d.state.failure
+		assert d.state.failure["problems"] == ["no discovery surface matches providers nothing"], d.state.failure
+
+
+@check("failures.listed-on-one-line", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, _broken = _failing_discovery(tmp, 2)
+		answer = ctx.runner.answer
+		# Invalid YAML: the parser's message spans several lines.
+		ctx.runner.answer = lambda role, step, prompt: "```yaml\nsources: [\n```" if step.startswith("discover.w1.a1") else answer(role, step, prompt)
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			discover.discover(ctx, d)
+		lines = err.getvalue().splitlines()
+		assert len(lines) == 1 and lines[0].startswith("failed task: discover.w1.a1: "), lines
+		listed = ship.build_record(ctx, d)["unavailable"]
+		assert len(listed) == 1 and "\n" not in listed[0], listed
+
+
+def _take_one(tmp, url):
+	"""`url` read through `take_sources` with a saved copy, on a machine lacking the programs."""
+	ctx, d = _discover_ctx(Path(tmp))
+	ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=_no_command)
+	ctx.drop_dir.mkdir(parents=True, exist_ok=True)
+	saved = ctx.drop_dir / "saved.txt"
+	saved.write_text(_TASK_PAGE, encoding="utf-8")
+	with contextlib.redirect_stderr(io.StringIO()):
+		rows = common.take_sources(ctx, {"sources": [{"url": url, "file": str(saved)}]})
+	ctx.ledger.save()
+	return ctx, d, rows
+
+
+@check("fetch.video-uses-the-saved-text-when-the-program-is-missing", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		_ctx, _d, rows = _take_one(tmp, "https://www.youtube.com/watch?v=abc")
+		assert [text.strip() for _row, text in rows] == [_TASK_PAGE.strip()], rows
+
+
+@check("log.a-source-read-despite-a-missing-program-is-not-unavailable", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d, rows = _take_one(tmp, "https://x.test/a.pdf")
+		assert len(rows) == 1, rows
+		assert ship.build_record(ctx, d)["unavailable"] == [], ship.build_record(ctx, d)["unavailable"]
+		assert "unavailable" not in driver.Driver(ctx.layout.run, d.state, {})._progress([])
 
 
 # ---------------------------------------------------------------- asks (2 new)

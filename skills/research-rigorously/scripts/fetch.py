@@ -376,8 +376,9 @@ class PageReader:
 			return read(*args)
 		except MissingCommand as exc:
 			reason = str(exc)
-			print(f"{reason}: needed to read {source}", file=sys.stderr)
+			# Once per read: a second route or a repeat of the read finds the row and says nothing.
 			if not any(a.get("url") == source and a.get("reason") == reason for a in ctx.ledger.attempts()):
+				print(f"{reason}: needed to read {source}", file=sys.stderr)
 				self._log(ctx, sid, next(iter(registry.surfaces(ctx.reg)[sid].routes)), source, "error", registry.UNAVAILABLE, reason=reason)
 			return FetchResult(False, error=reason, tried=[sid])
 
@@ -530,8 +531,16 @@ class PageReader:
 		if is_local(source):
 			return self.read_local(Path(source).expanduser(), ctx)
 		if is_video_url(source):
-			return self._or_missing(source, "ytdlp.transcript", ctx, self.read_video, source, ctx)
+			res = self._or_missing(source, "ytdlp.transcript", ctx, self.read_video, source, ctx)
+			# The searcher's copy stands in when the program that reads a video is missing (ADR 0032).
+			if not res.ok and str(res.error).startswith(log_attempt.MISSING_PREFIX) and self._usable(saved):
+				return FetchResult(True, saved, "agent", tried=res.tried)
+			return res
 		return self.read_url(source, ctx, saved=saved)
+
+	def _usable(self, saved):
+		"""Whether a searcher's saved copy is a page that can stand in for a read."""
+		return saved is not None and len(saved.strip()) >= self.min_chars and not page_refusal(saved)
 
 	def read_url(self, url, ctx, saved=None, purpose="fetch", memo=None):
 		"""The free routes, then `saved` when it is a usable page, then one ask; `purpose` names the ask's step.
@@ -542,7 +551,7 @@ class PageReader:
 		"""
 		own = memo is None
 		rec = self._read_record(ctx, purpose, url) if own else memo
-		ok_saved = saved is not None and len(saved.strip()) >= self.min_chars and not page_refusal(saved)
+		ok_saved = self._usable(saved)
 		saved_result = lambda tried=(), failures=(): FetchResult(True, saved, "agent", tried=list(tried), failures=list(failures))
 		if own and "failed" in rec:
 			return saved_result() if ok_saved else FetchResult(False, error=f"not tried: this read failed earlier in the run: {rec['failed']}"[:300])
