@@ -1,7 +1,9 @@
 // "Check now", which the owner asks for: read every key's balance, correct the marks and show how each key stands. No
 // key is quoted, only its label and fingerprint.
 import { readBalance } from "./balance";
-import { correct, type Key, KeysFault, mark, markOf, readKeys, unmark, usable } from "./keys";
+import { usable } from "./choose";
+import { type Key, KeysFault, readKeys } from "./keys";
+import { correct, mark, markOf, unmark } from "./marks";
 import { credential, type Service } from "./settings";
 import { decide, standing } from "./verdict";
 
