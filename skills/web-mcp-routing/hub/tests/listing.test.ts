@@ -2,7 +2,7 @@
 // marked, and from the last list when no key can list them.
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
-import { invalid } from "./lines";
+import { invalid, noUsable, unlisted } from "./lines";
 import { documented, madeUp, recorded, TOOLS } from "./stand-in";
 
 const names = (reply: any) => reply.result.tools.map((tool: { name: string }) => tool.name);
@@ -76,7 +76,7 @@ test("with no last list and no key accepted, listing says why, and nothing is li
 
 	const reply = await rpc("tools/list");
 
-	expect(reply.error.message).toBe("tavily: no key's balance read was accepted, so its tools cannot be listed");
+	expect(reply.error.message).toBe(unlisted("tavily"));
 	expect(stand.requests).toEqual([]);
 });
 
@@ -98,3 +98,17 @@ test("listing does not move the key in use", async () => {
 	expect(stand.requests.at(-1)!.account).toBe("second");
 	expect(await search()).toEqual(["answer from first"]);
 });
+
+for (
+	const [what, second, line] of [
+		["one key is invalid and the other's read is down", { name: "second", usage: 500 }, unlisted("tavily")],
+		["every key is invalid", madeUp("tavily", "second"), noUsable("tavily", "L1 invalid", "L2 invalid")],
+	] as const
+) {
+	test(`with no last list, when ${what} the listing says so`, async () => {
+		const { give, rpc } = await rig();
+		give([madeUp("tavily"), second]);
+
+		expect((await rpc("tools/list")).error.message).toBe(line);
+	});
+}

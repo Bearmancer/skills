@@ -193,11 +193,10 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		const keys = await readKeys(service);
 		const key = await choose(keys);
 		if (!key) {
-			// A key may be unmarked and still unproven, when its balance read gives no answer.
-			const marked = keys.some(markOf);
-			const unread = `${name}: no key's balance read was accepted, so its tools cannot be listed`;
-			const lines = hubLines(keys, marked ? [noUsable(keys)] : []);
-			return failure({ text: marked ? undefined : unread, lines, stuck: true });
+			// A key may be other than invalid and still unproven, when its balance read gives no answer.
+			const unchecked = listing && keys.some((other) => markOf(other)?.kind !== "invalid");
+			const line = unchecked ? says.unlisted(name) : noUsable(keys);
+			return failure({ lines: hubLines(keys, [line]), stuck: true });
 		}
 		tried.add(key.id);
 		sent.push(key.key, JSON.stringify(key.key).slice(1, -1));

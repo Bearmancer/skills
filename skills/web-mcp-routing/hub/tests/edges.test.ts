@@ -250,3 +250,36 @@ test("a keys file half saved as a call begins does not hide the next key", async
 
 	expect(await answer).toEqual(["answer from second"]);
 });
+
+test("a key in doubt yields to the nearly empty keys, the fullest first, and comes after them", async () => {
+	const { stand, give, search, http, restart } = await rig({ settings: { holdMs: 0 } });
+	const low = { name: "low", credits: 1 };
+	const fuller = { name: "fuller", credits: 1.5 };
+	const [doubted, second, third] = give([{ name: "doubted", call: recorded.tavilySpent }, low, fuller]);
+	await http("/check/tavily", { method: "POST" });
+
+	expect((await search()).at(-1)).toBe(inDoubt("tavily", LIMIT, "Now on L3"));
+	await restart();
+	expect(await search()).toEqual(["answer from fuller"]);
+
+	stand.accounts.set(doubted!, { name: "doubted" });
+	stand.accounts.set(third!, spent("fuller"));
+	expect(await search()).toEqual(["answer from low"]);
+	stand.accounts.set(second!, spent("low"));
+	expect(await search()).toEqual(["answer from doubted"]);
+});
+
+for (const [free, marked] of [[100, false], [3, true]] as const) {
+	test(`brightdata: a balance below zero with ${free} free credits left is not exhausted, and stays in use`, async () => {
+		const { stand, give, search, written } = await rig({ service: "brightdata" });
+		give([{ name: "first", credits: -0.5, free }]);
+
+		expect(await search()).toEqual(["answer from first"]);
+		while (!stand.reads.length) await Bun.sleep(10);
+		await Bun.sleep(100);
+
+		expect(await search()).toEqual(["answer from first"]);
+		expect(written()).not.toContain("marked exhausted");
+		expect(written().includes("marked nearly empty")).toBe(marked);
+	});
+}

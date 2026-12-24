@@ -23,10 +23,12 @@ export function log(line: string) {
 	}
 }
 
-/** `lists`: the last tool list of each service, by the page asked for. */
+/** `doubted`: a service's key that was left in doubt with only nearly empty keys to go to. `lists`: the last tool list
+ *  of each service, by the page asked for. */
 type State = {
 	inUse: Record<string, string>;
 	marks: Record<string, Mark>;
+	doubted?: Record<string, string>;
 	lists?: Record<string, Record<string, object>>;
 };
 const state: State = load();
@@ -173,10 +175,12 @@ export function takeUntold(keys: Key[]): string[] {
 /** The keys a call may use, best first: those without a mark from the key in use onwards, then the nearly empty, the
  *  fullest first. */
 export function usable({ name }: Service, keys: Key[]): Key[] {
+	const last = (key: Key) => Number(key.id === state.doubted?.[name]);
 	const from = Math.max(0, keys.findIndex((key) => key.id === state.inUse[name]));
 	const unmarked = [...keys.slice(from), ...keys.slice(0, from)].filter((key) => !markOf(key));
 	const low = keys.filter((key) => markOf(key)?.kind === "nearly empty");
-	return [...unmarked, ...low.sort((a, b) => markOf(b)!.left! - markOf(a)!.left!)];
+	// A key left in doubt for the nearly empty ones stands behind them all: the sort keeps the order of the rest.
+	return [...unmarked, ...low.sort((a, b) => markOf(b)!.left! - markOf(a)!.left!)].sort((a, b) => last(a) - last(b));
 }
 
 /** A mark whose time is up is checked against the balance: cleared, set again, or kept a while longer. A service that
@@ -234,6 +238,11 @@ async function refresh(service: Service, keys: Key[], tried: Set<string>) {
 
 /** Make this the key in use. */
 export function use({ name }: Service, key: Key) {
+	// With a key that is not short in use again, the doubt that sent the work to the short ones is over.
+	if (!markOf(key) && state.doubted?.[name]) {
+		delete state.doubted[name];
+		save();
+	}
 	if (state.inUse[name] === key.id) return;
 	state.inUse[name] = key.id;
 	save();
@@ -276,7 +285,12 @@ export function saveList({ name }: Service, page: string, list: object) {
  *  Returns the label of the key they use, when it is another. */
 export function leave(service: Service, keys: Key[], key: Key): string | undefined {
 	const at = keys.findIndex((other) => other.id === key.id);
-	const next = [...keys.slice(at + 1), ...keys.slice(0, at)].find((other) => !markOf(other));
-	if (next && state.inUse[service.name] === key.id) use(service, next);
+	const unmarked = [...keys.slice(at + 1), ...keys.slice(0, at)].find((other) => !markOf(other));
+	// With no unmarked key left, the fullest nearly empty one.
+	const next = unmarked ?? usable(service, keys).find((other) => other.id !== key.id);
+	if (next && state.inUse[service.name] === key.id) {
+		if (!unmarked) (state.doubted ??= {})[service.name] = key.id;
+		use(service, next);
+	}
 	return keys.find((other) => other.id === state.inUse[service.name] && other.id !== key.id)?.label;
 }
