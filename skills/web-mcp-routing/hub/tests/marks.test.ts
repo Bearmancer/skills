@@ -44,6 +44,35 @@ for (const [what, service, result] of results) {
 	});
 }
 
+const details: [string, object][] = [
+	["an object of details", { details: { required: 1 } }],
+	["an empty list and a count", { errors: [], count: { required: 1 } }],
+];
+for (const [what, more] of details) {
+	test(`a refusal in an error reply with ${what} beside it is no result: the call is repeated`, async () => {
+		const { give, search } = await rig({ service: "firecrawl" });
+		const call = toolError(JSON.stringify({ error: "Insufficient credits to perform this request", ...more }));
+		give([{ name: "first", call }, { name: "second" }]);
+
+		expect(await search()).toEqual(["answer from second"]);
+	});
+}
+
+const named: [string, object][] = [
+	["a named result field", { data: { markdown: "a page" } }],
+	["a list", { pages: [{ url: "https://example.com" }] }],
+];
+for (const [what, more] of named) {
+	test(`an error reply with ${what} beside the refusal holds a result`, async () => {
+		const { stand, give, call } = await rig({ service: "firecrawl" });
+		const result = { isError: true, content: [block({ ...refusal, ...more })] };
+		give([{ name: "first", call: { result } }, { name: "second" }]);
+
+		expect((await call()).result).toEqual(result);
+		expect(stand.calls()).toEqual(["first"]);
+	});
+}
+
 test("an error explained over several blocks, with no result, is judged", async () => {
 	const { give, search } = await rig({ service: "apify" });
 	const call = {
@@ -75,6 +104,13 @@ for (const [service, limit] of Object.entries(emptied)) {
 		});
 	}
 }
+
+test("a reset date that is already past counts as no answer: the balance is read again in an hour", async () => {
+	const { give, search } = await rig({ service: "apify" });
+	give([{ name: "first", credits: 0, resets: inDays(-1), call: documented.apifyLimit }]);
+
+	near(untilIn((await search()).at(-1)!), 1 / 24);
+});
 
 test("a nearly empty key too is marked until the reset date", async () => {
 	const { give, search } = await rig({ service: "apify" });
