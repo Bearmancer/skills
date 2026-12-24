@@ -132,9 +132,13 @@ test("a job number that is one part of an address in the request steers it", asy
 	expect((await asked("firecrawl_scrape", address(`/v2/crawl/x${id}`))).by).toEqual(["second"]);
 });
 
-test("a job record ends a week after its last use", async () => {
-	const { asked } = await fired({ HUB_KEEP_MS: "1500" });
-	await Bun.sleep(1600);
+test("a job record ends a week after its last use, and each use starts the week again", async () => {
+	const { asked } = await fired({ HUB_KEEP_MS: "2000" });
+	await Bun.sleep(1200);
+	expect((await asked(status, { id })).by).toEqual(["first"]);
+	await Bun.sleep(1200);
+	expect((await asked(status, { id })).by).toEqual(["first"]);
+	await Bun.sleep(2100);
 
 	expect((await asked(status, { id })).by).toEqual(["second"]);
 });

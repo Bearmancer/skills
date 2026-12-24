@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { rig } from "./harness";
+import { lastMessage, rig } from "./harness";
 import { progress, streamed, TOOLS } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
@@ -98,8 +98,8 @@ for (
 	] as const
 ) {
 	test(`a call the app drops ${when} is dropped at the service`, async () => {
-		const { stand, give, open } = await rig();
-		give([{ name: "first", ...account }]);
+		const { stand, give, open, written } = await rig();
+		give([{ name: "first", ...account }, { name: "second" }]);
 		stand.state.stream = stream;
 		const app = new AbortController();
 		const reply = open("tools/call", { name: "tavily_search" }, app.signal).then(async (r) => {
@@ -116,6 +116,28 @@ for (
 		for (let i = 0; i < 200 && !stand.dropped.length; i++) await Bun.sleep(10);
 
 		expect(stand.dropped).toEqual(["first"]);
+		expect(stand.calls()).toEqual(["first"]);
+		// Nothing is held against the key.
+		expect(stand.reads).toEqual([]);
+		expect(written()).not.toMatch(/marked|now on key L2/);
+	});
+}
+
+for (
+	const [when, call] of [
+		["before it answers", { status: 200, body: [""], drop: true }],
+		["halfway through its answer", { status: 200, body: ["{\"jsonrpc\""], drop: true }],
+		["halfway through a stream", streamed([progress], true)],
+	] as const
+) {
+	test(`a call whose connection the service drops ${when} gets an error, and is sent once`, async () => {
+		const { stand, give, send } = await rig();
+		give([{ name: "first", call }, { name: "second" }]);
+
+		const { status, body } = await send("tools/call", { name: "tavily_search" });
+
+		const last = body.startsWith("event:") ? lastMessage(body) : JSON.parse(body);
+		expect([status, last.id, last.result.isError]).toEqual([200, 7, true]);
 		expect(stand.calls()).toEqual(["first"]);
 	});
 }
