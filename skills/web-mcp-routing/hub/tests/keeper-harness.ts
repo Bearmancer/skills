@@ -36,9 +36,14 @@ export async function stopStarted(home: string) {
 		// this line was written.
 		if (isRunning(Number(pid)) && startedMs(Number(pid)) <= Date.parse(at!)) process.kill(Number(pid));
 	}
+	await remove(home);
+}
+
+/** Removes a folder that a process ran from. */
+export async function remove(folder: string) {
 	for (let i = 0;; i++) {
 		try {
-			return rmSync(home, { recursive: true, force: true });
+			return rmSync(folder, { recursive: true, force: true });
 		} catch (error) {
 			if (i === 200) throw error;
 			await Bun.sleep(20);

@@ -34,13 +34,16 @@ export function isRunning(pid: number): boolean {
 }
 
 /** The process with this number; nothing when there is none. `started` with the number tells it from a later one that
- *  gets the same number. */
-export function processOf(pid: number): { name: string; started?: string } | undefined {
+ *  gets the same number. `sameProgram` says that it runs the program file that this process runs. */
+export function processOf(pid: number): { name: string; started?: string; sameProgram: boolean } | undefined {
 	// Plain .NET, not Get-Process, which loads a module first and takes twice as long.
 	const script = `try { $p = [Diagnostics.Process]::GetProcessById(${pid}); `
-		+ "$p.ProcessName; $p.StartTime.ToFileTimeUtc() } catch {}; exit 0";
-	const [name, started] = output([...powershell, "-Command", script]).split(/\s*\r?\n/);
-	return name ? { name, started: started || undefined } : undefined;
+		+ "$p.ProcessName; $p.StartTime.ToFileTimeUtc(); "
+		// Compared here: a path with other than ASCII letters would not come back whole.
+		+ `$p.MainModule.FileName -eq [Diagnostics.Process]::GetProcessById(${process.pid}).MainModule.FileName `
+		+ "} catch {}; exit 0";
+	const [name, started, same] = output([...powershell, "-Command", script]).split(/\s*\r?\n/);
+	return name ? { name, started: started || undefined, sameProgram: same === "True" } : undefined;
 }
 
 /** When the shell of this session was started, which each log on starts anew; nothing when none runs. */

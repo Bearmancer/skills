@@ -21,6 +21,8 @@ type State = {
 	missedAt?: number;
 	/** The other program on the port that the owner has been told of. */
 	named?: string;
+	/** The process of which it has been said, once, that the keeper can do nothing about it. */
+	toldOf?: number;
 	/** When the Hub ended by itself or was replaced, for the last ten minutes. */
 	crashes?: number[];
 	/** When the owner was last told that it keeps crashing. */
@@ -148,6 +150,18 @@ async function tellOfForeign(pid: number) {
 	save();
 }
 
+/** By all the keeper knows this is its Hub, frozen, but it cannot prove it: only the owner can end it. */
+async function tellOfStuck(pid: number) {
+	if (state.toldOf === pid) return;
+	log(`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`);
+	await notify(
+		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
+			+ "End it by hand: the keeper then starts a new one.",
+	);
+	state.toldOf = pid;
+	save();
+}
+
 /** A fault is told once, when two checks in a row have seen it: one check alone may catch a file half saved. */
 async function tellOfFaults(faults: Answer["faults"]) {
 	const known = state.faults ?? {};
@@ -167,15 +181,29 @@ function forgetSeenFaults() {
 	save();
 }
 
+/** A Hub that answers and is not on record, as when the keeper's state was lost, is taken on record, so that it is
+ *  replaced when it freezes. The name in its answer is only a claim, and what is on record may be stopped: the process
+ *  on the port must also run this bun, as every Hub that a keeper starts does. */
+function takeOnRecord(now: number) {
+	const pid = holderOf(config.port);
+	const found = pid ? processOf(pid) : undefined;
+	if (!pid || !found?.started || !found.sameProgram) return;
+	log(`keeper: the Hub that answers, process ${pid}, is now on record`);
+	state.hub = { pid, at: now, started: found.started };
+	save();
+}
+
 async function answered(faults: Answer["faults"], now: number) {
 	delete state.missedAt;
 	delete state.named;
+	delete state.toldOf;
 	// Saved before any notification, so that one that fails does not undo what this check saw.
 	save();
 	const { hub } = state;
 	// Another Hub may be the one that answered.
 	if (hub && !isRunning(hub.pid)) ended(hub, now);
 	else if (hub && !hub.started && holderOf(config.port) === hub.pid) noteStartTime(hub);
+	if (!state.hub) takeOnRecord(now);
 	await tellOfFaults(faults);
 }
 
@@ -184,21 +212,24 @@ async function check(now: number) {
 	if (answer) return answered(answer.faults, now);
 	forgetSeenFaults();
 	if (state.hub && !stillThere(state.hub)) ended(state.hub, now);
-	// Without its start time a process cannot be proven to be the Hub, so it is never stopped.
-	const proven = state.hub?.started ? state.hub : undefined;
 	const holder = holderOf(config.port);
-	if (holder && holder !== proven?.pid) return tellOfForeign(holder);
+	if (holder && holder !== state.hub?.pid) return tellOfForeign(holder);
 	if (!holder && state.named) {
 		delete state.named;
 		save();
 	}
+	// Nothing listens, so a Hub without a start time on record has gone, and what has its number now is left alone.
+	if (!holder && state.hub && !state.hub.started) ended(state.hub, now);
 	if (!state.hub) return start(now);
-	if (!proven) return log(`keeper: process ${state.hub.pid} cannot be proven to be the Hub, and is left as it is`);
+	const { pid, started } = state.hub;
 	// The PC may have slept between two checks, so a miss long ago does not count.
-	if (within(state.missedAt, MISS_MS, now)) return replace(proven.pid, now);
-	log(`keeper: the Hub, process ${proven.pid}, gave no answer`);
+	const second = within(state.missedAt, MISS_MS, now);
+	// Without its start time a process cannot be proven to be the Hub, so it is never stopped.
+	if (second && started) return replace(pid, now);
+	if (!second) log(`keeper: the Hub, process ${pid}, gave no answer`);
 	state.missedAt = now;
 	save();
+	if (second) await tellOfStuck(pid);
 }
 
 try {
