@@ -51,7 +51,8 @@ function events(body: ReadableStream<Uint8Array>, settle: (message: string) => P
 		const was = dataOf(event);
 		const now = was ? await settle(was) : was;
 		if (now === was) return event;
-		return [...event.split(/\r?\n/).filter((line) => line && !line.startsWith("data:")), `data: ${now}`].join("\n");
+		const kept = event.split(/\r?\n/).filter((line) => line && !line.startsWith("data:"));
+		return [...kept, ...now.split("\n").map((line) => `data: ${line}`)].join("\n");
 	};
 	const whole = new TransformStream<string, string>({
 		async transform(chunk, out) {
@@ -122,8 +123,8 @@ export async function forward(name: string, service: Service, req: Request): Pro
 		mark(name, key, kind, verdict.left);
 		if (kind === "invalid") invalid.add(key.label);
 		const next = await pick(name, service, keys, tried);
-		// Only a tool call can cost anything, so everything else is repeated whether it was refused or not.
-		if (next && (refused || kind === "invalid" || !call)) return "again";
+		// Anything but a tool call is judged only when it was refused, so it is repeated.
+		if (next && (refused || kind === "invalid")) return "again";
 		const nothing = !usable(name, keys).length;
 		if (kind !== "invalid" && call && !(refused && nothing)) {
 			return { failed: true, lines: [says.mayHaveRun(name, key.label, kind, next?.label)] };
@@ -135,9 +136,8 @@ export async function forward(name: string, service: Service, req: Request): Pro
 	async function send(): Promise<Response> {
 		const keys = await readKeys(name);
 		// Listing and connecting cost nothing, so a marked key that is not invalid still serves them.
-		const key =
-			(await pick(name, service, keys, tried)) ??
-			(call ? undefined : keys.find((key) => !tried.has(key.fp) && markOf(name, key)?.kind !== "invalid"));
+		const key = (await pick(name, service, keys, tried))
+			?? (call ? undefined : keys.find((key) => !tried.has(key.fp) && markOf(name, key)?.kind !== "invalid"));
 		if (!key) return failure(undefined, hubLines(keys, [noUsable(keys)]));
 		tried.add(key.fp);
 		sent.push(key.key);
@@ -173,8 +173,8 @@ export async function forward(name: string, service: Service, req: Request): Pro
 			const text = m.error
 				? String(m.error.message)
 				: error
-					? content.map((part) => part.text ?? "").join("\n")
-					: (content[0]?.text ?? "");
+				? content.map((part) => part.text ?? "").join("\n")
+				: (content[0]?.text ?? "");
 			const ruling = await judge(keys, key!, { error, tool: true, text });
 			if (ruling === "again") return undefined;
 			const lines = hubLines(keys, ruling.lines).join("\n");

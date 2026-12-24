@@ -6,11 +6,13 @@ import { recorded, toolError } from "./stand-in";
 
 const spent = (name: string, credits = 0) => ({ name, credits, call: recorded.tavilySpent });
 
-for (const [what, spoil] of [
-	["missing", (path: string) => rmSync(path)],
-	["not UTF-8", (path: string) => writeFileSync(path, new Uint8Array([0x4c, 0x31, 0x3d, 0xff, 0xfe, 0x00]))],
-	["without one LABEL=key line", (path: string) => writeFileSync(path, "# nothing here\nL1=\njunk\n")],
-] as const) {
+for (
+	const [what, spoil] of [
+		["missing", (path: string) => rmSync(path)],
+		["not UTF-8", (path: string) => writeFileSync(path, new Uint8Array([0x4c, 0x31, 0x3d, 0xff, 0xfe, 0x00]))],
+		["without one LABEL=key line", (path: string) => writeFileSync(path, "# nothing here\nL1=\njunk\n")],
+	] as const
+) {
 	test(`a keys file that is ${what} stops that service only, and the reply names the file`, async () => {
 		const { stand, give, keysFile, search, rpc } = await rig({ also: ["other"] });
 		give([{ name: "first" }]);
@@ -74,7 +76,7 @@ test("when a mark's time is up the balance is read, and a refilled key is usable
 
 test("when the balance read gives no answer the mark stays for another hour", async () => {
 	const { stand, give, search, written } = await rig({
-		env: { HUB_WEEK_MS: "300", HUB_HOUR_MS: "400" },
+		env: { HUB_WEEK_MS: "300", HUB_HOUR_MS: "1000" },
 		settings: { hold_ms: 0 },
 	});
 	const [first] = give([spent("first"), { name: "second" }]);
@@ -87,7 +89,7 @@ test("when the balance read gives no answer the mark stays for another hour", as
 	expect(await search()).toEqual(["answer from second"]);
 	expect(reads()).toBe(2);
 
-	await Bun.sleep(450);
+	await Bun.sleep(1100);
 	await search();
 	expect(reads()).toBe(3);
 	expect(written()).not.toContain("unmarked");
@@ -97,7 +99,9 @@ test("a mark whose key is still empty is set again", async () => {
 	const { stand, give, search, home } = await rig({ env: { HUB_WEEK_MS: "300" }, settings: { hold_ms: 0 } });
 	give([spent("first"), { name: "second" }]);
 	await search();
-	const until = () => Object.values<{ until: number }>(JSON.parse(readFileSync(`${home}/.rigor/hub/state.json`, "utf8")).marks)[0]!.until;
+	const until = () =>
+		Object.values<{ until: number }>(JSON.parse(readFileSync(`${home}/.rigor/hub/state.json`, "utf8")).marks)[0]!
+			.until;
 	const before = until();
 	await Bun.sleep(350);
 

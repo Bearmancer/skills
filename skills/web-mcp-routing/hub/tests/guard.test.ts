@@ -4,11 +4,13 @@ import { writeFileSync } from "node:fs";
 import { HUB, rig, sandbox, throwawayHome } from "./harness";
 import { recorded } from "./stand-in";
 
-for (const [what, headers] of [
-	["an Origin header", { origin: "http://127.0.0.1" }],
-	["another Host", { host: "attacker.example" }],
-	["the name localhost as Host", { host: "localhost" }],
-] as const) {
+for (
+	const [what, headers] of [
+		["an Origin header", { origin: "http://127.0.0.1" }],
+		["another Host", { host: "attacker.example" }],
+		["the name localhost as Host", { host: "localhost" }],
+	] as const
+) {
 	test(`a request with ${what} is refused and reaches nothing`, async () => {
 		const { stand, give, send, url } = await rig();
 		give([{ name: "first" }]);
@@ -28,7 +30,9 @@ for (const code of [401, 403]) {
 		give([{ name: "first", door: { status: code, body: "not you" } }]);
 
 		for (const method of ["GET", "DELETE", "POST"]) {
-			const body = method === "POST" ? JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) : undefined;
+			const body = method === "POST"
+				? JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
+				: undefined;
 			const r = await fetch(`${url()}/tavily`, { method, body });
 			expect(r.status).toBe(200);
 			expect(((await r.json()) as { error: { message: string } }).error.message).toContain("not you");
@@ -37,13 +41,15 @@ for (const code of [401, 403]) {
 }
 
 const quoted = [{ type: "text", text: "you sent {key}" }];
-for (const [what, account, stream] of [
-	["a tool error", { call: { result: { isError: true, content: quoted } } }, false],
-	["a streamed success", { call: { result: { content: quoted } } }, true],
-	["a protocol error", { call: { error: { code: -32602, message: "you sent {key}" } } }, false],
-	["an HTTP error", { call: { status: 500, body: "you sent {key}" } }, false],
-	["a refusal at the door", { door: { status: 403, body: "you sent {key}" } }, false],
-] as const) {
+for (
+	const [what, account, stream] of [
+		["a tool error", { call: { result: { isError: true, content: quoted } } }, false],
+		["a streamed success", { call: { result: { content: quoted } } }, true],
+		["a protocol error", { call: { error: { code: -32602, message: "you sent {key}" } } }, false],
+		["an HTTP error", { call: { status: 500, body: "you sent {key}" } }, false],
+		["a refusal at the door", { door: { status: 403, body: "you sent {key}" } }, false],
+	] as const
+) {
 	test(`no key appears in a reply or a log when ${what} quotes it back`, async () => {
 		const { stand, give, send, seen, written } = await rig();
 		const keys = give([{ name: "first", ...account }]);
@@ -59,7 +65,11 @@ for (const [what, account, stream] of [
 
 test("no key appears in the log or the state after a switch, a mark and a restart", async () => {
 	const { give, search, restart, written, seen } = await rig();
-	const keys = give([{ name: "first", credits: 0, call: recorded.tavilySpent }, { name: "second", usage: 401, door: recorded.madeUpKey }, { name: "third" }]);
+	const keys = give([{ name: "first", credits: 0, call: recorded.tavilySpent }, {
+		name: "second",
+		usage: 401,
+		door: recorded.madeUpKey,
+	}, { name: "third" }]);
 
 	await search();
 	await restart();

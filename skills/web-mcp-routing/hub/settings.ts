@@ -6,7 +6,14 @@ import { join } from "node:path";
 /** Credit left is `limit` minus `used`, each a dotted path into the reply. A missing `optional` limit means none. */
 export type Meter = { limit: string; used: string; optional?: boolean };
 /** One balance read: a GET with the key in a header. Below `minimum` a key is nearly empty. */
-export type BalanceRead = { url: string; header: string; prefix: string; meters: Meter[]; minimum: number; source: string };
+export type BalanceRead = {
+	url: string;
+	header: string;
+	prefix: string;
+	meters: Meter[];
+	minimum: number;
+	source: string;
+};
 /** The wording of a refusal, and where it stands in a reply that is marked as a success. */
 export type Refusal = { pattern: string; at: string };
 export type Service = {

@@ -41,7 +41,10 @@ test("row 1 with no other key: the service's text, then the Hub's lines, inside 
 		isError: true,
 		content: [
 			{ type: "text", text: recorded.madeUpKey.body },
-			{ type: "text", text: "[Hub] tavily key L1 is invalid. Replace it.\n[Hub] no usable tavily key: L1 invalid." },
+			{
+				type: "text",
+				text: "[Hub] tavily key L1 is invalid. Replace it.\n[Hub] no usable tavily key: L1 invalid.",
+			},
 		],
 	});
 });
@@ -132,14 +135,18 @@ test("row 5: the only key is never set aside", async () => {
 	expect(await search()).toEqual(["answer from first"]);
 });
 
-for (const [what, account] of [
-	["a tool error while credit shows", { call: timedOut }],
-	["the refusal wording in an error while credit shows", { call: toolError("exceeds your plan's set usage limit") }],
-	["a balance read that is down", { credits: 0, usage: 500, call: recorded.tavilySpent }],
-	["a balance read that is hidden", { credits: 0, usage: 403, call: timedOut }],
-	["a rate limit", { call: { status: 429, body: "slow down" } }],
-	["a fault at the service", { call: { status: 500, body: "boom" } }],
-] as const) {
+for (
+	const [what, account] of [
+		["a tool error while credit shows", { call: timedOut }],
+		["the refusal wording in an error while credit shows", {
+			call: toolError("exceeds your plan's set usage limit"),
+		}],
+		["a balance read that is down", { credits: 0, usage: 500, call: recorded.tavilySpent }],
+		["a balance read that is hidden", { credits: 0, usage: 403, call: timedOut }],
+		["a rate limit", { call: { status: 429, body: "slow down" } }],
+		["a fault at the service", { call: { status: 500, body: "boom" } }],
+	] as const
+) {
 	test(`row 7: ${what} passes unchanged, on the same key, with no mark`, async () => {
 		const { stand, give, send, written } = await rig();
 		give([{ name: "first", ...account }, { name: "second" }]);
@@ -164,12 +171,14 @@ test("a balance read is held, so failures close together read once", async () =>
 	expect(stand.reads).toEqual(["first"]);
 });
 
-for (const [what, page] of [
-	["a search result", JSON.stringify({ results: [{ content: "exceeds your plan's set usage limit" }] })],
-	["a result with its own error field", JSON.stringify({ error: null, results: [spentText] })],
-	["plain text", "This request exceeds your plan's set usage limit."],
-	["markdown around the recorded reply", `# Tavily errors\n\n${spentText}`],
-] as const) {
+for (
+	const [what, page] of [
+		["a search result", JSON.stringify({ results: [{ content: "exceeds your plan's set usage limit" }] })],
+		["a result with its own error field", JSON.stringify({ error: null, results: [spentText] })],
+		["plain text", "This request exceeds your plan's set usage limit."],
+		["markdown around the recorded reply", `# Tavily errors\n\n${spentText}`],
+	] as const
+) {
 	test(`a page that quotes the refusal wording in ${what} changes nothing`, async () => {
 		const { stand, give, search, written } = await rig();
 		give([{ name: "first", credits: 0, call: ok(page) }, { name: "second" }]);

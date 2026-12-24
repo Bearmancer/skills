@@ -64,7 +64,10 @@ for (const stream of [false, true]) {
 		else {
 			const last = JSON.parse(body.match(/^data: .*$/gm)!.at(-1)!.slice(6));
 			expect(last.id).toBe(7);
-			expect(last.result).toEqual({ isError: true, content: [{ type: "text", text: "tavily answered HTTP 500: boom" }] });
+			expect(last.result).toEqual({
+				isError: true,
+				content: [{ type: "text", text: "tavily answered HTTP 500: boom" }],
+			});
 		}
 	});
 }
@@ -72,20 +75,22 @@ for (const stream of [false, true]) {
 test("a stream is read however it is cut: data over several lines, a line that is not JSON, no final blank line", async () => {
 	const { give, send } = await rig();
 	const message = JSON.stringify({ jsonrpc: "2.0", id: 7, ...(recorded.tavilySpent as { result: object }) }, null, 1);
-	const body = `data: "isError" note\r\n\r\nevent: message\r\n${message.split("\n").map((line) => `data: ${line}`).join("\r\n")}`;
+	const body = `data: "isError" note\r\n\r\nevent: message\r\n${
+		message.split("\n").map((line) => `data: ${line}`).join("\r\n")
+	}`;
 	give([{ name: "first", credits: 0, call: { status: 200, body, type: "text/event-stream" } }, { name: "second" }]);
 
 	const reply = await send("tools/call", { name: "tavily_search" });
 
 	expect(reply.body).toContain("answer from second");
-	expect(reply.body).toContain('data: "isError" note');
+	expect(reply.body).toContain("data: \"isError\" note");
 });
 
 test("a call running during a switch finishes on the key it started with, and does not switch back", async () => {
 	const { stand, give, search } = await rig();
 	const [first] = give([{ name: "first", slow: 500 }, { name: "second" }]);
 	const slow = search();
-	await Bun.sleep(150);
+	while (!stand.calls().length) await Bun.sleep(10);
 	stand.accounts.set(first!, spent());
 
 	expect(await search()).toEqual(["answer from second"]);
@@ -95,11 +100,12 @@ test("a call running during a switch finishes on the key it started with, and do
 
 test("calls that fail together move the key once and share one balance read", async () => {
 	const { stand, give, search } = await rig();
-	give([{ ...spent(), slow: 100 }, { name: "second" }, { name: "third" }]);
+	give([{ ...spent(), slow: 400 }, { name: "second" }, { name: "third" }]);
 
 	const answers = await Promise.all([search(), search(), search()]);
 
-	expect(answers).toEqual(Array(3).fill(["answer from second"]));
+	const answer = ["answer from second"];
+	expect(answers).toEqual([answer, answer, answer]);
 	expect(stand.calls().filter((name) => name === "first")).toHaveLength(3);
 	expect(stand.calls()).not.toContain("third");
 	expect(stand.reads).toEqual(["first"]);

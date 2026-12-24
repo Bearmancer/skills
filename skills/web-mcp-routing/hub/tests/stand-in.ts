@@ -17,7 +17,7 @@ export type Account = {
 	call?: Reply;
 	/** The HTTP status and body this key meets on every MCP request, connecting and listing included. */
 	door?: { status: number; body: string };
-	/** How long a tool call takes, in milliseconds. */
+	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
 	slow?: number;
 };
 
@@ -67,18 +67,29 @@ export function standIn() {
 				reads.push(account?.name ?? "unknown");
 				// Tavily's documented 401 body; none was recorded.
 				if (!account || account.usage === 401) {
-					return Response.json({ detail: { error: "Unauthorized: missing or invalid API key." } }, { status: 401 });
+					return Response.json({ detail: { error: "Unauthorized: missing or invalid API key." } }, {
+						status: 401,
+					});
 				}
 				if (account.usage) return new Response("balance read unavailable", { status: account.usage });
 				// Tavily's documented reply to GET /usage; none was recorded.
 				return Response.json({
 					key: { usage: account.keyLimit?.used ?? 0, limit: account.keyLimit?.limit ?? null },
-					account: { current_plan: "Researcher", plan_usage: 1000 - (account.credits ?? 1000), plan_limit: 1000 },
+					account: {
+						current_plan: "Researcher",
+						plan_usage: 1000 - (account.credits ?? 1000),
+						plan_limit: 1000,
+					},
 				});
 			}
 
 			const msg = req.method === "POST" ? ((await req.json()) as { id?: number; method?: string }) : {};
-			requests.push({ service, account: account?.name ?? "unknown", method: msg.method ?? req.method, headers: req.headers });
+			requests.push({
+				service,
+				account: account?.name ?? "unknown",
+				method: msg.method ?? req.method,
+				headers: req.headers,
+			});
 			const door = account ? account.door : recorded.madeUpKey;
 			const quoted = (body: string) => body.replaceAll("{key}", key);
 			if (door) return new Response(quoted(door.body), { status: door.status });
@@ -86,16 +97,31 @@ export function standIn() {
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
 				if (!state.stream) return new Response(message, { headers: { "content-type": "application/json" } });
-				const progress = JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } });
-				return new Response(`event: message\ndata: ${progress}\n\nevent: message\ndata: ${message}\n\n`, {
+				const progress = JSON.stringify({
+					jsonrpc: "2.0",
+					method: "notifications/progress",
+					params: { progress: 1 },
+				});
+				const events = async function*() {
+					yield `event: message\ndata: ${progress}\n\n`;
+					if (msg.method === "tools/call") await Bun.sleep(account?.slow ?? 0);
+					yield `event: message\ndata: ${message}\n\n`;
+				};
+				return new Response(events as unknown as BodyInit, {
 					headers: { "content-type": "text/event-stream" },
 				});
 			};
 			if (msg.method === "initialize") {
-				return answer({ result: { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: service } } });
+				return answer({
+					result: {
+						protocolVersion: "2025-11-25",
+						capabilities: { tools: {} },
+						serverInfo: { name: service },
+					},
+				});
 			}
 			if (msg.method === "tools/list") return answer({ result: { tools: TOOLS.map((name) => ({ name })) } });
-			if (account!.slow) await Bun.sleep(account!.slow);
+			if (account!.slow && !state.stream) await Bun.sleep(account!.slow);
 			const reply = account!.call ?? ok(`answer from ${account!.name}`);
 			if (!("status" in reply)) return answer(reply);
 			const headers: Record<string, string> = reply.type ? { "content-type": reply.type } : {};

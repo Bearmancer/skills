@@ -58,7 +58,11 @@ export function standing(reads: Read[]): Standing {
 }
 
 /** Nothing for a reply the key cannot be blamed for: a result, or a failure that is neither a tool's nor a refusal. */
-export async function decide(service: Service, reply: Reply, balance: () => Promise<Read[]>): Promise<Verdict | undefined> {
+export async function decide(
+	service: Service,
+	reply: Reply,
+	balance: () => Promise<Read[]>,
+): Promise<Verdict | undefined> {
 	const refused = REFUSED.includes(reply.status ?? 0) || known(service, reply);
 	if (!refused && !(reply.error && reply.tool)) return undefined;
 	const found = standing(await balance());

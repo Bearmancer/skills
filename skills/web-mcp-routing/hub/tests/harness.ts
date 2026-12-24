@@ -116,7 +116,8 @@ export async function rig(options: Options = {}) {
 		const data = body.startsWith("event:") ? body.match(/^data: .*$/gm)!.at(-1)!.slice(6) : body;
 		return JSON.parse(data);
 	}
-	const call = (service = "tavily") => rpc("tools/call", { name: "tavily_search", arguments: { query: "q" } }, service);
+	const call = (service = "tavily") =>
+		rpc("tools/call", { name: "tavily_search", arguments: { query: "q" } }, service);
 	/** The texts of a tool call's result. */
 	const search = async (service = "tavily"): Promise<string[]> =>
 		(await call(service)).result.content.map((c: { text: string }) => c.text);
@@ -132,10 +133,13 @@ export async function rig(options: Options = {}) {
 		search,
 		seen,
 		url: () => url,
+		/** One request whose reply is read as it arrives. */
+		open: (method: string, params: object = {}) =>
+			fetch(`${url}/tavily`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 7, method, params }) }),
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
 		written: () =>
-			printed +
-			["hub.log", "state.json"]
+			printed
+			+ ["hub.log", "state.json"]
 				.map((name) => join(home, ".rigor", "hub", name))
 				.map((path) => (existsSync(path) ? readFileSync(path, "utf8") : ""))
 				.join(""),

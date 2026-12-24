@@ -1,22 +1,22 @@
 {
-  "tavily": {
-    "url": "https://mcp.tavily.com/mcp/",
-    "header": "Authorization",
-    "prefix": "Bearer ",
-    "balance": [
-      {
-        "url": "https://api.tavily.com/usage",
-        "header": "Authorization",
-        "prefix": "Bearer ",
-        "meters": [
-          { "limit": "account.plan_limit", "used": "account.plan_usage" },
-          { "limit": "key.limit", "used": "key.usage", "optional": true }
-        ],
-        "minimum": 2,
-        "source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage"
-      }
-    ],
-    "hold_ms": 60000,
-    "refusals": [{ "pattern": "exceeds your plan's set usage limit", "at": "detail.error" }]
-  }
+	"tavily": {
+		"url": "https://mcp.tavily.com/mcp/",
+		"header": "Authorization",
+		"prefix": "Bearer ",
+		"balance": [
+			{
+				"url": "https://api.tavily.com/usage",
+				"header": "Authorization",
+				"prefix": "Bearer ",
+				"meters": [
+					{ "limit": "account.plan_limit", "used": "account.plan_usage" },
+					{ "limit": "key.limit", "used": "key.usage", "optional": true }
+				],
+				"minimum": 2,
+				"source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage"
+			}
+		],
+		"hold_ms": 60000,
+		"refusals": [{ "pattern": "exceeds your plan's set usage limit", "at": "detail.error" }]
+	}
 }
