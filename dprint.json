@@ -4,7 +4,9 @@
 	"indentWidth": 4,
 	"newLineKind": "auto",
 	"typescript": {},
-	"json": {},
+	"json": {
+		"indentWidth": 2
+	},
 	"markdown": {},
 	"toml": {},
 	"yaml": {},
