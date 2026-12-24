@@ -25,7 +25,7 @@ const BY_BALANCE: Record<string, { empty: object; low: object; enough: object; l
 	apify: {
 		empty: { credits: 0 },
 		low: { credits: 0.04 },
-		enough: { credits: 0.06 },
+		enough: { credits: 0.05 },
 		limit: documented.apifyLimit,
 		hidden: { usage: 403 },
 	},

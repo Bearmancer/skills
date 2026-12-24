@@ -9,11 +9,13 @@ import type { Found, Kind, Standing } from "./verdict";
 export const markOf = (key: Key): Mark | undefined => state.marks[key.id];
 
 /** How long a new mark lasts: the default length when invalid; else the service's own length, or until its reset date
- *  when that is near enough to be one. */
+ *  when that is near enough to be one. A date already past says nothing, so the balance is read again after the grace. */
 function lasting(service: Service, kind: Kind, reset?: number): number {
 	if (kind === "invalid") return config.markMs;
-	const ahead = (reset ?? 0) - Date.now();
-	return service.markMs ?? (ahead > 0 && ahead <= 32 * 864e5 ? ahead : config.markMs);
+	if (service.markMs !== undefined) return service.markMs;
+	const ahead = reset === undefined ? undefined : reset - Date.now();
+	if (ahead !== undefined && ahead <= 0) return config.graceMs;
+	return ahead !== undefined && ahead <= 32 * 864e5 ? ahead : config.markMs;
 }
 
 export function mark(service: Service, key: Key, { kind, left, reset }: Found) {

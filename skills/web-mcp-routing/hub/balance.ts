@@ -44,7 +44,10 @@ async function readOne(read: BalanceRead, key: Key): Promise<Balance> {
 		const meters = read.meters.filter((meter) => !(meter.optional && valueAt(data, meter.limit) == null));
 		// A missing or null amount is unreadable, never 0.
 		const spent = (meter: { used?: string }) => (meter.used ? amount(valueAt(data, meter.used)) : 0);
-		const left = Math.min(...meters.map((meter) => amount(valueAt(data, meter.limit)) - spent(meter)));
+		// Rounded: 5 dollars less 4.95 must be the 0.05 it is, not a hair under it.
+		const left = Number(
+			Math.min(...meters.map((meter) => amount(valueAt(data, meter.limit)) - spent(meter))).toFixed(9),
+		);
 		if (!Number.isFinite(left)) return { state: "down" };
 		const reset = read.reset ? Date.parse(String(valueAt(data, read.reset))) : Number.NaN;
 		return { state: "shown", left, minimum: read.minimum, reset: Number.isNaN(reset) ? undefined : reset };
