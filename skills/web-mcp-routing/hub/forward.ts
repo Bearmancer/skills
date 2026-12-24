@@ -1,7 +1,8 @@
 // Carries one request of an app to a service and the service's reply back, and repeats it on the next key when the
 // verdict allows.
 import { readBalance } from "./balance";
-import { type Key, mark, pick, readKeys } from "./keys";
+import { type Key, mark, markOf, pick, readKeys, takeUntold, usable } from "./keys";
+import { says } from "./says";
 import type { Service } from "./settings";
 import { decide, type Reply } from "./verdict";
 
@@ -78,26 +79,72 @@ async function answerIn(r: Response, id: unknown): Promise<string> {
 	return messages.find((message) => parsed(message)?.id === id) ?? text;
 }
 
+/** What follows from a reply: send the request again, or pass it back with the Hub's lines. */
+type Ruling = "again" | { failed: boolean; lines: string[] };
+
 export async function forward(name: string, service: Service, req: Request): Promise<Response> {
 	const body = req.method === "POST" ? await req.text() : undefined;
 	const msg = parsed(body) ?? {};
 	const call = msg.method === "tools/call";
+	const id = msg.id ?? null;
 	/** The keys this request has used: a repeat tries each at most once. */
 	const tried = new Set<string>();
+	/** The labels of the keys this request found to be invalid. */
+	const invalid = new Set<string>();
 
-	/** Judge a reply, mark the key, and say whether to send the request again on the next key. */
-	async function again(keys: Key[], key: Key, reply: Reply): Promise<boolean> {
+	const noUsable = (keys: Key[]) =>
+		says.noUsableKey(
+			name,
+			keys.flatMap((key) => {
+				const found = markOf(name, key);
+				return found ? [{ label: key.label, ...found }] : [];
+			}),
+		);
+
+	/** The Hub's lines for this reply. A tool reply also names every invalid key, also when the repeat worked. */
+	function hubLines(keys: Key[], lines: string[]): string[] {
+		if (!call) return lines;
+		const named = new Set([...invalid, ...takeUntold(name, keys)]);
+		return [...[...named].map((label) => says.invalid(name, label)), ...lines];
+	}
+
+	const block = (text: string) => ({ type: "text", text });
+	/** The service's text and the Hub's lines, as a tool error or as a protocol error. Never a 401 or 403. */
+	function failure(text: string | undefined, lines: string[]): Response {
+		const parts = [text, lines.join("\n")].filter((part): part is string => !!part);
+		return Response.json(
+			call
+				? { jsonrpc: "2.0", id, result: { isError: true, content: parts.map(block) } }
+				: { jsonrpc: "2.0", id, error: { code: -32000, message: parts.join("\n") } },
+		);
+	}
+
+	/** Judge a reply and mark the key it blames. */
+	async function judge(keys: Key[], key: Key, reply: Reply): Promise<Ruling> {
 		const verdict = await decide(service, reply, () => readBalance(name, service, key));
-		if (!verdict || verdict.kind === "not the key") return false;
-		mark(name, key, verdict.kind);
+		if (!verdict || verdict.kind === "not the key") return { failed: false, lines: [] };
+		const { kind, refused } = verdict;
+		mark(name, key, kind, verdict.left);
+		if (kind === "invalid") invalid.add(key.label);
 		const next = pick(name, keys, tried);
-		return !!next && (verdict.refused || !call);
+		// Only a tool call can cost anything, so everything else is repeated whether it was refused or not.
+		if (next && (refused || kind === "invalid" || !call)) return "again";
+		const nothing = !usable(name, keys).length;
+		if (kind !== "invalid" && call && !(refused && nothing)) {
+			return { failed: true, lines: [says.mayHaveRun(name, key.label, kind, next?.label)] };
+		}
+		return { failed: true, lines: nothing ? [noUsable(keys)] : [] };
 	}
 
 	async function attempt(): Promise<Response> {
 		const keys = readKeys(name);
-		const key = pick(name, keys, tried)!;
+		// Listing and connecting cost nothing, so a marked key that is not invalid still serves them.
+		const key =
+			pick(name, keys, tried) ??
+			(call ? undefined : keys.find((key) => !tried.has(key.fp) && markOf(name, key)?.kind !== "invalid"));
+		if (!key) return failure(undefined, hubLines(keys, [noUsable(keys)]));
 		tried.add(key.fp);
+
 		const headers = carried(req.headers);
 		headers.set(service.header, service.prefix + key.key);
 		const r = await fetch(service.url, {
@@ -109,6 +156,15 @@ export async function forward(name: string, service: Service, req: Request): Pro
 			timeout: false,
 		} as RequestInit);
 		const out = { status: r.status, headers: carried(r.headers) };
+
+		if (!r.ok) {
+			const text = await r.text();
+			const ruling = await judge(keys, key, { status: r.status, error: true, tool: call, text });
+			if (ruling === "again") return attempt();
+			const lines = hubLines(keys, ruling.lines);
+			if (!lines.length && r.status !== 401 && r.status !== 403) return new Response(text || null, out);
+			return failure(text || `${name} answered HTTP ${r.status}`, lines);
+		}
 		if (!call) return new Response(r.body, out);
 
 		/** One message of a tool call's reply: the final one is judged, every other passes as it was. */
@@ -116,14 +172,23 @@ export async function forward(name: string, service: Service, req: Request): Pro
 			const m = parsed(message);
 			if (m?.id !== msg.id || !(m.result || m.error)) return message;
 			const error = !!m.error || m.result.isError === true;
-			const blocks: { type?: string; text?: string }[] = m.result?.content ?? [];
+			const content: { type?: string; text?: string }[] = m.result?.content ?? [];
 			const text = m.error
 				? String(m.error.message)
 				: error
-					? blocks.map((block) => block.text ?? "").join("\n")
-					: (blocks[0]?.text ?? "");
-			if (await again(keys, key!, { error, tool: true, text })) return answerIn(await attempt(), msg.id);
-			return message;
+					? content.map((part) => part.text ?? "").join("\n")
+					: (content[0]?.text ?? "");
+			const ruling = await judge(keys, key!, { error, tool: true, text });
+			if (ruling === "again") return answerIn(await attempt(), msg.id);
+			const lines = hubLines(keys, ruling.lines).join("\n");
+			if (!lines && !ruling.failed) return message;
+			if (m.error) m.error.message = [m.error.message, lines].filter(Boolean).join("\n");
+			else {
+				if (lines) (m.result.content ??= []).push(block(lines));
+				// A call refused and not answered did not work, however the service marked its reply.
+				if (ruling.failed) m.result.isError = true;
+			}
+			return JSON.stringify(m);
 		}
 		if (r.headers.get("content-type")?.includes("event-stream")) return new Response(events(r.body!, settle), out);
 		return new Response(await settle(await r.text()), out);

@@ -19,6 +19,8 @@ export type Verdict = {
 	kind: Kind | "not the key";
 	/** The service turned the request away before doing any work, so it may be sent again. */
 	refused: boolean;
+	/** What a nearly empty key still has. */
+	left?: number;
 };
 
 const REFUSED = [401, 402, 403, 429];
@@ -37,13 +39,21 @@ function known(service: Service, reply: Reply): boolean {
 	return service.refusals.some((refusal) => says(refusal.pattern, at(body, refusal.at)));
 }
 
-/** What the balance reads say about a key. */
-export function standing(reads: Read[]): Kind | "unknown" {
+export type Standing = { kind: Kind | "unknown"; left?: number };
+
+/** What the balance reads say about a key: rows 1, 4 and 5 of the verdict table, in that order. */
+export function standing(reads: Read[]): Standing {
+	if (reads.length && reads.every((read) => read.state === "rejected")) return { kind: "invalid" };
 	const shown = reads.filter((read) => read.state === "shown");
+	if (!shown.length) return { kind: "unknown" };
+	const all = shown.length === reads.length;
 	const credit = shown.some((read) => read.left > 0);
 	const debt = shown.some((read) => read.left < 0);
-	if (shown.length && !credit && (shown.length === reads.length || debt)) return "exhausted";
-	return "unknown";
+	if (!credit && (all || debt)) return { kind: "exhausted" };
+	if (all && shown.every((read) => read.left < read.minimum)) {
+		return { kind: "low", left: Math.max(...shown.map((read) => read.left)) };
+	}
+	return { kind: "unknown" };
 }
 
 /** Nothing for a reply the key cannot be blamed for: a result, or a failure that is neither a tool's nor a refusal. */
@@ -51,5 +61,5 @@ export async function decide(service: Service, reply: Reply, balance: () => Prom
 	const refused = REFUSED.includes(reply.status ?? 0) || known(service, reply);
 	if (!refused && !(reply.error && reply.tool)) return undefined;
 	const found = standing(await balance());
-	return { kind: found === "unknown" ? "not the key" : found, refused };
+	return { kind: found.kind === "unknown" ? "not the key" : found.kind, left: found.left, refused };
 }

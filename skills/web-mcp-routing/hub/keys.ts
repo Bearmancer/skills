@@ -6,7 +6,8 @@ import { config } from "./settings";
 import type { Kind } from "./verdict";
 
 export type Key = { label: string; key: string; fp: string };
-export type Mark = { kind: Kind; until: number };
+/** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
+export type Mark = { kind: Kind; until: number; left?: number; untold?: boolean };
 
 const folder = join(config.home, ".rigor", "hub");
 mkdirSync(folder, { recursive: true });
@@ -43,20 +44,32 @@ export function readKeys(name: string): Key[] {
 
 export const markOf = (name: string, key: Key): Mark | undefined => state.marks[`${name}/${key.fp}`];
 
-export function mark(name: string, key: Key, kind: Kind) {
+export function mark(name: string, key: Key, kind: Kind, left?: number) {
 	const old = markOf(name, key);
-	// The same verdict again leaves a running mark as it is, so it is not pushed back.
-	if (old?.kind === kind && old.until > Date.now()) return;
-	const until = Date.now() + config.week;
-	state.marks[`${name}/${key.fp}`] = { kind, until };
+	// The same verdict again does not push a running mark back.
+	const running = old?.kind === kind && old.until > Date.now();
+	const until = running ? old.until : Date.now() + config.week;
+	const untold = kind === "invalid" && (running ? old.untold : true);
+	state.marks[`${name}/${key.fp}`] = { kind, until, left, untold };
 	save();
-	log(`${name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
+	if (!running) log(`${name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
 }
 
-/** The keys a call may use, best first: those without a mark, from the key in use onwards. */
+/** The labels of invalid keys that no tool reply has named yet; taking them counts as naming them. */
+export function takeUntold(name: string, keys: Key[]): string[] {
+	const untold = keys.filter((key) => markOf(name, key)?.untold);
+	for (const key of untold) markOf(name, key)!.untold = false;
+	if (untold.length) save();
+	return untold.map((key) => key.label);
+}
+
+/** The keys a call may use, best first: those without a mark from the key in use onwards, then the nearly empty, the
+ *  fullest first. */
 export function usable(name: string, keys: Key[]): Key[] {
 	const from = Math.max(0, keys.findIndex((key) => key.fp === state.inUse[name]));
-	return [...keys.slice(from), ...keys.slice(0, from)].filter((key) => !markOf(name, key));
+	const unmarked = [...keys.slice(from), ...keys.slice(0, from)].filter((key) => !markOf(name, key));
+	const low = keys.filter((key) => markOf(name, key)?.kind === "low");
+	return [...unmarked, ...low.sort((a, b) => markOf(name, b)!.left! - markOf(name, a)!.left!)];
 }
 
 /** The best key this call has not tried. It becomes the key in use, which changes only by being left. */
