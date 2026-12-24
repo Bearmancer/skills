@@ -1,8 +1,9 @@
 // The keys and their marks. Keys are read from the owner's keys file for a service; the key in use and the marks are
 // kept in the Hub's own folder, by fingerprint, so that they survive a restart. Nothing here writes a key anywhere.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readBalance } from "./balance";
+import { folder, log } from "./log";
 import { config, type Service } from "./settings";
 import { type Kind, standing } from "./verdict";
 
@@ -11,17 +12,7 @@ export type Key = { label: string; key: string; id: string };
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
 export type Mark = { kind: Kind; until: number; left?: number; untold?: boolean };
 
-const folder = join(config.home, ".rigor", "hub");
-mkdirSync(folder, { recursive: true });
 const stateFile = join(folder, "state.json");
-
-export function log(line: string) {
-	try {
-		appendFileSync(join(folder, "hub.log"), `${new Date().toISOString()} ${line}\n`);
-	} catch {
-		console.error(line); // an unwritable log must not cost the app its answer
-	}
-}
 
 type State = { inUse: Record<string, string>; marks: Record<string, Mark> };
 const state: State = load();
