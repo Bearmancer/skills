@@ -134,3 +134,13 @@ test("after the first key, the balances listing needs are read at the same time"
 	expect(stand.reads.toSorted()).toEqual(["a", "b", "c", "d", "e"]);
 	expect(stand.mostReads).toBe(4);
 });
+
+test("firecrawl: an empty balance does not mark a key whose failure is not its own refusal", async () => {
+	const { stand, give, search, written } = await rig({ service: "firecrawl" });
+	give([{ name: "first", credits: 0, call: toolError("Search timed out") }, { name: "second" }]);
+
+	expect(await search()).toEqual(["Search timed out"]);
+	expect(await search()).toEqual(["Search timed out"]);
+	expect(stand.calls()).toEqual(["first", "first"]);
+	expect(written()).not.toContain("marked");
+});
