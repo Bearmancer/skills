@@ -62,7 +62,7 @@ test("a crashed Hub is started again, and its end is logged", async () => {
 	expect(notices()).toEqual([]);
 });
 
-// The task's action, without the task: what wscript.exe runs has no window of its own.
+// The task's action, without the task: wscript.exe, which has no window, runs launch.js, which hides the keeper's.
 test("the launcher runs the keeper, waits for it and passes its exit code on", async () => {
 	const { env, hub, log, home } = keeperRig();
 	const launch = () => {
@@ -75,18 +75,27 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	const { pid } = await hub();
 	expect(log()).toContain(`started the Hub, process ${pid}`);
 
-	rmSync(join(home, ".rigor", "hub", "keeper.json"));
-	mkdirSync(join(home, ".rigor", "hub", "keeper.json.tmp")); // so that the keeper cannot save, and fails
+	rmSync(stateOf(home));
+	mkdirSync(`${stateOf(home)}.tmp`); // so that the keeper cannot save, and fails
 	process.kill(pid);
 	expect(await launch()).not.toBe(0);
 	expect(log()).toContain("keeper: failed");
 });
 
-for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_LOGON_AT"]) {
-	test(`the keeper refuses ${name} without a throwaway home`, async () => {
+for (
+	const [name, value] of [
+		["HUB_SCRIPT", "1"],
+		["HUB_NOTIFY_FILE", "1"],
+		["HUB_NOW", "1"],
+		["HUB_NOW", ""],
+		["HUB_CHECK_MS", "1"],
+		["HUB_LOGON_AT", "1"],
+	] as const
+) {
+	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {
 		// Should the guard be lost, this keeper would start a Hub in the throwaway home.
 		const home: string = throwawayHome(async () => stopStarted(home));
-		const env = sandbox(home, { HUB_PORT: String(unusedPort()), [name]: "1" });
+		const env = sandbox(home, { HUB_PORT: String(unusedPort()), [name]: value });
 
 		const proc = Bun.spawn([process.execPath, KEEPER], { env, stdout: "ignore", stderr: "pipe" });
 

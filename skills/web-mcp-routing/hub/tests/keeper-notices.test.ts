@@ -2,6 +2,7 @@
 import { expect, onTestFinished, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { powershell } from "../windows";
 import { keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
 
 for (
@@ -123,8 +124,7 @@ async function orphanedListener(port: number, env: Record<string, string>): Prom
 		+ "[Console]::Out.WriteLine([Diagnostics.Process]::Start($start).Id); "
 		// Ended at once: an orderly end of this PowerShell takes two seconds here.
 		+ "[Diagnostics.Process]::GetCurrentProcess().Kill()";
-	const powershell = `${env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
-	const parent = Bun.spawn([powershell, "-NoProfile", "-NonInteractive", "-Command", script], {
+	const parent = Bun.spawn([...powershell, "-Command", script], {
 		env,
 		stdout: "pipe",
 	});

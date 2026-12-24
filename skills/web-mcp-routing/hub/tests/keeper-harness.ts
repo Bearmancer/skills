@@ -1,6 +1,6 @@
 // Runs the real keeper command in a throwaway home folder, on an unused port, with its notifications written to a
 // file. Nothing here can reach the real home folder, port 8787, a notification or the Task Scheduler.
-import { expect } from "bun:test";
+import { expect, onTestFinished } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRunning, processOf } from "../windows";
@@ -116,6 +116,17 @@ export function keeperRig(extra: Record<string, string> = {}) {
 	};
 }
 
+/** A stand-in Hub that the keeper did not start, stopped when the test ends. */
+export function standHub(env: Record<string, string>, program = process.execPath, after?: () => Promise<unknown>) {
+	const other = Bun.spawn([program, STAND_HUB], { env, stdout: "ignore" });
+	onTestFinished(async () => {
+		other.kill();
+		await other.exited;
+		await after?.();
+	});
+	return other;
+}
+
 export const MINUTE = 60_000;
 /** Some time of day, from which a test counts the minutes of the keeper's clock. */
 export const T = Date.parse("2026-12-01T12:00:00Z");
@@ -136,5 +147,12 @@ export function withRealHub(url = "http://127.0.0.1:9") {
 	return { ...rig, keysFile: join(rig.home, ".secrets", "tavily.env") };
 }
 
-/** A file of the keeper's own, changed to what a step cut short, or a damaged disk, would leave. */
+/** The keeper's own state file, which a test changes to what a step cut short, or a damaged disk, would leave. */
 export const stateOf = (home: string) => join(home, ".rigor", "hub", "keeper.json");
+
+/** As a keeper stopped before it had noted the Hub's start time leaves its state. */
+export function forgetStartTime(home: string) {
+	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
+	delete state.hub.started;
+	writeFileSync(stateOf(home), JSON.stringify(state));
+}

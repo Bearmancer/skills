@@ -1,4 +1,5 @@
-// The one home of what differs between services (services.json) and of what the Hub takes from its environment.
+// The one home of what differs between services (services.json) and of what the Hub and its keeper take from their
+// environment.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +41,8 @@ export type Service = Auth & {
 
 const env = process.env;
 const forTests = ["HUB_SETTINGS", "HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_LOGON_AT"]
-	.find((name) => env[name]);
+	// Set to nothing counts too: it is read below as a value.
+	.find((name) => env[name] !== undefined);
 if (forTests && !env.HUB_HOME) {
 	throw new Error(`${forTests} is for tests and needs HUB_HOME: refusing to use the real home folder`);
 }

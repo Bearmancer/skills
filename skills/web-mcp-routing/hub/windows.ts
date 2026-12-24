@@ -1,4 +1,5 @@
-// What the keeper asks Windows about ports and processes. All of it is open to a plain user.
+// What the keeper asks Windows about ports, processes and the logon, and how it runs PowerShell. All of it is open to
+// a plain user.
 import { join } from "node:path";
 import { config } from "./settings";
 
@@ -11,7 +12,8 @@ export const COMMAND_MS = 30_000;
 function output(command: string[]): string {
 	const { exitCode, stdout, stderr } = Bun.spawnSync(command, { windowsHide: true, timeout: COMMAND_MS });
 	// Guessing from half an answer could stop the wrong process: give up, and look again at the next check.
-	if (exitCode !== 0) throw new Error(`${command[0]} failed: ${stderr.toString()}`);
+	// One that is ended for taking too long says nothing and leaves no exit code.
+	if (exitCode !== 0) throw new Error(`${command[0]} failed: ${stderr.toString() || `exit code ${exitCode}`}`);
 	return stdout.toString();
 }
 

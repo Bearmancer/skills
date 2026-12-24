@@ -21,7 +21,7 @@ Bun.serve({
 	idleTimeout: 0,
 	async fetch() {
 		if (mode() === "freeze") await new Promise(() => {});
-		// With what of its environment the keeper has to set.
+		// `requests` shows what the keeper set in its environment.
 		const requests = process.env.BUN_CONFIG_MAX_HTTP_REQUESTS;
 		return Response.json({ name: "web-data-hub", version: "stand-in", faults: [], pid: process.pid, requests });
 	},

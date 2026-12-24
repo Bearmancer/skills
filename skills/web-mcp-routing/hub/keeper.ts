@@ -10,20 +10,21 @@ import { holderOf, isRunning, loggedOnAt, processOf } from "./windows";
 
 type Answer = { name: string; faults: { service: string; file: string }[] };
 
-/** The Hub the keeper started: `at` by the keeper's clock, `started` as Windows knows the process. */
-type Started = { pid: number; at: number; started?: string };
+/** The Hub on record, which the keeper started or has taken on record: `at` when, by the keeper's clock, and `started`
+ *  its start time as Windows knows the process. */
+type HubRecord = { pid: number; at: number; started?: string };
 
 /** What one check keeps for the next. */
 type State = {
 	/** No other process is ever stopped. */
-	hub?: Started;
+	hub?: HubRecord;
 	/** When a check last got no answer from it. */
 	missedAt?: number;
 	/** The other program on the port that the owner has been told of. */
 	named?: string;
 	/** The process of which it has been said, once, that the keeper can do nothing about it. */
 	toldOf?: number;
-	/** When the Hub ended by itself or was replaced, for the last ten minutes. */
+	/** When the Hub ended by itself or was replaced; what is older than ten minutes is dropped at the next time. */
 	crashes?: number[];
 	/** When the owner was last told that it keeps crashing. */
 	crashNoticeAt?: number;
@@ -47,7 +48,7 @@ function isState(saved: unknown): saved is State {
 	const text = (value: unknown) => typeof value === "string";
 	if (!record(saved)) return false;
 	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults } = saved;
-	// The Hub's number goes into a command, and may be stopped.
+	// The process number goes into a command, and that process may be stopped.
 	const hubFits = (value: unknown) =>
 		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
 	return absentOr(hub, hubFits)
@@ -115,13 +116,13 @@ function start(now: number) {
 }
 
 /** The start time, with the number, is what proves later that a process is this Hub. */
-function noteStartTime(hub: Started) {
+function noteStartTime(hub: HubRecord) {
 	hub.started = processOf(hub.pid)?.started;
 	save();
 }
 
-/** Whether the Hub on record may still be running: its number is in use, as far as can be told by it. */
-const stillThere = ({ pid, started }: Started) => isRunning(pid) && (!started || processOf(pid)?.started === started);
+/** Whether the Hub on record may still be running. Without a start time, any process with its number passes. */
+const stillThere = ({ pid, started }: HubRecord) => isRunning(pid) && (!started || processOf(pid)?.started === started);
 
 const recentCrashes = (now: number) => (state.crashes ?? []).filter((at) => within(at, CRASH_SPAN_MS, now));
 
@@ -143,7 +144,7 @@ function logonTime() {
 }
 
 /** The Hub on record is gone, and the keeper did not stop it. */
-function ended({ pid, at }: Started, now: number) {
+function ended({ pid, at }: HubRecord, now: number) {
 	// Logging off and restarting the PC end it too, and are no crash.
 	const logonAt = logonTime();
 	if (logonAt !== undefined && at < logonAt) log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
@@ -166,8 +167,9 @@ async function replace(pid: number, now: number) {
 }
 
 async function tellOfCrashes(now: number) {
-	if (recentCrashes(now).length < CRASHES || within(state.crashNoticeAt, CRASH_NOTICE_MS, now)) return;
-	await notify(`The Hub keeps crashing: ${CRASHES} times within ten minutes. See ${logFile}.`);
+	const { length } = recentCrashes(now);
+	if (length < CRASHES || within(state.crashNoticeAt, CRASH_NOTICE_MS, now)) return;
+	await notify(says.keepsCrashing(length, logFile));
 	state.crashNoticeAt = now;
 	save();
 }
@@ -183,10 +185,7 @@ async function tellOfForeign(pid: number) {
 	}
 	if (program === state.named) return;
 	log(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
-	await notify(
-		`Port ${config.port} is held by another program: ${program} (process ${pid}). `
-			+ "The Hub cannot start until that program lets it go.",
-	);
+	await notify(says.portHeld(config.port, program, pid));
 	state.named = program;
 	save();
 }
@@ -195,10 +194,7 @@ async function tellOfForeign(pid: number) {
 async function tellOfStuck(pid: number) {
 	if (state.toldOf === pid) return;
 	log(`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`);
-	await notify(
-		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
-			+ "End it by hand: the keeper then starts a new one.",
-	);
+	await notify(says.frozenUnproven(pid));
 	state.toldOf = pid;
 	save();
 }
@@ -259,7 +255,7 @@ async function check(now: number) {
 		delete state.named;
 		save();
 	}
-	// Nothing listens, so a Hub without a start time on record has gone, and what has its number now is left alone.
+	// Nothing listens, so a Hub without a start time on record is taken to have gone: what has its number is left alone.
 	if (!holder && state.hub && !state.hub.started) ended(state.hub, now);
 	if (!state.hub) return start(now);
 	const { pid, started } = state.hub;

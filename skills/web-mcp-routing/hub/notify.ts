@@ -17,8 +17,10 @@ export async function notify(text: string) {
 		windowsHide: true,
 		timeout: COMMAND_MS,
 	});
-	if (await toast.exited) {
-		const why = await new Response(toast.stderr).text();
+	const code = await toast.exited;
+	if (code) {
+		// One that is ended for taking too long says nothing.
+		const why = await new Response(toast.stderr).text() || `exit code ${code}`;
 		log(`keeper: the notification "${text}" was not shown: ${why}`);
 		throw new Error(why);
 	}

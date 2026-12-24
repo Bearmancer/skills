@@ -1,8 +1,9 @@
 // What the keeper counts as a crash, and when it tells the owner of crashes.
-import { expect, onTestFinished, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { freeze, keeperRig, listening, MINUTE, stateOf, T } from "./keeper-harness";
+import { powershell } from "../windows";
+import { freeze, keeperRig, listening, MINUTE, standHub, stateOf, T } from "./keeper-harness";
 
 /** A keeper with a running Hub, and a way to have that Hub crash and the keeper see it at a time of its clock. */
 async function crashing() {
@@ -75,13 +76,8 @@ test("a Hub that ended with a logoff or a restart of the PC is not a crash", asy
 });
 
 // Session 0, which services and some shells run in, has no logon whose time could be read.
-const noLogon = Bun.spawnSync([
-	`${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
-	"-NoProfile",
-	"-NonInteractive",
-	"-Command",
-	"[Diagnostics.Process]::GetCurrentProcess().SessionId",
-]).stdout.toString().trim() === "0";
+const noLogon = Bun.spawnSync([...powershell, "-Command", "[Diagnostics.Process]::GetCurrentProcess().SessionId"])
+	.stdout.toString().trim() === "0";
 
 test.skipIf(noLogon)("the logon time that Windows gives lies between long ago and now", async () => {
 	const { env, run, hub, gone, log, home } = keeperRig();
@@ -109,11 +105,7 @@ test("the end of the keeper's Hub is logged also when another Hub already answer
 	const { pid } = await hub();
 	process.kill(pid);
 	await gone();
-	const other = Bun.spawn([process.execPath, join(import.meta.dir, "stand-hub.ts")], { env, stdout: "ignore" });
-	onTestFinished(async () => {
-		other.kill();
-		await other.exited;
-	});
+	standHub(env);
 	while (!(await listening(port))) await Bun.sleep(20);
 
 	await run(T + MINUTE);

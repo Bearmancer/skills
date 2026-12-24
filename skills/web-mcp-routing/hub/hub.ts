@@ -1,8 +1,9 @@
 // The Hub: one process on 127.0.0.1 with one address per web-data service, each forwarded to that service's hosted
 // MCP server with a key from the owner's keys file. A service with a plain route has it under `/<service>/api/`. Run it
 // with `bun hub.ts`.
-// GET /check answers with its name, its version and the keys files at fault. The version is a hash of the files the Hub
-// runs from. POST /check, or POST /check/<service>, is "check now": every key's balance is read and its state shown.
+// GET /check answers with its name, its version and the keys files at fault. The version is a hash of the files of its
+// folder, the keeper's included. POST /check, or POST /check/<service>, is "check now": every key's balance is read and
+// its state shown.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkNow } from "./check-now";

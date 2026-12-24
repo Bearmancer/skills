@@ -1,11 +1,11 @@
 // Which frozen Hub the keeper replaces, and which process it never stops.
 import { expect, onTestFinished, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isRunning } from "../windows";
-import { freeze, keeperRig, listening, MINUTE, remove, stateOf, T } from "./keeper-harness";
+import { forgetStartTime, freeze, keeperRig, listening, MINUTE, remove, standHub, stateOf, T } from "./keeper-harness";
 
 test("a Hub that misses two checks in a row is replaced", async () => {
 	const { run, hub, home, log, notices } = keeperRig();
@@ -26,11 +26,7 @@ test("a Hub that misses two checks in a row is replaced", async () => {
 test("a frozen Hub that the keeper did not start is never stopped", async () => {
 	const { run, home, env, port, notices } = keeperRig();
 	freeze(home);
-	const other = Bun.spawn([process.execPath, join(import.meta.dir, "stand-hub.ts")], { env, stdout: "ignore" });
-	onTestFinished(async () => {
-		other.kill();
-		await other.exited;
-	});
+	const other = standHub(env);
 	while (!(await listening(port))) await Bun.sleep(20);
 
 	await run(T);
@@ -44,9 +40,7 @@ test("a keeper stopped before it had noted the Hub's start time still replaces t
 	const { run, hub, home } = keeperRig();
 	await run(T);
 	const { pid } = await hub();
-	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
-	delete state.hub.started;
-	writeFileSync(stateOf(home), JSON.stringify(state));
+	forgetStartTime(home);
 
 	await run(T + MINUTE);
 	freeze(home);
@@ -111,12 +105,7 @@ test("a program that answers as the Hub and runs another bun is not taken on rec
 	const folder = mkdtempSync(join(tmpdir(), "hub-test-bun-"));
 	const elsewhere = join(folder, "bun.exe");
 	copyFileSync(process.execPath, elsewhere);
-	const other = Bun.spawn([elsewhere, join(import.meta.dir, "stand-hub.ts")], { env, stdout: "ignore" });
-	onTestFinished(async () => {
-		other.kill();
-		await other.exited;
-		await remove(folder);
-	});
+	const other = standHub(env, elsewhere, () => remove(folder));
 	await hub();
 
 	await run(T);
@@ -132,9 +121,7 @@ test("a Hub frozen before its start time was noted is not stopped, and the owner
 	const { run, hub, home, log, notices } = keeperRig();
 	await run(T);
 	const { pid } = await hub();
-	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
-	delete state.hub.started;
-	writeFileSync(stateOf(home), JSON.stringify(state));
+	forgetStartTime(home);
 	freeze(home);
 
 	for (const minute of [1, 2, 3, 4]) await run(T + minute * MINUTE);
