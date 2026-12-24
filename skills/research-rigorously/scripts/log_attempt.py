@@ -25,15 +25,22 @@ class AttemptError(ValueError):
 SKIP_REASONS = ("surface unavailable, skipped",)
 # A fully rate-limited verify wave ends its claims with this reason (phases/verify.py).
 RATE_LIMITED_PREFIX = "rate limited across all wave retries"
+# The attempt reason of a read a missing program stopped; the program's name follows (fetch.MissingCommand).
+MISSING_PREFIX = "command not found: "
 RATE_LIMITED_REASON = f"{RATE_LIMITED_PREFIX}; discovery surfaces unavailable"
 
 
 def unavailable(attempts, claims, failed_tasks=None):
-	"""The run's unavailable list: surfaces with an unavailable attempt row, claims a fully rate-limited wave ended, and wave tasks that failed."""
-	surfaces = {a["surface"] for a in attempts if a.get("error_class") == registry.UNAVAILABLE}
+	"""The run's unavailable list: surfaces with an unavailable attempt row, sources a missing program could not serve, claims a fully rate-limited wave ended, and wave tasks that failed."""
+	surfaces, missing = set(), set()
+	for a in attempts:
+		if str(a.get("reason") or "").startswith(MISSING_PREFIX):
+			missing.add(f"{a['url']} ({a['reason']})")
+		elif a.get("error_class") == registry.UNAVAILABLE:
+			surfaces.add(a["surface"])
 	ended = {c["id"] for c in claims if str(c.get("unchecked_reason") or "").startswith(RATE_LIMITED_PREFIX)}
 	failed = {f"{task} ({error})" for task, error in (failed_tasks or {}).items()}
-	return sorted(surfaces | ended | failed)
+	return sorted(surfaces | missing | ended | failed)
 
 
 def url_failures(attempts, url):

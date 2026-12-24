@@ -104,7 +104,11 @@ def _count(value):
 	return value if isinstance(value, int) and value >= 0 else 0
 
 
-def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None, question=None):
+def ask_maximum(ctx, max_new):
+	return ASK_CLAIMS_FACTOR * (ctx.cfg.max_claims if max_new is None else max_new)
+
+
+def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None, credit=None, question=None, ask_max=None):
 	"""Claims from one source, at most `max_new` new ones.
 
 	With `credit` (a callback that records a claim for the calling task and returns
@@ -113,6 +117,7 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	the share holds across resumes (ADR 0052).
 
 	`question` is what the claims must serve. The user's own inputs carry none, so nothing filters them.
+	`ask_max` is the maximum the ask states, when the caller keeps it; else it follows `max_new` or the budget.
 	"""
 	out = Extracted()
 	text = source_text(ctx, row) if text is None else text
@@ -132,7 +137,7 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	kept = list(enumerate(pieces(ctx, row, text), 1))
 	# The maximum comes from the share or the budget, never the ledger count: an ask that
 	# changed between resumes would miss its answered reply.
-	head = f"max claims: {ASK_CLAIMS_FACTOR * (ctx.cfg.max_claims if max_new is None else max_new)}\n"
+	head = f"max claims: {ask_max or ask_maximum(ctx, max_new)}\n"
 	if question:
 		head += f"question: {' '.join(question.split())}\n"
 
@@ -183,16 +188,18 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 
 def extract_input(ctx, d, sid, *, origin, step, evidence, max_new=None, credit=None):
 	row = ctx.ledger.source(sid)
+	# Kept from the first ask: `resume --max-claims` must find the asks already pending.
+	ask_max = d.state.context.setdefault("input_ask_max", ask_maximum(ctx, max_new))
 	chapters = [ch for ch in d.state.context.get("media_chapters", []) if ch["source"] == sid]
 	if not chapters:
-		return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence, max_new=max_new, credit=credit)
+		return extract_claims(ctx, row, origin=origin, step=step, evidence=evidence, max_new=max_new, credit=credit, ask_max=ask_max)
 	total = Extracted()
 	waits = []
 	for ch in chapters:
 		if credit and max_new is not None and credit(None) >= max_new:
 			break
 		try:
-			got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit)
+			got = extract_claims(ctx, row, origin=origin, evidence=evidence, step=f"{step}.ch{ch['n']}", text=ctx.raw.get(ch["raw_path"]) or "", max_new=max_new, credit=credit, ask_max=ask_max)
 		except driver.NeedsAgent as exc:
 			waits += exc.asks  # the other chapters are asked in the same wave
 			continue

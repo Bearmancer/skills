@@ -1,6 +1,6 @@
 import re
 
-from .. import agents, domains, driver, ledger, registry
+from .. import agents, domains, driver, ledger, log_attempt, registry
 from ..driver import PhaseResult
 from . import common
 
@@ -180,6 +180,6 @@ def discover(ctx, d):
 		if len(ctx.ledger.claims) <= before_claims:
 			break  # a pass that adds no new claim ends discovery
 	if not ctx.ledger.claims:
-		failed = "; ".join(f"{task}: {error}" for task, error in d.state.context.get("failed_tasks", {}).items())
-		raise RuntimeError("discovery produced no claims" + (f"; failed tasks: {failed}" if failed else ""))
+		lost = log_attempt.unavailable(ctx.ledger.attempts(), ctx.ledger.claims, d.state.context.get("failed_tasks"))
+		raise RuntimeError("discovery produced no claims" + (f"; unavailable: {', '.join(lost)}" if lost else ""))
 	return PhaseResult(data={"passes": st["pass"], "clusters": len(ctx.ledger.clusters()), "claims": len(ctx.ledger.claims), "claim_budget_hit": len(ctx.ledger.claims) >= ctx.cfg.max_claims})

@@ -1361,37 +1361,39 @@ def _pdf_or_page(url, timeout=30.0):
 
 
 _TASK_PAGE = "page text long enough " * 20
-_MISSING = "FileNotFoundError: command not found: toolbox"
+_FAULT = "OSError: disk gone"
+_MISSING = "command not found: toolbox"
 
 
-def _failing_discovery(tmp, urls, hold=()):
-	"""Discovery over one aspect per url; a task named in `hold` waits once. Returns (ctx, d, missing)."""
+def _failing_discovery(tmp, aspects, broken=(), hold=()):
+	"""Discovery over `aspects` tasks, a page each. A task in `broken` raises until the set is cleared; one in `hold` waits once. Returns (ctx, d, broken)."""
 	ctx, d = _discover_ctx(Path(tmp))
-	missing = [True]
-	ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=lambda argv, **kw: _no_command(argv) if missing[0] else SimpleNamespace(returncode=0, stdout=_TASK_PAGE, stderr=""))
-	held = set(hold)
+	ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page)
+	broken, held = set(broken), set(hold)
 
 	def answer(role, step, prompt):
 		if "aspects" in step:
-			return "```yaml\naspects: " + json.dumps([f"aspect {i}" for i in range(1, len(urls) + 1)] if ".w1" in step else []) + "\n```"
+			return "```yaml\naspects: " + json.dumps([f"aspect {i}" for i in range(1, aspects + 1)] if ".w1" in step else []) + "\n```"
 		if step.endswith(".k1"):
 			return f'```yaml\nclaims:\n  - {{ text: "claim from {step}", cluster: "c", locator: "p1", quote: "page text" }}\n```'
 		name = re.search(r"discover\.w\d+\.(\w+)", step)[1]
 		if name in held:
 			held.discard(name)
 			raise driver.NeedsAgent([f"{step}.ask.md"])
+		if name in broken:
+			raise OSError("disk gone")
 		if name.startswith("a"):
-			return f'```yaml\nsources:\n  - {{ url: "{urls[int(name[1:]) - 1]}" }}\nattempts: []\n```'
+			return f'```yaml\nsources:\n  - {{ url: "https://x.test/{name}" }}\nattempts: []\n```'
 		return DISCOVERY
 
 	ctx.runner = ScriptedRunner(answer)
-	return ctx, d, missing
+	return ctx, d, broken
 
 
 @check("discover.every-task-failed-names-them", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		ctx, d, _missing = _failing_discovery(tmp, ["https://x.test/a.pdf", "https://x.test/b.pdf"])
+		ctx, d, _broken = _failing_discovery(tmp, 2, broken=["a1", "a2"])
 		with contextlib.redirect_stderr(io.StringIO()) as err:
 			try:
 				discover.discover(ctx, d)
@@ -1400,19 +1402,19 @@ def _():
 			else:
 				raise AssertionError("discovery with no claim must fail")
 		for task in ("discover.w1.a1", "discover.w1.a2"):
-			assert f"{task}: {_MISSING}" in reason, reason
-			assert f"failed task: {task}: {_MISSING}" in err.getvalue(), err.getvalue()
+			assert f"{task} ({_FAULT})" in reason, reason
+			assert f"failed task: {task}: {_FAULT}" in err.getvalue(), err.getvalue()
 
 
 @check("discover.failed-task-listed-unavailable", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		ctx, d, _missing = _failing_discovery(tmp, ["https://x.test/a.pdf", "https://x.test/page"])
+		ctx, d, _broken = _failing_discovery(tmp, 2, broken=["a1"])
 		with contextlib.redirect_stderr(io.StringIO()) as err:
 			discover.discover(ctx, d)
 		assert ctx.ledger.claims, "the other task's claims are kept"
-		assert f"failed task: discover.w1.a1: {_MISSING}" in err.getvalue(), err.getvalue()
-		assert ship.build_record(ctx, d)["unavailable"] == [f"discover.w1.a1 ({_MISSING})"], ship.build_record(ctx, d)["unavailable"]
+		assert f"failed task: discover.w1.a1: {_FAULT}" in err.getvalue(), err.getvalue()
+		assert ship.build_record(ctx, d)["unavailable"] == [f"discover.w1.a1 ({_FAULT})"], ship.build_record(ctx, d)["unavailable"]
 		run = driver.Driver(ctx.layout.run, d.state, {})
 		assert "unavailable 1" in run._progress([]), run._progress([])
 
@@ -1420,13 +1422,101 @@ def _():
 @check("discover.failed-task-that-later-succeeds-leaves-the-list", "new")
 def _():
 	with tempfile.TemporaryDirectory() as tmp:
-		ctx, d, missing = _failing_discovery(tmp, ["https://x.test/a.pdf", "https://x.test/page"], hold=["a2"])
+		ctx, d, broken = _failing_discovery(tmp, 2, broken=["a1"], hold=["a2"])
 		with contextlib.redirect_stderr(io.StringIO()):
 			assert raises(driver.NeedsAgent, lambda: discover.discover(ctx, d))
 			assert ship.build_record(ctx, d)["unavailable"], "listed while the wave waits"
-			missing[0] = False
+			broken.clear()
 			discover.discover(ctx, d)
 		assert ship.build_record(ctx, d)["unavailable"] == [], ship.build_record(ctx, d)["unavailable"]
+
+
+@check("discover.missing-program-fails-only-its-source", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		ctx.fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=_no_command)
+
+		def answer(role, step, prompt):
+			if "aspects" in step:
+				return "```yaml\naspects: " + ('["aspect"]' if ".w1" in step else "[]") + "\n```"
+			if step.startswith("fetch."):
+				return "ok: false\nattempts: []\n"
+			if step.endswith(".k1"):
+				return '```yaml\nclaims:\n  - { text: "claim from the page", cluster: "c", locator: "p1", quote: "page text" }\n```'
+			if step.startswith("discover.w1.a1"):
+				return '```yaml\nsources:\n  - { url: "https://x.test/a.pdf" }\n  - { url: "https://x.test/page" }\nattempts: []\n```'
+			return DISCOVERY
+
+		ctx.runner = ScriptedRunner(answer)
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			discover.discover(ctx, d)
+		assert ctx.ledger.claims, "the task's other source is still read"
+		row = next(s for s in ctx.ledger.sources if s["url"] == "https://x.test/a.pdf")
+		assert row["status"] == "failed" and _MISSING in row["fail_reason"], row
+		assert f"{_MISSING}: needed to read https://x.test/a.pdf" in err.getvalue(), err.getvalue()
+		assert ship.build_record(ctx, d)["unavailable"] == [f"https://x.test/a.pdf ({_MISSING})"], ship.build_record(ctx, d)["unavailable"]
+
+
+@check("ingest.missing-program-fails-only-its-input", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		tmp = Path(tmp)
+		ctx, d = _discover_ctx(tmp)
+		pdf, note = tmp / "a.pdf", tmp / "b.txt"
+		pdf.write_bytes(b"%PDF-1.7")
+		note.write_text(_TASK_PAGE, encoding="utf-8")
+		d.state.mode, d.state.prompt = "verify", f'check "{pdf}" and "{note}"'
+		ctx.fetcher = fetch.PageReader(run_cmd=_no_command)
+		with contextlib.redirect_stderr(io.StringIO()):
+			ingest.ingest(ctx, d)
+		assert [ctx.ledger.source(sid)["url"] for sid in d.state.context["inputs"]] == [str(note)], d.state.context["inputs"]
+		assert ship.build_record(ctx, d)["unavailable"] == [f"{pdf} ({_MISSING})"], ship.build_record(ctx, d)["unavailable"]
+
+
+@check("fetch.missing-program-read-logs-nothing-twice", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, _d = _discover_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(lambda role, step, prompt: "ok: false\nattempts: []\n")
+		fetcher = fetch.PageReader(http_get=_pdf_or_page, run_cmd=_no_command)
+		url = "https://x.test/a.pdf"
+		with contextlib.redirect_stderr(io.StringIO()):
+			first = fetcher.read_url(url, ctx)
+			assert not first.ok and _MISSING in first.error, first.error
+			rows = len(ctx.ledger.attempts())
+			again = fetcher.read_url(url, ctx)
+			assert not again.ok and _MISSING in again.error, again.error
+			assert len(ctx.ledger.attempts()) == rows, ctx.ledger.attempts()[rows:]
+			video = fetcher.read("https://www.youtube.com/watch?v=abc", ctx)
+		assert not video.ok and video.error == "command not found: yt-dlp", video.error
+
+
+def _input_asks_across_a_budget_raise(phase):
+	"""The input ask `phase` makes before and after `resume --max-claims`."""
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		d.state.context["inputs"] = [ctx.ledger.add_source("text:abc", kind="input", tier="T3", publisher="user-supplied")["id"]]
+
+		def waits(role, step, prompt):
+			raise driver.NeedsAgent([f"{step}.ask.md"])
+
+		ctx.runner = ScriptedRunner(waits)
+		assert raises(driver.NeedsAgent, lambda: phase(ctx, d))
+		d.save()
+		ctx.cfg.max_claims = 200
+		resumed = driver.Driver.resume(ctx.layout.run, {})
+		assert raises(driver.NeedsAgent, lambda: phase(ctx, resumed))
+		return ctx.runner.prompts
+
+
+@check("claims.input-maximum-survives-a-budget-raise", "new")
+def _():
+	# `resume --max-claims` must find the pending input asks, not write new ones.
+	for phase in (discover.discover, ingest.extract):
+		first, second = _input_asks_across_a_budget_raise(phase)
+		assert first == second, (_ask_line(first, "max claims"), _ask_line(second, "max claims"))
 
 
 @check("verify.failed-round-named", "new")
@@ -1436,7 +1526,7 @@ def _():
 		saved = (verify._guarded_round, common.bind_domain)
 
 		def broken(c, cid, fatal):
-			raise FileNotFoundError("command not found: toolbox")
+			raise OSError("disk gone")
 
 		verify._guarded_round, common.bind_domain = broken, lambda c, dd: None
 		try:
@@ -1444,7 +1534,7 @@ def _():
 				verify.verify(ctx, d)
 		finally:
 			verify._guarded_round, common.bind_domain = saved
-		assert f"failed task: verify.{ids[0]}: {_MISSING}" in err.getvalue(), err.getvalue()
+		assert f"failed task: verify.{ids[0]}: {_FAULT}" in err.getvalue(), err.getvalue()
 
 
 # ---------------------------------------------------------------- asks (2 new)

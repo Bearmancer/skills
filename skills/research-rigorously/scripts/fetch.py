@@ -340,6 +340,10 @@ def _demote(ctx, url, surface, status, error_class):
 		layout.demote_host_route(url, surface)
 
 
+class MissingCommand(FileNotFoundError):
+	"""A program a read needs is not installed: it fails that read alone."""
+
+
 class PageReader:
 	"""One page read (ADR 0048): the free routes the driver runs, a saved copy, then one ask for the agent's tools.
 
@@ -364,7 +368,18 @@ class PageReader:
 			return self.run_cmd(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
 		except FileNotFoundError as exc:
 			# Windows leaves the missing program out of the error text.
-			raise FileNotFoundError(f"command not found: {args[0]}") from exc
+			raise MissingCommand(f"{log_attempt.MISSING_PREFIX}{args[0]}") from exc
+
+	def _or_missing(self, source, sid, ctx, read, *args):
+		"""`read(*args)` by surface `sid`; a program that is not installed fails this read alone, named in the run output and the `unavailable` list."""
+		try:
+			return read(*args)
+		except MissingCommand as exc:
+			reason = str(exc)
+			print(f"{reason}: needed to read {source}", file=sys.stderr)
+			if not any(a.get("url") == source and a.get("reason") == reason for a in ctx.ledger.attempts()):
+				self._log(ctx, sid, next(iter(registry.surfaces(ctx.reg)[sid].routes)), source, "error", registry.UNAVAILABLE, reason=reason)
+			return FetchResult(False, error=reason, tried=[sid])
 
 	def _log(self, ctx, surface, route, url, status, error_class=None, content=None, reason=None, routes=None):
 		surf = registry.surfaces(ctx.reg).get(surface)
@@ -380,7 +395,7 @@ class PageReader:
 	def read_local(self, path, ctx):
 		suffix = path.suffix.lower()
 		if suffix == ".pdf":
-			return self.read_pdf(path, ctx, str(path))
+			return self._or_missing(str(path), "ocr.read", ctx, self.read_pdf, path, ctx, str(path))
 		if suffix in MEDIA_SUFFIXES:
 			return self.read_media_file(path, ctx, str(path))
 		if suffix in TEXT_SUFFIXES or not suffix:
@@ -515,7 +530,7 @@ class PageReader:
 		if is_local(source):
 			return self.read_local(Path(source).expanduser(), ctx)
 		if is_video_url(source):
-			return self.read_video(source, ctx)
+			return self._or_missing(source, "ytdlp.transcript", ctx, self.read_video, source, ctx)
 		return self.read_url(source, ctx, saved=saved)
 
 	def read_url(self, url, ctx, saved=None, purpose="fetch", memo=None):
@@ -551,7 +566,7 @@ class PageReader:
 				return self._failed(ctx, purpose, url, own, FetchResult(False, error="; ".join(problems)[:300], tried=tried, failures=failures))
 			if surf.id not in self.FREE_ROUTES:
 				raise registry.RegistryError(f"{surf.id}: no driver code reads this free route")
-			res = getattr(self, self.FREE_ROUTES[surf.id])(url, ctx)
+			res = self._or_missing(url, surf.id, ctx, getattr(self, self.FREE_ROUTES[surf.id]), url, ctx)
 			tried.append(surf.id)
 			if res.ok:
 				self._won(ctx, url, host, surf.id)
