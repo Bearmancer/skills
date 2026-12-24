@@ -112,3 +112,25 @@ for (
 		expect((await rpc("tools/list")).error.message).toBe(line);
 	});
 }
+
+test("a page asked for by a name of JavaScript's own is not taken for a saved list", async () => {
+	const { stand, give, rpc, send } = await rig();
+	const [key] = give([{ name: "first" }]);
+	await rpc("tools/list");
+	stand.accounts.set(key!, { name: "first", door: { status: 500, body: "boom" } });
+
+	expect((await send("tools/list", { cursor: "constructor" })).body).toBe("boom");
+});
+
+test("when the first page changes, the other saved pages go", async () => {
+	const { stand, give, rpc, send } = await rig();
+	const [key] = give([{ name: "first" }]);
+	await rpc("tools/list");
+	await rpc("tools/list", { cursor: "p2" });
+	stand.accounts.set(key!, { name: "first", tools: ["tavily_search"] });
+	await rpc("tools/list");
+	stand.accounts.set(key!, { name: "first", door: { status: 500, body: "boom" } });
+
+	expect((await send("tools/list", { cursor: "p2" })).body).toBe("boom");
+	expect(names(await rpc("tools/list"))).toEqual(["tavily_search"]);
+});

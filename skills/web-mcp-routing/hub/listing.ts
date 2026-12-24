@@ -13,11 +13,15 @@ const { data: lists, save } = stored<Record<string, Record<string, object>>>(
 	(saved) => typeof saved === "object" && saved !== null,
 );
 
-const savedList = ({ name }: Service, page: string): object | undefined => lists[name]?.[page];
+/** The app names the page, so only a page that was saved counts. */
+const savedList = ({ name }: Service, page: string): object | undefined =>
+	lists[name] && Object.hasOwn(lists[name], page) ? lists[name][page] : undefined;
 
-function saveList({ name }: Service, page: string, list: object) {
-	if (JSON.stringify(lists[name]?.[page]) === JSON.stringify(list)) return;
-	(lists[name] ??= {})[page] = list;
+function saveList(service: Service, page: string, list: object) {
+	if (JSON.stringify(savedList(service, page)) === JSON.stringify(list)) return;
+	// A changed first page means other tools: the pages that followed the old one are gone with it.
+	const kept = page === "" ? {} : lists[service.name];
+	lists[service.name] = { ...kept, [page]: list };
 	save();
 }
 
