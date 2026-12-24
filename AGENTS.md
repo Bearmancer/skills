@@ -37,7 +37,7 @@ Plans, specs, research notes and status files live in the issue tracker that `do
 
 ### Issue tracker
 
-Fibery `Dev/Issue` rows. See `docs/agents/issue-tracker.md`.
+Fibery, for issues, plans and specs. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
