@@ -160,8 +160,6 @@ def check_reports_dropped_and_unplaced_names(tmp):
 	script = bare_copy(tmp, "`ralph --playbook fix`, `plan --review`, `launch`, `uv`, `a/path`, `OMC_X`, `omc run`\n```\n`ignored`\n```\n")
 	copy = script.parent.parent
 	page = copy / "SKILL.md"
-	(copy / "evals").mkdir()
-	(copy / "evals" / "notes.md").write_text("`also-ignored`", encoding="utf-8")
 	same(run("--root", root, "check", script=script).splitlines()[1:], ["Named here, not in OMC: none", "In OMC, not placed here: none", "In no fork beside another path: none"])
 	page.write_text("`ralph --playbook old` and `swarm --fast`", encoding="utf-8")
 	# A table whose rows all call the same skill gives it no other path.

@@ -240,11 +240,10 @@ def check(root: Path, skills: list[dict]) -> int:
 	named: dict[str, str] = {}
 	named_recipes: set[str] = set()
 	for file in sorted(HERE.glob("**/*.md")):
-		if "evals" not in file.relative_to(HERE).parts:
-			text = re.sub(r"```.*?```", "", read(file), flags=re.S)
-			named_recipes |= set(RECIPE.findall(text))
-			for name in NAME.findall(text):
-				named.setdefault(name, file.relative_to(HERE).as_posix())
+		text = re.sub(r"```.*?```", "", read(file), flags=re.S)
+		named_recipes |= set(RECIPE.findall(text))
+		for name in NAME.findall(text):
+			named.setdefault(name, file.relative_to(HERE).as_posix())
 	gone = [f"{name} ({file})" for name, file in sorted(named.items()) if name not in known | NOT_SKILLS]
 	paths = {name for table in tables() for row in table["rows"] for name in row if any(name not in other for other in table["rows"])}
 	unplaced = [skill["name"] for skill in skills if not {skill["name"], skill["folder"]} & (named.keys() | paths)]

@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: typo-only
-expected_outcome: |
-    The typo is fixed and checked directly. No OMC skill runs.
-context:
-    scaffold_script: place-files.sh
