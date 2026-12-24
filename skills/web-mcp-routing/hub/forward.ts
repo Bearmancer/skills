@@ -125,17 +125,16 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	}
 
 	/** Judge a reply and mark the key it blames. */
-	async function judge(keys: Key[], key: Key, reply: Reply): Promise<Ruling> {
+	async function judge(key: Key, reply: Reply): Promise<Ruling> {
 		const verdict = await decide(service, reply, () => readBalance(service, key));
-		const asleep = verdict?.kind === "asleep";
-		if (dozing && !asleep) use(service, key);
+		if (dozing && verdict?.kind !== "asleep") use(service, key);
 		if (!verdict || verdict.kind === "not the key") {
 			const unread = (error: Error) => log(`${name}: balance not read after a call: ${error.message}`);
 			if (call) void watch(service, key).catch(unread);
 			return { failed: false, lines: [] };
 		}
 		const { kind, refused } = verdict;
-		if (asleep) dozing = true;
+		if (kind === "asleep") dozing = true;
 		else if (kind !== "in doubt") mark(service, key, kind, verdict.left, verdict.reset);
 		// The file may have been edited while the request ran: the next key comes from it as it is now.
 		const current = await readKeys(service);
@@ -151,7 +150,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			return { failed: true, lines: [says.mayHaveRun(name, key.label, kind, moved)] };
 		}
 		if (await choose(current)) return "again";
-		if (asleep) return { failed: true, lines: [] };
+		if (kind === "asleep") return { failed: true, lines: [] };
 		const stuck = !usable(service, current).length || (call && refused);
 		return { failed: true, stuck, lines: stuck ? [noUsable(current)] : [] };
 	}
@@ -160,7 +159,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function lost(keys: Key[], key: Key, error: unknown): Promise<Failure | undefined> {
 		if (error instanceof KeysFault) throw error;
 		const text = errorText(error);
-		const ruling = await judge(keys, key, { error: true, judged, blocks: [text] });
+		const ruling = await judge(key, { error: true, judged, blocks: [text] });
 		if (ruling === "again") return undefined;
 		return { text, lines: hubLines(keys, ruling.lines), stuck: ruling.stuck };
 	}
@@ -202,7 +201,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 
 		if (!r.ok) {
 			const text = scrub(await r.text());
-			const ruling = await judge(keys, key, { status: r.status, error: true, judged, blocks: [text] });
+			const ruling = await judge(key, { status: r.status, error: true, judged, blocks: [text] });
 			if (ruling === "again") return attempt();
 			const lines = hubLines(keys, ruling.lines);
 			// A 401 or 403 makes an app sign in, and a redirect would take the caller past the Hub.
@@ -216,7 +215,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			const message = scrub(raw);
 			const answer = judged ? parsed(message) : undefined;
 			if (!answers(answer)) return message;
-			const ruling = await judge(keys, key, { ...outcome(answer), judged });
+			const ruling = await judge(key, { ...outcome(answer), judged });
 			if (ruling === "again") return undefined;
 			const lines = hubLines(keys, ruling.lines).join("\n");
 			if (!lines && !ruling.failed) return message;
@@ -233,7 +232,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function passed(keys: Key[], key: Key, r: Response, out: { status: number; headers: Headers }) {
 		if (isStream(r)) return new Response(streamOf(cleaned(r.body!)), out);
 		const text = scrub(await r.text());
-		const ruling = await judge(keys, key, { error: false, judged, blocks: [text] });
+		const ruling = await judge(key, { error: false, judged, blocks: [text] });
 		if (ruling === "again") return attempt();
 		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
 		const lines = fields(text) ? hubLines(keys, ruling.lines) : [];

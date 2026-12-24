@@ -26,11 +26,13 @@ test("exa lists with any key not marked invalid", async () => {
 	expect(stand.reads).toEqual([]);
 });
 
-for (const [service, spent] of [
-	["tavily", { credits: 0, call: recorded.tavilySpent }],
-	["firecrawl", { call: documented.firecrawlSpent }],
-	["exa", { call: documented.exaSpent }],
-] as const) {
+for (
+	const [service, spent] of [
+		["tavily", { credits: 0, call: recorded.tavilySpent }],
+		["firecrawl", { call: documented.firecrawlSpent }],
+		["exa", { call: documented.exaSpent }],
+	] as const
+) {
 	test(`${service}: tools are still listed when every key is marked`, async () => {
 		const { give, rpc, search, written } = await rig({ service });
 		give([{ name: "first", ...spent }, { name: "second", ...spent }]);

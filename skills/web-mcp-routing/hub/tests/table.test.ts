@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { rig } from "./harness";
 import { HIDDEN, inDoubt, invalid, LIMIT, mayHaveRun } from "./lines";
-import { type Account, documented, madeUp, type Reply, recorded, toolError } from "./stand-in";
+import { type Account, documented, madeUp, recorded, type Reply, toolError } from "./stand-in";
 
 /** The services whose credit the balance decides: an empty key, a low one, one at the minimum, the wording that names a
  *  limit, and the balance reads of a key whose credit is partly hidden. */
@@ -105,7 +105,7 @@ for (const stream of [false, true]) {
 			const { result } = await call();
 			await call();
 
-			expect(result).toEqual(recorded.asleep.result);
+			expect(result).toEqual((recorded.asleep as { result: object }).result);
 			expect(stand.calls()).toEqual(["first", "second", "first", "second"]);
 			expect(written()).not.toContain("marked");
 		});

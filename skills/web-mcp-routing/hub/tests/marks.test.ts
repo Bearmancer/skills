@@ -3,9 +3,12 @@
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
 import { HIDDEN, inDoubt, invalid, noUsable } from "./lines";
-import { documented, madeUp, type Reply, recorded, toolError } from "./stand-in";
+import { documented, madeUp, recorded, type Reply, toolError } from "./stand-in";
 
-const block = (body: object | string) => ({ type: "text", text: typeof body === "string" ? body : JSON.stringify(body) });
+const block = (body: object | string) => ({
+	type: "text",
+	text: typeof body === "string" ? body : JSON.stringify(body),
+});
 const refusal = { error: "insufficient_credits", stopped: "team_quota" };
 const records = [{ url: "https://example.com" }];
 const results: [string, string, object][] = [
@@ -43,7 +46,9 @@ for (const [what, service, result] of results) {
 
 test("an error explained over several blocks, with no result, is judged", async () => {
 	const { give, search } = await rig({ service: "apify" });
-	const call = { result: { isError: true, content: [block("Failed to call the Actor."), block("Check its input.")] } };
+	const call = {
+		result: { isError: true, content: [block("Failed to call the Actor."), block("Check its input.")] },
+	};
 	give([{ name: "first", credits: 0, call }, { name: "second" }]);
 
 	expect(await search()).toEqual([
@@ -166,10 +171,12 @@ async function until(seen: () => boolean) {
 	expect(seen()).toBe(true);
 }
 
-for (const [what, first, mark] of [
-	["in debt", { credits: -0.5, free: 0 }, "exhausted"],
-	["nearly empty", { credits: 0, free: 4 }, "nearly empty"],
-] as const) {
+for (
+	const [what, first, mark] of [
+		["in debt", { credits: -0.5, free: 0 }, "exhausted"],
+		["nearly empty", { credits: 0, free: 4 }, "nearly empty"],
+	] as const
+) {
 	test(`Bright Data's balance is read after a call: a key ${what} is marked, and the next call moves on`, async () => {
 		const { stand, give, search, written } = await rig({ service: "brightdata" });
 		give([{ name: "first", ...first }, { name: "second" }]);

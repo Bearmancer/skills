@@ -1,7 +1,8 @@
 // What the Hub refuses, and what it never lets out.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { HUB, rig, sandbox, throwawayHome } from "./harness";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { HUB, rig, sandbox, SHIPPED, throwawayHome } from "./harness";
 import { recorded, streamed } from "./stand-in";
 
 for (
@@ -159,4 +160,13 @@ test("test settings without a throwaway home are refused, so no test can read a 
 
 	expect(await new Response(proc.stderr).text()).toContain("needs HUB_HOME");
 	expect(await proc.exited).not.toBe(0);
+});
+
+test("no code names a single service: what differs between them stands in the settings file", () => {
+	const names = Object.keys(JSON.parse(readFileSync(SHIPPED, "utf8")));
+	const single = new RegExp(`\\b(${names.join("|")}|bright data)\\b`, "i");
+	const code = readdirSync(dirname(HUB)).filter((file) => file.endsWith(".ts"));
+
+	expect(code.length).toBeGreaterThan(5);
+	expect(code.filter((file) => single.test(readFileSync(join(dirname(HUB), file), "utf8")))).toEqual([]);
 });

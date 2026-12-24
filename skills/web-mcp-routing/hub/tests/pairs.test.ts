@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { rig } from "./harness";
 import { HIDDEN, inDoubt, invalid, mayHaveRun } from "./lines";
-import { type Account, documented, type Reply, recorded, toolError } from "./stand-in";
+import { type Account, documented, recorded, type Reply, toolError } from "./stand-in";
 
 const rateLimit: Reply = { status: 429, body: "slow down" };
 const timedOut = toolError("Search timed out");

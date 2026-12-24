@@ -198,7 +198,9 @@ export function standIn() {
 				const status = !account ? 401 : [account.usage].flat()[Array.isArray(account.usage) ? read : 0];
 				// Tavily's documented 401 body; none was recorded.
 				if (status === 401) {
-					return Response.json({ detail: { error: "Unauthorized: missing or invalid API key." } }, { status });
+					return Response.json({ detail: { error: "Unauthorized: missing or invalid API key." } }, {
+						status,
+					});
 				}
 				if (status) return new Response("balance read unavailable", { status });
 				return Response.json(account!.report ?? (balances[service] ?? balances.tavily!)[read]!(account!));
@@ -233,11 +235,16 @@ export function standIn() {
 			};
 			if (part === "api") {
 				const plain = account ? account.api : documented.exaApiMadeUp;
-				return http(plain ?? {
-					status: 200,
-					body: JSON.stringify({ requestId: "made-up", results: [{ title: `answer from ${account!.name}` }] }),
-					headers: { "content-type": "application/json" },
-				});
+				return http(
+					plain ?? {
+						status: 200,
+						body: JSON.stringify({
+							requestId: "made-up",
+							results: [{ title: `answer from ${account!.name}` }],
+						}),
+						headers: { "content-type": "application/json" },
+					},
+				);
 			}
 			if (door) return http(door);
 			if (msg.id === undefined) return new Response(null, { status: 202 });

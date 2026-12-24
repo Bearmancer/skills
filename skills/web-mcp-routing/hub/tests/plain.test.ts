@@ -82,7 +82,10 @@ for (
 		[
 			"a reply with some results and one refusal",
 			200,
-			JSON.stringify({ results: [{ url: "a" }], statuses: [{ status: "error", error: { httpStatusCode: 402 } }] }),
+			JSON.stringify({
+				results: [{ url: "a" }],
+				statuses: [{ status: "error", error: { httpStatusCode: 402 } }],
+			}),
 		],
 	] as const
 ) {

@@ -15,7 +15,9 @@ export const says = {
 		+ "This call may already have run: repeat it only if that is safe.",
 	/** `next` is the label of the key now in use; none when there is no other to move to. */
 	inDoubt: (service: string, label: string, doubt: Doubt, next?: string) =>
-		`[Hub] ${service} key ${label} is in doubt: ${reasons[doubt]}. ${next ? `Now on ${next}` : "No other key has more"}. `
+		`[Hub] ${service} key ${label} is in doubt: ${reasons[doubt]}. ${
+			next ? `Now on ${next}` : "No other key has more"
+		}. `
 		+ "Retry once if that is safe.",
 	keysFault: (service: string, file: string) => `[Hub] ${service} is stopped: cannot read ${file}.`,
 	noUsableKey: (service: string, keys: { label: string; kind: Kind; until: number }[]) => {

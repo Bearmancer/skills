@@ -34,6 +34,8 @@ export type Service = Auth & {
 	markMs?: number;
 	/** For a service that runs into debt instead of refusing: its balance is read after a call, this far apart. */
 	watchMs?: number;
+	/** For a service that shows no balance: the request on its plain route that "check now" makes with each key. */
+	probe?: { path: string; body: object };
 };
 
 const env = process.env;

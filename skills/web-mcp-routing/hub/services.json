@@ -27,6 +27,11 @@
 		"source": "https://exa.ai/auth.md",
 		"api": "https://api.exa.ai",
 		"balance": [],
+		"probe": {
+			"path": "/search",
+			"body": { "query": "exa", "numResults": 1 },
+			"source": "https://exa.ai/docs/admin/pricing"
+		},
 		"byRefusal": true,
 		"refusals": [
 			{

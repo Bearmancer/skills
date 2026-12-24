@@ -24,7 +24,11 @@ export function log(line: string) {
 }
 
 /** `lists`: the last tool list of each service, by the page asked for. */
-type State = { inUse: Record<string, string>; marks: Record<string, Mark>; lists?: Record<string, Record<string, object>> };
+type State = {
+	inUse: Record<string, string>;
+	marks: Record<string, Mark>;
+	lists?: Record<string, Record<string, object>>;
+};
 const state: State = load();
 function load(): State {
 	try {
@@ -118,7 +122,7 @@ export function mark(service: Service, key: Key, kind: Kind, left?: number, rese
 	if (!running) log(`${service.name} key ${key.label} marked ${kind} until ${new Date(until).toISOString()}`);
 }
 
-function unmark({ name }: Service, key: Key) {
+export function unmark({ name }: Service, key: Key) {
 	if (!markOf(key)) return;
 	delete state.marks[key.id];
 	save();
@@ -230,6 +234,7 @@ export async function lister(service: Service, keys: Key[], tried: Set<string>):
 		if (standing(reads).kind === "invalid") mark(service, key, "invalid");
 		else if (accepted(reads)) return key;
 	}
+	return undefined;
 }
 
 export const savedList = ({ name }: Service, page: string): object | undefined => state.lists?.[name]?.[page];
