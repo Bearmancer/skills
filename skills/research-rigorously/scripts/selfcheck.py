@@ -1572,7 +1572,7 @@ def _listed_missing(ctx):
 @check("claims.input-claims-left-out-are-counted-and-said-once", "new")
 def _():
 	# At a budget of 4 the ask's maximum is 12: 11 returned is under it, and 7 still find no room.
-	for returned, says in ((11, "7 of its claims left out"), (12, "8 of its claims left out"), (4, None)):
+	for returned, says in ((11, "7 of its claims left out"), (12, "at least 8 of its claims left out"), (4, None)):
 		with tempfile.TemporaryDirectory() as tmp:
 			with contextlib.redirect_stderr(io.StringIO()) as err:
 				ctx = _verify_extract(Path(tmp), 4, returned)
@@ -1594,6 +1594,44 @@ def _():
 			discover.discover(ctx, d)
 		# Inputs may fill half the budget of 20, and the first one does so exactly.
 		assert _listed_missing(ctx) == ["text:two"], (_listed_missing(ctx), err.getvalue())
+
+
+@check("claims.input-leaves-the-list-once-its-claims-fit", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp), max_claims=4)
+		ctx.driver = d
+		d.state.mode = "verify"
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		ids = d.state.context["inputs"] = [ctx.ledger.add_source(f"text:{n}", kind="input", tier="T3", publisher="user-supplied")["id"] for n in ("late", "over", "none")]
+		waiting = [True]
+
+		def answer(role, step, prompt):
+			if waiting and ids[0] in step:
+				raise driver.NeedsAgent([f"{step}.ask.md"])
+			return _claim_reply(step, 6 if ids[1] in step else 2)
+
+		ctx.runner = ScriptedRunner(answer)
+		with contextlib.redirect_stderr(io.StringIO()):
+			assert raises(driver.NeedsAgent, lambda: ingest.extract(ctx, d))
+			assert _listed_missing(ctx) == ["text:none", "text:over"], _listed_missing(ctx)
+			waiting.clear()
+			ctx.cfg.max_claims = 40
+			ingest.extract(ctx, d)
+		assert len(ctx.ledger.claims) == 10 and _listed_missing(ctx) == [], (len(ctx.ledger.claims), _listed_missing(ctx))
+
+
+@check("claims.unanswerable-input-is-listed", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		ctx.driver = d
+		ctx.raw = SimpleNamespace(contains=lambda text, quote: True, get=lambda path: "text")
+		sid = ctx.ledger.add_source("text:abc", kind="input", tier="T3", publisher="user-supplied")["id"]
+		ctx.runner = ScriptedRunner(lambda *a: "UNANSWERABLE: garbled")
+		with contextlib.redirect_stderr(io.StringIO()) as err:
+			common.extract_input(ctx, d, sid, origin="extracted-from-input", step="x", evidence=False)
+		assert _listed_missing(ctx) == ["text:abc"] and "could not be answered" in err.getvalue(), err.getvalue()
 
 
 @check("claims.input-chapters-left-out-are-said", "new")
@@ -1831,7 +1869,7 @@ def _():
 		(_yt_dlp_errors, "yt-dlp failed: no captions and no audio (ERROR: [youtube] abc: Video unavailable)"),
 		(_yt_dlp_gets_nothing, "yt-dlp failed: no captions and no audio (exit 0)"),
 		(_yt_dlp_hangs, "yt-dlp failed: timed out after 600 s"),
-		(_yt_dlp_blocked, "yt-dlp failed: could not start ([Errno 13] Access is denied)"),
+		(_yt_dlp_blocked, "yt-dlp failed: [Errno 13] Access is denied"),
 	)
 	for run_cmd, reason in cases:
 		with tempfile.TemporaryDirectory() as tmp:
@@ -1858,6 +1896,51 @@ def _():
 			again = fetch.PageReader(run_cmd=varies).read(_VIDEO, ctx)
 		assert not again.ok and again.error == first.error, again.error
 		assert len(calls) == ran and len(ctx.ledger.attempts()) == rows, (ran, len(calls))
+
+
+@check("ingest.failed-video-input-is-read-again-on-resume", "new")
+def _():
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, d = _discover_ctx(Path(tmp))
+		d.state.mode, d.state.prompt = "verify", f"check {_VIDEO}"
+		calls = []
+
+		def missing(argv, **kwargs):
+			calls.append(argv)
+			raise FileNotFoundError(2, "not found")
+
+		ctx.fetcher = fetch.PageReader(run_cmd=missing)
+		for n in (1, 2):
+			with contextlib.redirect_stderr(io.StringIO()):
+				assert raises(RuntimeError, lambda: ingest.ingest(ctx, d))
+			assert len(calls) == n, (n, len(calls))
+
+
+@check("fetch.video-audio-already-fetched-is-used-again", "new")
+def _():
+	online, answered = [True], []
+
+	def audio_once(argv, **kwargs):
+		if not online:
+			raise OSError("network down")
+		if "-x" in argv:
+			Path(argv[argv.index("-o") + 1].replace("%(ext)s", "mp3")).write_bytes(b"audio")
+		return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+	def media_reply(role, step, prompt):
+		if not answered:
+			raise driver.NeedsAgent([f"{step}.ask.md"])
+		return "what the speaker said"
+
+	with tempfile.TemporaryDirectory() as tmp:
+		ctx, _d = _discover_ctx(Path(tmp))
+		ctx.runner = ScriptedRunner(media_reply)
+		fetcher = fetch.PageReader(run_cmd=audio_once)
+		assert raises(driver.NeedsAgent, lambda: fetcher.read(_VIDEO, ctx))
+		online.clear()
+		answered.append(True)
+		got = fetcher.read(_VIDEO, ctx)
+		assert got.ok and got.text == "what the speaker said", got.error
 
 
 @check("fetch.video-audio-that-cannot-be-read-is-loud", "new")

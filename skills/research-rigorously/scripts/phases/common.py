@@ -98,10 +98,11 @@ class Extracted:
 		self.predictions = 0
 		self.dropped = 0
 		self.ignored = []
-		# The stated maximum a reading reached, or 0; how many returned claims found no room; whether there was no room to read at all.
+		# The stated maximum a reading reached, or 0; how many returned claims found no room; whether there was no room to read at all, or an ask was unanswerable.
 		self.full = 0
 		self.left_out = 0
 		self.skipped = False
+		self.unanswerable = False
 
 
 def _count(value):
@@ -159,6 +160,7 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	if wait:
 		raise wait
 	out.full = maximum if any(data and len(data["claims"] or []) >= maximum for data in replies) else 0
+	out.unanswerable = None in replies
 	left_out = set()
 	for (_i, piece), data in zip(kept, replies):
 		if data is None:
@@ -197,26 +199,35 @@ def extract_claims(ctx, row, *, origin, step, evidence, text=None, max_new=None,
 	return out
 
 
+_NO_ROOM = "no room is left for its claims"
+
+
 def _read_input(ctx, d, row, key, **kwargs):
-	"""One reading of the user's own input. Claims that found no room are never dropped in silence: said once per `key`, and the input is listed in the run record."""
+	"""One reading of the user's own input. Claims that are cut or not read are never dropped in silence: what is missing is said, and kept by `key` until a later reading finds room."""
 	got = extract_claims(ctx, row, **kwargs)
-	seen = d.state.context.setdefault("inputs_read", [])
-	if key in seen or (got.skipped and f"{key} skipped" in seen):
-		return got  # a replay
-	seen.append(f"{key} skipped" if got.skipped else key)
+	notes = d.state.context.setdefault("input_notes", {})
+	before = notes.get(key)
+	if got.skipped and before not in (None, _NO_ROOM):
+		return got  # a replay of an input that was read
 	if got.skipped:
-		why = "no room is left for its claims"
+		why = _NO_ROOM
 	elif got.left_out:
-		why = f"{got.left_out} of its claims left out, over the limit"
+		why = f"{'at least ' if got.full else ''}{got.left_out} of its claims left out, over the limit"
+	elif got.unanswerable:
+		why = "a reading could not be answered"
 	elif got.full:
 		why = f"a reading returned its maximum of {got.full} claims"
 	else:
-		return got
-	missing = d.state.context.setdefault("claims_may_be_missing", [])
-	if row["url"] not in missing:
-		missing.append(row["url"])
-	print(f"claims may be missing: {row['url']}: {why}", file=sys.stderr)
+		why = ""
+	notes[key] = why
+	if why and why != before:
+		print(f"claims may be missing: {row['url']}: {why}", file=sys.stderr)
 	return got
+
+
+def inputs_cut(ctx, d):
+	"""The user's inputs that may hold more claims than the run took."""
+	return sorted({ctx.ledger.source(key.split(".")[0])["url"] for key, why in d.state.context.get("input_notes", {}).items() if why})
 
 
 def extract_input(ctx, d, sid, *, origin, step, evidence, max_new=None, credit=None):

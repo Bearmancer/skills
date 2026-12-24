@@ -443,19 +443,29 @@ class PageReader:
 			return self._cmd(["yt-dlp", "--no-warnings", *args])
 		except subprocess.TimeoutExpired as exc:
 			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}timed out after {exc.timeout:.0f} s") from exc
+
+	def read_video(self, url, ctx):
+		try:
+			return self._read_video(url, ctx)
 		except MissingCommand:
 			raise
 		except OSError as exc:
-			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}could not start ({exc})") from exc
+			raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}{exc}") from exc
 
-	def read_video(self, url, ctx):
+	def _read_video(self, url, ctx):
 		# Subs and metadata are scratch under run/; the audio a media ask attaches
 		# gets a stable name under run/media/ so its hash survives the process.
 		media_dir = ctx.layout.media
 		media_dir.mkdir(parents=True, exist_ok=True)
 		with tempfile.TemporaryDirectory(dir=media_dir, ignore_cleanup_errors=True) as tmp:
 			out = Path(tmp)
-			proc = self._yt_dlp("--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en", "--sub-format", "vtt", "--write-info-json", "-o", str(out / "subs.%(ext)s"), url)
+			# Audio an earlier pass fetched for a media ask is used again, so the answer is not lost when yt-dlp now fails.
+			stable = next(media_dir.glob(f"{self._step_id(ctx, 'fetch.media', url)}.*"), None)
+			try:
+				proc = self._yt_dlp("--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en", "--sub-format", "vtt", "--write-info-json", "-o", str(out / "subs.%(ext)s"), url)
+			except (MissingCommand, VideoFailed, OSError):
+				if stable is None:
+					raise
 			info = _video_info(out)
 			vtts = sorted(out.glob("subs*.vtt"))
 			if vtts:
@@ -463,15 +473,16 @@ class PageReader:
 				if text.strip():
 					self._log(ctx, "ytdlp.transcript", "local", url, "ok", content=text.encode("utf-8"))
 					return FetchResult(True, text, "ytdlp.transcript", tried=["ytdlp.transcript"], **info)
-			code = "blocked" if "429" in (proc.stderr or "") else None
-			self._log(ctx, "ytdlp.transcript", "local", url, "blocked" if code else "empty", error_class=code, reason="HTTP 429" if code else "no captions")
-			got = self._yt_dlp("-x", "--audio-format", "mp3", "-o", str(out / "audio.%(ext)s"), url)
-			audio = sorted(out.glob("audio.*"))
-			if got.returncode != 0 or not audio:
-				why = " ".join((got.stderr or proc.stderr or "").split())[:200] or f"exit {got.returncode}"
-				raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}no captions and no audio ({why})")
-			stable = media_dir / f"{self._step_id(ctx, 'fetch.media', url)}{audio[0].suffix}"
-			shutil.move(str(audio[0]), stable)
+			if stable is None:
+				code = "blocked" if "429" in (proc.stderr or "") else None
+				self._log(ctx, "ytdlp.transcript", "local", url, "blocked" if code else "empty", error_class=code, reason="HTTP 429" if code else "no captions")
+				got = self._yt_dlp("-x", "--audio-format", "mp3", "-o", str(out / "audio.%(ext)s"), url)
+				audio = sorted(out.glob("audio.*"))
+				if got.returncode != 0 or not audio:
+					why = " ".join((got.stderr or proc.stderr or "").split())[:200] or f"exit {got.returncode}"
+					raise VideoFailed(f"{log_attempt.VIDEO_PREFIX}no captions and no audio ({why})")
+				stable = media_dir / f"{self._step_id(ctx, 'fetch.media', url)}{audio[0].suffix}"
+				shutil.move(str(audio[0]), stable)
 			res = self.read_media_file(stable, ctx, url)
 			if not res.ok:
 				raise VideoFailed(f"{log_attempt.AUDIO_PREFIX}{res.error}")

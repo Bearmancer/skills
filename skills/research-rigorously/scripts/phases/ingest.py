@@ -1,6 +1,6 @@
 from .. import agents, ledger, media
 from ..driver import NeedsAgent, PhaseResult
-from ..fetch import FetchResult, is_local
+from ..fetch import READS, FetchResult, is_local
 from ..workspace import normalize_url
 from . import common
 
@@ -91,6 +91,8 @@ def ingest(ctx, d):
 		raise NeedsAgent(waits)
 	d.state.context["inputs"] = ids
 	if (d.state.mode == "verify" or wanted) and not ids:
+		# The resume this failure asks for must read the inputs again, not repeat the recorded failures.
+		(ctx.ledger.dir / READS).unlink(missing_ok=True)
 		raise RuntimeError(f"{d.state.mode} mode: no input could be read: " + "; ".join(f"{f['source']} ({f['reason']})" for f in failed))
 	return PhaseResult(data={"inputs": len(wanted), "read": len(ids), "failed": failed})
 
