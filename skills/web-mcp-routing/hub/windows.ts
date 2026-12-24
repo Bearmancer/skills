@@ -1,4 +1,5 @@
 // What the keeper asks Windows about ports and processes. All of it is open to a plain user.
+import { join } from "node:path";
 import { config } from "./settings";
 
 const system32 = `${process.env.SystemRoot}\\System32`;
@@ -46,12 +47,10 @@ export function processOf(pid: number): { name: string; started?: string; samePr
 	return name ? { name, started: started || undefined, sameProgram: same === "True" } : undefined;
 }
 
-/** When the shell of this session was started, which each log on starts anew; nothing when none runs. */
-export function shellStartedAt(): number | undefined {
-	if (config.shellAt !== undefined) return config.shellAt;
-	const script = "$session = [Diagnostics.Process]::GetCurrentProcess().SessionId; "
-		+ "[Diagnostics.Process]::GetProcessesByName('explorer') | Where-Object { $_.SessionId -eq $session } | "
-		+ "ForEach-Object { [DateTimeOffset]::new($_.StartTime).ToUnixTimeMilliseconds() }; exit 0";
-	const starts = output([...powershell, "-Command", script]).split(/\s+/).filter(Boolean).map(Number);
-	return starts.length ? Math.min(...starts) : undefined;
+/** When the owner logged on to this session, which each log on sets anew; nothing where there is no logon. */
+export function loggedOnAt(): number | undefined {
+	if (config.logonAt !== undefined) return config.logonAt;
+	const time = output([...powershell, "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dir, "logon.ps1")])
+		.trim();
+	return time ? Number(time) : undefined;
 }

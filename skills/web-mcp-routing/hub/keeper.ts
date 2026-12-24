@@ -6,7 +6,7 @@ import { folder, log, logFile } from "./log";
 import { notify } from "./notify";
 import { says } from "./says";
 import { config } from "./settings";
-import { holderOf, isRunning, processOf, shellStartedAt } from "./windows";
+import { holderOf, isRunning, loggedOnAt, processOf } from "./windows";
 
 type Answer = { name: string; faults: { service: string; file: string }[] };
 
@@ -106,11 +106,21 @@ function forget() {
 	save();
 }
 
+/** The logon time only tells one end from another: a reading that fails must not leave the Hub down. */
+function logonTime() {
+	try {
+		return loggedOnAt();
+	} catch (error) {
+		log(`keeper: the logon time could not be read: ${(error as Error).message.split(/\r?\n/)[0]}`);
+		return undefined;
+	}
+}
+
 /** The Hub on record is gone, and the keeper did not stop it. */
 function ended({ pid, at }: Started, now: number) {
 	// Logging off and restarting the PC end it too, and are no crash.
-	const shellAt = shellStartedAt();
-	if (shellAt !== undefined && at < shellAt) log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
+	const logonAt = logonTime();
+	if (logonAt !== undefined && at < logonAt) log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
 	else {
 		log(`keeper: the Hub, process ${pid}, ended`);
 		state.crashes = [...recentCrashes(now), now];

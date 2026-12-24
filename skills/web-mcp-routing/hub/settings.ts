@@ -24,7 +24,7 @@ export type Service = Auth & {
 };
 
 const env = process.env;
-const forTests = ["HUB_SETTINGS", "HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_SHELL_AT"]
+const forTests = ["HUB_SETTINGS", "HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_LOGON_AT"]
 	.find((name) => env[name]);
 if (forTests && !env.HUB_HOME) {
 	throw new Error(`${forTests} is for tests and needs HUB_HOME: refusing to use the real home folder`);
@@ -36,10 +36,10 @@ export const config = {
 	/** For the keeper: how long it waits for the check address, ten seconds, and the program it starts as the Hub. */
 	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
 	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
-	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the shell started. */
+	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
 	notifyFile: env.HUB_NOTIFY_FILE,
 	now: Number(env.HUB_NOW ?? Date.now()),
-	shellAt: env.HUB_SHELL_AT === undefined ? undefined : Number(env.HUB_SHELL_AT),
+	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
 	/** How long a mark lasts when the service names no date: a week. */
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */

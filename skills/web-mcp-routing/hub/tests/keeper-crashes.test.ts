@@ -1,7 +1,8 @@
 // What the keeper counts as a crash, and when it tells the owner of crashes.
 import { expect, onTestFinished, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { freeze, keeperRig, listening, MINUTE, T } from "./keeper-harness";
+import { freeze, keeperRig, listening, MINUTE, stateOf, T } from "./keeper-harness";
 
 /** A keeper with a running Hub, and a way to have that Hub crash and the keeper see it at a time of its clock. */
 async function crashing() {
@@ -64,7 +65,7 @@ test("a Hub that ended with a logoff or a restart of the PC is not a crash", asy
 	for (const minute of [1, 2, 3]) {
 		process.kill((await hub()).pid);
 		await gone();
-		env.HUB_SHELL_AT = String(T + (minute - 0.5) * MINUTE); // a new shell: the owner has logged on again
+		env.HUB_LOGON_AT = String(T + (minute - 0.5) * MINUTE); // the owner has logged on again
 		await run(T + minute * MINUTE);
 	}
 
@@ -73,9 +74,18 @@ test("a Hub that ended with a logoff or a restart of the PC is not a crash", asy
 	expect(notices()).toEqual([]);
 });
 
-test("a Hub that ends while the owner stays logged on is told from one that ended with a logoff", async () => {
-	const { env, run, hub, gone, log } = keeperRig();
-	delete env.HUB_SHELL_AT; // ask Windows when the shell of this session started
+// Session 0, which services and some shells run in, has no logon whose time could be read.
+const noLogon = Bun.spawnSync([
+	`${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+	"-NoProfile",
+	"-NonInteractive",
+	"-Command",
+	"[Diagnostics.Process]::GetCurrentProcess().SessionId",
+]).stdout.toString().trim() === "0";
+
+test.skipIf(noLogon)("the logon time that Windows gives lies between long ago and now", async () => {
+	const { env, run, hub, gone, log, home } = keeperRig();
+	delete env.HUB_LOGON_AT; // ask Windows
 	await run();
 	const { pid } = await hub();
 	process.kill(pid);
@@ -84,6 +94,13 @@ test("a Hub that ends while the owner stays logged on is told from one that ende
 	await run();
 
 	expect(log()).toContain(`the Hub, process ${pid}, ended\n`);
+	// The same end, of a Hub on record from the first moment of 1970: only a real time can lie after it.
+	const next = (await hub()).pid;
+	writeFileSync(stateOf(home), JSON.stringify({ hub: { pid: next, at: 1 } }));
+	process.kill(next);
+	await gone();
+	await run();
+	expect(log()).toContain(`the Hub, process ${next}, ended with an earlier logon`);
 });
 
 test("the end of the keeper's Hub is logged also when another Hub already answers", async () => {
@@ -102,4 +119,22 @@ test("the end of the keeper's Hub is logged also when another Hub already answer
 	await run(T + MINUTE);
 
 	expect(log()).toContain(`the Hub, process ${pid}, ended`);
+});
+
+test("a logon time that cannot be read still has the Hub started again, and its end counts as a crash", async () => {
+	const { env, run, hub, gone, log, home } = keeperRig();
+	delete env.HUB_LOGON_AT; // ask Windows
+	// The reading compiles a few lines, which needs a folder for temporary files: a file is none.
+	writeFileSync(join(home, "not-a-folder"), "");
+	env.TEMP = env.TMP = join(home, "not-a-folder");
+	await run();
+	const { pid } = await hub();
+	process.kill(pid);
+	await gone();
+
+	await run();
+
+	expect((await hub()).pid).not.toBe(pid);
+	expect(log()).toContain("keeper: the logon time could not be read");
+	expect(log()).toContain(`the Hub, process ${pid}, ended\n`);
 });

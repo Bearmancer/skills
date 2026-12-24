@@ -61,8 +61,8 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		HUB_SCRIPT: STAND_HUB,
 		HUB_NOTIFY_FILE: notices,
 		HUB_CHECK_MS: "500",
-		// The shell started long before any time of a test's clock.
-		HUB_SHELL_AT: "0",
+		// The owner logged on long before any time of a test's clock.
+		HUB_LOGON_AT: "0",
 		...extra,
 	});
 

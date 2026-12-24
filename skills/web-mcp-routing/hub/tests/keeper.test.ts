@@ -73,7 +73,7 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	expect(log()).toContain("keeper: failed");
 });
 
-for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_SHELL_AT"]) {
+for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_LOGON_AT"]) {
 	test(`the keeper refuses ${name} without a throwaway home`, async () => {
 		// Should the guard be lost, this keeper would start a Hub in the throwaway home.
 		const home: string = throwawayHome(async () => stopStarted(home));
