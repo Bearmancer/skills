@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lastMessage, rig } from "./harness";
-import { progress, recorded, spent } from "./stand-in";
+import { progress, recorded, spent, streamed } from "./stand-in";
 
 test("Tavily's recorded out-of-credit reply switches the key and the agent sees only the answer", async () => {
 	const { stand, give, search, written } = await rig();
@@ -54,7 +54,7 @@ test("the key in use survives a restart, although no mark keeps work off an earl
 });
 
 test("a key that refills does not pull work back, also when its mark ends", async () => {
-	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { hold_ms: 0 } });
+	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
 	const [first] = give([spent("first"), { name: "second" }]);
 	await search();
 	stand.accounts.set(first!, { name: "first", credits: 500 });
@@ -92,7 +92,7 @@ test("a stream is read however it is cut: data over several lines, a line that i
 		message.split("\n").map((line) => `data: ${line}`).join("\r\n")
 	}`;
 	give([
-		{ name: "first", credits: 0, call: { status: 200, body, headers: { "content-type": "text/event-stream" } } },
+		{ name: "first", credits: 0, call: streamed(body) },
 		{ name: "second" },
 	]);
 
@@ -150,8 +150,7 @@ test("a repeat behind a stream is streamed too, progress as it comes", async () 
 
 test("a repeat behind a stream that is cut off still ends with an answer to the call", async () => {
 	const { stand, give, send } = await rig();
-	const call = { status: 200, body: [progress], drop: true, headers: { "content-type": "text/event-stream" } };
-	give([spent("first"), { name: "second", call }]);
+	give([spent("first"), { name: "second", call: streamed([progress], true) }]);
 	stand.state.stream = true;
 
 	const { body } = await send("tools/call", { name: "tavily_search" });
@@ -165,8 +164,7 @@ test("a stream cut anywhere, inside the blank line between events included, is r
 	const { give, send } = await rig();
 	const message = JSON.stringify({ jsonrpc: "2.0", id: 7, ...recorded.tavilySpent });
 	const body = ["event: message\r\ndata: " + message.slice(0, 40), message.slice(40) + "\r\n\r", "\n"];
-	const call = { status: 200, body, headers: { "content-type": "text/event-stream" } };
-	give([{ name: "first", credits: 0, call }, { name: "second" }]);
+	give([{ name: "first", credits: 0, call: streamed(body) }, { name: "second" }]);
 
 	expect((await send("tools/call", { name: "tavily_search" })).body).toContain("answer from second");
 });
@@ -180,3 +178,74 @@ test("the answer arrives even when the Hub cannot write its state", async () => 
 	expect(await search()).toEqual(["answer from second"]);
 	expect(written()).toContain("cannot write its state");
 });
+
+/** One event that answers a request. */
+const answered = (id: number, result: object) =>
+	`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id, result })}\n\n`;
+
+test("a stream cut after the answer adds no second answer, behind a repeat too", async () => {
+	const { stand, give, send } = await rig();
+	const call = streamed([answered(7, { content: [] })], true);
+	give([spent("first"), { name: "second", call }]);
+	stand.state.stream = true;
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(body.match(/"id":7/g)).toHaveLength(1);
+});
+
+test("only the answer to the app's own request is judged", async () => {
+	const { give, send, written } = await rig();
+	const other = answered(8, recorded.tavilySpent.result);
+	const body = other + answered(7, { content: [] });
+	give([{ name: "first", credits: 0, call: streamed(body) }, { name: "second" }]);
+
+	expect((await send("tools/call", { name: "tavily_search" })).body).toBe(body);
+	expect(written()).not.toContain("marked");
+});
+
+test("a key added while a call runs takes that call over when it is refused", async () => {
+	const { stand, give, keysFile, search } = await rig();
+	const [first] = give([{ ...spent("first"), slow: 300 }]);
+	const running = search();
+	while (!stand.calls().length) await Bun.sleep(10);
+
+	stand.accounts.set("tvly-made-up-late", { name: "late" });
+	writeFileSync(keysFile(), `L1=${first}\nL2=tvly-made-up-late\n`);
+
+	expect(await running).toEqual(["answer from late"]);
+});
+
+test("a call refused after the file was changed does not pull work off the new key in use", async () => {
+	const { stand, give, keysFile, search } = await rig();
+	const [, second] = give([{ ...spent("first"), slow: 1500 }, { name: "second" }]);
+	const running = search();
+	while (!stand.calls().length) await Bun.sleep(10);
+	stand.accounts.set("tvly-made-up-third", { name: "third" });
+	writeFileSync(keysFile(), `L3=tvly-made-up-third\nL2=${second}\n`);
+	expect(await search()).toEqual(["answer from third"]);
+
+	expect(await running).toEqual(["answer from third"]);
+	expect(await search()).toEqual(["answer from third"]);
+});
+
+for (
+	const [how, call] of [
+		["plain", { status: 200, body: ["{"], drop: true }],
+		["streamed", streamed([progress], true)],
+	] as const
+) {
+	test(`a ${how} call cut off on an empty key is told it may have run, and the next call moves on`, async () => {
+		const { stand, give, call: send } = await rig();
+		give([{ name: "first", credits: 0, call }, { name: "second" }]);
+
+		const texts = (await send()).result.content.map((part: { text: string }) => part.text);
+
+		expect(texts[0]).toStartWith("tavily: ");
+		expect(texts[1]).toBe(
+			"[Hub] tavily key L1 is exhausted; now on L2. This call may already have run: repeat it only if that is safe.",
+		);
+		expect((await send()).result.content[0].text).toBe("answer from second");
+		expect(stand.calls()).toEqual(["first", "second"]);
+	});
+}

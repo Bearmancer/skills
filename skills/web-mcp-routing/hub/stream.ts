@@ -1,10 +1,13 @@
 // Server-sent events: the shape a streamed reply takes.
 
+/** A body as the chunks it arrives in. */
+export const chunksOf = (body: ReadableStream<Uint8Array>) => body as any as AsyncIterable<Uint8Array>;
+
 /** The events of a stream, each with the blank line that ends it, as soon as it is whole. */
 export async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
 	const decoder = new TextDecoder();
 	let rest = "";
-	for await (const chunk of body as any as AsyncIterable<Uint8Array>) {
+	for await (const chunk of chunksOf(body)) {
 		const gap = /\r?\n\r?\n/g;
 		// Only the new text is searched, and the few characters before it: the blank line may straddle two chunks.
 		gap.lastIndex = Math.max(0, rest.length - 3);

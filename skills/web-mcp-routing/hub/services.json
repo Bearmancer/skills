@@ -16,7 +16,7 @@
 				"source": "https://docs.tavily.com/documentation/api-reference/endpoint/usage"
 			}
 		],
-		"hold_ms": 60000,
+		"holdMs": 60000,
 		"refusals": [{ "pattern": "exceeds your plan's set usage limit", "at": "detail.error" }]
 	}
 }

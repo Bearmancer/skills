@@ -242,6 +242,7 @@ for (
 	const [what, door] of [
 		["an HTTP 500", { status: 500, body: "boom" }],
 		["a protocol error", { status: 200, body: refusalAsError, headers: { "content-type": "application/json" } }],
+		["a cut connection", { status: 200, body: ["{"], drop: true }],
 	] as const
 ) {
 	test(`listing that meets ${what} on an empty key is repeated on the next one`, async () => {
@@ -258,6 +259,10 @@ for (
 		["a field beside the error", [{
 			type: "text",
 			text: JSON.stringify({ ...JSON.parse(spentText), results: ["a result"] }),
+		}]],
+		["an object beside the error", [{
+			type: "text",
+			text: JSON.stringify({ ...JSON.parse(spentText), results: { first: "a result" } }),
 		}]],
 	] as const
 ) {
@@ -288,3 +293,32 @@ for (
 		expect((await search())[1]!.replace(time, "T")).toBe(`[Hub] no usable tavily key: ${each}.`);
 	});
 }
+
+for (const [what, content] of [["a string", "plain words"], ["a null block", [null]]] as const) {
+	test(`a success whose content is ${what} passes as it is`, async () => {
+		const { give, call } = await rig();
+		give([{ name: "first", call: { result: { content } } }]);
+
+		expect((await call()).result).toEqual({ content });
+	});
+}
+
+for (const [what, limit] of [["missing", undefined], ["null", null]] as const) {
+	test(`a ${what} amount in a balance read is unreadable, never 0`, async () => {
+		const { give, search, written } = await rig();
+		const report = { account: { plan_usage: 5, plan_limit: limit } };
+		give([{ name: "first", report, call: toolError("bad url") }, { name: "second" }]);
+
+		expect(await search()).toEqual(["bad url"]);
+		expect(written()).not.toContain("marked");
+	});
+}
+
+test("the same verdict again does not push a mark back", async () => {
+	const { give, search } = await rig();
+	give([spent("low", 1)]);
+	const first = await search();
+	await Bun.sleep(20);
+
+	expect((await search())[1]).toBe(first[1]!);
+});

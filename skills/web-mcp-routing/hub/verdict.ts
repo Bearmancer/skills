@@ -4,7 +4,9 @@ import type { Balance } from "./balance";
 import { parsed, valueAt } from "./json";
 import type { Service } from "./settings";
 
-export type Kind = "invalid" | "exhausted" | "low";
+export type Kind = "invalid" | "exhausted" | "nearly empty";
+/** A key that is short of credit, as opposed to one the service rejects. */
+export type Shortage = Exclude<Kind, "invalid">;
 
 export type Reply = {
 	/** The HTTP status, when it is not a success. */
@@ -26,15 +28,19 @@ export type Verdict = {
 
 const REFUSED = [401, 402, 403, 429];
 
-/** A known wording, anywhere in an error. In a success it counts only when the text is an error object: one with no
- *  list of results beside its error. */
+/** A known wording, anywhere in an error. In a success it counts only when the text is an error object that holds no
+ *  result. */
 function known(service: Service, reply: Reply): boolean {
 	const says = (pattern: string, text: unknown) => typeof text === "string" && new RegExp(pattern, "i").test(text);
 	if (reply.error) return service.refusals.some((refusal) => says(refusal.pattern, reply.text));
 	const body: unknown = parsed(reply.text);
 	if (typeof body !== "object" || body === null || !("error" in body)) return false;
-	if (Object.values(body).some((value) => Array.isArray(value) && value.length)) return false;
-	return service.refusals.some((refusal) => says(refusal.pattern, valueAt(body, refusal.at)));
+	const filled = (value: unknown) => typeof value === "object" && value !== null && Object.keys(value).length > 0;
+	return service.refusals.some(({ pattern, at }) => {
+		const own = ["error", at.split(".")[0]];
+		const result = Object.entries(body).some(([field, value]) => !own.includes(field) && filled(value));
+		return !result && says(pattern, valueAt(body, at));
+	});
 }
 
 /** `good`: credit shows. `unknown`: nothing is proven either way. */
@@ -50,7 +56,7 @@ export function standing(reads: Balance[]): Standing {
 	const debt = shown.some((read) => read.left < 0);
 	if (!credit && (all || debt)) return { kind: "exhausted" };
 	if (all && shown.every((read) => read.left < read.minimum)) {
-		return { kind: "low", left: Math.max(...shown.map((read) => read.left)) };
+		return { kind: "nearly empty", left: Math.max(...shown.map((read) => read.left)) };
 	}
 	return { kind: shown.some((read) => read.left > 0 && read.left >= read.minimum) ? "good" : "unknown" };
 }

@@ -59,7 +59,7 @@ test("a key taken out of the file is left for the next one", async () => {
 });
 
 test("when a mark's time is up the balance is read, and a refilled key is usable again", async () => {
-	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { hold_ms: 0 } });
+	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
 	const [first] = give([spent("first"), { name: "second", credits: 500, call: toolError("Search timed out") }]);
 	await search();
 	stand.accounts.set(first!, { name: "first", credits: 500 });
@@ -75,7 +75,7 @@ test("when a mark's time is up the balance is read, and a refilled key is usable
 test("when the balance read gives no answer the mark stays for another hour", async () => {
 	const { stand, give, search, written } = await rig({
 		env: { HUB_MARK_MS: "300", HUB_GRACE_MS: "1000" },
-		settings: { hold_ms: 0 },
+		settings: { holdMs: 0 },
 	});
 	const [first] = give([spent("first"), { name: "second" }]);
 	await search();
@@ -94,7 +94,7 @@ test("when the balance read gives no answer the mark stays for another hour", as
 });
 
 test("a mark whose key is still empty is set again", async () => {
-	const { stand, give, search, home } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { hold_ms: 0 } });
+	const { stand, give, search, home } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
 	give([spent("first"), { name: "second" }]);
 	await search();
 	const until = () =>
@@ -163,7 +163,7 @@ test("a mark lasts a week when the service names no reset date", async () => {
 });
 
 test("Tavily's shipped settings hold a balance read for a minute, as it allows ten reads in ten minutes", () => {
-	expect(JSON.parse(readFileSync(SHIPPED, "utf8")).tavily.hold_ms).toBe(60_000);
+	expect(JSON.parse(readFileSync(SHIPPED, "utf8")).tavily.holdMs).toBe(60_000);
 });
 
 test("the check address drops a keys file fault once the file reads well again, and never shows a key", async () => {

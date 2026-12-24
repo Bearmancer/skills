@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { HUB, rig, sandbox, throwawayHome } from "./harness";
-import { recorded } from "./stand-in";
+import { recorded, streamed } from "./stand-in";
 
 for (
 	const [what, headers] of [
@@ -87,11 +87,7 @@ for (
 			body: "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[]}}",
 			headers: { "content-type": "application/json", "x-echo": "{key}" },
 		}],
-		["the other lines of a stream event", {
-			status: 200,
-			body: event,
-			headers: { "content-type": "text/event-stream" },
-		}],
+		["the other lines of a stream event", streamed(event)],
 	] as const
 ) {
 	test(`no key reaches the app in ${what}`, async () => {
@@ -104,6 +100,30 @@ for (
 		for (const key of keys) expect(seen.join("")).not.toContain(key);
 	});
 }
+
+test("no key reaches the app in JSON that escapes it", async () => {
+	const { stand, keysFile, send } = await rig();
+	const key = "\"tvly-made-up-in-quotes\""; // a keys file line with quotes around the key
+	const content = [{ type: "text", text: `you sent ${key}` }];
+	const body = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content } });
+	const call = { status: 200, body, headers: { "content-type": "application/json" } };
+	stand.accounts.set(key, { name: "first", call });
+	writeFileSync(keysFile(), `L1=${key}\n`);
+
+	const reply = await send("tools/call", { name: "tavily_search" });
+
+	expect(reply.body).toContain("[key]");
+	expect(reply.body).not.toContain("tvly-made-up");
+});
+
+test("a bare key line is no key, and is never shown", async () => {
+	const { give, keysFile, search, written, seen } = await rig();
+	const [key] = give([{ name: "first" }]);
+	writeFileSync(keysFile(), `c2VjcmV0LW1hZGUtdXA==\nL1=${key}\n`);
+
+	expect(await search()).toEqual(["answer from first"]);
+	expect(written() + seen.join("")).not.toContain("c2VjcmV0LW1hZGUtdXA");
+});
 
 test("a redirect of the service is not passed on for the app to follow", async () => {
 	const { give, send, seen } = await rig();

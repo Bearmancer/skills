@@ -1,21 +1,22 @@
 // The JSON-RPC shapes of a reply: what it says, and where the Hub's lines go in it.
 const block = (text: string) => ({ type: "text", text });
+/** A result's content; none when the service sent something else in its place. */
+const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
 /** Whether an answer is marked as an error, and the text that says why. */
 export function outcome(answer: any): { error: boolean; text: string } {
 	const error = !!answer.error || answer.result.isError === true;
-	const content: { text?: string }[] = answer.result?.content ?? [];
 	if (answer.error) return { error, text: String(answer.error.message) };
-	if (error) return { error, text: content.map((part) => part.text ?? "").join("\n") };
+	const texts = blocks(answer).map((part: any) => (typeof part?.text === "string" ? part.text : ""));
 	// A success with anything beside one block holds a result.
-	return { error, text: content.length === 1 ? (content[0]!.text ?? "") : "" };
+	return { error, text: error ? texts.join("\n") : texts.length === 1 ? texts[0]! : "" };
 }
 
 /** The answer with the Hub's lines after the service's own text. `failed`: the request did not work. */
 export function withLines(answer: any, lines: string, failed: boolean) {
 	if (answer.error) answer.error.message = [answer.error.message, lines].filter(Boolean).join("\n");
 	else {
-		if (lines) (answer.result.content ??= []).push(block(lines));
+		if (lines) answer.result.content = [...blocks(answer), block(lines)];
 		// A call refused and not answered did not work, however the service marked its reply.
 		if (failed) answer.result.isError = true;
 	}

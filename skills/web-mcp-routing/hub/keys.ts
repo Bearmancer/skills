@@ -6,8 +6,8 @@ import { readBalance } from "./balance";
 import { config, type Service } from "./settings";
 import { type Kind, standing } from "./verdict";
 
-/** `id` names the key of this service in marks and held reads without quoting it. */
-export type Key = { label: string; key: string; fingerprint: string; id: string };
+/** `id` names the key of this service, by its fingerprint, wherever it must be told apart without quoting it. */
+export type Key = { label: string; key: string; id: string };
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
 export type Mark = { kind: Kind; until: number; left?: number; untold?: boolean };
 
@@ -27,8 +27,8 @@ type State = { inUse: Record<string, string>; marks: Record<string, Mark> };
 const state: State = load();
 function load(): State {
 	try {
-		const found = JSON.parse(readFileSync(stateFile, "utf8"));
-		if (found?.inUse && found.marks) return found;
+		const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+		if (saved?.inUse && saved.marks) return saved;
 		throw new Error("not a state");
 	} catch (error) {
 		// Starting over costs little: a key that was marked fails once and is marked again.
@@ -62,10 +62,9 @@ function parse(path: string, service: string): Key[] {
 		return [];
 	}
 	return text.split(/\r?\n/).flatMap((line) => {
-		const [, label, key] = line.match(/^\s*([^#=\s][^=]*)=\s*(\S.*?)\s*$/) ?? [];
-		if (!label || !key) return [];
-		const fingerprint = fingerprintOf(key);
-		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
+		// A value that begins with "=" is the tail of a bare key that ends in "==", not a key.
+		const [, label, key] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
+		return label && key ? [{ label: label.trim(), key, id: `${service}/${fingerprintOf(key)}` }] : [];
 	});
 }
 
@@ -83,7 +82,7 @@ export async function readKeys({ name }: Service): Promise<Key[]> {
 	const path = keysPath(name);
 	let keys = parse(path, name);
 	const current = state.inUse[name];
-	const gone = () => current !== undefined && !keys.some((key) => key.fingerprint === current);
+	const gone = () => current !== undefined && !keys.some((key) => key.id === current);
 	// Without the key in use, the file may be half saved: look once more before leaving that key.
 	if (gone()) {
 		await Bun.sleep(1000);
@@ -121,27 +120,27 @@ export function takeUntold(keys: Key[]): string[] {
 /** The keys a call may use, best first: those without a mark from the key in use onwards, then the nearly empty, the
  *  fullest first. */
 export function usable({ name }: Service, keys: Key[]): Key[] {
-	const from = Math.max(0, keys.findIndex((key) => key.fingerprint === state.inUse[name]));
+	const from = Math.max(0, keys.findIndex((key) => key.id === state.inUse[name]));
 	const unmarked = [...keys.slice(from), ...keys.slice(0, from)].filter((key) => !markOf(key));
-	const low = keys.filter((key) => markOf(key)?.kind === "low");
+	const low = keys.filter((key) => markOf(key)?.kind === "nearly empty");
 	return [...unmarked, ...low.sort((a, b) => markOf(b)!.left! - markOf(a)!.left!)];
 }
 
 /** A mark whose time is up is checked against the balance: cleared, set again, or kept a while longer. */
 async function endDue(service: Service, key: Key) {
 	const due = () => {
-		const found = markOf(key);
-		return found && found.until <= Date.now() ? found : undefined;
+		const mark = markOf(key);
+		return mark && mark.until <= Date.now() ? mark : undefined;
 	};
 	if (!due()) return;
-	const found = standing(await readBalance(service, key));
-	const old = due();
-	if (!old) return; // another call has settled it
-	if (found.kind === "good") {
+	const balance = standing(await readBalance(service, key));
+	const ended = due();
+	if (!ended) return; // another call has settled it
+	if (balance.kind === "good") {
 		delete state.marks[key.id];
 		log(`${service.name} key ${key.label} unmarked`);
-	} else if (found.kind === "unknown") old.until = Date.now() + config.graceMs;
-	else return mark(service, key, found.kind, found.left);
+	} else if (balance.kind === "unknown") ended.until = Date.now() + config.graceMs;
+	else return mark(service, key, balance.kind, balance.left);
 	save();
 }
 
@@ -149,9 +148,9 @@ async function endDue(service: Service, key: Key) {
 export async function pick(service: Service, keys: Key[], tried: Set<string>): Promise<Key | undefined> {
 	const { name } = service;
 	await Promise.all(keys.map((key) => endDue(service, key)));
-	const key = usable(service, keys).find((key) => !tried.has(key.fingerprint));
-	if (key && state.inUse[name] !== key.fingerprint) {
-		state.inUse[name] = key.fingerprint;
+	const key = usable(service, keys).find((key) => !tried.has(key.id));
+	if (key && state.inUse[name] !== key.id) {
+		state.inUse[name] = key.id;
 		save();
 		log(`${name} now on key ${key.label}`);
 	}

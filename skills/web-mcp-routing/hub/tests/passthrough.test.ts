@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
-import { TOOLS } from "./stand-in";
+import { streamed, TOOLS } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
 	const { stand, give, rpc, send, search } = await rig();
@@ -81,7 +81,7 @@ test("a rewritten message that came over several data lines still does", async (
 	const { give, send } = await rig();
 	const body =
 		"data: {\"jsonrpc\":\"2.0\",\"id\":7,\ndata: \"result\":{\"content\":[{\"type\":\"text\",\"text\":\"you sent {key}\"}]}}\n\n";
-	give([{ name: "first", call: { status: 200, body, headers: { "content-type": "text/event-stream" } } }]);
+	give([{ name: "first", call: streamed(body) }]);
 
 	const reply = await send("tools/call", { name: "tavily_search" });
 

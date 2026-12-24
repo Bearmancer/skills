@@ -14,7 +14,7 @@ const held = new Map<string, { at?: number; reads: Promise<Balance[]> }>();
 /** Every balance read of the service for one key: the held answer, or a new one. */
 export function readBalance(service: Service, key: Key): Promise<Balance[]> {
 	const old = held.get(key.id);
-	if (old && (old.at === undefined || Date.now() - old.at < (service.hold_ms ?? HOLD_MS))) return old.reads;
+	if (old && (old.at === undefined || Date.now() - old.at < (service.holdMs ?? HOLD_MS))) return old.reads;
 	const entry: { at?: number; reads: Promise<Balance[]> } = {
 		reads: Promise.all(service.balance.map((read) => readOne(read, key))),
 	};

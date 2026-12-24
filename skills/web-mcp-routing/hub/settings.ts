@@ -19,7 +19,7 @@ export type Service = Auth & {
 	url: string;
 	balance: BalanceRead[];
 	/** How long a balance read is held. */
-	hold_ms?: number;
+	holdMs?: number;
 	refusals: Refusal[];
 };
 

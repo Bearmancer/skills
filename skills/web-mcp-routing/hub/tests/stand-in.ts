@@ -4,15 +4,30 @@
 // "{key}" in a reply or body becomes the key that was sent, as a service that quotes it back would.
 
 /** An HTTP reply written out whole. An array of chunks arrives one by one; `drop` cuts the connection after them. */
-export type Http = { status: number; body: string | string[]; headers?: Record<string, string>; drop?: boolean };
+export type Http = {
+	status: number;
+	body: string | readonly string[];
+	headers?: Record<string, string>;
+	drop?: boolean;
+};
 /** A JSON-RPC result or error, or an HTTP reply. */
 export type Reply = { result: object } | { error: object } | Http;
+
+/** An HTTP reply that is an event stream. */
+export const streamed = (body: string | readonly string[], drop?: boolean): Http => ({
+	status: 200,
+	body,
+	headers: { "content-type": "text/event-stream" },
+	drop,
+});
 
 export type Account = {
 	name: string;
 	/** Credits left on the plan, or the HTTP status the balance read answers instead. */
 	credits?: number;
 	usage?: number;
+	/** What the balance read answers, in place of the documented shape. */
+	report?: object;
 	/** The key's own spending limit; the service shows null when a key has none. */
 	keyLimit?: { limit: number; used: number };
 	/** What every tool call with this key answers. */
@@ -79,6 +94,7 @@ export function standIn() {
 					});
 				}
 				if (account.usage) return new Response("balance read unavailable", { status: account.usage });
+				if (account.report) return Response.json(account.report);
 				// Tavily's documented reply to GET /usage; none was recorded.
 				return Response.json({
 					key: { usage: account.keyLimit?.used ?? 0, limit: account.keyLimit?.limit ?? null },
@@ -120,13 +136,8 @@ export function standIn() {
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
 				if (!state.stream) return new Response(message, { headers: { "content-type": "application/json" } });
-				const progress = JSON.stringify({
-					jsonrpc: "2.0",
-					method: "notifications/progress",
-					params: { progress: 1 },
-				});
 				const events = async function*() {
-					yield `event: message\ndata: ${progress}\n\n`;
+					yield progress;
 					if (msg.method === "tools/call") await Bun.sleep(account?.slow ?? 0);
 					yield `event: message\ndata: ${message}\n\n`;
 				};
