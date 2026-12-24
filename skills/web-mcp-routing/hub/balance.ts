@@ -1,6 +1,7 @@
 // Balance reads: what a service says is left on a key. Calls that fail together share one read, and it is then held.
 import { valueAt } from "./json";
 import type { Key } from "./keys";
+import { log } from "./log";
 import { type BalanceRead, credential, type Service } from "./settings";
 
 export type Balance =
@@ -21,7 +22,7 @@ export function readBalance(service: Service, key: Key, fresh = false): Promise<
 	const holdMs = service.holdMs ?? (fresh ? 0 : HOLD_MS);
 	if (old && (old.at === undefined || Date.now() - old.at < holdMs)) return old.reads;
 	const entry: { at?: number; reads: Promise<Balance[]> } = {
-		reads: Promise.all(service.balance.map((read) => readOne(read, key))),
+		reads: Promise.all(service.balance.map((read) => readOne(service.name, read, key))),
 	};
 	held.set(key.id, entry);
 	void entry.reads.then(() => (entry.at = Date.now()));
@@ -30,16 +31,32 @@ export function readBalance(service: Service, key: Key, fresh = false): Promise<
 
 const amount = (value: unknown) => (typeof value === "number" ? value : Number.NaN);
 
-async function readOne(read: BalanceRead, key: Key): Promise<Balance> {
+/** What kept each read of a key from answering, as it was last logged. */
+const troubles = new Map<string, string>();
+
+/** Log what keeps a read from answering, and that it answers again: once for each change. */
+function note(service: string, key: Key, url: string, why?: string) {
+	const read = `${key.id} ${url}`;
+	if (troubles.get(read) === why) return;
+	if (why === undefined) troubles.delete(read);
+	else troubles.set(read, why);
+	log(`${service} key ${key.label}: ${why === undefined ? "balance read again" : `balance not read: ${why}`}`);
+}
+
+async function readOne(service: string, read: BalanceRead, key: Key): Promise<Balance> {
+	const failed = (state: "rejected" | "hidden" | "down", why: string): Balance => {
+		note(service, key, read.url, why);
+		return { state };
+	};
 	try {
 		const r = await fetch(read.url, {
 			headers: [credential(read, key.key)],
 			redirect: "manual",
 			signal: AbortSignal.timeout(10_000),
 		});
-		if (r.status === 401) return { state: "rejected" };
-		if (r.status === 403) return { state: "hidden" };
-		if (!r.ok) return { state: "down" };
+		if (r.status === 401) return failed("rejected", "HTTP 401");
+		if (r.status === 403) return failed("hidden", "HTTP 403");
+		if (!r.ok) return failed("down", `HTTP ${r.status}`);
 		const data = await r.json();
 		const meters = read.meters.filter((meter) => !(meter.optional && valueAt(data, meter.limit) == null));
 		// A missing or null amount is unreadable, never 0.
@@ -48,10 +65,11 @@ async function readOne(read: BalanceRead, key: Key): Promise<Balance> {
 		const left = Number(
 			Math.min(...meters.map((meter) => amount(valueAt(data, meter.limit)) - spent(meter))).toFixed(9),
 		);
-		if (!Number.isFinite(left)) return { state: "down" };
+		if (!Number.isFinite(left)) return failed("down", "unreadable amount");
+		note(service, key, read.url);
 		const reset = read.reset ? Date.parse(String(valueAt(data, read.reset))) : Number.NaN;
 		return { state: "shown", left, minimum: read.minimum, reset: Number.isNaN(reset) ? undefined : reset };
-	} catch {
-		return { state: "down" };
+	} catch (error) {
+		return failed("down", (error as { code?: string }).code ?? (error as Error).name);
 	}
 }
