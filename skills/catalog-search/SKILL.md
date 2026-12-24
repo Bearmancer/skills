@@ -59,4 +59,4 @@ An empty body, a loading shell or a gate is a failed fetch, not a zero. Report a
 - Say what you _verified_ (work page opened, count read off the page) and what you _inferred_.
 - Each figure carries its source and the date you read it. Figures from two sites stay two figures: they count different things, so never add, average or merge them.
 
-After you change a script, run `bun scripts/selfcheck.mjs` in full. `evals/evals.json` checks rules of this file and of `performer-filter.md`: change them together.
+After you change a script, run `bun scripts/selfcheck.mjs` in full.
