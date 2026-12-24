@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { rig } from "./harness";
-import { spent, toolError } from "./stand-in";
+import { recorded, spent, toolError } from "./stand-in";
 
 for (
 	const [what, spoil] of [
@@ -172,4 +172,25 @@ test("the check address drops a keys file fault once the file reads well again, 
 	expect(await check()).not.toContain(key);
 	writeFileSync(keysFile(), `L1=${key}\n`);
 	expect(await faults()).toEqual([]);
+});
+
+test("one key under two labels is one key: the move goes past it", async () => {
+	const { give, keysFile, search, http } = await rig();
+	const [first, second] = give([{ name: "first", call: recorded.tavilySpent }, { name: "second" }]);
+	writeFileSync(keysFile(), `L1=${first}\nL2=${first}\nL3=${second}\n`);
+	const shown = JSON.parse((await http("/check/tavily", { method: "POST" })).body);
+	expect(shown.tavily.keys.map((key: { label: string }) => key.label)).toEqual(["L1", "L3"]);
+
+	expect((await search()).at(-1)).toContain("Now on L3.");
+	expect(await search()).toEqual(["answer from second"]);
+});
+
+test("a value too short to be a key is passed over, and spoils no reply", async () => {
+	const { give, keysFile, send } = await rig();
+	const [key] = give([{ name: "first" }]);
+	writeFileSync(keysFile(), `L1=t\nL2=short12\nL3=${key}\n`);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(JSON.parse(body).result.content).toEqual([{ type: "text", text: "answer from first" }]);
 });

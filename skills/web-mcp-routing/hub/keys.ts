@@ -18,13 +18,17 @@ export class KeysFault extends Error {
 /** What a header value may hold (RFC 9110, section 5.5). The runtime's refusal of anything else quotes the value. */
 const CARRIED = /^[\t\x20-\x7e\x80-\xff]+$/;
 
+/** No service's key is shorter. A shorter value, such as a half-saved one, would be scrubbed out of every reply. */
+const SHORTEST = 8;
+
 /** The key in a line's value: what stands between its quotes, or all of it, either way without a comment after it.
  *  Quotes and spaces are the file's, not the key's: sent along, they would hide the key from the scrubbing. Nothing
- *  when a header cannot carry it, a quote is left over at either end, or the line holds only a comment. */
+ *  when it is too short, a header cannot carry it, a quote is left over at either end, or the line holds only a
+ *  comment. */
 function keyIn(value: string): string | undefined {
 	const [, , quoted] = value.match(/^(["'])(.*?)\1(?:\s+#.*)?$/) ?? [];
 	const key = (quoted ?? value.replace(/\s+#.*$/, "")).trim();
-	return CARRIED.test(key) && !/^["'#]|["']$/.test(key) ? key : undefined;
+	return key.length >= SHORTEST && CARRIED.test(key) && !/^["'#]|["']$/.test(key) ? key : undefined;
 }
 
 /** The `LABEL=key` lines of a keys file; none when it is missing, unreadable or not UTF-8. */
@@ -35,7 +39,7 @@ function parse(path: string, service: string): Key[] {
 	} catch {
 		return [];
 	}
-	return text.split(/\r?\n/).flatMap((line) => {
+	const keys = text.split(/\r?\n/).flatMap((line) => {
 		// A value that begins with "=" is the tail of a bare key that ends in "==", not a key.
 		const [, label, written] = line.match(/^\s*([^#=\s][^=]*)=\s*([^=\s].*?)\s*$/) ?? [];
 		const key = written && keyIn(written);
@@ -43,6 +47,8 @@ function parse(path: string, service: string): Key[] {
 		const fingerprint = fingerprintOf(key);
 		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
 	});
+	// The same key under a second label is the same key, under the label it has first.
+	return keys.filter((key, at) => keys.findIndex((other) => other.id === key.id) === at);
 }
 
 const keysPath = (service: string) => join(config.home, ".secrets", `${service}.env`);
