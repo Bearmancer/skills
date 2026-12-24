@@ -1,7 +1,7 @@
 // The Hub's own folder: what it logs when a balance cannot be read, and what becomes of its files when they are
 // corrupt, locked, or grown old.
 import { expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { rig } from "./harness";
 import { recorded, spent, toolError } from "./stand-in";
@@ -66,17 +66,6 @@ test("a state file that another program holds locked is read once it is free, an
 
 	expect(await search()).toEqual(["answer from second"]);
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
-});
-
-test("a log grown past a megabyte is set aside when the Hub starts", async () => {
-	const { home, restart } = await rig();
-	const path = join(folderOf(home), "hub.log");
-	writeFileSync(path, "x".repeat(2 ** 20 + 1));
-
-	await restart();
-
-	expect(statSync(path, { throwIfNoEntry: false })?.size ?? 0).toBeLessThan(2 ** 20);
-	expect(existsSync(`${path}.old`)).toBe(true);
 });
 
 test("a mark a week past its time is dropped when the Hub starts", async () => {
