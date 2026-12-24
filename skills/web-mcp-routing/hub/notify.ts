@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { log } from "./log";
 import { config } from "./settings";
-import { powershell } from "./windows";
+import { COMMAND_MS, powershell } from "./windows";
 
 /** Throws when the notification could not be shown, so that the keeper does not take the owner to have been told. */
 export async function notify(text: string) {
@@ -15,6 +15,7 @@ export async function notify(text: string) {
 		stdout: "ignore",
 		stderr: "pipe",
 		windowsHide: true,
+		timeout: COMMAND_MS,
 	});
 	if (await toast.exited) {
 		const why = await new Response(toast.stderr).text();

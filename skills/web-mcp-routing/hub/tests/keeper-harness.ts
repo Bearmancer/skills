@@ -1,8 +1,9 @@
 // Runs the real keeper command in a throwaway home folder, on an unused port, with its notifications written to a
 // file. Nothing here can reach the real home folder, port 8787, a notification or the Task Scheduler.
 import { expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { isRunning } from "../windows";
 import { sandbox, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
@@ -20,21 +21,25 @@ export function unusedPort(): number {
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
 const logOf = (home: string) => read(join(home, ".rigor", "hub", "hub.log"));
 
-/** Stops every Hub that a keeper in this home has started, by its own log. */
-export function stopStarted(home: string) {
+/** Stops every Hub that a keeper in this home has started, by its own log, and removes the folder. A Hub runs from a
+ *  folder in it, which Windows lets go only a moment after the process has ended. */
+export async function stopStarted(home: string) {
 	for (const [, pid] of logOf(home).matchAll(/started the Hub, process (\d+)/g)) {
+		if (isRunning(Number(pid))) process.kill(Number(pid));
+	}
+	for (let i = 0;; i++) {
 		try {
-			process.kill(Number(pid));
-		} catch {} // it has ended
+			return rmSync(home, { recursive: true, force: true });
+		} catch (error) {
+			if (i === 200) throw error;
+			await Bun.sleep(20);
+		}
 	}
 }
 
 export function keeperRig(extra: Record<string, string> = {}) {
 	const port = unusedPort();
-	const home = throwawayHome(async () => {
-		stopStarted(home);
-		await gone();
-	});
+	const home: string = throwawayHome(() => stopStarted(home));
 	const notices = join(home, "notices");
 	const env = sandbox(home, {
 		HUB_HOME: home,
@@ -42,6 +47,8 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		HUB_SCRIPT: STAND_HUB,
 		HUB_NOTIFY_FILE: notices,
 		HUB_CHECK_MS: "500",
+		// The shell started long before any time of a test's clock.
+		HUB_SHELL_AT: "0",
 		...extra,
 	});
 
@@ -89,7 +96,6 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		env,
 		run,
 		hub,
-		check,
 		gone,
 		log,
 		notices: (): string[] => read(notices).split("\n").filter(Boolean).map((line) => JSON.parse(line)),

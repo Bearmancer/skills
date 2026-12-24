@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 
 if ($Remove) {
 	Unregister-ScheduledTask -TaskName $Name -Confirm:$false
+	# The name under which toast.ps1 sends the notifications.
+	Remove-Item 'HKCU:\Software\Classes\AppUserModelId\WebDataHub' -Recurse -ErrorAction SilentlyContinue
 	return
 }
 
@@ -20,7 +22,9 @@ $triggers = @(
 # https://learn.microsoft.com/windows/win32/taskschd/principal-logontype
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
 # By default a task neither starts nor goes on while the PC runs on its battery.
+# A task runs below normal priority unless told otherwise, and the Hub it starts would too:
+# https://learn.microsoft.com/windows/win32/taskschd/tasksettings-priority
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-	-MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+	-MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -Priority 4
 $null = Register-ScheduledTask -TaskName $Name -Action $action -Trigger $triggers -Principal $principal `
 	-Settings $settings -Force

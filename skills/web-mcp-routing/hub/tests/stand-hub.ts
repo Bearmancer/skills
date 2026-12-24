@@ -1,5 +1,5 @@
 // A stand-in for the Hub, as the keeper starts it: it answers the check address on HUB_PORT. A file `stand-hub` in its
-// throwaway home says how it behaves: "freeze" leaves every request unanswered, "slow" keeps a call running.
+// throwaway home holding "freeze" leaves every request unanswered.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

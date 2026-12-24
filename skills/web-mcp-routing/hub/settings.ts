@@ -24,7 +24,8 @@ export type Service = Auth & {
 };
 
 const env = process.env;
-const forTests = ["HUB_SETTINGS", "HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS"].find((name) => env[name]);
+const forTests = ["HUB_SETTINGS", "HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_SHELL_AT"]
+	.find((name) => env[name]);
 if (forTests && !env.HUB_HOME) {
 	throw new Error(`${forTests} is for tests and needs HUB_HOME: refusing to use the real home folder`);
 }
@@ -32,18 +33,17 @@ if (forTests && !env.HUB_HOME) {
 export const config = {
 	home: env.HUB_HOME ?? homedir(),
 	port: Number(env.HUB_PORT ?? 8787),
+	/** For the keeper: how long it waits for the check address, ten seconds, and the program it starts as the Hub. */
+	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
+	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
+	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the shell started. */
+	notifyFile: env.HUB_NOTIFY_FILE,
+	now: Number(env.HUB_NOW ?? Date.now()),
+	shellAt: env.HUB_SHELL_AT === undefined ? undefined : Number(env.HUB_SHELL_AT),
 	/** How long a mark lasts when the service names no date: a week. */
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */
 	graceMs: Number(env.HUB_GRACE_MS ?? 36e5),
-	/** How long the keeper waits for the check address: ten seconds. */
-	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
-	/** The program the keeper starts as the Hub. */
-	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
-	/** Where a test has the notifications written, in place of showing them. */
-	notifyFile: env.HUB_NOTIFY_FILE,
-	/** The keeper's clock. A test sets it. */
-	now: () => Number(env.HUB_NOW ?? Date.now()),
 };
 
 const settings: Record<string, Omit<Service, "name">> = JSON.parse(

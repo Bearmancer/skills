@@ -1,7 +1,9 @@
 // The keeper's command with a stand-in Hub, or the real one, in a throwaway home folder.
 import { expect, onTestFinished, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
+import { isRunning } from "../windows";
 import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 import { KEEPER, keeperRig, stopStarted, unusedPort } from "./keeper-harness";
 import { standIn } from "./stand-in";
@@ -15,13 +17,6 @@ const listening = (port: number) =>
 		(socket) => (socket.end(), true),
 		() => false,
 	);
-const isRunning = (pid: number) => {
-	try {
-		return process.kill(pid, 0);
-	} catch {
-		return false;
-	}
-};
 
 test("a missing Hub is started, and stays after the keeper has ended", async () => {
 	const { run, hub, log, notices } = keeperRig();
@@ -332,9 +327,10 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	mkdirSync(join(home, ".rigor", "hub", "keeper.json.tmp")); // so that the keeper cannot save, and fails
 	process.kill(pid);
 	expect(await launch()).not.toBe(0);
+	expect(log()).toContain("keeper: failed");
 });
 
-for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS"]) {
+for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_SHELL_AT"]) {
 	test(`the keeper refuses ${name} without a throwaway home`, async () => {
 		// Should the guard be lost, this keeper would start a Hub in the throwaway home.
 		const home: string = throwawayHome(async () => stopStarted(home));
@@ -346,3 +342,137 @@ for (const name of ["HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS"])
 		expect(await proc.exited).not.toBe(0);
 	});
 }
+
+/** A file of the keeper's own, changed to what a step cut short, or a damaged disk, would leave. */
+const stateOf = (home: string) => join(home, ".rigor", "hub", "keeper.json");
+
+test("a keeper stopped before it had noted the Hub's start time still replaces that Hub later", async () => {
+	const { run, hub, home } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
+	delete state.hub.started;
+	writeFileSync(stateOf(home), JSON.stringify(state));
+
+	await run(T + MINUTE);
+	freeze(home);
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+
+	expect(isRunning(pid)).toBe(false);
+});
+
+for (const content of ["null", "[]", "{ half"]) {
+	test(`a state file that holds ${content} is started over`, async () => {
+		const { run, hub, home } = keeperRig();
+		mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+		writeFileSync(stateOf(home), content);
+
+		await run(T);
+
+		expect((await hub()).name).toBe("web-data-hub");
+	});
+}
+
+test("another program on every address, beside the Hub, does not keep a frozen Hub from being replaced", async () => {
+	const { run, hub, home, port, notices } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	const other = createServer();
+	await new Promise<void>((done) => other.listen({ host: "0.0.0.0", port }, done));
+	onTestFinished(() => void other.close());
+	freeze(home);
+
+	await run(T + MINUTE);
+	await run(T + 2 * MINUTE);
+
+	expect(isRunning(pid)).toBe(false);
+	expect(notices()).toEqual([]);
+});
+
+test("a listener that 127.0.0.1 does not reach leaves the port free for the Hub", async () => {
+	const { run, hub, port, notices } = keeperRig();
+	const other = createServer();
+	await new Promise<void>((done) => other.listen({ host: "::", port, ipv6Only: true }, done));
+	onTestFinished(() => void other.close());
+
+	await run(T);
+
+	expect((await hub()).name).toBe("web-data-hub");
+	expect(notices()).toEqual([]);
+});
+
+test("a Hub that ended with a logoff or a restart of the PC is not a crash", async () => {
+	const { env, run, hub, gone, log, notices } = keeperRig();
+	await run(T);
+
+	for (const minute of [1, 2, 3]) {
+		process.kill((await hub()).pid);
+		await gone();
+		env.HUB_SHELL_AT = String(T + (minute - 0.5) * MINUTE); // a new shell: the owner has logged on again
+		await run(T + minute * MINUTE);
+	}
+
+	expect(log().match(/ended with an earlier logon/g)).toHaveLength(3);
+	expect(log()).not.toMatch(/, ended\n/);
+	expect(notices()).toEqual([]);
+});
+
+test("a Hub that ends while the owner stays logged on is told from one that ended with a logoff", async () => {
+	const { env, run, hub, gone, log } = keeperRig();
+	delete env.HUB_SHELL_AT; // ask Windows when the shell of this session started
+	await run();
+	const { pid } = await hub();
+	process.kill(pid);
+	await gone();
+
+	await run();
+
+	expect(log()).toContain(`the Hub, process ${pid}, ended\n`);
+});
+
+test("after the clock is set back, a miss from the time before does not count", async () => {
+	const { run, hub, home } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	freeze(home);
+
+	await run(T + 60 * MINUTE);
+	await run(T + MINUTE);
+
+	expect(isRunning(pid)).toBe(true);
+});
+
+test("the end of the keeper's Hub is logged also when another Hub already answers", async () => {
+	const { run, hub, gone, env, port, log } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	process.kill(pid);
+	await gone();
+	const other = Bun.spawn([process.execPath, join(import.meta.dir, "stand-hub.ts")], { env, stdout: "ignore" });
+	onTestFinished(async () => {
+		other.kill();
+		await other.exited;
+	});
+	while (!(await listening(port))) await Bun.sleep(20);
+
+	await run(T + MINUTE);
+
+	expect(log()).toContain(`the Hub, process ${pid}, ended`);
+});
+
+test("a fault whose notification could not be shown is told at the next check", async () => {
+	const { env, run, hub, home, notices, log } = withRealHub();
+	await run(T);
+	await hub();
+	await run(T + MINUTE);
+	const file = env.HUB_NOTIFY_FILE!;
+	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
+
+	await expect(run(T + 2 * MINUTE)).rejects.toThrow();
+	expect(log()).toContain("keeper: failed");
+	env.HUB_NOTIFY_FILE = file;
+	await run(T + 3 * MINUTE);
+
+	expect(notices()).toHaveLength(1);
+});
