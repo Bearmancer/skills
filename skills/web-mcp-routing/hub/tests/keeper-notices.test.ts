@@ -1,0 +1,115 @@
+// The notifications about another program on the port and about keys files.
+import { expect, onTestFinished, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
+
+for (
+	const [what, answer] of [
+		["answers", () => new Response("not found", { status: 404 })],
+		["never answers", () => new Promise<Response>(() => {})],
+	] as const
+) {
+	test(`another program on the port that ${what} is left alone and named in one notification`, async () => {
+		const { run, port, log, notices } = keeperRig();
+		const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: answer });
+		onTestFinished(() => other.stop(true));
+
+		await run(T);
+		await run(T + MINUTE);
+
+		expect(notices()).toEqual([
+			`Port ${port} is held by another program: bun (process ${process.pid}). `
+			+ "The Hub cannot start until that program lets it go.",
+		]);
+		expect(log()).toContain(`held by another program: bun (process ${process.pid})`);
+		expect(log()).not.toContain("started");
+	});
+}
+
+test("when the port has been free in between, the next program on it is named again", async () => {
+	const { run, port, hub, gone, notices } = keeperRig();
+	const take = () => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	let other = take();
+	onTestFinished(() => other.stop(true));
+	await run(T);
+	other.stop(true);
+	await run(T + MINUTE);
+	process.kill((await hub()).pid);
+	await gone();
+
+	other = take();
+	await run(T + 2 * MINUTE);
+
+	expect(notices()).toHaveLength(2);
+});
+
+test("a keys file fault seen at two checks in a row shows one notification, which names the file", async () => {
+	const { run, hub, keysFile, notices, log } = withRealHub();
+	await run(T);
+	await hub();
+
+	await run(T + MINUTE);
+	expect(notices()).toEqual([]);
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+
+	expect(notices()).toEqual([`[Hub] tavily is stopped: cannot read ${keysFile}.`]);
+	expect(log()).not.toContain("made-up");
+
+	writeFileSync(keysFile, "L1=tvly-made-up-sound\n");
+	await run(T + 4 * MINUTE);
+	writeFileSync(keysFile, "L1 tvly-made-up-broken\n");
+	await run(T + 5 * MINUTE);
+	await run(T + 6 * MINUTE);
+
+	expect(notices()).toHaveLength(2);
+	expect(notices().join("") + log()).not.toContain("made-up");
+});
+
+test("a keys file that is half saved at one check shows no notification", async () => {
+	const { run, hub, keysFile, notices } = withRealHub();
+	writeFileSync(keysFile, "L1=tvly-made-up-sound\n");
+	await run(T);
+	await hub();
+
+	for (const [minute, content] of [[1, "L1="], [2, "L1=tvly-made-up-sound\n"], [3, "L1="]] as const) {
+		writeFileSync(keysFile, content);
+		await run(T + minute * MINUTE);
+	}
+
+	expect(notices()).toEqual([]);
+});
+
+test("a fault already told is not told again after the Hub has crashed and come back", async () => {
+	const { run, hub, gone, notices, log } = withRealHub();
+	await run(T);
+	await hub();
+	await run(T + MINUTE);
+	await run(T + 2 * MINUTE);
+
+	process.kill(Number(log().match(/process (\d+)/)![1]));
+	await gone();
+	await run(T + 3 * MINUTE);
+	await hub();
+	await run(T + 4 * MINUTE);
+	await run(T + 5 * MINUTE);
+
+	expect(notices()).toHaveLength(1);
+});
+
+test("a fault whose notification could not be shown is told at the next check", async () => {
+	const { env, run, hub, home, notices, log } = withRealHub();
+	await run(T);
+	await hub();
+	await run(T + MINUTE);
+	const file = env.HUB_NOTIFY_FILE!;
+	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
+
+	await expect(run(T + 2 * MINUTE)).rejects.toThrow();
+	expect(log()).toContain("keeper: failed");
+	env.HUB_NOTIFY_FILE = file;
+	await run(T + 3 * MINUTE);
+
+	expect(notices()).toHaveLength(1);
+});

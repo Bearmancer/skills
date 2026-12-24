@@ -1,10 +1,10 @@
 // Runs the real keeper command in a throwaway home folder, on an unused port, with its notifications written to a
 // file. Nothing here can reach the real home folder, port 8787, a notification or the Task Scheduler.
 import { expect } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRunning } from "../windows";
-import { sandbox, throwawayHome } from "./harness";
+import { isRunning, processOf } from "../windows";
+import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
 const STAND_HUB = join(import.meta.dir, "stand-hub.ts");
@@ -18,14 +18,23 @@ export function unusedPort(): number {
 	return port;
 }
 
+/** When the process with this number started, as `Date.now` counts; never, when there is none. */
+export function startedMs(pid: number): number {
+	const started = processOf(pid)?.started;
+	// Windows counts in ten-millionths of a second from 1601.
+	return started ? Number(BigInt(started) / 10_000n) - 11_644_473_600_000 : Number.POSITIVE_INFINITY;
+}
+
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
 const logOf = (home: string) => read(join(home, ".rigor", "hub", "hub.log"));
 
 /** Stops every Hub that a keeper in this home has started, by its own log, and removes the folder. A Hub runs from a
  *  folder in it, which Windows lets go only a moment after the process has ended. */
 export async function stopStarted(home: string) {
-	for (const [, pid] of logOf(home).matchAll(/started the Hub, process (\d+)/g)) {
-		if (isRunning(Number(pid))) process.kill(Number(pid));
+	for (const [, at, pid] of logOf(home).matchAll(/^(\S+) keeper: started the Hub, process (\d+)/gm)) {
+		// Windows hands the number of an ended process to a later one, which may be anyone's: that one started after
+		// this line was written.
+		if (isRunning(Number(pid)) && startedMs(Number(pid)) <= Date.parse(at!)) process.kill(Number(pid));
 	}
 	for (let i = 0;; i++) {
 		try {
@@ -101,3 +110,26 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		notices: (): string[] => read(notices).split("\n").filter(Boolean).map((line) => JSON.parse(line)),
 	};
 }
+
+export const MINUTE = 60_000;
+/** Some time of day, from which a test counts the minutes of the keeper's clock. */
+export const T = Date.parse("2026-12-01T12:00:00Z");
+export const freeze = (home: string) => writeFileSync(join(home, "stand-hub"), "freeze");
+export const listening = (port: number) =>
+	Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } }).then(
+		(socket) => (socket.end(), true),
+		() => false,
+	);
+
+/** A keeper that starts the real Hub, whose one service stands at `url`, never at the real one. */
+export function withRealHub(url = "http://127.0.0.1:9") {
+	const rig = keeperRig({ HUB_SCRIPT: HUB });
+	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
+	const balance = tavily.balance.map((b: object) => ({ ...b, url: `${url}/usage/tavily` }));
+	rig.env.HUB_SETTINGS = join(rig.home, "services.json");
+	writeFileSync(rig.env.HUB_SETTINGS, JSON.stringify({ tavily: { ...tavily, url: `${url}/mcp/tavily`, balance } }));
+	return { ...rig, keysFile: join(rig.home, ".secrets", "tavily.env") };
+}
+
+/** A file of the keeper's own, changed to what a step cut short, or a damaged disk, would leave. */
+export const stateOf = (home: string) => join(home, ".rigor", "hub", "keeper.json");
