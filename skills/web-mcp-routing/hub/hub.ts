@@ -4,6 +4,7 @@
 // GET /check answers with its name, its version and the keys files at fault. The version is a hash of the files of its
 // folder, the keeper's included. POST /check, or POST /check/<service>, is "check now": every key's balance is read and
 // its state shown.
+import "./fatal"; // first, to catch what fails while the rest loads
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkNow } from "./check-now";
