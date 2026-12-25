@@ -128,8 +128,6 @@ jobs:
                   uv python install 3.13
                   echo "UV_PYTHON=$(uv python find --managed-python 3.13)" >> "$GITHUB_ENV"
                   echo "UV_BREAK_SYSTEM_PACKAGES=true" >> "$GITHUB_ENV"
-            - name: Install dependencies
-              run: uv pip install pyyaml jsonschema
             - name: Run the full selfcheck
               run: uv run skills/research-rigorously/rr.py selfcheck
 

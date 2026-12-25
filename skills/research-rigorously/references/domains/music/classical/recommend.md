@@ -1,6 +1,6 @@
 # Classical: recommend mode
 
-The picks-page spec for recommend mode: unfamiliar works, with the overplayed canon left out. Picks are work-level only: each names one work with verified timing. The driver loads this domain's rules into the prompts; this file is for you, the agent running the job.
+The picks-page spec for recommend mode: unfamiliar works, with the overplayed canon left out. Picks are work-level only: each names one work with verified timing.
 
 ## Steps
 
@@ -11,7 +11,7 @@ The picks-page spec for recommend mode: unfamiliar works, with the overplayed ca
    2. Chamber only when the ask says chamber, quartet, trio, sonata or solo.
    3. Vocal last, choral-orchestral before solo-vocal, flagged `[slim-pickings vocal fallback]`.
 4. A banned work named as taste ("I like Rach 2") is an anchor only, never a pick. State it once: `Anchor: [work] -> deep-cut works below`.
-5. The driver drops a pick whose facts fail verification or that hits the [composer](exclusions.md#composer-ban-list) or [era ban](exclusions.md#era-bans--no-override) (`_pick_chapters` in [`scripts/phases/write.py`](../../../../scripts/phases/write.py)); when no pick survives, `REPORT.md` lists each drop.
+5. The script drops a pick whose facts fail the source rule or that hits the [composer](exclusions.md#composer-ban-list) or [era ban](exclusions.md#era-bans--no-override); publishing names each drop.
 6. Compose the picks, then `Skipped: [banned names relevant to request] excluded per ban list.`
 7. Finish with a one-line summary and the live link.
 

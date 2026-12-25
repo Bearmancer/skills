@@ -43,7 +43,6 @@
 		"**/*-lock.json",
 		"**/node_modules",
 		"**/__pycache__",
-		"skills/research-rigorously/references/routing.md",
 		"skills/github-create/repos"
 	],
 	"plugins": [

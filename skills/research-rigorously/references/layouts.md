@@ -1,6 +1,6 @@
 # Layout picker
 
-Pick ONE layout per page, from the claim shape. Record the choice in the lesson header. The Layout column lists the `layout` keys `scripts/lesson.py` and `scripts/render.py` accept.
+Pick ONE layout per page, from the claim shape. Name it as the chapter's `layout`. The Layout column lists the keys `scripts/chapter.py` and `scripts/render.py` accept.
 
 | Claim shape                          | Layout (`layout` key)                                       | Mode                            |
 | ------------------------------------ | ----------------------------------------------------------- | ------------------------------- |
