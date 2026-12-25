@@ -1,0 +1,437 @@
+// The sessions an app holds with a service: the Hub opens them itself for another key, or anew when one is lost.
+import { expect, test } from "bun:test";
+import { lastMessage, rig } from "./harness";
+import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
+
+const search = { name: "tavily_search" };
+
+/** A connected app on the first of two keys. */
+async function connected(accounts: Account[] = [{ name: "first", credits: 0 }, { name: "second" }], stream = false) {
+	const it = await rig({ settings: { holdMs: 0 } });
+	it.stand.state.sessions = true;
+	it.stand.state.stream = stream;
+	const keys = it.give(accounts);
+	const app = await it.connect();
+	/** What one account was sent from now on. */
+	const mark = it.stand.requests.length;
+	const since = (account?: string) =>
+		it.stand.requests.slice(mark).filter((request) => !account || request.account === account);
+	const methods = (account?: string) => since(account).map((request) => request.method);
+	const text = async () => {
+		const { body } = await app.send("tools/call", search);
+		const reply = body.startsWith("event:") ? lastMessage(body) : JSON.parse(body);
+		return reply.result.content.map((block: { text: string }) => block.text);
+	};
+	return { ...it, keys, app, since, methods, text, accounts };
+}
+/** The next call finds the first key used up, so the calls move to the second. */
+const spend = (accounts: Account[]) => accounts[0]!.call = recorded.tavilySpent;
+
+for (const stream of [false, true]) {
+	const how = stream ? "streamed" : "plain";
+
+	test(`after a switch the Hub opens the session itself, with the app's own handshake, ${how}`, async () => {
+		const { accounts, app, stand, since, methods, text } = await connected(undefined, stream);
+		spend(accounts);
+
+		expect(await text()).toEqual(["answer from second"]);
+
+		expect(methods("second")).toEqual(["initialize", "notifications/initialized", "tools/call"]);
+		const [opened, , called] = since("second");
+		expect(opened!.body).toBe(stand.requests[0]!.body!);
+		expect(called!.headers.get("mcp-session-id")).not.toBe(app.session);
+
+		expect(await text()).toEqual(["answer from second"]);
+		expect(methods("second").slice(3)).toEqual(["tools/call"]);
+		expect(since("second").at(-1)!.headers.get("mcp-session-id")).toBe(called!.headers.get("mcp-session-id"));
+	});
+
+	test(`a lost session is opened anew and the call sent once more, ${how}`, async () => {
+		const { stand, methods, text } = await connected(undefined, stream);
+		stand.sessions.clear();
+
+		expect(await text()).toEqual(["answer from first"]);
+		expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
+	});
+}
+
+test("a restart followed by a switch keeps the app's session working", async () => {
+	const { accounts, restart, methods, text } = await connected();
+	spend(accounts);
+	await restart();
+
+	expect(await text()).toEqual(["answer from second"]);
+	expect(methods("second")).toEqual(["initialize", "notifications/initialized", "tools/call"]);
+});
+
+test("the app keeps the one session number it was given", async () => {
+	const { accounts, app } = await connected();
+	spend(accounts);
+
+	const { headers } = await app.send("tools/call", search);
+
+	expect(headers.get("mcp-session-id")).toBe(app.session);
+});
+
+test("a second 404 goes back as a tool error, without a third try", async () => {
+	const { stand, accounts, app, methods } = await connected();
+	stand.sessions.clear();
+	accounts[0]!.forgets = true;
+
+	const { status, body } = await app.send("tools/call", search);
+
+	expect(status).toBe(200);
+	expect(JSON.parse(body).result.isError).toBe(true);
+	expect(JSON.parse(body).result.content[0].text).toContain("Session not found");
+	expect(methods().filter((method) => method === "tools/call")).toHaveLength(2);
+});
+
+test("a 404 for a session whose handshake the Hub never saw goes back as it is, so that the app connects again", async () => {
+	const { stand, http, methods } = await connected();
+
+	const r = await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": "from-elsewhere" },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: search }),
+	});
+
+	expect(r.status).toBe(404);
+	expect(r.body).toContain("Session not found");
+	expect(methods()).toEqual(["tools/call"]);
+	expect(stand.reads).toEqual([]);
+});
+
+test("a listing whose session is lost opens a new one, and is not served from the saved list", async () => {
+	const { stand, accounts, app, methods } = await connected();
+	await app.send("tools/list");
+	stand.sessions.clear();
+	accounts[0]!.tools = ["tavily_new"];
+
+	const { body } = await app.send("tools/list");
+
+	expect(JSON.parse(body).result.tools).toEqual([{ name: "tavily_new" }]);
+	expect(methods().slice(1)).toEqual(["tools/list", "initialize", "notifications/initialized", "tools/list"]);
+});
+
+test("a listing whose session stays lost says so, and is not served from the saved list", async () => {
+	const { stand, accounts, app } = await connected();
+	await app.send("tools/list");
+	stand.sessions.clear();
+	accounts[0]!.forgets = true;
+
+	const { body } = await app.send("tools/list");
+
+	expect(JSON.parse(body).error.message).toContain("Session not found");
+});
+
+test("a listing that gets a 404 for an unknown session gets the 404, and not the saved list", async () => {
+	const { app, http } = await connected();
+	await app.send("tools/list");
+
+	const r = await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": "from-elsewhere" },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/list" }),
+	});
+
+	expect(r.status).toBe(404);
+});
+
+test("a key that cannot open a session is judged like any refusal, and the next one serves", async () => {
+	const { accounts, text, stand } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", door: recorded.madeUpKey, usage: 401 },
+		{ name: "third" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["answer from third", "[Hub] tavily key L2 is invalid. Replace it."]);
+	expect(stand.calls()).toEqual(["first", "third"]);
+});
+
+test("a call whose session cannot be opened was never sent, so nothing says that it may have run", async () => {
+	const { accounts, text } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", door: { status: 500, body: "boom" }, credits: 0 },
+		{ name: "third" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["answer from third"]);
+});
+
+test("an app that ends its session ends every session the Hub opened for it", async () => {
+	const { accounts, app, text, stand, http } = await connected();
+	spend(accounts);
+	await text();
+	expect(stand.sessions.size).toBe(2);
+
+	const r = await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(200);
+	for (let i = 0; i < 100 && stand.sessions.size; i++) await Bun.sleep(10);
+	expect(stand.sessions.size).toBe(0);
+});
+
+test("a stream to listen on is opened in the session of the key it is sent with", async () => {
+	const listen = streamed("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\n");
+	const { accounts, app, text, methods, http } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", listen },
+	]);
+	spend(accounts);
+	await text();
+
+	const r = await http("/tavily", { method: "GET", headers: { "mcp-session-id": app.session } });
+
+	expect([r.status, r.body]).toEqual([200, listen.body as string]);
+	expect(methods("second").at(-1)).toBe("GET");
+});
+
+/** A call that the service holds until it is released. */
+async function holding(first: Partial<Account> = {}) {
+	let release = () => {};
+	const held = new Promise<void>((done) => release = done);
+	const it = await connected([{ name: "first", credits: 0, hold: held, ...first }, { name: "second" }]);
+	const call = it.app.send("tools/call", search);
+	while (!it.stand.calls().length) await Bun.sleep(10);
+	const cancel = () =>
+		it.http("/tavily", {
+			method: "POST",
+			headers: { "mcp-session-id": it.app.session },
+			body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+		});
+	return { ...it, call, cancel, release };
+}
+
+test("a cancel goes to the session that holds the request, also after the calls have moved on", async () => {
+	const { accounts, app, call, cancel, release, since, http } = await holding();
+	Object.assign(accounts[0]!, { door: { status: 402, body: "no credit left" } });
+	// Another number than the held request's, as an app gives each of its requests.
+	const moved = await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: search }),
+	});
+	expect(moved.body).toContain("answer from second");
+	delete accounts[0]!.door;
+
+	const r = await cancel();
+
+	expect(r.status).toBe(202);
+	expect(since().at(-1)!.account).toBe("first");
+	release();
+	await call;
+});
+
+const endings: [what: string, reply: Http, body: string][] = [
+	["ends its stream", streamed([progress]), progress],
+	["answers 202 with nothing", { status: 202, body: "" }, ""],
+];
+for (const [what, reply, body] of endings) {
+	test(`a cancelled call whose service ${what} without an answer marks and switches nothing`, async () => {
+		const { call, cancel, release, stand, written } = await holding({ call: reply });
+		await cancel();
+		release();
+
+		expect((await call).body).toBe(body);
+		expect(stand.reads).toEqual([]);
+		expect(stand.calls()).toEqual(["first"]);
+		expect(written()).not.toMatch(/marked|now on key L2/);
+	});
+}
+
+for (const stream of [false, true]) {
+	const how = stream ? "streamed" : "plain";
+
+	test(`a cancelled call that its key then refuses is not sent on the next, ${how}`, async () => {
+		let release = () => {};
+		const held = new Promise<void>((done) => release = done);
+		const it = await connected([{ name: "first", credits: 0, hold: held }, { name: "second" }], stream);
+		it.accounts[0]!.call = recorded.tavilySpent;
+		const call = it.app.send("tools/call", search);
+		while (!it.stand.calls().length) await Bun.sleep(10);
+		await it.http("/tavily", {
+			method: "POST",
+			headers: { "mcp-session-id": it.app.session },
+			body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+		});
+		release();
+
+		expect((await call).body).toBe(stream ? progress : "");
+		expect(it.stand.calls()).toEqual(["first"]);
+	});
+}
+
+test("a call cancelled while its session is opened is never sent", async () => {
+	let release = () => {};
+	const opening = new Promise<void>((done) => release = done);
+	const { accounts, app, stand, since, http } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", opening },
+	]);
+	spend(accounts);
+	const call = app.send("tools/call", search);
+	while (!since("second").length) await Bun.sleep(10);
+	await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+	});
+	release();
+
+	expect((await call).status).toBe(202);
+	expect(stand.calls()).toEqual(["first"]);
+});
+
+test("a session opened while the app ends its own is ended too", async () => {
+	let release = () => {};
+	const opening = new Promise<void>((done) => release = done);
+	const { accounts, app, stand, since, http } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", opening },
+	]);
+	spend(accounts);
+	const call = app.send("tools/call", search);
+	while (!since("second").length) await Bun.sleep(10);
+	await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+	release();
+	await call;
+
+	for (let i = 0; i < 100 && stand.sessions.size; i++) await Bun.sleep(10);
+	expect([...stand.sessions.values()]).toEqual([]);
+});
+
+test("a key whose session is not ready was sent nothing, and the next key serves", async () => {
+	const { accounts, text, stand } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", ready: 429, credits: 0 },
+		{ name: "third" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["answer from third"]);
+	expect(stand.calls()).toEqual(["first", "third"]);
+});
+
+test("a session number that holds a key is neither saved nor passed on", async () => {
+	const it = await rig();
+	it.stand.state.sessions = true;
+	const [key] = it.give([{ name: "first", numbered: "session-{key}" }]);
+
+	const app = await it.connect();
+
+	expect(app.session).toBe("session-[key]");
+	expect(it.written()).not.toContain(key);
+});
+
+test("arguments nested without end are carried like any other", async () => {
+	const { give, http } = await rig();
+	give([{ name: "first" }]);
+	const deep = "[".repeat(100_000) + "]".repeat(100_000);
+	const body =
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tavily_search","arguments":{"a":${deep}}}}`;
+
+	const r = await http("/tavily", { method: "POST", body });
+
+	expect(r.body).toContain("answer from first");
+});
+
+test("a key whose connection drops while its session is opened was sent nothing, and the next key serves", async () => {
+	const { accounts, text, stand } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", door: { status: 200, body: ["{"], drop: true }, credits: 0 },
+		{ name: "third" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["answer from third"]);
+	expect(stand.calls()).toEqual(["first", "third"]);
+});
+
+test("an app's answer to a request from the service goes to the key that sent the request", async () => {
+	const asks = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"srv-1\",\"method\":\"elicitation/create\"}\n\n";
+	const { accounts, app, text, since, http } = await connected([
+		{ name: "first", credits: 0, listen: streamed(asks) },
+		{ name: "second" },
+	]);
+	const headers = { "mcp-session-id": app.session };
+	await http("/tavily", { method: "GET", headers });
+	spend(accounts);
+	await text();
+
+	await http("/tavily", {
+		method: "POST",
+		headers,
+		body: JSON.stringify({ jsonrpc: "2.0", id: "srv-1", result: {} }),
+	});
+
+	expect(since().at(-1)!.account).toBe("first");
+});
+
+test("a session that the service ended while the Hub was down is opened anew", async () => {
+	const { restart, stand, text, methods } = await connected();
+	await restart();
+	stand.sessions.clear();
+
+	expect(await text()).toEqual(["answer from first"]);
+	expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
+});
+
+test("a session unused for longer than a record is kept is forgotten", async () => {
+	const it = await rig({ env: { HUB_KEEP_MS: "300" } });
+	it.stand.state.sessions = true;
+	it.give([{ name: "first" }]);
+	const app = await it.connect();
+	await Bun.sleep(400);
+	it.stand.sessions.clear();
+
+	const { status } = await app.send("tools/call", search);
+
+	expect(status).toBe(404);
+});
+
+test("the saved handshake holds no key", async () => {
+	const { accounts, text, written, keys } = await connected();
+	spend(accounts);
+	await text();
+
+	for (const key of keys) expect(written()).not.toContain(key);
+});
+
+test("both revisions of the protocol pass through", async () => {
+	const { give, send, stand } = await rig();
+	give([{ name: "first" }]);
+	const headers = { "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "tavily_search" };
+
+	const { body } = await send("tools/call", search, "tavily", headers);
+
+	expect(JSON.parse(body).result.content[0].text).toBe("answer from first");
+	const sent = stand.requests.at(-1)!.headers;
+	expect([sent.get("mcp-protocol-version"), sent.get("mcp-method"), sent.get("mcp-name")]).toEqual(
+		Object.values(headers),
+	);
+});
+
+test("a discovery request of the revision without sessions is judged, and repeated on the next key", async () => {
+	const { give, rpc } = await rig();
+	give([{ name: "first", door: recorded.madeUpKey, usage: 401 }, { name: "second" }]);
+
+	const reply = await rpc("server/discover");
+
+	expect(reply.error).toBeUndefined();
+});
+
+test("the revision without sessions lists tools, and its stream to hear of changes passes through", async () => {
+	const { give, send } = await rig();
+	const changes = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n"
+		+ "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\n\n";
+	give([{ name: "first", call: streamed(changes) }]);
+	const headers = { "mcp-protocol-version": "2026-07-28" };
+
+	const listed = await send("tools/list", {}, "tavily", headers);
+	const heard = await send("subscriptions/listen", {}, "tavily", headers);
+
+	expect(JSON.parse(listed.body).result.tools.length).toBeGreaterThan(0);
+	expect(heard.body).toBe(changes);
+});

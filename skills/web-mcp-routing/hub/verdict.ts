@@ -21,6 +21,8 @@ export type Reply = {
 	blocks: (string | undefined)[];
 	/** The data a tool gave beside its blocks. */
 	structured?: unknown;
+	/** The request never reached the service: no session could be opened to send it in. */
+	unsent?: boolean;
 };
 /** A verdict that marks a key: what a nearly empty one still has, and when the service says the balance renews. */
 export type Found = { kind: Kind; left?: number; reset?: number };
@@ -34,16 +36,24 @@ const REFUSED = [401, 402, 403, 429];
 const filled = (value: unknown): value is object =>
 	typeof value === "object" && value !== null && Object.keys(value).length > 0;
 
+const listed = (value: unknown) => Array.isArray(value) && value.length > 0;
+
+/** The fields under which an error reply may still hold a result. */
+const RESULT_FIELDS = ["data", "result", "results"];
+
 /** Whether the reply holds a result, beside whatever in it was refused. An HTTP error holds none. A success of more
- *  than one block holds one, while in an error further blocks explain it. */
+ *  than one block holds one, while in an error further blocks explain it. In an error only a list, a block that is not
+ *  text or a named result field is one: an object of details beside the error explains it too. */
 function holdsResult(service: Service, reply: Reply): boolean {
 	if (reply.status) return false;
 	if (!reply.error && reply.blocks.length > 1) return true;
 	const own = ["error", ...service.refusals.map((refusal) => refusal.at.split(".")[0]!)];
+	const counts = (field: string, value: unknown) =>
+		reply.error ? listed(value) || (RESULT_FIELDS.includes(field) && filled(value)) : filled(value);
 	const carries = (body: unknown) =>
 		filled(body)
 		&& (Array.isArray(body)
-			|| Object.entries(body).some(([field, value]) => !own.includes(field) && filled(value)));
+			|| Object.entries(body).some(([field, value]) => !own.includes(field) && counts(field, value)));
 	// A block that is not text is an image or a file.
 	return carries(reply.structured) || reply.blocks.some((block) => block === undefined || carries(parsed(block)));
 }
@@ -92,8 +102,10 @@ export async function decide(
 ): Promise<Verdict | undefined> {
 	if (holdsResult(service, reply)) return undefined;
 	const said = worded(service, reply);
-	const refused = REFUSED.includes(reply.status ?? 0) || said.size > 0;
-	if (!refused && !(reply.error && reply.judged)) return undefined;
+	const turned = REFUSED.includes(reply.status ?? 0) || said.size > 0;
+	if (!turned && !(reply.error && reply.judged)) return undefined;
+	// What never reached the service did no work, whatever kept it out.
+	const refused = turned || !!reply.unsent;
 	const reads = await balance();
 	const found = standing(reads);
 	if (said.has("invalid") || found.kind === "invalid") return { kind: "invalid", refused };

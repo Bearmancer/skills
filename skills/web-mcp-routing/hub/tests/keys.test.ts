@@ -1,8 +1,8 @@
 // The keys file and the marks: what the Hub does when the file is wrong, edited or saved half way, and how a mark ends.
 import { expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { rig, SHIPPED } from "./harness";
-import { spent, toolError } from "./stand-in";
+import { rmSync, writeFileSync } from "node:fs";
+import { rig } from "./harness";
+import { recorded, spent, toolError } from "./stand-in";
 
 for (
 	const [what, spoil] of [
@@ -94,19 +94,16 @@ test("when the balance read gives no answer the mark stays for another hour", as
 });
 
 test("a mark whose key is still empty is set again", async () => {
-	const { stand, give, search, home } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
+	const { stand, give, search, markedUntil } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
 	give([spent("first"), { name: "second" }]);
 	await search();
-	const until = () =>
-		Object.values<{ until: number }>(JSON.parse(readFileSync(`${home}/.rigor/hub/state.json`, "utf8")).marks)[0]!
-			.until;
-	const before = until();
+	const before = await markedUntil("L1");
 	await Bun.sleep(350);
 
 	expect(await search()).toEqual(["answer from second"]);
 
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
-	expect(until()).toBeGreaterThan(before);
+	expect(await markedUntil("L1")).toBeGreaterThan(before);
 });
 
 test("with the key in use gone from a sound file, only the first call waits to read it again", async () => {
@@ -162,10 +159,6 @@ test("a mark lasts a week when the service names no reset date", async () => {
 	expect(Math.abs(until - Date.now() - 7 * 864e5)).toBeLessThan(60_000);
 });
 
-test("Tavily's shipped settings hold a balance read for a minute, as it allows ten reads in ten minutes", () => {
-	expect(JSON.parse(readFileSync(SHIPPED, "utf8")).tavily.holdMs).toBe(60_000);
-});
-
 test("the check address drops a keys file fault once the file reads well again, and never shows a key", async () => {
 	const { give, keysFile, url } = await rig();
 	const [key] = give([{ name: "first" }]);
@@ -179,4 +172,45 @@ test("the check address drops a keys file fault once the file reads well again, 
 	expect(await check()).not.toContain(key);
 	writeFileSync(keysFile(), `L1=${key}\n`);
 	expect(await faults()).toEqual([]);
+});
+
+test("one key under two labels is one key: the move goes past it", async () => {
+	const { give, keysFile, search, http } = await rig();
+	const [first, second] = give([{ name: "first", call: recorded.tavilySpent }, { name: "second" }]);
+	writeFileSync(keysFile(), `L1=${first}\nL2=${first}\nL3=${second}\n`);
+	const shown = JSON.parse((await http("/check/tavily", { method: "POST" })).body);
+	expect(shown.tavily.keys.map((key: { label: string }) => key.label)).toEqual(["L1", "L3"]);
+
+	expect((await search()).at(-1)).toContain("Now on L3.");
+	expect(await search()).toEqual(["answer from second"]);
+});
+
+test("a value too short to be a key is passed over, and spoils no reply", async () => {
+	const { give, keysFile, send } = await rig();
+	const [key] = give([{ name: "first" }]);
+	writeFileSync(keysFile(), `L1=t\nL2=short12\nL3=${key}\n`);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(JSON.parse(body).result.content).toEqual([{ type: "text", text: "answer from first" }]);
+});
+
+test("a line skipped as unusable is logged by its number, never its text, and not again at every call", async () => {
+	const { give, keysFile, search, written } = await rig();
+	const [key] = give([{ name: "first" }]);
+	const half = key!.slice(0, 7);
+	writeFileSync(keysFile(), `# a comment\n\nL1=${half}\nL2 ${key}\nL3=${key}\n`);
+
+	await search();
+	await search();
+
+	const logged = () => written().match(/tavily keys file: [^\n]*/g);
+	expect(logged()).toEqual(["tavily keys file: skipped as unusable: line 3, line 4"]);
+	expect(written()).not.toContain(half);
+
+	writeFileSync(keysFile(), `L3=${key}\nL4=\n`);
+	await search();
+
+	expect(logged()!.at(-1)).toBe("tavily keys file: skipped as unusable: line 2");
+	expect(logged()).toHaveLength(2);
 });

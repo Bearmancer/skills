@@ -153,3 +153,13 @@ test("only a service with a plain route has one, and a web page cannot use it", 
 	expect((await tavily.http("/tavily/api/search", { method: "POST" })).status).toBe(404);
 	expect(stand.requests).toEqual([]);
 });
+
+for (const method of ["PUT", "PATCH", "DELETE"]) {
+	test(`a ${method} request's body reaches Exa's API`, async () => {
+		const { stand, http } = await exa({ name: "first" });
+
+		await http("/exa/api/websets/w1", { method, body: "{\"a\":1}" });
+
+		expect(stand.requests.map((r) => [r.method, r.body])).toEqual([[`${method} /websets/w1`, "{\"a\":1}"]]);
+	});
+}

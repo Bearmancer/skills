@@ -1,0 +1,129 @@
+// The two kinds of GET: a stream to listen on, and the rest of a stream that was cut.
+import { expect, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { lastMessage, rig } from "./harness";
+import { mayHaveRun } from "./lines";
+import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
+
+/** The start of a stream that can be resumed: progress under the event number 7. */
+const begun = `id: 7\n${progress}`;
+const cut = streamed([begun], true);
+const event = (id: number, body: object) =>
+	`id: ${id}\nevent: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: 7, ...body })}\n\n`;
+const rest = streamed(event(8, { result: { content: [{ type: "text", text: "the paid result" }] } }));
+
+/** A Hub whose first key's call was cut off, with the calls then moved to the second key. */
+async function cutOff(first: Partial<Account> = {}) {
+	const it = await rig({ settings: { holdMs: 0 } });
+	const account = { name: "first", credits: 0, call: cut, listen: rest, ...first };
+	const keys = it.give([account, { name: "second" }]);
+	const sent = await it.send("tools/call", { name: "tavily_search" });
+	const resume = (headers: Record<string, string> = {}) =>
+		it.http("/tavily", { method: "GET", headers: { "last-event-id": "7", ...headers } });
+	return { ...it, keys, sent, resume, account };
+}
+
+test("a cut stream that the app can resume gets no answer in its place, and the key is judged", async () => {
+	const { sent, search, stand, written } = await cutOff();
+
+	expect(sent.body).toBe(begun);
+	expect(written()).toContain("tavily key L1 marked exhausted");
+	expect(await search()).toEqual(["answer from second"]);
+	expect(stand.calls()).toEqual(["first", "second"]);
+});
+
+test("the rest of a cut stream is fetched with the key it began on, also after a switch and a restart", async () => {
+	const { resume, search, restart, stand } = await cutOff();
+	await search();
+	await restart();
+
+	const reply = await resume();
+
+	expect(lastMessage(reply.body).result.content).toEqual([{ type: "text", text: "the paid result" }]);
+	expect(stand.requests.at(-1)!.account).toBe("first");
+});
+
+test("the rest of a stream whose key is gone says which key it needs", async () => {
+	const { resume, keys, keysFile } = await cutOff();
+	writeFileSync(keysFile(), `L2=${keys[1]}\n`);
+
+	const reply = await resume();
+
+	expect(lastMessage(reply.body)).toEqual({
+		jsonrpc: "2.0",
+		id: 7,
+		result: {
+			isError: true,
+			content: [{
+				type: "text",
+				text: "[Hub] this tavily job belongs to key L1, which is not in the keys file.",
+			}],
+		},
+	});
+});
+
+test("a refusal in the rest of a stream is not repeated on another key", async () => {
+	const spent = streamed(event(8, recorded.tavilySpent));
+	const { resume, stand } = await cutOff({ listen: spent });
+
+	const reply = await resume();
+
+	expect(lastMessage(reply.body).result.content.at(-1).text).toBe(
+		"[Hub] this tavily job belongs to key L1, which is exhausted.",
+	);
+	expect(stand.calls()).toEqual(["first"]);
+});
+
+test("the rest of a stream that is cut again is still left for the app to fetch", async () => {
+	const again = streamed([`id: 8\n${progress}`], true);
+	const { resume, stand, account, keys } = await cutOff({ listen: again });
+
+	expect((await resume()).body).toBe(`id: 8\n${progress}`);
+	stand.accounts.set(keys[0]!, { ...account, listen: rest });
+	const reply = await resume({ "last-event-id": "8" });
+
+	expect(lastMessage(reply.body).result.content[0].text).toBe("the paid result");
+});
+
+test("under a protocol revision with nothing to resume, a cut numbered stream is answered", async () => {
+	const { give, send } = await rig();
+	give([{ name: "first", credits: 0, call: cut }, { name: "second" }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" }, "tavily", {
+		"mcp-protocol-version": "2026-07-28",
+	});
+
+	expect(lastMessage(body).result.content.at(-1).text).toBe(mayHaveRun("tavily", "exhausted"));
+});
+
+test("a stream to listen on passes through", async () => {
+	const { give, http } = await rig();
+	const listen = streamed("event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\n");
+	give([{ name: "first", listen }]);
+
+	const reply = await http("/tavily", { method: "GET" });
+
+	expect([reply.status, reply.body]).toEqual([200, listen.body as string]);
+});
+
+const refusals: [string, Http][] = [
+	["HTTP 401", { status: 401, body: "who" }],
+	["HTTP 403", { status: 403, body: "no" }],
+	["HTTP 500", { status: 500, body: "boom" }],
+];
+for (const [what, door] of refusals) {
+	test(`a stream to listen on that the service fails with ${what} is answered 405`, async () => {
+		const { give, http } = await rig();
+		give([{ name: "first", door }]);
+
+		expect((await http("/tavily", { method: "GET" })).status).toBe(405);
+	});
+}
+
+test("a stream to listen on with no keys file is answered 405", async () => {
+	const { give, keysFile, http } = await rig();
+	give([{ name: "first" }]);
+	rmSync(keysFile());
+
+	expect((await http("/tavily", { method: "GET" })).status).toBe(405);
+});
