@@ -1,6 +1,7 @@
 // What ends the Hub goes to its log first: the keeper starts it with its error output ignored. The Hub imports this
-// before its other modules, so that what one of them throws as it loads is caught too; a module that cannot be read at
-// all, as with a syntax error, still ends the Hub without a line.
+// before its other modules, so that what one of them throws as it loads is caught too. Two things still end the Hub
+// without a line: a module that cannot be read at all, as with a syntax error, and a fault in what the log itself
+// needs, settings.ts and its settings file.
 import { log } from "./log";
 
 /** The name, the code and the places in files that the stack names, never the message: it can quote a key. */

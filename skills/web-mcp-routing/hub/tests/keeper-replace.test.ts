@@ -132,6 +132,29 @@ test("a Hub frozen before its start time was noted is not stopped, and the owner
 	expect(log()).not.toContain("another program");
 });
 
+test("a frozen Hub whose start time cannot be read at one check stays on record, and is replaced later", async () => {
+	const { run, hub, home, log, notices } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	freeze(home);
+
+	// Windows tells the name of the process and fails at its start time, as when it is short of memory.
+	const noStartTime = `const spawnSync = Bun.spawnSync;
+		Bun.spawnSync = ((command: string[], options: object) =>
+			command.at(-1)!.includes("GetProcessById")
+				? { exitCode: 0, stdout: Buffer.from("bun\\r\\n"), stderr: Buffer.from("") }
+				: spawnSync(command, options)) as typeof Bun.spawnSync;`;
+	await expect(run(T + MINUTE, noStartTime)).rejects.toThrow();
+	expect(log()).toContain(`the start time of process ${pid} could not be read`);
+	expect(log()).not.toContain("ended");
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+
+	expect(isRunning(pid)).toBe(false);
+	expect(log()).toContain(`replaced the Hub, process ${pid}`);
+	expect(notices()).toEqual([]);
+});
+
 /** A process that is not the Hub, stopped when the test ends. */
 function bystander() {
 	const other = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30_000)"], { stdout: "ignore" });

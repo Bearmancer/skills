@@ -94,7 +94,7 @@ function save(): boolean {
 }
 
 /** Shows a notification, and only then notes the owner as told. What cannot be noted would show again at every check,
- *  so it waits until the state can be written. */
+ *  so it waits until the state can be written. It shows again only if writing fails right after it was shown. */
 async function tell(notice: string, note: () => void) {
 	if (!save()) return;
 	await notify(notice);
@@ -146,7 +146,14 @@ function noteStartTime(hub: HubRecord) {
 }
 
 /** Whether the Hub on record may still be running. Without a start time, any process with its number passes. */
-const stillThere = ({ pid, started }: HubRecord) => isRunning(pid) && (!started || processOf(pid)?.started === started);
+function stillThere({ pid, started }: HubRecord): boolean {
+	if (!isRunning(pid)) return false;
+	if (!started) return true;
+	const found = processOf(pid);
+	// Taken for ended, a frozen Hub would be off the record and never replaced: look again at the next check.
+	if (found && !found.started) throw new Error(`the start time of process ${pid} could not be read`);
+	return found?.started === started;
+}
 
 const recentCrashes = (now: number) => (state.crashes ?? []).filter((at) => within(at, CRASH_SPAN_MS, now));
 
@@ -273,8 +280,9 @@ async function answered(faults: Answer["faults"], now: number) {
 	save();
 	const { hub } = state;
 	if (hub) {
-		// Reading who holds the port is quick, and asking for a start time, which starts PowerShell, is not. Another Hub
-		// may be the one that answered.
+		// Reading who holds the port is quick, and asking for a start time, which starts PowerShell, is not. So a Hub
+		// started by hand that has got the very number on record passes for it here, and is left alone if it freezes.
+		// Another Hub may be the one that answered.
 		const holds = holderOf(config.port) === hub.pid;
 		if (!holds && !stillThere(hub)) ended(hub, now);
 		else if (holds && !hub.started) noteStartTime(hub);
