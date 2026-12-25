@@ -48,6 +48,7 @@ const forTests = [
 	"HUB_NOW",
 	"HUB_CHECK_MS",
 	"HUB_LOGON_AT",
+	"HUB_ANSWER_MS",
 ]
 	// Set to nothing counts too: it is read below as a value.
 	.find((name) => env[name] !== undefined);
@@ -61,6 +62,10 @@ export const config = {
 	/** For the keeper: how long it waits for the check address, ten seconds, and the program it starts as the Hub. */
 	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
 	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
+	/** How long a new version has to answer on a spare port: 15 seconds. */
+	answerMs: Number(env.HUB_ANSWER_MS ?? 15_000),
+	/** Set by the keeper on the Hub it starts only to try a version. */
+	trial: !!env.HUB_TRIAL,
 	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
 	notifyFile: env.HUB_NOTIFY_FILE,
 	/** What shows a notification; a test has a stand-in, which shows none. */

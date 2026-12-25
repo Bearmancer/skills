@@ -1,0 +1,106 @@
+// The check address says how many calls are running, which the keeper waits for before it swaps the Hub.
+import { expect, test } from "bun:test";
+import { rig } from "./harness";
+import { progress, streamed } from "./stand-in";
+
+type Rig = Awaited<ReturnType<typeof rig>>;
+
+const calls = async ({ url }: Rig) => (await (await fetch(`${url()}/check`)).json()).calls;
+
+/** Waits until the Hub counts this many calls. */
+async function counts(hub: Rig, wanted: number) {
+	for (let i = 0; i < 100 && (await calls(hub)) !== wanted; i++) await Bun.sleep(20);
+	expect(await calls(hub)).toBe(wanted);
+}
+
+test("a call runs until its reply has come", async () => {
+	const hub = await rig();
+	hub.give([{ name: "first", slow: 700 }]);
+	expect(await calls(hub)).toBe(0);
+
+	const answer = hub.search();
+	await counts(hub, 1);
+	await answer;
+
+	await counts(hub, 0);
+});
+
+test("a call with a streamed reply runs until the stream has ended", async () => {
+	const hub = await rig();
+	hub.give([{ name: "first", slow: 700 }]);
+	hub.stand.state.stream = true;
+
+	const reply = await hub.open("tools/call", { name: "tavily_search" });
+	expect(await calls(hub)).toBe(1); // the reply has begun
+	await reply.text();
+
+	await counts(hub, 0);
+});
+
+/** A stream that stays open for some seconds and answers nothing. */
+const quiet = streamed(Array<string>(100).fill(progress));
+
+test("an app's listening stream is no call, in either revision of the protocol", async () => {
+	const hub = await rig();
+	hub.give([{ name: "first", door: quiet }]);
+
+	const listening = await fetch(`${hub.url()}/tavily`, { headers: { accept: "text/event-stream" } });
+	const changes = await fetch(`${hub.url()}/tavily`, {
+		method: "POST",
+		headers: { "mcp-protocol-version": "2026-07-28", "mcp-method": "subscriptions/listen" },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "subscriptions/listen" }),
+	});
+
+	expect([listening.status, changes.status]).toEqual([200, 200]);
+	expect(await calls(hub)).toBe(0);
+	await listening.body!.cancel();
+	await changes.body!.cancel();
+});
+
+test("a call that the app drops runs no longer", async () => {
+	const hub = await rig();
+	hub.give([{ name: "first", slow: 3000 }]);
+	const dropped = new AbortController();
+	const plain = fetch(`${hub.url()}/tavily`, {
+		method: "POST",
+		body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "tavily_search" } }),
+		signal: dropped.signal,
+	}).catch(() => "dropped");
+	await counts(hub, 1);
+	dropped.abort();
+	await plain;
+	await counts(hub, 0);
+
+	hub.stand.state.stream = true;
+	const reader = (await hub.open("tools/call", { name: "tavily_search" })).body!.getReader();
+	await reader.read();
+	await counts(hub, 1);
+	await reader.cancel();
+	await counts(hub, 0);
+});
+
+test("a request on the plain route is a call, a GET too", async () => {
+	const hub = await rig({ service: "exa" });
+	hub.give([{ name: "first", api: { ...quiet, status: 200 } }]);
+
+	const reply = await fetch(`${hub.url()}/exa/api/research/1`);
+
+	expect(await calls(hub)).toBe(1);
+	await reply.body!.cancel();
+	await counts(hub, 0);
+});
+
+test("a long stream that the app reads slowly and then drops runs no longer", async () => {
+	const hub = await rig();
+	// Far more than the sockets hold, so that the Hub waits for the app to read on.
+	const big = `event: message\ndata: ${"x".repeat(1024 * 1024)}\n\n`;
+	hub.give([{ name: "first", door: streamed(Array<string>(64).fill(big)) }]);
+
+	const reader = (await hub.open("tools/call", { name: "tavily_search" })).body!.getReader();
+	await reader.read();
+	await Bun.sleep(300);
+	expect(await calls(hub)).toBe(1);
+	await reader.cancel();
+
+	await counts(hub, 0);
+});

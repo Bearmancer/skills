@@ -46,6 +46,7 @@ test("the check address answers with the Hub's name and version while a slow cal
 		name: "web-data-hub",
 		version: expect.stringMatching(/^[0-9a-f]{12}$/),
 		faults: [{ service: "other", file: keysFile("other") }],
+		calls: 1,
 	});
 	expect(await slow).toEqual(["answer from first"]);
 });

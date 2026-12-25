@@ -12,6 +12,7 @@ export const logFile = join(folder, "hub.log");
 const FULL = 1024 * 1024;
 
 export function log(line: string) {
+	if (config.trial) return;
 	try {
 		if (statSync(logFile).size >= FULL) renameSync(logFile, `${logFile}.old`);
 	} catch {
