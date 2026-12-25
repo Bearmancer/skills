@@ -105,17 +105,36 @@ function onDisk(home: string): object {
 	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
 
-test("the number of an event in a running stream is written a moment later, not with the event", async () => {
+test("the number of an event in a running stream is on disk while the stream runs", async () => {
 	const { give, open, home } = await rig();
-	give([{ name: "first", call: streamed([begun, ...Array<string>(40).fill(": still running\n\n")]) }]);
+	give([{ name: "first", call: streamed([begun, ...Array<string>(100).fill(": still running\n\n")]) }]);
 	const reply = await open("tools/call", { name: "tavily_search" });
 	const reader = reply.body!.getReader();
 	await reader.read();
 
-	expect(onDisk(home)).toEqual({});
 	for (let i = 0; i < 100 && !Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
+
 	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
 	await reader.cancel();
+});
+
+test("thousands of numbered events are carried about as fast as unnumbered ones", async () => {
+	const note = { method: "notifications/progress", params: { progress: 1 } };
+	const answer = { result: { content: [] } };
+	const { give, send } = await rig();
+	/** How long a call takes whose stream holds 3,000 events before its answer. */
+	async function carried(numbered: boolean) {
+		const events = [...Array.from({ length: 3000 }, (_, at) => event(at, note)), event(3000, answer)].join("");
+		give([{ name: "first", call: streamed(numbered ? events : events.replace(/^id: .*\n/gm, "")) }]);
+		const from = performance.now();
+		await send("tools/call", { name: "tavily_search" });
+		return performance.now() - from;
+	}
+
+	const unnumbered = await carried(false);
+
+	// A file written for each event would add some seconds.
+	expect(await carried(true)).toBeLessThan(unnumbered + 1500);
 });
 
 test("a record whose write failed is written as its stream ends, without waiting for the retry", async () => {
