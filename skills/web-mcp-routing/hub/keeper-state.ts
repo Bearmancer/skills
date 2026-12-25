@@ -40,7 +40,9 @@ export type State = {
 	fresh?: { since: number; good: string; ends: number; checks: number; at: number };
 	/** Versions whose Hub did not answer or kept ending, which are not tried again. */
 	rejected?: string[];
-	/** The version whose keeper failed when it was to take over, which is not tried again. */
+	/** The version whose keeper has failed once when it was to take over, and the one whose keeper failed again, which
+	 *  is not tried again. */
+	triedKeeper?: string;
 	failedKeeper?: string;
 	/** What the owner is still to be told about an update. */
 	news?: string;
@@ -55,7 +57,7 @@ function isState(saved: unknown): saved is State {
 	const text = (value: unknown) => typeof value === "string";
 	if (!record(saved)) return false;
 	const { hub, missedAt, seenAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
-	const { runs, seen, ready, fresh, rejected, failedKeeper, news } = saved;
+	const { runs, seen, ready, fresh, rejected, triedKeeper, failedKeeper, news } = saved;
 	// The process number goes into a command, and that process may be stopped.
 	const hubFits = (value: unknown) =>
 		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
@@ -63,7 +65,7 @@ function isState(saved: unknown): saved is State {
 		record(value) && text(value.good) && [value.since, value.ends, value.checks, value.at].every(number);
 	return absentOr(hub, hubFits)
 		&& [missedAt, seenAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
-		&& [named, logged, failed, runs, seen, ready, failedKeeper, news].every((value) => absentOr(value, text))
+		&& [named, logged, failed, runs, seen, ready, triedKeeper, failedKeeper, news].every((value) => absentOr(value, text))
 		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
 		&& absentOr(fresh, freshFits)
 		&& absentOr(rejected, (value) => Array.isArray(value) && value.every(text))

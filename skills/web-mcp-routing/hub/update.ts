@@ -112,7 +112,7 @@ function proves(fresh: NonNullable<typeof state.fresh>, now: number): boolean {
 }
 
 /** Once the new Hub has proven itself, its keeper takes over. It makes one check first, and the old keeper stays in
- *  charge when that fails. */
+ *  charge when that fails: it is tried a second time at a later check. */
 export function handOver(answer: Answer | undefined, now: number) {
 	const { runs, fresh } = state;
 	if (!runs || answer?.version !== runs) return;
@@ -122,7 +122,7 @@ export function handOver(answer: Answer | undefined, now: number) {
 	}
 	const [keeper] = inCharge();
 	if (keeper === runs || state.failedKeeper === runs) return;
-	save(); // first: the new keeper reads the state and writes it
+	if (!save()) return; // first: the new keeper reads the state and writes it
 	const { exitCode } = Bun.spawnSync([process.execPath, keeperOf(runs), installed], {
 		// One that is only proving itself neither updates nor hands over.
 		env: { ...process.env, HUB_PROVING: "1" },
@@ -130,13 +130,18 @@ export function handOver(answer: Answer | undefined, now: number) {
 		windowsHide: true,
 		timeout: 2 * COMMAND_MS,
 	});
-	reload();
 	if (exitCode === DONE) {
+		reload();
 		log(`keeper: the keeper of version ${runs} is now in charge`);
 		putInCharge(runs, keeper);
 		return;
 	}
+	// The file is not read again: what a keeper that failed has written there is not to be trusted.
 	log(`keeper: the keeper of version ${runs} failed, and the old one stays in charge`);
+	if (state.triedKeeper !== runs) {
+		state.triedKeeper = runs;
+		return;
+	}
 	state.failedKeeper = runs;
 	state.news = says.keeperFailed(runs, logFile);
 }

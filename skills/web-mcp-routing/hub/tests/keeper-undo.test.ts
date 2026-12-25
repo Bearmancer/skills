@@ -100,7 +100,7 @@ test("crashes after ten answered checks do not undo an update", async () => {
 });
 
 test("a broken new keeper leaves the old one in charge", async () => {
-	const { install, tick, change, hub, crash, inCharge, home, logFile, notices } = updateRig();
+	const { install, tick, change, hub, crash, inCharge, home, log, logFile, notices } = updateRig();
 	const { version: old } = await install();
 	const next = change("keeper.ts", () => "this is no keeper (\n");
 	await tick(1);
@@ -112,10 +112,12 @@ test("a broken new keeper leaves the old one in charge", async () => {
 	await crash();
 	await tick(13);
 	await hub();
-	await tick(14); // it is not tried again
+	await tick(14); // the second try
+	await tick(15); // it is not tried again
 
 	expect((await hub()).version).toBe(next); // the old keeper keeps the new Hub
 	expect(inCharge()).toEqual([old]);
+	expect(log().match(/failed, and the old one stays in charge/g)).toHaveLength(2);
 	expect(notices()).toEqual([
 		`The keeper in the Hub's update ${next} failed. The old keeper stays in charge. See ${logFile}.`,
 	]);
@@ -152,4 +154,44 @@ test("an empty keeper is not put in charge", async () => {
 
 	expect(inCharge()).toEqual([old]);
 	expect(log()).toContain("failed, and the old one stays in charge");
+});
+
+test("a new keeper that fails to prove itself once is tried again", async () => {
+	const { install, tick, change, hub, inCharge, home, notices } = updateRig();
+	const { version: old } = await install();
+	const next = change("keeper.ts", (text) =>
+		`const fs = require("node:fs");
+		const mark = process.env.HUB_HOME + "/tried";
+		if (process.env.HUB_PROVING && !fs.existsSync(mark)) {
+			fs.writeFileSync(mark, "");
+			process.exit(1);
+		}
+		${text}`);
+	await tick(1);
+	await tick(2);
+	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
+	await tick(12);
+	expect(inCharge()).toEqual([old]);
+
+	await tick(13);
+
+	expect(inCharge()).toEqual([next, old]);
+	expect(notices()).toEqual([]);
+});
+
+test("what a new keeper that fails has written to the state is put right", async () => {
+	const { install, tick, change, hub, home } = updateRig();
+	await install();
+	const next = change("keeper.ts", () =>
+		`require("node:fs").writeFileSync(process.env.HUB_HOME + "/.rigor/hub/keeper.json", "{}");
+		process.exit(1);`);
+	await tick(1);
+	await tick(2);
+	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
+
+	await tick(12);
+
+	expect(kept(home).runs).toBe(next);
 });
