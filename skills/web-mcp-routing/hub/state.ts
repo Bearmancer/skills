@@ -15,7 +15,7 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 	const path = join(folder, file);
 	/** The file's text; none when there is no file. A file that is there is never taken for none. */
 	function text(): string | undefined {
-		for (let read = 1; ; read++) {
+		for (let read = 1;; read++) {
 			try {
 				return readFileSync(path, "utf8");
 			} catch (error) {
@@ -44,12 +44,18 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 		return empty();
 	}
 	const data = load();
+	/** A write that failed is tried again each second: a file held for a moment must not lose what changed. */
+	let again: ReturnType<typeof setTimeout> | undefined;
 	function save() {
 		try {
 			writeFileSync(`${path}.tmp`, JSON.stringify(data));
 			renameSync(`${path}.tmp`, path);
+			clearTimeout(again);
+			again = undefined;
 		} catch (error) {
-			log(`cannot write its ${what}: ${(error as Error).message}`);
+			if (!again) log(`cannot write its ${what}: ${(error as Error).message}`);
+			clearTimeout(again);
+			again = setTimeout(save, 1000).unref();
 		}
 	}
 	return { data, save };
@@ -69,7 +75,8 @@ export const { data: state, save } = stored<State>(
 );
 
 // A mark long past its time, and a doubt that is over, belong to keys that are gone or idle: they go as the Hub starts.
-const over = (marks: [string, number][], before: number) => marks.filter(([, until]) => until < before).map(([id]) => id);
+const over = (marks: [string, number][], before: number) =>
+	marks.filter(([, until]) => until < before).map(([id]) => id);
 const oldMarks = over(Object.entries(state.marks).map(([id, mark]) => [id, mark.until]), Date.now() - config.markMs);
 const oldDoubts = over(Object.entries(state.doubted ?? {}), Date.now());
 for (const id of oldMarks) delete state.marks[id];

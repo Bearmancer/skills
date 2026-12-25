@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { lastMessage, rig } from "./harness";
 import { mayHaveRun } from "./lines";
-import { type Http, progress, recorded, streamed, type Account } from "./stand-in";
+import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
 
 /** The start of a stream that can be resumed: progress under the event number 7. */
 const begun = `id: 7\n${progress}`;
@@ -54,7 +54,10 @@ test("the rest of a stream whose key is gone says which key it needs", async () 
 		id: 7,
 		result: {
 			isError: true,
-			content: [{ type: "text", text: "[Hub] this tavily job belongs to key L1, which is not in the keys file." }],
+			content: [{
+				type: "text",
+				text: "[Hub] this tavily job belongs to key L1, which is not in the keys file.",
+			}],
 		},
 	});
 });

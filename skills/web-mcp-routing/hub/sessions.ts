@@ -1,10 +1,10 @@
 // The sessions an app holds with a service. The app knows one; each key has its own, which the Hub opens with the app's
 // handshake once the calls have moved to that key, or anew once the service has lost it.
-import type { Owner } from "./jobs";
 import { parsed } from "./json";
-import type { Key } from "./keys";
+import type { Key, Owner } from "./keys";
 import { log } from "./log";
 import { records } from "./records";
+import { answersId } from "./rpc";
 import { credential, type Service } from "./settings";
 import { dataOf, events, isStream } from "./stream";
 
@@ -30,7 +30,7 @@ export const handshakeOf = (headers: Headers, body: string): Handshake => ({
 export function opened(service: Service, app: string | undefined, handshake: Handshake, key: Key, sid: string): string {
 	const known = app ?? sid;
 	const before = app === undefined ? undefined : sessions.get(idOf(service, app));
-	sessions.set(idOf(service, known), { handshake, upstream: { ...before?.upstream, [key.id]: sid } });
+	sessions.set([idOf(service, known)], { handshake, upstream: { ...before?.upstream, [key.id]: sid } });
 	return known;
 }
 
@@ -41,14 +41,13 @@ export type Upstream = { sid: string } | { refused: Refused };
 
 /** The message of a reply that answers the request with this number. */
 async function answerTo(r: Response, id: unknown): Promise<any> {
-	const answers = (message: any) => message?.id === id && (message.result || message.error);
 	if (!isStream(r)) {
 		const message = parsed(await r.text());
-		return answers(message) ? message : undefined;
+		return answersId(message, id) ? message : undefined;
 	}
 	for await (const event of events(r.body!)) {
 		const message = parsed(dataOf(event));
-		if (answers(message)) return message;
+		if (answersId(message, id)) return message;
 	}
 	return undefined;
 }
@@ -72,11 +71,16 @@ async function open(service: Service, { headers, body }: Handshake, key: Key): P
 		return { refused: { status: 502, headers: [], text } };
 	}
 	const sid = r.headers.get(SESSION) ?? "";
+	// It would be saved, and no file of the Hub's holds a key.
+	if (sid.includes(key.key)) {
+		return { refused: { status: 502, headers: [], text: "the session number holds the key" } };
+	}
 	const version = reply.result.protocolVersion;
 	const ready = await send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), {
 		...(sid && { [SESSION]: sid }),
 		...(typeof version === "string" && { "mcp-protocol-version": version }),
 	});
+	if (!ready.ok) return { refused: { status: ready.status, headers: [...ready.headers], text: await ready.text() } };
 	await ready.body?.cancel();
 	return { sid };
 }
@@ -101,7 +105,10 @@ export async function sessionFor(service: Service, app: string, key: Key): Promi
 			return { refused: { status: 502, headers: [], text } };
 		};
 		pending = open(service, session.handshake, key).catch(none).then((found) => {
-			if ("sid" in found) opened(service, app, session.handshake, key, found.sid);
+			if (!("sid" in found)) return found;
+			// The app may have ended its session while this one was being opened: it is ended too.
+			if (sessions.get(id)) opened(service, app, session.handshake, key, found.sid);
+			else end(service, session.handshake, key, found.sid);
 			return found;
 		}).finally(() => opening.delete(slot));
 		opening.set(slot, pending);
@@ -115,7 +122,21 @@ export function lose(service: Service, app: string, key: Key, sid: string) {
 	const session = sessions.get(id);
 	if (session?.upstream[key.id] !== sid) return;
 	const { [key.id]: _, ...upstream } = session.upstream;
-	sessions.set(id, { handshake: session.handshake, upstream });
+	sessions.set([id], { handshake: session.handshake, upstream });
+}
+
+/** Tell the service that a key's session is over, and do not wait for it. */
+function end(service: Service, { headers }: Handshake, key: Key, sid: string) {
+	if (!sid) return;
+	const [header, value] = credential(service, key.key);
+	void fetch(service.url, {
+		method: "DELETE",
+		headers: { ...headers, [SESSION]: sid, [header]: value },
+		redirect: "manual",
+		signal: AbortSignal.timeout(10_000),
+	}).then((r) => r.body?.cancel()).catch((error) =>
+		log(`${service.name} key ${key.label}: session not ended: ${error.name}`)
+	);
 }
 
 /** The app ends its session: every one the Hub holds for it is ended with its key. False when it holds none. */
@@ -124,35 +145,39 @@ export function close(service: Service, app: string, keys: Key[]): boolean {
 	const session = sessions.get(id);
 	if (!session) return false;
 	sessions.delete(id);
-	for (const key of keys) {
-		const sid = session.upstream[key.id];
-		if (!sid) continue;
-		const [header, value] = credential(service, key.key);
-		const headers = { ...session.handshake.headers, [SESSION]: sid, [header]: value };
-		void fetch(service.url, { method: "DELETE", headers, redirect: "manual", signal: AbortSignal.timeout(10_000) })
-			.then((r) => r.body?.cancel())
-			.catch((error) => log(`${service.name} key ${key.label}: session not ended: ${error.name}`));
-	}
+	for (const key of keys) end(service, session.handshake, key, session.upstream[key.id] ?? "");
 	return true;
 }
 
-/** The key that holds each request on its way in a session, from the app or from the service, the latest thousand of
- *  them: what is said of a request later goes to that key. */
-const holders = new Map<string, Owner & { cancelled?: boolean }>();
-const requestOf = (service: Service, app: string, request: unknown) => `${idOf(service, app)} ${JSON.stringify(request)}`;
+/** A request on its way in a session: the key that holds it, once one does, whether it has been sent, and whether the
+ *  app has given it up. */
+export type Held = { owner?: Owner; sent?: boolean; cancelled?: boolean };
+
+/** The requests of the apps and of the services, the latest thousand: what is said of one later goes to its key. */
+const holders = new Map<string, Held>();
+const requestOf = (service: Service, app: string, request: unknown) =>
+	`${idOf(service, app)} ${JSON.stringify(request)}`;
 
 /** A request of the service's own, which may have the same number as one of the app's. */
 export const sentBy = (request: unknown) => ["service", request];
 
-export function hold(service: Service, app: string, request: unknown, owner: Owner) {
-	holders.set(requestOf(service, app, request), { ...owner });
+export function hold(service: Service, app: string, request: unknown, owner?: Owner): Held {
+	const id = requestOf(service, app, request);
+	const held: Held = { owner };
+	// Deleted first, so that a number used again counts as new.
+	holders.delete(id);
+	holders.set(id, held);
 	if (holders.size > 1000) holders.delete(holders.keys().next().value!);
+	return held;
 }
 
-export const holderOf = (service: Service, app: string, request: unknown) => holders.get(requestOf(service, app, request));
+export const holderOf = (service: Service, app: string, request: unknown) =>
+	holders.get(requestOf(service, app, request))?.owner;
 
-/** The app has given its request up. */
-export function cancel(service: Service, app: string, request: unknown) {
-	const holder = holderOf(service, app, request);
-	if (holder) holder.cancelled = true;
+/** The app has given its request up. True when it was never sent, so that the service need not hear of it. */
+export function cancel(service: Service, app: string, request: unknown): boolean {
+	const held = holders.get(requestOf(service, app, request));
+	if (!held) return false;
+	held.cancelled = true;
+	return !held.sent;
 }

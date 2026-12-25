@@ -381,10 +381,15 @@ test("a key in doubt that was taken out of the file during its call still says w
 	expect((await reply).at(-1)).toBe(inDoubt("tavily", LIMIT, "Now on L2"));
 });
 
-for (const [what, limit] of [["an empty body", ""], ["a body that answers another request", '{"jsonrpc":"2.0","id":8,"result":{}}']] as const) {
+for (
+	const [what, sent] of [["an empty body", ""], [
+		"a body that answers another request",
+		"{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{}}",
+	]] as const
+) {
 	test(`a success with ${what} is a lost reply: answered, and judged`, async () => {
 		const { give, search } = await rig();
-		const call = { status: 200, body: limit, headers: { "content-type": "application/json" } };
+		const call = { status: 200, body: sent, headers: { "content-type": "application/json" } };
 		give([{ name: "first", credits: 0, call }, { name: "second" }]);
 
 		expect(await search()).toEqual([

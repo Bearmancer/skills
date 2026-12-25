@@ -1,7 +1,7 @@
 // A job is work a service carries on with after it has replied. The Hub remembers which key started one, and sends
 // every later call for it with that key.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { rig } from "./harness";
 import { type Account, type Http, ok, type Reply, streamed } from "./stand-in";
@@ -17,8 +17,7 @@ async function started(service: string, tool: string, reply: Reply, env?: Record
 	const first: Account = { name: "first", call: reply };
 	const second: Account = { name: "second" };
 	const keys = it.give([first, second]);
-	const call = async (name: string, args: object = {}) =>
-		it.rpc("tools/call", { name, arguments: args }, service);
+	const call = async (name: string, args: object = {}) => it.rpc("tools/call", { name, arguments: args }, service);
 	await call(tool);
 	await settled();
 	// The first key runs out: the next call moves to the second, and only then does the first answer again.
@@ -292,6 +291,27 @@ test("an agent run told in a stream of events is fetched with its key, and an ev
 
 	expect(await by(`/agent/runs/${run}`)).toEqual(["first"]);
 	expect(await by("/agent/runs?limit=1")).toEqual(["second"]);
+});
+
+test("a job record that could not be written is written once it can be", async () => {
+	const it = await rig({ service: "firecrawl" });
+	const first: Account = { name: "first", call: crawl };
+	it.give([first, { name: "second" }]);
+	const own = join(it.home, ".rigor", "hub");
+	mkdirSync(join(own, "jobs.json.tmp"), { recursive: true });
+	await it.rpc("tools/call", { name: "firecrawl_crawl" }, "firecrawl");
+	rmdirSync(join(own, "jobs.json.tmp"));
+	for (let i = 0; i < 300 && !existsSync(join(own, "jobs.json")); i++) await Bun.sleep(10);
+	await it.restart();
+	Object.assign(first, { door: spentDoor, credits: 0 });
+	delete first.call;
+	await it.rpc("tools/call", { name: "firecrawl_search" }, "firecrawl");
+	delete first.door;
+
+	const before = it.stand.calls().length;
+	await it.rpc("tools/call", { name: status, arguments: { id } }, "firecrawl");
+
+	expect(it.stand.calls().slice(before)).toEqual(["first"]);
 });
 
 test("a job file that is cut short is set aside, and the Hub carries on", async () => {

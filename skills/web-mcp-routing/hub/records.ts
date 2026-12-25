@@ -28,9 +28,11 @@ export function records<T extends object>(file: string, what: string) {
 			}
 			return record;
 		},
-		set(id: string, record: T) {
+		/** Keep one record under each of these names, in place of the record `replaces` names, and write once. */
+		set(ids: string[], record: T, replaces?: string) {
 			for (const [other, found] of Object.entries(data)) if (old(found)) delete data[other];
-			data[id] = { ...record, used: Date.now() };
+			if (replaces !== undefined) delete data[replaces];
+			for (const id of ids) data[id] = { ...record, used: Date.now() };
 			save();
 		},
 		delete(id: string) {

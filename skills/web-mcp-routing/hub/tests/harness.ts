@@ -1,7 +1,16 @@
 // Runs the real Hub as its own process, on an ephemeral port, in a throwaway home folder, with the shipped settings
 // pointed at a stand-in service. Nothing here can reach a real service, a real key or port 8787.
 import { onTestFinished } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { type Account, standIn } from "./stand-in";
@@ -183,7 +192,9 @@ export async function rig(options: Options = {}) {
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
 		written: () => {
 			const own = join(home, ".rigor", "hub");
-			const files = existsSync(own) ? readdirSync(own, { withFileTypes: true }).filter((entry) => entry.isFile()) : [];
+			const files = existsSync(own)
+				? readdirSync(own, { withFileTypes: true }).filter((entry) => entry.isFile())
+				: [];
 			return printed + files.map(({ name }) => readFileSync(join(own, name), "utf8")).join("");
 		},
 		restart: async () => {

@@ -1,6 +1,8 @@
 // One request of an app as the Hub carries it: what it asks, and what has happened to it so far.
-import { jobIn, type Owner } from "./jobs";
+import { jobIn } from "./jobs";
 import { parsed } from "./json";
+import type { Owner } from "./keys";
+import { answersId } from "./rpc";
 import { holderOf, sentBy, SESSION } from "./sessions";
 import type { Service } from "./settings";
 import { begun } from "./streams";
@@ -91,11 +93,11 @@ export async function appRequest(service: Service, req: Request, path?: string):
 	};
 }
 
-export const scrub = (ask: AppRequest, text: string) => ask.sent.reduce((clean, key) => clean.replaceAll(key, "[key]"), text);
+export const scrub = (ask: AppRequest, text: string) =>
+	ask.sent.reduce((clean, key) => clean.replaceAll(key, "[key]"), text);
 
 export const errorText = (ask: AppRequest, error: unknown) =>
 	scrub(ask, `${ask.service.name}: ${(error as Error).message}`);
 
 /** Whether this message answers the app's request. */
-export const answers = (ask: AppRequest, message: any) =>
-	!!(message?.result || message?.error) && message.id === ask.msg.id;
+export const answers = (ask: AppRequest, message: any) => answersId(message, ask.msg.id);

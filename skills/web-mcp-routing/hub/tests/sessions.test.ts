@@ -70,7 +70,7 @@ test("the app keeps the one session number it was given", async () => {
 
 	const { headers } = await app.send("tools/call", search);
 
-	expect([null, app.session]).toContain(headers.get("mcp-session-id"));
+	expect(headers.get("mcp-session-id")).toBe(app.session);
 });
 
 test("a second 404 goes back as a tool error, without a third try", async () => {
@@ -157,9 +157,7 @@ test("a call whose session cannot be opened was never sent, so nothing says that
 	]);
 	spend(accounts);
 
-	const said = await text();
-
-	expect(said.join("\n")).not.toContain("may already have run");
+	expect(await text()).toEqual(["answer from third"]);
 });
 
 test("an app that ends its session ends every session the Hub opened for it", async () => {
@@ -243,6 +241,102 @@ for (const [what, reply, body] of endings) {
 	});
 }
 
+for (const stream of [false, true]) {
+	const how = stream ? "streamed" : "plain";
+
+	test(`a cancelled call that its key then refuses is not sent on the next, ${how}`, async () => {
+		let release = () => {};
+		const held = new Promise<void>((done) => release = done);
+		const it = await connected([{ name: "first", credits: 0, hold: held }, { name: "second" }], stream);
+		it.accounts[0]!.call = recorded.tavilySpent;
+		const call = it.app.send("tools/call", search);
+		while (!it.stand.calls().length) await Bun.sleep(10);
+		await it.http("/tavily", {
+			method: "POST",
+			headers: { "mcp-session-id": it.app.session },
+			body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+		});
+		release();
+
+		expect((await call).body).toBe(stream ? progress : "");
+		expect(it.stand.calls()).toEqual(["first"]);
+	});
+}
+
+test("a call cancelled while its session is opened is never sent", async () => {
+	let release = () => {};
+	const opening = new Promise<void>((done) => release = done);
+	const { accounts, app, stand, since, http } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", opening },
+	]);
+	spend(accounts);
+	const call = app.send("tools/call", search);
+	while (!since("second").length) await Bun.sleep(10);
+	await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+	});
+	release();
+
+	expect((await call).status).toBe(202);
+	expect(stand.calls()).toEqual(["first"]);
+});
+
+test("a session opened while the app ends its own is ended too", async () => {
+	let release = () => {};
+	const opening = new Promise<void>((done) => release = done);
+	const { accounts, app, stand, since, http } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", opening },
+	]);
+	spend(accounts);
+	const call = app.send("tools/call", search);
+	while (!since("second").length) await Bun.sleep(10);
+	await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+	release();
+	await call;
+
+	for (let i = 0; i < 100 && stand.sessions.size; i++) await Bun.sleep(10);
+	expect([...stand.sessions.values()]).toEqual([]);
+});
+
+test("a key whose session is not ready was sent nothing, and the next key serves", async () => {
+	const { accounts, text, stand } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", ready: 429, credits: 0 },
+		{ name: "third" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["answer from third"]);
+	expect(stand.calls()).toEqual(["first", "third"]);
+});
+
+test("a session number that holds a key is neither saved nor passed on", async () => {
+	const it = await rig();
+	it.stand.state.sessions = true;
+	const [key] = it.give([{ name: "first", numbered: "session-{key}" }]);
+
+	const app = await it.connect();
+
+	expect(app.session).toBe("session-[key]");
+	expect(it.written()).not.toContain(key);
+});
+
+test("arguments nested without end are carried like any other", async () => {
+	const { give, http } = await rig();
+	give([{ name: "first" }]);
+	const deep = "[".repeat(100_000) + "]".repeat(100_000);
+	const body =
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tavily_search","arguments":{"a":${deep}}}}`;
+
+	const r = await http("/tavily", { method: "POST", body });
+
+	expect(r.body).toContain("answer from first");
+});
+
 test("a key whose connection drops while its session is opened was sent nothing, and the next key serves", async () => {
 	const { accounts, text, stand } = await connected([
 		{ name: "first", credits: 0 },
@@ -266,7 +360,11 @@ test("an app's answer to a request from the service goes to the key that sent th
 	spend(accounts);
 	await text();
 
-	await http("/tavily", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: "srv-1", result: {} }) });
+	await http("/tavily", {
+		method: "POST",
+		headers,
+		body: JSON.stringify({ jsonrpc: "2.0", id: "srv-1", result: {} }),
+	});
 
 	expect(since().at(-1)!.account).toBe("first");
 });

@@ -1,11 +1,9 @@
 // A job is work a service carries on with after it has replied, such as a crawl, and a session with a number of its own
 // is one too. Which key started each is remembered, and a request that names one goes with that key.
 import { parsed } from "./json";
-import type { Key } from "./keys";
+import { type Key, type Owner, ownerOf } from "./keys";
 import { records } from "./records";
 import type { Service } from "./settings";
-
-export type Owner = { key: string; label: string };
 
 const jobs = records<Owner>("jobs.json", "jobs");
 const idOf = ({ name }: Service, job: string) => `${name} ${job}`;
@@ -25,13 +23,19 @@ function parts(address: string): string[] {
 	return [...pathname.split("/").map(decoded), ...searchParams.values()];
 }
 
-/** Every whole value in a request, and every part of a value that is an address. */
-function* named(value: unknown): Generator<string> {
-	if (typeof value === "string") {
-		yield value;
-		if (!/\s/.test(value) && (value.startsWith("/") || value.includes("://"))) yield* parts(value);
-	} else if (typeof value === "object" && value !== null) {
-		for (const inner of Object.values(value)) yield* named(inner);
+/** Every whole value in a request, and every part of a value that is an address. It is walked without recursion: an
+ *  app may nest its arguments deeper than the stack goes. */
+function* named(request: unknown): Generator<string> {
+	const open = [request];
+	while (open.length) {
+		const value = open.pop();
+		if (typeof value === "string") {
+			yield value;
+			if (!/\s/.test(value) && (value.startsWith("/") || value.includes("://"))) yield* parts(value);
+		} else if (typeof value === "object" && value !== null) {
+			const inner = Object.values(value);
+			for (let at = inner.length - 1; at >= 0; at--) open.push(inner[at]);
+		}
 	}
 }
 
@@ -71,6 +75,7 @@ export function keepJobs(service: Service, what: string, key: Key, texts: (strin
 	const asked = (service.jobs ?? []).filter(({ of }) => new RegExp(of).test(what));
 	if (!asked.length) return;
 	const bodies = [beside, ...texts.map((text) => bodyOf(service, text))];
+	const found = new Set<string>();
 	for (const { at, like } of asked) {
 		for (const path of at) {
 			for (const body of bodies) {
@@ -78,9 +83,10 @@ export function keepJobs(service: Service, what: string, key: Key, texts: (strin
 					if (like && !new RegExp(like).test(job)) continue;
 					// A reply may give a number many times over: it is written when the record changes.
 					const id = idOf(service, job);
-					if (jobs.get(id)?.key !== key.id) jobs.set(id, { key: key.id, label: key.label });
+					if (jobs.get(id)?.key !== key.id) found.add(id);
 				}
 			}
 		}
 	}
+	if (found.size) jobs.set([...found], ownerOf(key));
 }

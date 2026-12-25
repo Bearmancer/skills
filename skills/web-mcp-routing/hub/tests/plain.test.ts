@@ -158,8 +158,8 @@ for (const method of ["PUT", "PATCH", "DELETE"]) {
 	test(`a ${method} request's body reaches Exa's API`, async () => {
 		const { stand, http } = await exa({ name: "first" });
 
-		await http("/exa/api/websets/w1", { method, body: '{"a":1}' });
+		await http("/exa/api/websets/w1", { method, body: "{\"a\":1}" });
 
-		expect(stand.requests.map((r) => [r.method, r.body])).toEqual([[`${method} /websets/w1`, '{"a":1}']]);
+		expect(stand.requests.map((r) => [r.method, r.body])).toEqual([[`${method} /websets/w1`, "{\"a\":1}"]]);
 	});
 }

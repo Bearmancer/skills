@@ -8,6 +8,10 @@ import { save, state } from "./state";
 /** `id` names the key of this service, by its fingerprint, wherever it must be told apart without quoting it. */
 export type Key = { label: string; key: string; fingerprint: string; id: string };
 
+/** What is remembered of a key that something belongs to: its name and its label, never the key. */
+export type Owner = { key: string; label: string };
+export const ownerOf = ({ id, label }: Key): Owner => ({ key: id, label });
+
 const fingerprintOf = (key: string) => new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 12);
 
 export class KeysFault extends Error {

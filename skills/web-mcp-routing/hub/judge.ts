@@ -2,7 +2,7 @@
 // Hub's lines.
 import { readBalance } from "./balance";
 import { choose, leave, pick, takeOver, trust, usable, watch } from "./choose";
-import { type Key, KeysFault, readKeys } from "./keys";
+import { type Key, KeysFault, ownerOf, readKeys } from "./keys";
 import { log } from "./log";
 import { mark, markOf, takeUntold } from "./marks";
 import { type AppRequest, errorText } from "./request";
@@ -99,6 +99,6 @@ export async function lost(ask: AppRequest, keys: Key[], key: Key, error: unknow
 /** A cut stream that the app can resume: the key is judged, nothing is said in place of the answer, and the call is not
  *  sent again, since the rest of its answer is still to be had from that key. */
 export async function judgeCut(ask: AppRequest, keys: Key[], key: Key, error: unknown): Promise<void> {
-	ask.pinned ??= { key: key.id, label: key.label };
+	ask.pinned ??= ownerOf(key);
 	await judge(ask, keys, key, { error: true, judged: ask.judged, blocks: [errorText(ask, error)] }, false);
 }

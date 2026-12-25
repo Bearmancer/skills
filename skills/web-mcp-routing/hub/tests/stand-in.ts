@@ -42,6 +42,12 @@ export type Account = {
 	call?: Reply;
 	/** The HTTP reply this key meets on every MCP request, connecting and listing included. */
 	door?: Http;
+	/** The session number this key is given, "{key}" becoming the key. */
+	numbered?: string;
+	/** A session of this key is opened only once this has settled. */
+	opening?: Promise<void>;
+	/** The HTTP status this key's `notifications/initialized` gets. */
+	ready?: number;
 	/** This key's sessions are lost as soon as they are opened. */
 	forgets?: boolean;
 	/** What a GET with this key answers: a stream to listen on, or the rest of a cut one. */
@@ -269,11 +275,18 @@ export function standIn() {
 			}
 			if (door) return http(door);
 			const session = req.headers.get("mcp-session-id");
-			const open = state.sessions && msg.method === "initialize" ? `s${++opened}-${account!.name}` : undefined;
+			const open = state.sessions && msg.method === "initialize"
+				? account!.numbered?.replace("{key}", key) ?? `s${++opened}-${account!.name}`
+				: undefined;
 			if (open && !account!.forgets) sessions.set(open, account!.name);
-			if (state.sessions && session !== null && sessions.get(session) !== account!.name) {
+			const ready = msg.method === "notifications/initialized";
+			if (state.sessions && session !== null && !ready && sessions.get(session) !== account!.name) {
 				// The protocol's 404 for a session the server has ended.
-				const lost = { jsonrpc: "2.0", id: msg.id ?? null, error: { code: -32001, message: "Session not found" } };
+				const lost = {
+					jsonrpc: "2.0",
+					id: msg.id ?? null,
+					error: { code: -32001, message: "Session not found" },
+				};
 				return Response.json(lost, { status: 404 });
 			}
 			if (state.sessions && req.method === "DELETE") {
@@ -281,10 +294,15 @@ export function standIn() {
 				return new Response(null, { status: 200 });
 			}
 			if (req.method === "GET" && account!.listen) return http(account!.listen);
+			if (open) await account!.opening;
+			if (ready && account!.ready) {
+				return new Response("not ready", { status: account!.ready });
+			}
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
-				const named: Record<string, string> = open ? { "mcp-session-id": open } : {};
+				const number = open ?? (state.sessions ? session : null);
+				const named: Record<string, string> = number ? { "mcp-session-id": number } : {};
 				if (!state.stream) {
 					return new Response(message, { headers: { "content-type": "application/json", ...named } });
 				}

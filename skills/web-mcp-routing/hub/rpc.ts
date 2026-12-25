@@ -3,6 +3,9 @@ const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
+/** Whether this message answers the request with this number. */
+export const answersId = (message: any, id: unknown) => !!(message?.result || message?.error) && message.id === id;
+
 /** Some servers send an error's message alone, where the protocol has an object. True when the answer was mended. */
 export function mend(answer: any): boolean {
 	if (!answer.error || typeof answer.error === "object") return false;

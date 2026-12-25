@@ -1,6 +1,7 @@
 // A stream that the app can resume, by the number of its last event: the request it answers and the key it began on,
 // so that the rest is fetched with that key.
 import { records } from "./records";
+import { SESSION } from "./sessions";
 import type { Service } from "./settings";
 
 type Begun = { key: string; label: string; request: unknown; method: string; tool?: string };
@@ -8,8 +9,7 @@ type Begun = { key: string; label: string; request: unknown; method: string; too
 const streams = records<Begun>("streams.json", "streams");
 
 /** An event number is unique within its session. */
-const idOf = ({ name }: Service, headers: Headers, event: string) =>
-	`${name} ${headers.get("mcp-session-id") ?? ""} ${event}`;
+const idOf = ({ name }: Service, headers: Headers, event: string) => `${name} ${headers.get(SESSION) ?? ""} ${event}`;
 
 /** The stream a request asks to have resumed, when the Hub followed it. */
 export function begun(service: Service, headers: Headers): Begun | undefined {
@@ -27,9 +27,9 @@ export function follow(service: Service, headers: Headers, stream: Begun | undef
 	};
 	return {
 		at(event: string, of: Begun) {
-			done();
-			id = idOf(service, headers, event);
-			streams.set(id, of);
+			const next = idOf(service, headers, event);
+			streams.set([next], of, id);
+			id = next;
 		},
 		done,
 	};
