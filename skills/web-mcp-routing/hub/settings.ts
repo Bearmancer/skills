@@ -77,7 +77,8 @@ export const config = {
 	/** How long the keeper gives its own check before it ends itself: three and a half minutes. A sound check takes at
 	 *  most 160 s by the limits on its steps: the check address asked twice (10 s each), netstat twice (30 s each), a
 	 *  trial (15 s), stopping the Hub (5 s) and two notifications (30 s each); a check that proves a new keeper (60 s)
-	 *  swaps nothing. The task ends after five minutes, which leaves the next keeper 90 s. */
+	 *  swaps nothing. The task ends after five minutes, which leaves the next keeper 90 s. Accepted: two copies that both
+	 *  hang take 420 s, past the task's end, and a keeper that hangs before its timer starts is ended only by the task. */
 	limitMs: Number(env.HUB_LIMIT_MS ?? 210_000),
 	/** Set by the keeper on the Hub it starts only to try a version, and on the keeper it runs only to prove it. */
 	trial: !!env.HUB_TRIAL,

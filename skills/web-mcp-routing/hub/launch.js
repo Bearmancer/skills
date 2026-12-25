@@ -5,7 +5,7 @@
 // run. The arguments are the path of bun.exe and the installed folder.
 //
 // Updates do not reach this file or task.ps1: run task.ps1 again for a change to either. So the format of keeper.txt, one
-// version a line with the keeper in charge first, and the keeper's exit codes are fixed.
+// version a line with the keeper in charge first, the keeper's exit codes and its argument below are fixed.
 var DONE = 10, UNTOLD = 11; // as in copies.ts
 var shell = new ActiveXObject("WScript.Shell");
 var files = new ActiveXObject("Scripting.FileSystemObject");
@@ -23,13 +23,15 @@ if (files.FileExists(folder + "keeper.txt")) {
 }
 keepers.push(WScript.Arguments(1) + "\\keeper.ts");
 
-function keep(keeper) {
-	return shell.Run("\"" + WScript.Arguments(0) + "\" \"" + keeper + "\" \"" + WScript.Arguments(1) + "\"", 0, true);
+function keep(keeper, more) {
+	var command = "\"" + WScript.Arguments(0) + "\" \"" + keeper + "\" \"" + WScript.Arguments(1) + "\"";
+	return shell.Run(command + more, 0, true);
 }
 
 var code;
 for (var j = 0; j < keepers.length; j++) {
-	code = keep(keepers[j]);
+	// The installed keeper, run after copies, is told that every one of them has failed.
+	code = keep(keepers[j], j && j == keepers.length - 1 ? " every-copy-failed" : "");
 	if (code == DONE || code == UNTOLD) break;
 }
 WScript.Quit(code == DONE ? 0 : code);

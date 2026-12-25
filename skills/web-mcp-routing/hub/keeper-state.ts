@@ -50,6 +50,8 @@ export type State = {
 	/** The version whose keeper, once in charge, failed at the last check, and whether the owner has been told. */
 	fellBack?: string;
 	toldFellBack?: string;
+	/** Every copy of the keeper failed at the last check, and whether the owner has been told. */
+	allFailed?: "seen" | "told";
 	/** What the owner is still to be told about an update. */
 	news?: string;
 };
@@ -86,6 +88,7 @@ const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	failedKeeper: text,
 	fellBack: text,
 	toldFellBack: text,
+	allFailed: (value) => value === "seen" || value === "told",
 	news: text,
 };
 

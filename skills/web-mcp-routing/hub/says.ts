@@ -52,6 +52,8 @@ export const says = {
 		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
 	keeperFellBack: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} no longer works. The one before it checks in its place. See ${logFile}.`,
+	keeperAllFailed: (logFile: string) =>
+		`Every saved copy of the Hub's keeper has failed. The installed one is doing the checks. See ${logFile}.`,
 	unstoppable: (pid: number) =>
 		`The Hub (process ${pid}) cannot be stopped: Windows refuses it, as for one started from an administrator `
 		+ "terminal. End it by hand: the keeper then starts a new one.",

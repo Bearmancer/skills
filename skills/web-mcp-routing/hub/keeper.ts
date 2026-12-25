@@ -234,6 +234,18 @@ async function tellOfFallback() {
 	await tell(says.keeperFellBack(failing, logFile), () => (state.toldFellBack = failing));
 }
 
+/** The launcher says when it runs this keeper, the installed one, because every copy it ran has failed. Told as a
+ *  fallback is, at two such checks in a row. */
+async function tellOfAllFailed() {
+	if (process.argv[3] !== "every-copy-failed" || state.allFailed === "told") return;
+	if (!state.allFailed) {
+		log("keeper: every saved copy of the keeper failed, and the installed one does the check");
+		state.allFailed = "seen";
+		return;
+	}
+	await tell(says.keeperAllFailed(logFile), () => (state.allFailed = "told"));
+}
+
 // A keeper that hangs would never make way for another: this one ends itself with 1. The timer has a thread of its own,
 // which runs also while this one is busy.
 const limit = `setTimeout(() => process.kill(process.pid), ${config.limitMs})`;
@@ -244,19 +256,23 @@ try {
 	// Also when keeper.txt names copies that are gone, and the launcher has run the installed keeper. A new Hub that has
 	// not proven itself does not bring its keeper in this way: the last good one stands.
 	if (!inCharge().some((version) => existsSync(keeperOf(version)))) putInCharge(state.fresh?.good ?? copy);
-	const leads = basename(import.meta.dir) === inCharge()[0];
+	const named = inCharge();
+	const self = basename(import.meta.dir);
 	const answer = await check(config.now);
 	// After the check, so that a new Hub does not wait for the notification.
 	await tellOfCrashes(config.now);
 	if (!config.proving) {
 		await tellOfFallback();
+		await tellOfAllFailed();
 		await update(config.now);
 		handOver(answer, config.now);
 		if (state.news) await tell(state.news, () => delete state.news);
 		prune([state.runs, state.fresh?.good, state.ready, ...inCharge()]);
 	}
-	// The keeper in charge has done its check: an earlier failure of it was a passing one.
-	if (leads) {
+	// A copy has done its check, so not every one fails. When it is the one in charge, its earlier failure was a passing
+	// one.
+	if (named.includes(self)) delete state.allFailed;
+	if (self === named[0]) {
 		delete state.fellBack;
 		delete state.toldFellBack;
 	}
