@@ -62,7 +62,17 @@ function added<T>(ask: AppRequest, write: () => T, own: T): T {
 	}
 }
 
-export async function forward(service: Service, req: Request, path?: string): Promise<Response> {
+/** What fails outside `attempt` is answered and logged all the same. The answer names no request: its number may be what
+ *  failed, as one nested too deep cannot be written back. */
+export const forward = (service: Service, req: Request, path?: string): Promise<Response> =>
+	carry(service, req, path).catch((error: Error) => {
+		if (req.signal.aborted) throw error;
+		const text = `${service.name}: ${error.message}`;
+		log(`the Hub failed: ${text}`);
+		return Response.json(failureOf(null, false, text, []), { status: path === undefined ? 200 : 502 });
+	});
+
+async function carry(service: Service, req: Request, path?: string): Promise<Response> {
 	const ask = await appRequest(service, req, path);
 	const { name } = service;
 	const { plain, body, msg, call, judged, id, listing } = ask;
@@ -177,7 +187,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 				return exchange(keys, key);
 			}
 			ask.lostSession = true;
-			return ask.listen ? noStream() : failure({ text: text || `${name} answered HTTP 404`, lines: [] });
+			return failure({ text: text || `${name} answered HTTP 404`, lines: [] });
 		}
 
 		if (!r.ok) {
@@ -227,10 +237,13 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			const stream = { ask, app, of, settle, onLost, onCut, cancelled, unwanted, faultOf, attempt };
 			return new Response(streamOf(relayed(r.body!, stream)), out);
 		}
-		const whole = await fromService(r.text());
+		let whole = await fromService(r.text());
 		// A request that has a number is owed an answer with that number.
 		if (msg.method && id !== null && !answers(ask, parsed(whole))) {
-			throw new LostReply(new Error("the reply did not answer the request"));
+			const stray: any = parsed(whole);
+			if (!stray?.error) throw new LostReply(new Error("the reply did not answer the request"));
+			// An error that names no request, as one that turns it away early may, is the answer all the same.
+			whole = JSON.stringify({ ...stray, id });
 		}
 		const reply = await settle(whole);
 		return reply === undefined ? attempt() : new Response(reply || null, out);
@@ -267,10 +280,19 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		}
 	}
 
-	/** An app that ends its session, when the Hub opened sessions for it. A keys file at fault is told by the request
-	 *  itself. */
-	const ends = async () =>
-		req.method === "DELETE" && app !== undefined && close(service, app, await readKeys(service).catch(() => []));
+	/** An app that ends its session, when the Hub opened sessions for it. With the keys file at fault none of them can be
+	 *  ended at the service: that is logged, and the service drops them in its own time. */
+	async function ends() {
+		if (req.method !== "DELETE" || app === undefined) return false;
+		let fault: Error | undefined;
+		const keys = await readKeys(service).catch((error: Error) => {
+			fault = error;
+			return [];
+		});
+		const held = close(service, app, keys);
+		if (held && fault) log(`${name}: session not ended at the service: ${fault.message}`);
+		return held;
+	}
 	if (await ends()) return new Response(null, { status: 200 });
 	if (unheard) return givenUp();
 	return listing ? listed(ask, await attempt()) : attempt();

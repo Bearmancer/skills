@@ -35,6 +35,11 @@ function keyIn(value: string): string | undefined {
 	return key.length >= SHORTEST && CARRIED.test(key) && !/^#|["']/.test(key) ? key : undefined;
 }
 
+/** What stands where a label does may be a key: the start of one before a comment that holds "=", or a whole one written
+ *  `key=name`. A label is printed, so one that could be either is named by its line instead, and the line is used all
+ *  the same. */
+const hides = (label: string) => label.includes("#") || (label.length >= 20 && !/[\s@]/.test(label));
+
 /** The lines of each keys file that were skipped, as they were last logged. */
 const skipped = new Map<string, string>();
 
@@ -65,7 +70,8 @@ function parse(path: string, service: string): Key[] {
 			return [];
 		}
 		const fingerprint = fingerprintOf(key);
-		return [{ label: label.trim(), key, fingerprint, id: `${service}/${fingerprint}` }];
+		const name = hides(label.trim()) ? `line ${at + 1}` : label.trim();
+		return [{ label: name, key, fingerprint, id: `${service}/${fingerprint}` }];
 	});
 	note(path, service, unusable);
 	// The same key under a second label is the same key, under the label it has first.

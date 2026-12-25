@@ -175,3 +175,28 @@ test("a reply on the plain route too deep to be written with a line of the Hub's
 	expect([reply.status, reply.body]).toEqual([200, body]);
 	expect(written()).toContain("no line of the Hub's added to a reply");
 });
+
+/** An error the service gives without saying which request it answers, as one that turns requests away early may. */
+const untied = (message: string) => ({
+	status: 200,
+	body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32029, message } }),
+	headers: { "content-type": "application/json" },
+});
+
+test("an error that names no request keeps its text, under the app's own number", async () => {
+	const { give, rpc, written } = await rig();
+	give([{ name: "first", call: untied("Rate limit of 100 a minute") }, { name: "second" }]);
+
+	const reply = await rpc("tools/call", { name: "tavily_search" });
+
+	expect(reply).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32029, message: "Rate limit of 100 a minute" } });
+	expect(written()).not.toContain("marked");
+});
+
+test("a refusal wording in an error that names no request is read", async () => {
+	const { give, search } = await rig();
+	const call = untied("This request exceeds your plan's set usage limit.");
+	give([{ name: "first", credits: 0, call }, { name: "second" }]);
+
+	expect(await search()).toEqual(["answer from second"]);
+});

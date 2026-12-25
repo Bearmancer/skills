@@ -30,6 +30,8 @@ export type Account = {
 	free?: number;
 	/** The HTTP status the balance reads answer instead; one for each read when they differ. */
 	usage?: number | (number | undefined)[];
+	/** The address the balance reads redirect to. */
+	moved?: string;
 	/** When the service says the balance renews. */
 	resets?: string;
 	/** How long a balance read takes, in milliseconds. */
@@ -228,6 +230,7 @@ export function standIn() {
 				mostReads = Math.max(mostReads, ++reading);
 				await Bun.sleep(account?.readMs ?? 0);
 				reading--;
+				if (account?.moved) return Response.redirect(account.moved, 302);
 				const read = Number(rest[0]);
 				const status = !account ? 401 : [account.usage].flat()[Array.isArray(account.usage) ? read : 0];
 				// Tavily's documented 401 body; none was recorded.

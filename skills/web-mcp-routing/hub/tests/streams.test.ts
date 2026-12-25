@@ -87,8 +87,11 @@ for (const [what, answer, credits] of judgedAnswers) {
 	});
 }
 
-test("the number before the latest is still known, since the latest may never reach the app", async () => {
-	const call = streamed([begun, `id: 8\n${progress}`], true);
+/** The starts of further events of a stream, numbered from 8 up. */
+const further = (count: number) => Array.from({ length: count }, (_, at) => `id: ${at + 8}\n${progress}`);
+
+test("the last several numbers of a stream stay known, a number given twice counting once", async () => {
+	const call = streamed([begun, begun, ...further(7)], true);
 	const { resume, search, restart, stand } = await cutOff({ call });
 	await search();
 	await restart();
@@ -156,15 +159,25 @@ test("a record whose write failed is written as its stream ends, without waiting
 	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
 });
 
-test("a stream that has been answered leaves no record behind", async () => {
+test("no more than eight numbers of a stream are kept", async () => {
+	const { give, send, home } = await rig();
+	give([{ name: "first", call: streamed([begun, ...further(20)], true) }]);
+
+	await send("tools/call", { name: "tavily_search" });
+
+	expect(Object.keys(onDisk(home))).toEqual(Array.from({ length: 8 }, (_, at) => `tavily  ${at + 20}`));
+});
+
+test("a stream that has been answered is forgotten a moment later, not at once", async () => {
 	const note = { method: "notifications/progress", params: { progress: 1 } };
 	const call = streamed([event(1, note) + event(2, note) + event(3, { result: { content: [] } })]);
-	const { give, send, home } = await rig();
+	const { give, send, home } = await rig({ env: { HUB_FORGET_MS: "500" } });
 	give([{ name: "first", call }]);
 
 	await send("tools/call", { name: "tavily_search" });
 
-	expect(existsSync(join(home, ".rigor", "hub", "streams.json"))).toBe(true);
+	expect(Object.keys(onDisk(home))).toEqual(["tavily  1", "tavily  2", "tavily  3"]);
+	for (let i = 0; i < 200 && Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
 	expect(onDisk(home)).toEqual({});
 });
 

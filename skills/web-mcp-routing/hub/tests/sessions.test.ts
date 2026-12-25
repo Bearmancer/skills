@@ -38,8 +38,9 @@ for (const stream of [false, true]) {
 		expect(await text()).toEqual(["answer from second"]);
 
 		expect(methods("second")).toEqual(["initialize", "notifications/initialized", "tools/call"]);
-		const [opened, , called] = since("second");
+		const [opened, ready, called] = since("second");
 		expect(opened!.body).toBe(stand.requests[0]!.body!);
+		expect(ready!.headers.get("mcp-protocol-version")).toBe("2025-11-25");
 		expect(called!.headers.get("mcp-session-id")).not.toBe(app.session);
 
 		expect(await text()).toEqual(["answer from second"]);
@@ -55,6 +56,32 @@ for (const stream of [false, true]) {
 		expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
 	});
 }
+
+test("the rest of a stream whose session is lost is not asked of a new one", async () => {
+	const call = streamed([`id: 7\n${progress}`], true);
+	const { stand, app, methods, http } = await connected([{ name: "first", call }]);
+	await app.send("tools/call", search);
+	stand.sessions.clear();
+
+	const r = await http("/tavily", {
+		method: "GET",
+		headers: { "mcp-session-id": app.session, "last-event-id": "7" },
+	});
+
+	expect(lastMessage(r.body).result.content[0].text).toContain("Session not found");
+	expect(methods()).toEqual(["tools/call", "GET"]);
+});
+
+test("a stream to listen on whose session stays lost is answered 405", async () => {
+	const { stand, accounts, app, methods, http } = await connected();
+	stand.sessions.clear();
+	accounts[0]!.forgets = true;
+
+	const r = await http("/tavily", { method: "GET", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(405);
+	expect(methods()).toEqual(["GET", "initialize", "notifications/initialized", "GET"]);
+});
 
 test("a restart followed by a switch keeps the app's session working", async () => {
 	const { accounts, restart, methods, text } = await connected();
@@ -191,6 +218,17 @@ test("an app that ends its session ends every session the Hub opened for it", as
 	expect(r.status).toBe(200);
 	for (let i = 0; i < 100 && stand.sessions.size; i++) await Bun.sleep(10);
 	expect(stand.sessions.size).toBe(0);
+});
+
+test("an app that ends its session while the keys file is at fault is logged as ending nothing", async () => {
+	const { app, keysFile, http, written, stand } = await connected();
+	writeFileSync(keysFile(), "");
+
+	const r = await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(200);
+	expect(written()).toContain(`tavily: session not ended at the service: cannot read ${keysFile()}`);
+	expect(stand.sessions.size).toBe(1);
 });
 
 test("a stream to listen on is opened in the session of the key it is sent with", async () => {
