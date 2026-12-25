@@ -114,20 +114,20 @@ test("the end of the keeper's Hub is logged also when another Hub already answer
 });
 
 test("a logon time that cannot be read still has the Hub started again, and its end counts as a crash", async () => {
-	const { env, run, hub, gone, log, home } = keeperRig();
+	const { env, run, hub, gone, log } = keeperRig();
 	delete env.HUB_LOGON_AT; // ask Windows
-	// The reading compiles a few lines, which needs a folder for temporary files: a file is none.
-	writeFileSync(join(home, "not-a-folder"), "");
-	env.TEMP = env.TMP = join(home, "not-a-folder");
 	await run();
 	const { pid } = await hub();
 	process.kill(pid);
 	await gone();
 
-	await run();
+	await run(
+		undefined,
+		`require("bun:ffi").dlopen = () => { throw new Error("the library cannot be opened"); };`,
+	);
 
 	expect((await hub()).pid).not.toBe(pid);
-	expect(log()).toContain("keeper: the logon time could not be read");
+	expect(log()).toContain("keeper: the logon time could not be read: the library cannot be opened");
 	expect(log()).toContain(`the Hub, process ${pid}, ended\n`);
 });
 

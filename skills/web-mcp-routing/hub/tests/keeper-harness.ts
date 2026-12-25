@@ -3,7 +3,7 @@
 import { expect, onTestFinished } from "bun:test";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isRunning, processOf } from "../windows";
+import { fromFileTime, isRunning, processOf } from "../windows";
 import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
@@ -21,8 +21,7 @@ export function unusedPort(): number {
 /** When the process with this number started, as `Date.now` counts; never, when there is none. */
 export function startedMs(pid: number): number {
 	const started = processOf(pid)?.started;
-	// Windows counts in ten-millionths of a second from 1601.
-	return started ? Number(BigInt(started) / 10_000n) - 11_644_473_600_000 : Number.POSITIVE_INFINITY;
+	return started ? fromFileTime(BigInt(started)) : Number.POSITIVE_INFINITY;
 }
 
 const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
