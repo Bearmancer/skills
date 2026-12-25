@@ -6,7 +6,6 @@ import {
 	type Key,
 	KeysFault,
 	leave,
-	log,
 	mark,
 	markOf,
 	pick,
@@ -20,6 +19,7 @@ import {
 	use,
 	watch,
 } from "./keys";
+import { log } from "./log";
 import { fields, withHub } from "./plain";
 import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";

@@ -1,8 +1,9 @@
 // The keys and their marks. Keys are read from the owner's keys file for a service; the key in use and the marks are
 // kept in the Hub's own folder, by fingerprint, so that they survive a restart. Nothing here writes a key anywhere.
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { accepted, readBalance } from "./balance";
+import { folder, log } from "./log";
 import { config, type Service } from "./settings";
 import { type Found, type Kind, type Standing, standing } from "./verdict";
 
@@ -11,17 +12,7 @@ export type Key = { label: string; key: string; fingerprint: string; id: string 
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */
 export type Mark = { kind: Kind; until: number; left?: number; untold?: boolean };
 
-const folder = join(config.home, ".rigor", "hub");
-mkdirSync(folder, { recursive: true });
 const stateFile = join(folder, "state.json");
-
-export function log(line: string) {
-	try {
-		appendFileSync(join(folder, "hub.log"), `${new Date().toISOString()} ${line}\n`);
-	} catch {
-		console.error(line); // an unwritable log must not cost the app its answer
-	}
-}
 
 /** `doubted`: a service's key that was left in doubt with only nearly empty keys to go to. `lists`: the last tool list
  *  of each service, by the page asked for. */
@@ -65,11 +56,11 @@ const CARRIED = /^[\t\x20-\x7e\x80-\xff]+$/;
 
 /** The key in a line's value: what stands between its quotes, or all of it, either way without a comment after it.
  *  Quotes and spaces are the file's, not the key's: sent along, they would hide the key from the scrubbing. Nothing
- *  when a header cannot carry it, a quote is left over at either end, or the line holds only a comment. */
+ *  when a header cannot carry it, a quote is left in it, or the line holds only a comment. */
 function keyIn(value: string): string | undefined {
 	const [, , quoted] = value.match(/^(["'])(.*?)\1(?:\s+#.*)?$/) ?? [];
 	const key = (quoted ?? value.replace(/\s+#.*$/, "")).trim();
-	return CARRIED.test(key) && !/^["'#]|["']$/.test(key) ? key : undefined;
+	return CARRIED.test(key) && !/^#|["']/.test(key) ? key : undefined;
 }
 
 /** The `LABEL=key` lines of a keys file; none when it is missing, unreadable or not UTF-8. */

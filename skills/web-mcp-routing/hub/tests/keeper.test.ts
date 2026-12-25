@@ -1,0 +1,241 @@
+// The keeper starts the Hub and starts it again, with a stand-in Hub in a throwaway home folder.
+import { expect, onTestFinished, test } from "bun:test";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { processOf } from "../windows";
+import { sandbox, throwawayHome } from "./harness";
+import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, unusedPort } from "./keeper-harness";
+
+test("a missing Hub is started, and stays after the keeper has ended", async () => {
+	const { run, hub, log, notices } = keeperRig();
+
+	await run();
+
+	const { name, pid } = await hub();
+	expect(name).toBe("web-data-hub");
+	expect(log()).toContain(`started the Hub, process ${pid}`);
+	expect(notices()).toEqual([]);
+});
+
+test("the Hub it starts may hold more requests at once than Bun would let it", async () => {
+	const { run, hub } = keeperRig();
+
+	await run();
+
+	// Each app's listening stream holds one, and at Bun's 256 a tool call would wait for one of them to close.
+	expect((await hub()).requests).toBe("2000");
+});
+
+test("a Hub that answers is left as it is", async () => {
+	const { run, hub, log } = keeperRig();
+	await run();
+	const { pid } = await hub();
+
+	await run();
+
+	expect((await hub()).pid).toBe(pid);
+	expect(log().match(/started/g)).toHaveLength(1);
+});
+
+test("a proxy in the environment does not stand between the keeper and the Hub", async () => {
+	const { run, hub, log } = keeperRig({ HTTP_PROXY: "http://127.0.0.1:9" });
+	await run(T);
+	await hub();
+
+	await run(T + MINUTE);
+
+	expect(log()).not.toContain("gave no answer");
+});
+
+test("a crashed Hub is started again, and its end is logged", async () => {
+	const { run, hub, gone, log, notices } = keeperRig();
+	await run();
+	const { pid } = await hub();
+	process.kill(pid);
+	await gone();
+
+	await run();
+
+	const next = (await hub()).pid;
+	expect(next).not.toBe(pid);
+	expect(log()).toContain(`the Hub, process ${pid}, ended`);
+	expect(notices()).toEqual([]);
+});
+
+// The task's action, without the task: wscript.exe, which has no window, runs launch.js, which hides the keeper's.
+test("the launcher runs the keeper, waits for it and passes its exit code on", async () => {
+	const { env, hub, gone, port, log, home } = keeperRig();
+	const launch = () => {
+		const script = join(import.meta.dir, "..", "launch.js");
+		const wscript = `${env.SystemRoot}\\System32\\wscript.exe`;
+		return Bun.spawn([wscript, "//B", "//Nologo", "//E:JScript", script, process.execPath], { env }).exited;
+	};
+
+	expect(await launch()).toBe(0);
+	const { pid } = await hub();
+	expect(log()).toContain(`started the Hub, process ${pid}`);
+
+	process.kill(pid);
+	await gone();
+	// The port is taken and the notification about it cannot be written, so the keeper fails.
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+	env.HUB_NOTIFY_FILE = join(home, ".secrets"); // a folder
+	expect(await launch()).not.toBe(0);
+	expect(log()).toContain("keeper: failed");
+});
+
+for (
+	const [name, value] of [
+		["HUB_SCRIPT", "1"],
+		["HUB_NOTIFY_FILE", "1"],
+		["HUB_TOAST_SCRIPT", "1"],
+		["HUB_NOW", "1"],
+		["HUB_NOW", ""],
+		["HUB_CHECK_MS", "1"],
+		["HUB_LOGON_AT", "1"],
+	] as const
+) {
+	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {
+		// Should the guard be lost, this keeper would start a Hub in the throwaway home.
+		const home: string = throwawayHome(async () => stopStarted(home));
+		const env = sandbox(home, { HUB_PORT: String(unusedPort()), [name]: value });
+
+		const proc = Bun.spawn([process.execPath, KEEPER], { env, stdout: "ignore", stderr: "pipe" });
+
+		expect(await new Response(proc.stderr).text()).toContain(`${name} is for tests and needs HUB_HOME`);
+		expect(await proc.exited).not.toBe(0);
+	});
+}
+
+for (
+	const content of [
+		"null",
+		"[]",
+		"{ half",
+		"{\"crashes\":5}",
+		"{\"hub\":{\"pid\":\"1; exit\",\"at\":0}}",
+		"{\"faults\":{\"a\":1}}",
+	]
+) {
+	test(`a state file that holds ${content} is started over`, async () => {
+		const { run, hub, home, log } = keeperRig();
+		mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+		writeFileSync(stateOf(home), content);
+
+		await run(T);
+		await run(T + MINUTE);
+
+		expect((await hub()).name).toBe("web-data-hub");
+		expect(log()).toContain("its state could not be read, started over");
+		expect(log()).not.toContain("failed");
+	});
+}
+
+test("a listener that 127.0.0.1 does not reach leaves the port free for the Hub", async () => {
+	const { run, hub, port, notices } = keeperRig();
+	const other = createServer();
+	await new Promise<void>((done) => other.listen({ host: "::", port, ipv6Only: true }, done));
+	onTestFinished(() => void other.close());
+
+	await run(T);
+
+	expect((await hub()).name).toBe("web-data-hub");
+	expect(notices()).toEqual([]);
+});
+
+test("a state file that cannot be written does not keep the Hub down", async () => {
+	const { run, hub, gone, home, log, notices } = keeperRig();
+	mkdirSync(`${stateOf(home)}.tmp`, { recursive: true }); // as on a full disk: no save succeeds
+
+	await run(T);
+	const { pid } = await hub();
+	process.kill(pid);
+	await gone();
+	await run(T + MINUTE);
+
+	expect((await hub()).pid).not.toBe(pid);
+	expect(log().match(/cannot write its state/g)).toHaveLength(2); // once a run
+	expect(log()).not.toContain("failed");
+	expect(notices()).toEqual([]);
+});
+
+test("a notification that cannot be noted down as told waits, and does not show at every check", async () => {
+	const { run, port, home, log, notices } = keeperRig();
+	mkdirSync(`${stateOf(home)}.tmp`, { recursive: true });
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+
+	await run(T);
+	await run(T + MINUTE);
+
+	expect(notices()).toEqual([]);
+	expect(log()).toContain("held by another program");
+	rmSync(`${stateOf(home)}.tmp`, { recursive: true });
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+	expect(notices()).toEqual([expect.stringContaining("held by another program")]);
+});
+
+test("a log that has reached its size becomes the one old copy, and a new log begins", async () => {
+	const { run, home } = keeperRig();
+	const file = join(home, ".rigor", "hub", "hub.log");
+	const full = `${"a".repeat(1024 * 1024 - 1)}\n`;
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(`${file}.old`, "the copy before that\n");
+	writeFileSync(file, full);
+
+	await run(T);
+
+	expect(readFileSync(`${file}.old`, "utf8")).toBe(full);
+	expect(readFileSync(file, "utf8")).toMatch(/^\S+ keeper: started the Hub, process \d+\n$/);
+});
+
+test("a log one byte short of its size is written on", async () => {
+	const { run, home, log } = keeperRig();
+	const file = join(home, ".rigor", "hub", "hub.log");
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(file, `${"a".repeat(1024 * 1024 - 2)}\n`);
+
+	await run(T);
+
+	expect(existsSync(`${file}.old`)).toBe(false);
+	expect(log()).toContain("started the Hub");
+});
+
+test("a command that fails without a word is logged with its exit code", async () => {
+	const { env, run, home, log } = keeperRig();
+	// A Windows folder whose netstat.exe is ping.exe, which says nothing about an option it does not know.
+	const system32 = join(home, "windows", "System32");
+	mkdirSync(system32, { recursive: true });
+	copyFileSync(join(env.SystemRoot!, "System32", "PING.EXE"), join(system32, "netstat.exe"));
+	env.SystemRoot = join(home, "windows");
+
+	await expect(run(T)).rejects.toThrow();
+
+	expect(log()).toContain("netstat.exe failed: exit code 1");
+});
+
+test("a check of a healthy Hub starts no PowerShell", async () => {
+	const { run, hub, log } = keeperRig();
+	await run(T);
+	await hub();
+
+	await run(
+		T + MINUTE,
+		`const spawnSync = Bun.spawnSync;
+		Bun.spawnSync = ((command: string[], options: object) => {
+			if (command[0]!.endsWith("powershell.exe")) throw new Error("PowerShell was started");
+			return spawnSync(command, options);
+		}) as typeof Bun.spawnSync;`,
+	);
+
+	expect(log()).not.toContain("failed");
+});
+
+test("only a process that is not there reads as none: a question that fails is a failure", () => {
+	expect(processOf(2_000_000_000)).toBeUndefined();
+	// Too large for a process number, so it cannot even be asked.
+	expect(() => processOf(1e12)).toThrow("powershell.exe failed");
+});

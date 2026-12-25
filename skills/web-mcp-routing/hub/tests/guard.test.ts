@@ -104,7 +104,7 @@ for (
 
 test("no key reaches the app in JSON that escapes it", async () => {
 	const { stand, keysFile, send } = await rig();
-	const key = "tvly-made-up-\"quoted\"-inside"; // a key that JSON writes differently
+	const key = "tvly-made-up-\\escaped\\-inside"; // a key that JSON writes differently
 	const content = [{ type: "text", text: `you sent ${key}` }];
 	const body = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content } });
 	const call = { status: 200, body, headers: { "content-type": "application/json" } };
