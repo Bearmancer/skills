@@ -68,9 +68,9 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 	function soon() {
 		due ??= setTimeout(save, SOON_MS);
 	}
-	/** Write now what `soon` still holds back. */
+	/** Write now what `soon` still holds back, or what a failed write has left to be tried again. */
 	function flush() {
-		if (due) save();
+		if (due || again) save();
 	}
 	return { data, save, soon, flush };
 }

@@ -1,6 +1,6 @@
 // The two kinds of GET: a stream to listen on, and the rest of a stream that was cut.
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lastMessage, rig } from "./harness";
 import { mayHaveRun } from "./lines";
@@ -116,6 +116,25 @@ test("the number of an event in a running stream is written a moment later, not 
 	for (let i = 0; i < 100 && !Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
 	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
 	await reader.cancel();
+});
+
+test("a record whose write failed is written as its stream ends, without waiting for the retry", async () => {
+	const { give, open, home, written } = await rig();
+	const file = join(home, ".rigor", "hub", "streams.json");
+	// A folder where the new file goes makes the write fail.
+	mkdirSync(`${file}.tmp`, { recursive: true });
+	give([{ name: "first", call: streamed([begun, ...Array<string>(200).fill(": still running\n\n")]) }]);
+	const app = new AbortController();
+	const reply = await open("tools/call", { name: "tavily_search" }, app.signal);
+	await reply.body!.getReader().read();
+	for (let i = 0; i < 100 && !written().includes("cannot write its streams"); i++) await Bun.sleep(10);
+	rmdirSync(`${file}.tmp`);
+
+	app.abort();
+
+	// The retry comes a second after the write that failed: the end of the stream does not wait for it.
+	for (let i = 0; i < 40 && !existsSync(file); i++) await Bun.sleep(10);
+	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
 });
 
 test("a stream that has been answered leaves no record behind", async () => {
