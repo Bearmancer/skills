@@ -1,6 +1,6 @@
 // What the Hub refuses, and what it never lets out.
 import { expect, onTestFinished, test } from "bun:test";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { HUB, rig, sandbox, SHIPPED, throwawayHome } from "./harness";
 import { invalid } from "./lines";
@@ -209,6 +209,9 @@ for (
 	const [how, line, secret] of [
 		["before a comment with =", "tvly-SECRET-abcdefgh # limit=1000 credits", "tvly-SECRET-abcdefgh"],
 		["before the label", "tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
+		["after export", "export tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
+		["before a comment with //", "tvly-SECRET-abcdefgh // plan=1000 credits", "tvly-SECRET-abcdefgh"],
+		["after an address", "me@x.com:tvly-SECRET-abcdefghijkl=main-account", "tvly-SECRET-abcdefghijkl"],
 	] as const
 ) {
 	test(`a key written ${how} is in the label's place, and is never shown`, async () => {
@@ -226,17 +229,74 @@ for (
 	});
 }
 
-test("a long label is named by its line, unless it has a space or an @, and its key is used all the same", async () => {
+test("a long word names a label by its line, unless it is an e-mail address, and the key is used all the same", async () => {
 	const { give, keysFile, search, http } = await rig();
-	const keys = give([{ name: "first" }, { name: "second" }, { name: "third" }]);
-	const labels = ["an-account-with-a-long-name", "an account with a long name", "owner.of.this@example.com"];
+	const labels = [
+		"an-account-with-a-long-name",
+		"an account with a long name",
+		"owner.of.this@example.com",
+		"main account",
+		"export L1",
+		"Lance (second account, free)",
+		"TAVILY_API_KEY_2",
+	];
+	const keys = give(labels.map((_, i) => ({ name: i ? `other ${i}` : "first" })));
 	writeFileSync(keysFile(), labels.map((label, i) => `${label}=${keys[i]}\n`).join(""));
 
 	expect(await search()).toEqual(["answer from first"]);
 	const check = await http("/check/tavily", { method: "POST" });
 
-	expect(JSON.parse(check.body).tavily.keys.map((k: any) => k.label)).toEqual(["line 1", labels[1], labels[2]]);
+	expect(JSON.parse(check.body).tavily.keys.map((k: any) => k.label)).toEqual(["line 1", ...labels.slice(1)]);
 });
+
+const secret = "tvly-SECRET-abcdefgh";
+/** A record as an earlier version may have saved it: of a key that has left the keys file, under a label that is one. */
+const saved = (service: string, more: object = {}) => ({
+	key: `${service}/000000000000`,
+	label: secret,
+	used: Date.now(),
+	...more,
+});
+const gone = "[Hub] this tavily job belongs to key 000000000000, which is not in the keys file.";
+const savedLabels = [
+	{ file: "jobs.json", service: "tavily", id: "tavily job-1", record: saved("tavily"), line: gone },
+	{
+		file: "streams.json",
+		service: "tavily",
+		id: "tavily  7",
+		record: saved("tavily", { request: 7, method: "tools/call", tool: "tavily_search" }),
+		line: gone,
+	},
+	{
+		file: "browsers.json",
+		service: "brightdata",
+		id: "brightdata ",
+		record: saved("brightdata"),
+		line: "[Hub] the brightdata browser session ended with key 000000000000. Open a new one.",
+	},
+];
+for (const { file, service, id, record, line } of savedLabels) {
+	test(`a label saved in ${file} that could be a key is never printed`, async () => {
+		const { give, home, restart, http, seen } = await rig({ service });
+		give([{ name: "first" }]);
+		writeFileSync(join(home, ".rigor", "hub", file), JSON.stringify({ [id]: record }));
+		await restart();
+		const params = { name: "scraping_browser_navigate", arguments: { id: "job-1" } };
+		const body = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params });
+
+		await http(
+			`/${service}`,
+			file === "streams.json"
+				? { method: "GET", headers: { "last-event-id": "7" } }
+				: { method: "POST", body },
+		);
+
+		expect(seen.join("")).toContain(line);
+		// The file holds the label as it was planted, so only what was sent and what was logged are looked at.
+		const log = join(home, ".rigor", "hub", "hub.log");
+		expect(seen.join("") + (existsSync(log) ? readFileSync(log, "utf8") : "")).not.toContain(secret);
+	});
+}
 
 test("the app's own credentials never reach the service, and the service's cookie never reaches the app", async () => {
 	const { stand, give, send } = await rig({ service: "exa" });

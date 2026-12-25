@@ -1,6 +1,6 @@
 // A browser session without a number of its own stays with the key it was opened on. Where each app's browser tools
 // last ran is remembered, so that the first one to run on another key can say that the session is gone.
-import { type Key, type Owner, ownerOf } from "./keys";
+import { type Key, labelOf, type Owner, ownerOf } from "./keys";
 import { records } from "./records";
 import { says } from "./says";
 import type { Service } from "./settings";
@@ -17,6 +17,7 @@ export function browserEnded(
 	service: Service,
 	app: string,
 	tool: string,
+	keys: Key[],
 	key: Key,
 	failed = false,
 ): string | undefined {
@@ -26,5 +27,5 @@ export function browserEnded(
 	const moved = before && before.key !== key.id;
 	if (moved && (failed || state.inUse[service.name] !== key.id)) return undefined;
 	browsers.set([id], ownerOf(key));
-	return moved ? says.browserEnded(service.name, before.label) : undefined;
+	return moved ? says.browserEnded(service.name, labelOf(keys, before)) : undefined;
 }

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "n
 import { join } from "node:path";
 import { rig } from "./harness";
 import { HIDDEN, inDoubt, mayHaveRun } from "./lines";
-import { type Account, type Http, ok, type Reply, streamed, toolError } from "./stand-in";
+import { type Account, documented, type Http, ok, recorded, type Reply, streamed, toolError } from "./stand-in";
 
 const spentDoor = { status: 402, body: "no credit left" };
 /** Bright Data's balance is read beside the work: a change to an account waits for that read to end. */
@@ -290,6 +290,15 @@ test("the first browser call after a switch says that the browser session ended"
 	expect(await call(browser)).toEqual(["answer from second"]);
 });
 
+test("the browser line names the key by the label it has now", async () => {
+	const { call, switchAway, keysFile } = await browsing();
+	await call(browser);
+	await switchAway();
+	writeFileSync(keysFile("brightdata"), readFileSync(keysFile("brightdata"), "utf8").replace("L1=", "main="));
+
+	expect(await call(browser)).toEqual(["answer from second", ended.replace("key L1", "key main")]);
+});
+
 test("a browser call that is itself repeated on the next key says it too", async () => {
 	const { call, stand } = await browsing();
 	await call(browser);
@@ -346,6 +355,34 @@ test("a browser call that fails on the new key, through no fault of the key, sti
 	[...stand.accounts.values()][1]!.call = toolError("Navigation timed out");
 
 	expect(await call(browser)).toEqual(["Navigation timed out", ended]);
+});
+
+const refusals: [how: string, account: Partial<Account>][] = [
+	["a usage limit while credit shows", { call: documented.brightdataLimit }],
+	["a usage limit while no balance is read", { call: documented.brightdataLimit, usage: 500 }],
+	["HTTP 429", { call: { status: 429, body: "slow down" } }],
+];
+for (const [how, account] of refusals) {
+	test(`a first browser call refused with ${how} never ran, so nothing is said of it later`, async () => {
+		const { call, send, first, switchAway } = await browsing();
+		Object.assign(first, account);
+		// Sent raw: a refusal over HTTP comes back as the service worded it.
+		await send("tools/call", { name: browser, arguments: {} }, "brightdata");
+		delete first.call;
+		delete first.usage;
+		await switchAway();
+
+		expect(await call(browser)).toEqual(["answer from second"]);
+	});
+}
+
+test("a browser call that finds every key asleep never ran, so nothing is said of it later", async () => {
+	const { call, stand } = await browsing();
+	for (const account of stand.accounts.values()) account.call = recorded.asleep;
+	await call(browser);
+	for (const account of stand.accounts.values()) delete account.call;
+
+	expect(await call(browser)).toEqual(["answer from first"]);
 });
 
 test("a browser call that every key refused never ran, so nothing is said of it later", async () => {

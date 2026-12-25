@@ -8,10 +8,11 @@ import { log } from "./log";
 import { mark, markOf, takeUntold } from "./marks";
 import { type AppRequest, errorText } from "./request";
 import { says } from "./says";
-import { decide, type Reply } from "./verdict";
+import { decide, type Reply, type Verdict } from "./verdict";
 
-/** What follows from a reply: send the request again, or pass it back with the Hub's lines. `stuck`: no key is usable. */
-export type Ruling = "again" | { failed: boolean; stuck?: boolean; lines: string[] };
+/** What follows from a reply: send the request again, or pass it back with the Hub's lines. `stuck`: no key is usable.
+ *  `refused`: the service turned the request away before doing any work. */
+export type Ruling = "again" | { failed: boolean; stuck?: boolean; refused?: boolean; lines: string[] };
 /** What the Hub answers when it has no reply to pass on. `stuck`: no key is usable, or the keys file is at fault. */
 export type Failure = { text?: string; lines: string[]; stuck?: boolean };
 
@@ -42,18 +43,27 @@ export function hubLines(ask: AppRequest, keys: Key[], lines: string[]): string[
 /** Judge a reply and mark the key it blames. `answered` is false for a request whose reply was lost: the key has then
  *  proven nothing. A browser tool that failed may have run on the key all the same, so that is noted. */
 export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply, answered = true): Promise<Ruling> {
-	const ruling = await weigh(ask, keys, key, reply, answered);
-	// A request to be sent again, one no key would take and one never sent did no work.
-	if (ruling !== "again" && !ruling.stuck && (reply.error || ruling.failed) && !reply.unsent && ask.call) {
-		browserEnded(ask.service, ask.session ?? "", String(ask.msg.params?.name ?? ""), key, true);
+	const verdict = await decide(ask.service, reply, () => readBalance(ask.service, key));
+	const ruling = await weigh(ask, keys, key, reply, verdict, answered);
+	if (ruling === "again") return ruling;
+	const refused = verdict?.refused;
+	// A request no key would take and one refused, as one never sent is, did no work.
+	if (!ruling.stuck && reply.error && !refused && ask.call) {
+		browserEnded(ask.service, ask.session ?? "", String(ask.msg.params?.name ?? ""), keys, key, true);
 	}
-	return ruling;
+	return { ...ruling, refused };
 }
 
-async function weigh(ask: AppRequest, keys: Key[], key: Key, reply: Reply, answered: boolean): Promise<Ruling> {
+async function weigh(
+	ask: AppRequest,
+	keys: Key[],
+	key: Key,
+	reply: Reply,
+	verdict: Verdict | undefined,
+	answered: boolean,
+): Promise<Ruling> {
 	const { service, call } = ask;
 	const { name } = service;
-	const verdict = await decide(service, reply, () => readBalance(service, key));
 	if (!verdict || verdict.kind === "not the key") {
 		if (answered && ask.asleep.size) takeOver(service, key, ask.asleep);
 		if (!reply.error) trust(key);

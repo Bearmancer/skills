@@ -5,7 +5,7 @@ import { choose } from "./choose";
 import { keepJobs } from "./jobs";
 import { parsed } from "./json";
 import { type Failure, hubLines, judge, judgeCut, lost, noUsable, wanted } from "./judge";
-import { type Key, KeysFault, ownerOf, readKeys } from "./keys";
+import { type Key, KeysFault, labelOf, ownerOf, readKeys } from "./keys";
 import { listed } from "./listing";
 import { log } from "./log";
 import { markOf } from "./marks";
@@ -118,7 +118,7 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 		const key = await choose(service, keys, wanted(ask));
 		if (!key) {
 			if (ask.pinned) {
-				const line = says.jobKey(name, ask.pinned.label, "not in the keys file");
+				const line = says.jobKey(name, labelOf(keys, ask.pinned), "not in the keys file");
 				return failure({ lines: hubLines(ask, keys, [line]), stuck: true });
 			}
 			// A key may be other than invalid and still unproven, when its balance read gives no answer.
@@ -223,7 +223,8 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 			if (call) {
 				const { blocks, structured } = outcome(answer);
 				keepJobs(service, tool, key, blocks, structured);
-				const ended = ruling.failed ? undefined : browserEnded(service, app ?? "", tool, key);
+				const worked = !ruling.failed && !ruling.refused;
+				const ended = worked ? browserEnded(service, app ?? "", tool, keys, key) : undefined;
 				if (ended) said.push(ended);
 			}
 			const lines = said.join("\n");
