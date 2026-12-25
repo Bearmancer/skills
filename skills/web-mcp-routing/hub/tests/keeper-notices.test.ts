@@ -1,9 +1,9 @@
 // The notifications about another program on the port and about keys files.
 import { expect, onTestFinished, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell } from "../windows";
-import { forgetStartTime, freeze, keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
+import { forgetStartTime, freeze, keeperRig, MINUTE, stateOf, T, withRealHub } from "./keeper-harness";
 
 for (
 	const [what, answer] of [
@@ -282,4 +282,31 @@ test("a check whose notification cannot be shown is still done to the end, with 
 	await expect(run(T + MINUTE)).rejects.toThrow("exit code 11");
 
 	expect(existsSync(stale)).toBe(false);
+});
+
+test("after a notification that cannot be shown, the rest wait for the next check", async () => {
+	const { run, port, home, notices } = keeperRig();
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(stateOf(home), JSON.stringify({ news: "News of an earlier update." }));
+	// Every try to show one fails, and is noted.
+	const attempts = join(home, "attempts");
+	const failing = `
+		import fs from "node:fs";
+		import { syncBuiltinESMExports } from "node:module";
+		const append = fs.appendFileSync;
+		fs.appendFileSync = (path, ...rest) => {
+			if (!String(path).endsWith("notices")) return append(path, ...rest);
+			append(${JSON.stringify(attempts)}, "x");
+			throw new Error("cannot show");
+		};
+		syncBuiltinESMExports();
+	`;
+
+	await expect(run(T, failing)).rejects.toThrow("exit code 11:");
+
+	expect(readFileSync(attempts, "utf8")).toBe("x");
+	await run(T + MINUTE);
+	expect(notices()).toHaveLength(2);
 });

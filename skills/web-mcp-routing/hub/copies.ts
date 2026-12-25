@@ -33,10 +33,19 @@ export function versionAt(installed: string): string | undefined {
 	}
 }
 
+/** Whether the files of the copy still hash to its name. The keeper starts no Hub from one that does not. */
+export function isWhole(version: string): boolean {
+	try {
+		return versionOf(join(copies, version)) === version;
+	} catch {
+		return false;
+	}
+}
+
 /** Copy the installed files as this version. False when they changed on the way, so that they are no copy of it. */
 export function copyIn(installed: string, version: string): boolean {
 	const copy = join(copies, version);
-	if (existsSync(copy) && versionOf(copy) === version) return true;
+	if (isWhole(version)) return true;
 	// Under another name until it is whole, so that a copy cut short is never run.
 	const partly = `${copy}.tmp`;
 	rmSync(partly, { recursive: true, force: true });

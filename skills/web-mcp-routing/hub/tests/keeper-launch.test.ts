@@ -1,6 +1,6 @@
 // The launcher, which the scheduled task runs: which keeper it runs, and what it takes for a success.
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
 import { kept, updateRig } from "./keeper-harness";
@@ -57,13 +57,14 @@ for (const broken of [["eeeeeeeeeeee"], ["eeeeeeeeeeee", "ffffffffffff"]]) {
 }
 
 test("when every copy keeps failing, the owner is told once, at the second such check in a row", async () => {
-	const { install, tick, home, notices, log, logFile } = updateRig();
-	const { version } = await install();
-	// The one copy fails while there is a file `fail`.
-	const own = join(home, ".rigor", "hub", "copies", version, "keeper.ts");
+	const { install, tick, home, notices, log, logFile, change } = updateRig();
+	// A keeper that runs from a copy fails while there is a file `fail`.
 	const fail = join(home, "fail");
-	const failing = `if (require("node:fs").existsSync(${JSON.stringify(fail)})) process.exit(1);\n`;
-	writeFileSync(own, failing + readFileSync(own, "utf8"));
+	const failing = `if (import.meta.dir.includes("copies") && require("node:fs").existsSync(${JSON.stringify(fail)})) {
+	process.exit(1);
+}\n`;
+	change("keeper.ts", (text) => failing + text);
+	await install();
 
 	writeFileSync(fail, "");
 	await tick(1);

@@ -1,6 +1,6 @@
 // What the keeper does with a bad update: a Hub that keeps crashing is undone, and a broken keeper is not followed.
 import { expect, test } from "bun:test";
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crashing, hubEnded, kept, MINUTE, setState, T, updateRig } from "./keeper-harness";
 
@@ -248,17 +248,16 @@ test("a new keeper whose check ends with only a notification not shown is proven
 });
 
 test("one passing failure of the keeper in charge is not told, and two in a row are", async () => {
-	const { install, tick, home, notices } = updateRig();
+	const { install, tick, home, notices, change } = updateRig();
+	// The keeper in charge fails while there is a file `fail`, and the one before it, from the folder of another name,
+	// does not.
+	change("keeper.ts", (text) =>
+		`if (!import.meta.dir.endsWith("ffffffffffff") && import.meta.dir.includes("copies")
+	&& require("node:fs").existsSync(process.env.HUB_HOME + "/fail")) process.exit(1);
+${text}`);
 	const { version: old } = await install();
 	const folder = join(home, ".rigor", "hub");
-	const own = join(folder, "copies", old, "keeper.ts");
-	// The keeper in charge fails while there is a file `fail`, and the one before it is as it was.
 	cpSync(join(folder, "copies", old), join(folder, "copies", "ffffffffffff"), { recursive: true });
-	writeFileSync(
-		own,
-		`if (require("node:fs").existsSync(process.env.HUB_HOME + "/fail")) process.exit(1);
-${readFileSync(own, "utf8")}`,
-	);
 	writeFileSync(join(folder, "keeper.txt"), `${old}\nffffffffffff\n`);
 	const fail = join(home, "fail");
 

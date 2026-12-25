@@ -1,8 +1,9 @@
 // What the keeper keeps from one check for the next, in keeper.json, and the notifications, which are noted there.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { folder, log } from "./log";
+import { folder, log, logFile } from "./log";
 import { notify } from "./notify";
+import { says } from "./says";
 
 /** The Hub on record, which the keeper started or has taken on record: `at` when, by the keeper's clock, and `started`
  *  its start time as Windows knows the process. */
@@ -54,6 +55,13 @@ export type State = {
 	allFailed?: "seen" | "told";
 	/** What the owner is still to be told about an update. */
 	news?: string;
+	/** When the failure in `failed` was first seen, and the one that the owner has been told of. */
+	failedAt?: number;
+	toldFailed?: string;
+	/** The version that has failed its trial once. */
+	triedTrial?: string;
+	/** The installed folder, once it has been logged that no Hub can be read in it. */
+	unread?: string;
 };
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -66,7 +74,7 @@ const listOf = (fits: (value: unknown) => boolean) => (value: unknown) => Array.
 const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	// The process number goes into a command, and that process may be stopped.
 	hub: (value) =>
-		record(value) && Number.isInteger(value.pid) && number(value.at)
+		record(value) && Number.isInteger(value.pid) && (value.pid as number) > 0 && number(value.at)
 		&& (value.started === undefined || text(value.started)),
 	unstoppable: number,
 	missedAt: number,
@@ -90,6 +98,10 @@ const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	toldFellBack: text,
 	allFailed: (value) => value === "seen" || value === "told",
 	news: text,
+	failedAt: number,
+	toldFailed: text,
+	triedTrial: text,
+	unread: text,
 };
 
 const stateFile = join(folder, "keeper.json");
@@ -138,9 +150,9 @@ export let untold: Error | undefined;
 
 /** Shows a notification, and only then notes the owner as told. What cannot be noted would show again at every check,
  *  so it waits until the state can be written. It shows again only if writing fails right after it was shown. One that
- *  cannot be shown does not end the check. */
+ *  cannot be shown does not end the check; the rest then wait for the next check, or each could take 30 s. */
 export async function tell(notice: string, note: () => void) {
-	if (!save()) return;
+	if (untold || !save()) return;
 	try {
 		await notify(notice);
 	} catch (error) {
@@ -149,6 +161,28 @@ export async function tell(notice: string, note: () => void) {
 	}
 	note();
 	save();
+}
+
+const mark = join(folder, "keeper.unsaved");
+/** While the state cannot be written, a frozen Hub is not replaced and `tell` shows nothing, so this is told with marks
+ *  of its own: folders, which take next to no room on a full disk. Once may be a passing hold on the file: told at the second
+ *  check in a row, once. */
+export async function tellOfUnsaved() {
+	if (save()) return rmSync(mark, { recursive: true, force: true });
+	if (untold) return;
+	const told = join(mark, "told");
+	try {
+		if (!existsSync(mark)) return void mkdirSync(mark);
+		mkdirSync(told);
+	} catch {
+		return; // told already, or no mark can be made: without one it would show at every check
+	}
+	try {
+		await notify(says.unsaved(logFile));
+	} catch (error) {
+		untold = error as Error;
+		rmdirSync(told);
+	}
 }
 
 /** Two things seen at two checks count as two only this far apart: a keeper that takes over a check from another that

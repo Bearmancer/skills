@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { sandbox, throwawayHome } from "./harness";
-import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, UNTOLD, unusedPort } from "./keeper-harness";
+import { freeze, KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, UNTOLD, unusedPort } from "./keeper-harness";
 
 test("a missing Hub is started, and stays after the keeper has ended", async () => {
 	const { run, hub, log, notices } = keeperRig();
@@ -111,6 +111,7 @@ for (
 		["HUB_LOGON_AT", "1"],
 		["HUB_ANSWER_MS", "1"],
 		["HUB_LIMIT_MS", "1"],
+		["HUB_CHECK_LIMIT_MS", "1"],
 	] as const
 ) {
 	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {
@@ -133,6 +134,9 @@ for (
 		["{\"crashes\":5}", "its state's crashes could not be read, dropped"],
 		["{\"hub\":{\"pid\":\"1; exit\",\"at\":0}}", "its state's hub could not be read, dropped"],
 		["{\"faults\":{\"a\":1}}", "its state's faults could not be read, dropped"],
+		// A signal to 0, or below it, would reach a whole group of processes.
+		["{\"hub\":{\"pid\":0,\"at\":0}}", "its state's hub could not be read, dropped"],
+		["{\"hub\":{\"pid\":-1,\"at\":0}}", "its state's hub could not be read, dropped"],
 	] as const
 ) {
 	test(`a state file that holds ${content} is taken only as far as it can be read`, async () => {
@@ -174,7 +178,8 @@ test("a state file that cannot be written does not keep the Hub down", async () 
 	expect((await hub()).pid).not.toBe(pid);
 	expect(log().match(/cannot write its state/g)).toHaveLength(2); // once a run
 	expect(log()).not.toContain("failed");
-	expect(notices()).toEqual([]);
+	// Two checks in a row could not write it.
+	expect(notices()).toEqual([expect.stringContaining("cannot write its state")]);
 });
 
 test("a notification that cannot be noted down as told waits, and does not show at every check", async () => {
@@ -186,12 +191,13 @@ test("a notification that cannot be noted down as told waits, and does not show 
 	await run(T);
 	await run(T + MINUTE);
 
-	expect(notices()).toEqual([]);
+	// Only that the state cannot be written is told: it needs no note in the state.
+	expect(notices()).toEqual([expect.stringContaining("cannot write its state")]);
 	expect(log()).toContain("held by another program");
 	rmSync(`${stateOf(home)}.tmp`, { recursive: true });
 	await run(T + 2 * MINUTE);
 	await run(T + 3 * MINUTE);
-	expect(notices()).toEqual([expect.stringContaining("held by another program")]);
+	expect(notices().slice(1)).toEqual([expect.stringContaining("held by another program")]);
 });
 
 test("a log that has reached its size becomes the one old copy, and a new log begins", async () => {
@@ -260,4 +266,115 @@ test("a keeper that hangs ends itself with 1, so that the launcher can run anoth
 	};`;
 
 	await expect(run(T, busy)).rejects.toThrow("exit code 1:");
+});
+
+test("a state that cannot be written is told once, at the second check, and again after it could be", async () => {
+	const { run, home, notices, hub } = keeperRig();
+	await run(T);
+	await hub();
+	const block = `${stateOf(home)}.tmp`;
+
+	mkdirSync(block);
+	await run(T + MINUTE);
+	expect(notices()).toEqual([]); // a scanner may hold the file for a moment
+	await run(T + 2 * MINUTE);
+	await run(T + 3 * MINUTE);
+	expect(notices()).toEqual([expect.stringContaining("cannot write its state")]);
+	rmSync(block, { recursive: true });
+	await run(T + 4 * MINUTE);
+	mkdirSync(block);
+	await run(T + 5 * MINUTE);
+	await run(T + 6 * MINUTE);
+
+	expect(notices()).toHaveLength(2);
+});
+
+test("a keeper.txt that cannot be written does not cost the check", async () => {
+	const { run, hub, home, log } = keeperRig();
+	mkdirSync(join(home, ".rigor", "hub", "keeper.txt.tmp"), { recursive: true });
+
+	await run(T);
+
+	expect((await hub()).name).toBe("web-data-hub");
+	expect(log()).toContain("keeper.txt cannot be written");
+});
+
+/** As when netstat cannot be run or takes too long. */
+const noNetstat = `
+	const spawnSync = Bun.spawnSync;
+	const failed = { exitCode: 1, stdout: Buffer.from(""), stderr: Buffer.from("netstat is out\\nof order") };
+	Bun.spawnSync = (command, options) => command[0].endsWith("netstat.exe") ? failed : spawnSync(command, options);
+`;
+
+test("when the port cannot be read and no Hub is on record, one is started all the same", async () => {
+	const { run, hub, log } = keeperRig();
+
+	await expect(run(T, noNetstat)).rejects.toThrow("exit code 1:");
+
+	expect((await hub()).name).toBe("web-data-hub");
+	expect(log()).toContain("netstat is out");
+});
+
+test("a check that keeps failing is told once, when 30 seconds have passed since it first failed", async () => {
+	const { run, hub, home, env, logFile, notices } = keeperRig();
+	await run(T);
+	await hub();
+	freeze(home);
+	env.HUB_CHECK_MS = "100"; // a frozen Hub answers no check, however long one waits
+	const fail = (at: number) => expect(run(at, noNetstat)).rejects.toThrow("exit code 1:");
+
+	await fail(T + MINUTE);
+	await fail(T + MINUTE + 10_000); // as the keeper that stands in, seconds later
+	expect(notices()).toEqual([]);
+	await fail(T + 2 * MINUTE);
+	await fail(T + 3 * MINUTE);
+
+	expect(notices()).toEqual([
+		`The check of the Hub keeps failing: ${env.SystemRoot}\\System32\\netstat.exe failed: netstat is out. See ${logFile}.`,
+	]);
+});
+
+test("a keeper that hangs in its look at the Hub ends itself sooner", async () => {
+	const { env, run } = keeperRig();
+	env.HUB_CHECK_LIMIT_MS = "800";
+	const busy = `globalThis.fetch = () => {
+		for (const end = Date.now() + 4000; Date.now() < end;);
+		return Promise.reject(new Error("no answer"));
+	};`;
+
+	await expect(run(T, busy)).rejects.toThrow("exit code 1:");
+});
+
+test("the limit for the look at the Hub ends with it", async () => {
+	const { env, run, hub } = keeperRig();
+	await run(T);
+	await hub();
+	env.HUB_CHECK_LIMIT_MS = "1000";
+	// The last thing a check does: it stands for all that comes after the look at the Hub.
+	const slowEnd = `const exit = process.exit;
+	process.exit = (code) => {
+		for (const end = Date.now() + 1200; Date.now() < end;);
+		return exit(code);
+	};`;
+
+	await run(T + MINUTE, slowEnd);
+});
+
+test("a keeper that cannot set a time limit still does its check", async () => {
+	const { run, hub, log } = keeperRig();
+	const noThreads = `
+		import { syncBuiltinESMExports } from "node:module";
+		import threads from "node:worker_threads";
+		threads.Worker = class {
+			constructor() {
+				throw new Error("no threads");
+			}
+		};
+		syncBuiltinESMExports();
+	`;
+
+	await run(T, noThreads);
+
+	expect((await hub()).name).toBe("web-data-hub");
+	expect(log()).toContain("no time limit can be set: no threads");
 });

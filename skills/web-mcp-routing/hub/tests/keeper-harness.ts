@@ -118,6 +118,7 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		hub,
 		gone,
 		log,
+		logFile: join(home, ".rigor", "hub", "hub.log"),
 		notices: (): string[] => read(notices).split("\n").filter(Boolean).map((line) => JSON.parse(line)),
 	};
 }
@@ -228,7 +229,6 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 	return {
 		...rig,
 		installed,
-		logFile: join(folder, "hub.log"),
 		tick,
 		launcher,
 		/** One check by the installed keeper itself, with code that runs before it loads. */

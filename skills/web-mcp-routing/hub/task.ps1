@@ -43,9 +43,7 @@ do {
 	try {
 		if ((Invoke-RestMethod "http://127.0.0.1:$port/check" -TimeoutSec 2).name -eq 'web-data-hub') { return }
 	}
-	catch {
-	# Nothing answers yet.
-	}
+	catch {} # Nothing answers yet.
 	# Also after an answer of another program, or the loop would spin.
 	Start-Sleep -Milliseconds 500
 } while ((Get-Date) -lt $until)

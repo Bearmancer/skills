@@ -74,6 +74,13 @@ async function swap(version: string, now: number) {
 /** Tries the installed files once they have been the same at two checks in a row, and swaps the Hub to them. */
 export async function update(now: number) {
 	const version = versionAt(installed);
+	// A folder that has moved, or cannot be read, would end every update without a word, so it is logged once. So is one
+	// that an install is writing just now, and no more is made of it.
+	if (version) delete state.unread;
+	else if (state.unread !== installed) {
+		log(`keeper: no Hub can be read in ${installed}, so no update comes from it`);
+		state.unread = installed;
+	}
 	if (!version || version === state.runs || state.rejected?.includes(version)) {
 		delete state.seen;
 		delete state.ready;
@@ -90,14 +97,23 @@ export async function update(now: number) {
 		if (now - state.seenAt! < APART_MS) return;
 		if (!copyIn(installed, version)) return;
 		if (!(await answersOnTrial(version))) {
+			// One ended from outside answers no more than a broken one: it is tried a second time at a later check.
+			if (state.triedTrial !== version) {
+				state.triedTrial = version;
+				log(`keeper: version ${version} did not answer on the spare port, and is tried once more`);
+				return;
+			}
 			log(`keeper: version ${version} did not answer on the spare port, and is not used`);
 			(state.rejected ??= []).push(version);
 			state.news = says.updateSilent(version, logFile);
 			return;
 		}
 		state.ready = version;
+		delete state.triedTrial;
 		save();
 	}
+	// Also for one that was tried at an earlier check: no copy is run unless it is whole.
+	if (!copyIn(installed, version)) return;
 	await swap(version, now);
 }
 
