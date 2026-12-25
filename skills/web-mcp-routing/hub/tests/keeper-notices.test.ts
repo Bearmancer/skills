@@ -3,7 +3,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell } from "../windows";
-import { keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
+import { forgetStartTime, freeze, keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
 
 for (
 	const [what, answer] of [
@@ -145,4 +145,54 @@ test("a port whose holder cannot be named is logged once", async () => {
 	expect(log().match(/cannot be named/g)).toHaveLength(1);
 	expect(log()).not.toContain("started");
 	expect(notices()).toEqual([]);
+});
+
+test("while a notification cannot be shown, its line and the failure are each logged once", async () => {
+	const { env, run, port, hub, gone, home, log, notices } = keeperRig();
+	const take = () => {
+		const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+		onTestFinished(() => other.stop(true));
+		return other;
+	};
+	const written = env.HUB_NOTIFY_FILE!;
+	const unwritable = join(home, "cannot-be-written");
+	mkdirSync(unwritable);
+	env.HUB_NOTIFY_FILE = unwritable;
+	const other = take();
+
+	await expect(run(T)).rejects.toThrow();
+	await expect(run(T + MINUTE)).rejects.toThrow();
+
+	expect(log().match(/held by another program/g)).toHaveLength(1);
+	expect(log().match(/keeper: failed/g)).toHaveLength(1);
+	env.HUB_NOTIFY_FILE = written;
+	await run(T + 2 * MINUTE);
+	expect(notices()).toHaveLength(1);
+
+	// After a check that went well, the same trouble is news again.
+	other.stop(true);
+	await run(T + 3 * MINUTE);
+	process.kill((await hub()).pid);
+	await gone();
+	take();
+	env.HUB_NOTIFY_FILE = unwritable;
+	await expect(run(T + 4 * MINUTE)).rejects.toThrow();
+	expect(log().match(/held by another program/g)).toHaveLength(2);
+	expect(log().match(/keeper: failed/g)).toHaveLength(2);
+});
+
+test("a frozen Hub that cannot be proven is logged once while the notification about it cannot be shown", async () => {
+	const { env, run, hub, home, log } = keeperRig();
+	await run(T);
+	await hub();
+	forgetStartTime(home);
+	freeze(home);
+	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
+
+	await run(T + MINUTE);
+	await expect(run(T + 2 * MINUTE)).rejects.toThrow();
+	await expect(run(T + 3 * MINUTE)).rejects.toThrow();
+
+	expect(log().match(/cannot be proven/g)).toHaveLength(1);
+	expect(log().match(/keeper: failed/g)).toHaveLength(1);
 });

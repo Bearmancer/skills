@@ -1,7 +1,6 @@
 // One notification to the owner. A test has them written to a file instead, one JSON string a line.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import { log } from "./log";
 import { config } from "./settings";
 import { COMMAND_MS, powershell } from "./windows";
 
@@ -21,7 +20,6 @@ export async function notify(text: string) {
 	if (code) {
 		// One that is ended for taking too long says nothing.
 		const why = await new Response(toast.stderr).text() || `exit code ${code}`;
-		log(`keeper: the notification "${text}" was not shown: ${why}`);
-		throw new Error(why);
+		throw new Error(`the notification "${text}" was not shown: ${why}`);
 	}
 }

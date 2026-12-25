@@ -30,6 +30,10 @@ type State = {
 	crashNoticeAt?: number;
 	/** The keys files at fault at the last check, and whether the owner has been told of each. */
 	faults?: Record<string, "seen" | "told">;
+	/** The last line logged about the port or an unprovable Hub, and the last failure: each is written once, also while
+	 *  the notification about it cannot be shown. */
+	logged?: string;
+	failed?: string;
 };
 
 /** Two checks without an answer count as two in a row only when less than this apart. */
@@ -47,13 +51,13 @@ function isState(saved: unknown): saved is State {
 	const number = (value: unknown) => typeof value === "number";
 	const text = (value: unknown) => typeof value === "string";
 	if (!record(saved)) return false;
-	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults } = saved;
+	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
 	// The process number goes into a command, and that process may be stopped.
 	const hubFits = (value: unknown) =>
 		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
 	return absentOr(hub, hubFits)
 		&& [missedAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
-		&& absentOr(named, text)
+		&& [named, logged, failed].every((value) => absentOr(value, text))
 		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
 		&& absentOr(
 			faults,
@@ -191,17 +195,24 @@ async function tellOfCrashes(now: number) {
 	save();
 }
 
+function logOnce(line: string) {
+	if (state.logged === line) return;
+	log(line);
+	state.logged = line;
+	save();
+}
+
 /** Another program has the port: it is named once, and left alone. */
 async function tellOfForeign(pid: number) {
 	const program = processOf(pid)?.name;
 	if (!program) {
 		if (state.toldOf === pid) return;
-		log(`keeper: port ${config.port} is held by process ${pid}, which cannot be named`);
+		logOnce(`keeper: port ${config.port} is held by process ${pid}, which cannot be named`);
 		state.toldOf = pid;
 		return save();
 	}
 	if (program === state.named) return;
-	log(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
+	logOnce(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
 	await tell(says.portHeld(config.port, program, pid));
 	state.named = program;
 	save();
@@ -210,7 +221,7 @@ async function tellOfForeign(pid: number) {
 /** By all the keeper knows this is its Hub, frozen, but it cannot prove it: only the owner can end it. */
 async function tellOfStuck(pid: number) {
 	if (state.toldOf === pid) return;
-	log(`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`);
+	logOnce(`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`);
 	await tell(says.frozenUnproven(pid));
 	state.toldOf = pid;
 	save();
@@ -251,6 +262,7 @@ async function answered(faults: Answer["faults"], now: number) {
 	delete state.missedAt;
 	delete state.named;
 	delete state.toldOf;
+	delete state.logged;
 	// Saved before any notification, so that one that fails does not undo what this check saw.
 	save();
 	const { hub } = state;
@@ -268,8 +280,9 @@ async function check(now: number) {
 	if (state.hub && !stillThere(state.hub)) ended(state.hub, now);
 	const holder = holderOf(config.port);
 	if (holder && holder !== state.hub?.pid) return tellOfForeign(holder);
-	if (!holder && state.named) {
+	if (!holder && (state.named || state.logged)) {
 		delete state.named;
+		delete state.logged;
 		save();
 	}
 	// Nothing listens, so a Hub without a start time on record is taken to have gone: what has its number is left alone.
@@ -290,8 +303,13 @@ try {
 	await check(config.now);
 	// After the check, so that a new Hub does not wait for the notification.
 	await tellOfCrashes(config.now);
+	delete state.failed;
+	save();
 } catch (error) {
 	// The task's window is hidden: without this line a keeper that always fails would say nothing.
-	log(`keeper: failed: ${(error as Error).message}`);
+	const { message } = error as Error;
+	if (state.failed !== message) log(`keeper: failed: ${message}`);
+	state.failed = message;
+	save();
 	process.exit(1);
 }
