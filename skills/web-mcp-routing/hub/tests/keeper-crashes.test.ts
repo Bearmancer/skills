@@ -35,7 +35,10 @@ test("three crashes within ten minutes show one notification", async () => {
 	await crash(T + 10.9 * MINUTE); // nine minutes and fifty-four seconds after the first
 
 	expect(notices()).toEqual([notice(home, 3)]);
-	expect(log().match(/, ended/g)).toHaveLength(3);
+	await crash(T + 11.9 * MINUTE); // a minute later, again with three crashes within ten minutes
+
+	expect(notices()).toEqual([notice(home, 3)]);
+	expect(log().match(/, ended/g)).toHaveLength(4);
 });
 
 test("after a notification that the Hub keeps crashing, the next one waits an hour", async () => {
