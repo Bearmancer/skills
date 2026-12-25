@@ -8,7 +8,8 @@ import type { Service } from "./settings";
 const browsers = records<Owner>("browsers.json", "browsers");
 
 /** Note that a tool has run on a key, and return the line to say when it was a browser tool that last ran on another.
- *  `app` is the app's session, or nothing under a protocol without sessions. */
+ *  `app` is the app's session, or nothing under the protocol revision without sessions. There all apps share one record
+ *  for each service, since nothing tells them apart: after a switch only the first app to use a browser gets the line. */
 export function browserEnded(service: Service, app: string, tool: string, key: Key): string | undefined {
 	if (!service.browser || !new RegExp(service.browser.tools).test(tool)) return undefined;
 	const id = `${service.name} ${app}`;

@@ -192,8 +192,11 @@ export async function rig(options: Options = {}) {
 		/** Everything the Hub wrote to disk or printed, apart from the keys files. */
 		written: () => {
 			const own = join(home, ".rigor", "hub");
+			// A file written beside the old one is renamed away at any moment: what it holds is read under its own name.
 			const files = existsSync(own)
-				? readdirSync(own, { withFileTypes: true }).filter((entry) => entry.isFile())
+				? readdirSync(own, { withFileTypes: true }).filter((entry) =>
+					entry.isFile() && !entry.name.endsWith(".tmp")
+				)
 				: [];
 			return printed + files.map(({ name }) => readFileSync(join(own, name), "utf8")).join("");
 		},

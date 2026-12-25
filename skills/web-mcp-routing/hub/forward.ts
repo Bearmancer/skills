@@ -10,13 +10,13 @@ import { listed } from "./listing";
 import { log } from "./log";
 import { markOf } from "./marks";
 import { fields, withHub } from "./plain";
-import { answers, appRequest, errorText, scrub } from "./request";
+import { fromService, LostReply, relayed } from "./relay";
+import { answers, type AppRequest, appRequest, errorText, scrub } from "./request";
 import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
-import { cancel, close, handshakeOf, hold, lose, opened, sentBy, SESSION, sessionFor } from "./sessions";
+import { cancel, close, handshakeOf, hold, lose, opened, SESSION, sessionFor } from "./sessions";
 import { credential, type Service } from "./settings";
-import { chunksOf, dataOf, eventOf, events, isStream, streamOf, withData } from "./stream";
-import { follow } from "./streams";
+import { dataOf, eventOf, events, isStream, streamOf } from "./stream";
 
 /** Headers of one hop, of the app's own credentials or of a sign-in: never carried across. */
 const DROP = [
@@ -40,40 +40,26 @@ function carried(from: Headers): Headers {
 	return headers;
 }
 
-/** The first revision of the protocol whose streams cannot be resumed. */
-const NO_RESUMING = "2026-07-28";
-
 /** A stream to listen on that the service would not open: the protocol lets a server offer none, and an app that hears so
  *  asks no more. */
 const noStream = () => new Response(null, { status: 405, headers: { allow: "POST, DELETE" } });
-
-/** One message of a reply as it goes back; nothing when the request is to be sent again instead. */
-type Settle = (message: string) => Promise<string | undefined>;
-/** The Hub's answer to a request that lost its reply; nothing when the request is to be sent again instead. */
-type Lost = (error: unknown) => Promise<Failure | undefined>;
-
-/** A reply the service did not give, or gave only half of. Any other error is the Hub's own, and no key's fault. */
-class LostReply extends Error {
-	constructor(cause: unknown) {
-		super((cause as Error).message);
-	}
-}
-/** A request to the service, or a read of its reply. */
-const fromService = <T>(work: Promise<T>) => work.catch((error) => Promise.reject(new LostReply(error)));
-/** A stream of the service's, event by event. */
-async function* received(source: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-	try {
-		yield* events(source);
-	} catch (error) {
-		throw new LostReply(error);
-	}
-}
 
 /** A reply on a plain route with the Hub's own status and body. */
 function plainReply(status: number, text: string | undefined, lines: string[], from?: Headers): Response {
 	const headers = new Headers(from);
 	headers.set("content-type", "application/json");
 	return new Response(withHub(text, lines), { status, headers });
+}
+
+/** A reply with the Hub's lines added. One nested too deep to be written out goes as the service gave it: what it holds
+ *  is worth more than the lines. */
+function added<T>(ask: AppRequest, write: () => T, own: T): T {
+	try {
+		return write();
+	} catch (error) {
+		log(`no line of the Hub's added to a reply: ${errorText(ask, error)}`);
+		return own;
+	}
 }
 
 export async function forward(service: Service, req: Request, path?: string): Promise<Response> {
@@ -91,6 +77,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	/** A cancelled request is not sent, or sent again, and no answer that stays out is lost. */
 	const cancelled = () => !!held?.cancelled;
 	const givenUp = () => new Response(null, { status: 202 });
+	/** Nothing waits for the reply: the app has cancelled the request, or dropped its connection. */
+	const unwanted = () => cancelled() || req.signal.aborted;
 	const scrubbed = (headers: Headers) =>
 		new Headers([...headers].map(([header, value]) => [header, scrub(ask, value)]));
 
@@ -114,6 +102,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 
 	/** Send the request on the best key and pass its reply back. */
 	async function send(): Promise<Response> {
+		// Given up while a refusal was judged, say: no further key is chosen, and no session opened.
+		if (unwanted()) return givenUp();
 		const keys = await readKeys(service);
 		const key = await choose(service, keys, wanted(ask));
 		if (!key) {
@@ -145,6 +135,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function exchange(keys: Key[], key: Key): Promise<Response> {
 		const headers = carried(req.headers);
 		headers.set(...credential(service, key.key));
+		// The keys file may have taken a second to read: a request given up since opens no session.
+		if (unwanted()) return givenUp();
 		const upstream = app === undefined ? undefined : await fromService(sessionFor(service, app, key));
 		if (cancelled()) return givenUp();
 		let r: Response;
@@ -226,13 +218,14 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			}
 			const lines = said.join("\n");
 			if (!lines && !ruling.failed) return mended ? JSON.stringify(answer) : message;
-			return JSON.stringify(withLines(answer, lines, ruling.failed));
+			return added(ask, () => JSON.stringify(withLines(answer, lines, ruling.failed)), message);
 		}
 		if (isStream(r)) {
 			const onLost = (error: unknown) => lost(ask, keys, key, error);
 			const onCut = (error: unknown) => judgeCut(ask, keys, key, error);
 			const of = { ...ownerOf(key), request: id, method: String(msg.method), tool };
-			return new Response(streamOf(relayed(r.body!, of, settle, onLost, onCut)), out);
+			const stream = { ask, app, of, settle, onLost, onCut, cancelled, unwanted, faultOf, attempt };
+			return new Response(streamOf(relayed(r.body!, stream)), out);
 		}
 		const whole = await fromService(r.text());
 		// A request that has a number is owed an answer with that number.
@@ -253,7 +246,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
 		const lines = fields(text) ? hubLines(ask, keys, ruling.lines) : [];
 		if (!lines.length) return new Response(text, out);
-		return plainReply(ruling.stuck ? 503 : out.status, text, lines, out.headers);
+		const status = ruling.stuck ? 503 : out.status;
+		return added(ask, () => plainReply(status, text, lines, out.headers), new Response(text, out));
 	}
 
 	async function* cleaned(source: ReadableStream<Uint8Array>, key: Key): AsyncGenerator<string> {
@@ -262,76 +256,6 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			keepJobs(service, route, key, [dataOf(clean)]);
 			yield clean;
 		}
-	}
-
-	/** A streamed reply, event by event. In place of a message to be sent again comes what the repeat brings. */
-	async function* relayed(
-		source: ReadableStream<Uint8Array>,
-		of: Parameters<ReturnType<typeof follow>["at"]>[1],
-		settle: Settle,
-		onLost: Lost,
-		onCut: (error: unknown) => Promise<void>,
-	): AsyncGenerator<string | Uint8Array> {
-		/** An app resumes a stream whose events are numbered, and gets its answer there. */
-		let resumable = !!ask.resumes;
-		const canResume = (req.headers.get("mcp-protocol-version") ?? "") < NO_RESUMING;
-		const followed = follow(service, req.headers, ask.resumes);
-		try {
-			for await (const event of received(source)) {
-				const clean = scrub(ask, event);
-				const finished = /\n\r?\n$/.test(clean);
-				// An app keeps the number of a finished event only, and an empty one is no number.
-				const numbered = finished ? clean.match(/^id:[ \t]*(.*?)\r?$/m) : null;
-				if (numbered) {
-					resumable = canResume && numbered[1] !== "";
-					if (resumable && id !== null) followed.at(numbered[1]!, of);
-					else followed.done();
-				}
-				const message = dataOf(clean);
-				const sent = message ? parsed(message) : undefined;
-				// The app's answer to a request from the service goes where the request came from.
-				if (app !== undefined && sent?.method && sent.id !== undefined) {
-					hold(service, app, sentBy(sent.id), { key: of.key, label: of.label });
-				}
-				const settled = message ? await settle(message) : message;
-				if (settled === undefined) {
-					followed.done();
-					return yield* repeated();
-				}
-				const answering = answers(ask, settled === message ? sent : parsed(settled));
-				ask.answered ||= answering;
-				if (answering) followed.done();
-				// An app drops an event that was never finished. So the answer is given its end, and a scrap before the
-				// answer is left out, where it would run into what stands in for it.
-				if (!finished && !ask.answered) continue;
-				const passed = settled === message ? clean : withData(clean, settled);
-				yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
-			}
-			if (!ask.answered && !resumable && id !== null && !cancelled()) {
-				throw new LostReply(new Error("the stream ended without an answer"));
-			}
-		} catch (error) {
-			if (ask.answered) return; // the app has its answer: nothing it waits for is lost
-			if (req.signal.aborted || id === null) throw error;
-			// Nothing waits for a cancelled request; a fault of the Hub's own is still logged.
-			if (cancelled()) return void (error instanceof LostReply || faultOf(error));
-			// Left without an answer: the app fetches the rest of it, and the result it paid for.
-			if (resumable && error instanceof LostReply) return void await onCut(error).catch(faultOf);
-			const answer = error instanceof LostReply ? await onLost(error).catch(faultOf) : faultOf(error);
-			if (!answer) return yield* repeated();
-			yield eventOf(JSON.stringify(message(answer)));
-		}
-	}
-
-	/** The repeat's reply, put into a stream already under way. */
-	async function* repeated(): AsyncGenerator<string | Uint8Array> {
-		const r = await attempt();
-		if (cancelled()) return;
-		if (isStream(r)) return yield* chunksOf(r.body!);
-		const text = await r.text();
-		const wrapped = () => failureOf(id, call, `${name} answered HTTP ${r.status}: ${text}`, []);
-		ask.answered = true;
-		yield eventOf(answers(ask, parsed(text)) ? text : JSON.stringify(wrapped()));
 	}
 
 	async function attempt(): Promise<Response> {

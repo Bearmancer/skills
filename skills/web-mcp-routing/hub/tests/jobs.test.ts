@@ -1,7 +1,7 @@
 // A job is work a service carries on with after it has replied. The Hub remembers which key started one, and sends
 // every later call for it with that key.
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { rig } from "./harness";
 import { type Account, type Http, ok, type Reply, streamed } from "./stand-in";
@@ -97,6 +97,23 @@ test("a job number given beside the text counts too", async () => {
 	expect((await asked(status, { id })).by).toEqual(["first"]);
 });
 
+test("a job number nested deeper than the stack goes is read, and the reply passed on", async () => {
+	const deep = `${"[".repeat(100_000)}"${id}"${"]".repeat(100_000)}`;
+	const reply = `{"success":true,"id":${deep}}`;
+	const it = await rig({ service: "firecrawl", settings: { holdMs: 0 } });
+	const first: Account = { name: "first", call: ok(reply) };
+	it.give([first, { name: "second" }]);
+	const call = (name: string, args: object = {}) => it.rpc("tools/call", { name, arguments: args }, "firecrawl");
+
+	expect((await call("firecrawl_crawl")).result.content).toEqual([{ type: "text", text: reply }]);
+
+	Object.assign(first, { door: spentDoor, credits: 0 });
+	await call("firecrawl_search");
+	delete first.door;
+	await call(status, { id });
+	expect(it.stand.calls().at(-1)).toBe("first");
+});
+
 test("a job is fetched with its key after a restart", async () => {
 	const { asked, restart } = await fired();
 	await restart();
@@ -155,12 +172,21 @@ test("a job number that is one part of an address in the request steers it", asy
 });
 
 test("a job record ends a week after its last use, and each use starts the week again", async () => {
-	const { asked } = await fired({ HUB_KEEP_MS: "2000" });
-	await Bun.sleep(1200);
+	const { asked, home, restart } = await fired();
+	const file = join(home, ".rigor", "hub", "jobs.json");
+	/** Sets the last use of each record this many days back, as days going by would, for a Hub that reads them anew. */
+	const pass = async (days: number) => {
+		const saved = JSON.parse(readFileSync(file, "utf8")) as Record<string, { used: number }>;
+		for (const record of Object.values(saved)) record.used -= days * 864e5;
+		writeFileSync(file, JSON.stringify(saved));
+		await restart();
+	};
+
+	await pass(6);
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-	await Bun.sleep(1200);
+	await pass(6); // twelve days after the job started, and six after its last use
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-	await Bun.sleep(2100);
+	await pass(7.1);
 
 	expect((await asked(status, { id })).by).toEqual(["second"]);
 });

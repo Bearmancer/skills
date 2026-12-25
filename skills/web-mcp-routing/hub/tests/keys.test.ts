@@ -108,12 +108,9 @@ test("a mark whose key is still empty is set again", async () => {
 
 test("with the key in use gone from a sound file, only the first call waits to read it again", async () => {
 	const { give, keysFile, search } = await rig();
-	const [, second] = give([spent("first"), spent("second")]);
-	await search();
-	writeFileSync(keysFile(), "");
-	writeFileSync(keysFile(), `L9=${second}-renewed\n`);
-	await search();
-	writeFileSync(keysFile(), `L1=${second}\n`);
+	const [first] = give([spent("first"), spent("second")]);
+	await search(); // both refuse, and the second stays the key in use
+	writeFileSync(keysFile(), `L1=${first}\n`); // sound, without the key in use, and with no usable key
 	await search();
 	const started = Date.now();
 

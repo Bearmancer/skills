@@ -9,8 +9,10 @@ import type { Kind } from "./verdict";
 
 /** How often a file that another program holds is read, a tenth of a second apart, before the Hub gives up. */
 const READS = 50;
+/** How long a change may wait to be written when its file is written `soon`. */
+const SOON_MS = 100;
 
-/** One file of the Hub's: what it holds, read once, and the call that writes it after a change. */
+/** One file of the Hub's: what it holds, read once, and the calls that write it after a change. */
 export function stored<T>(file: string, what: string, empty: () => T, sound: (saved: any) => boolean) {
 	const path = join(folder, file);
 	/** The file's text; none when there is no file. A file that is there is never taken for none. */
@@ -46,8 +48,12 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 	const data = load();
 	/** A write that failed is tried again each second: a file held for a moment must not lose what changed. */
 	let again: ReturnType<typeof setTimeout> | undefined;
+	/** Set while a change waits to be written. */
+	let due: ReturnType<typeof setTimeout> | undefined;
 	function save() {
 		if (config.trial) return; // a version on trial writes nothing
+		clearTimeout(due);
+		due = undefined;
 		try {
 			writeFileSync(`${path}.tmp`, JSON.stringify(data));
 			renameSync(`${path}.tmp`, path);
@@ -59,7 +65,15 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 			again = setTimeout(save, 1000).unref();
 		}
 	}
-	return { data, save };
+	/** For what changes over and over: one write, a moment later, takes all that has changed by then. */
+	function soon() {
+		if (!config.trial) due ??= setTimeout(save, SOON_MS);
+	}
+	/** Write now what `soon` still holds back, or what a failed write has left to be tried again. */
+	function flush() {
+		if (due || again) save();
+	}
+	return { data, save, soon, flush };
 }
 
 /** `left`: what a nearly empty key has. `untold`: an invalid key that no tool reply has named yet. */

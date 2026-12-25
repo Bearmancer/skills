@@ -48,18 +48,22 @@ export function jobIn(service: Service, request: unknown): Owner | undefined {
 	return undefined;
 }
 
-/** The job numbers at a path of field names. A list is passed through, and `*` stands for every field. */
+/** The job numbers at a path of field names, in no order. A list is passed through, and `*` stands for every field. It
+ *  is walked without recursion: a reply may nest deeper than the stack goes. */
 function* numbers(body: unknown, path: string[]): Generator<string> {
-	if (Array.isArray(body)) {
-		for (const each of body) yield* numbers(each, path);
-		return;
-	}
-	const [field, ...rest] = path;
-	if (field === undefined) {
-		if (typeof body === "string" && body) yield body;
-	} else if (typeof body === "object" && body !== null) {
-		const found = field === "*" ? Object.values(body) : [(body as Record<string, unknown>)[field]];
-		for (const next of found) yield* numbers(next, rest);
+	/** Each value still to be looked at, with how many fields of the path led to it. */
+	const open: [unknown, number][] = [[body, 0]];
+	while (open.length) {
+		const [value, depth] = open.pop()!;
+		const field = path[depth];
+		if (Array.isArray(value)) {
+			for (const each of value) open.push([each, depth]);
+		} else if (field === undefined) {
+			if (typeof value === "string" && value) yield value;
+		} else if (typeof value === "object" && value !== null) {
+			const found = field === "*" ? Object.values(value) : [(value as Record<string, unknown>)[field]];
+			for (const next of found) open.push([next, depth + 1]);
+		}
 	}
 }
 

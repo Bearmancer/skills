@@ -6,11 +6,15 @@ import { isRunning } from "../windows";
 import { freeze, keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
 import { standIn } from "./stand-in";
 
+/** How long a check waits for a frozen Hub, which answers none however long it waits. */
+const BRIEF = "100";
+
 test("after sleep, one miss before it and one after it replace nothing", async () => {
-	const { run, hub, home } = keeperRig();
+	const { env, run, hub, home } = keeperRig();
 	await run(T);
 	const { pid } = await hub();
 	freeze(home);
+	env.HUB_CHECK_MS = BRIEF;
 
 	await run(T + MINUTE);
 	await run(T + 4 * MINUTE);
@@ -19,16 +23,21 @@ test("after sleep, one miss before it and one after it replace nothing", async (
 });
 
 test("a miss, then an answer, then a miss replace nothing", async () => {
-	const { run, hub, home } = keeperRig();
+	const { env, run, hub, home } = keeperRig();
 	await run(T);
 	const { pid } = await hub();
+	const missAt = async (at: number) => {
+		const wait = env.HUB_CHECK_MS!;
+		freeze(home);
+		env.HUB_CHECK_MS = BRIEF;
+		await run(at);
+		env.HUB_CHECK_MS = wait;
+	};
 
-	freeze(home);
-	await run(T + MINUTE);
+	await missAt(T + MINUTE);
 	writeFileSync(join(home, "stand-hub"), "");
 	await run(T + 1.5 * MINUTE);
-	freeze(home);
-	await run(T + 2 * MINUTE);
+	await missAt(T + 2 * MINUTE);
 
 	expect(isRunning(pid)).toBe(true);
 });
@@ -37,7 +46,9 @@ test("a Hub busy with a slow call is not replaced, and the call is answered", as
 	const stand = standIn();
 	onTestFinished(() => stand.stop());
 	const { run, hub, port, keysFile, log } = withRealHub(stand.url);
-	stand.accounts.set("tvly-made-up-slow", { name: "slow", slow: 1500 });
+	let release = () => {};
+	const hold = new Promise<void>((done) => release = done);
+	stand.accounts.set("tvly-made-up-slow", { name: "slow", hold });
 	writeFileSync(keysFile, "L1=tvly-made-up-slow\n");
 	await run(T);
 	await hub();
@@ -56,15 +67,17 @@ test("a Hub busy with a slow call is not replaced, and the call is answered", as
 	await run(T + 2 * MINUTE);
 
 	expect(answered).toBe(false);
+	release();
 	expect(await call).toContain("answer from slow");
 	expect(log().match(/started/g)).toHaveLength(1);
 });
 
 test("after the clock is set back, a miss from the time before does not count", async () => {
-	const { run, hub, home } = keeperRig();
+	const { env, run, hub, home } = keeperRig();
 	await run(T);
 	const { pid } = await hub();
 	freeze(home);
+	env.HUB_CHECK_MS = BRIEF;
 
 	await run(T + 60 * MINUTE);
 	await run(T + MINUTE);
