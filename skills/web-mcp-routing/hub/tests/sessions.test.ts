@@ -397,6 +397,33 @@ test("a session opened while the app ends its own is ended too", async () => {
 	expect([...stand.sessions.values()]).toEqual([]);
 });
 
+/** Waits for the service to be told that the second key's session is over. */
+async function onlyFirstHeld({ sessions }: { sessions: Map<string, string> }) {
+	for (let i = 0; i < 100 && [...sessions.values()].includes("second"); i++) await Bun.sleep(10);
+	expect([...sessions.values()]).toEqual(["first"]);
+}
+
+const unusable: [what: string, account: Partial<Account>][] = [
+	["its initialize answers an error", { initialized: { error: { code: -32603, message: "no room" } } }],
+	["its initialize answers no result", { initialized: { result: undefined as unknown as object } }],
+	// No reply at all to the word that the session is ready: the connection is closed, as a time limit would end it.
+	["the connection drops on the word that it is ready", { ready: { status: 200, body: [], drop: true } }],
+];
+for (const [what, account] of unusable) {
+	test(`a session the Hub opens is ended when ${what}`, async () => {
+		const { accounts, app, stand } = await connected([
+			{ name: "first", credits: 0 },
+			{ name: "second", ...account },
+		]);
+		spend(accounts);
+
+		await app.send("tools/call", search);
+
+		expect(stand.calls()).toEqual(["first"]);
+		await onlyFirstHeld(stand);
+	});
+}
+
 /** A connected app whose calls move to a key that meets `ready` when its new session is told it is ready. */
 async function readying(ready: Http) {
 	const it = await connected([
@@ -455,6 +482,7 @@ test("a session the Hub opens whose number holds a key is neither saved nor used
 	expect(await text()).toEqual(["the session number holds the key"]);
 	expect(stand.calls()).toEqual(["first"]);
 	for (const key of keys) expect(written()).not.toContain(key);
+	await onlyFirstHeld(stand);
 });
 
 test("arguments nested without end are carried like any other", async () => {

@@ -66,32 +66,38 @@ async function open(service: Service, handshake: Handshake, key: Key): Promise<U
 			signal: AbortSignal.timeout(60_000),
 		});
 	const r = await send(body);
-	if (!r.ok) return { refused: { status: r.status, headers: [...r.headers], text: await r.text() } };
-	const reply = await answerTo(r, parsed(body)?.id);
-	if (!reply?.result) {
-		const text = reply ? JSON.stringify(reply.error) : "the service did not open a session";
-		return { refused: { status: 502, headers: [], text } };
-	}
 	const sid = r.headers.get(SESSION) ?? "";
-	// It would be saved, and no file of the Hub's holds a key.
-	if (sid.includes(key.key)) {
-		return { refused: { status: 502, headers: [], text: "the session number holds the key" } };
-	}
-	const version = reply.result.protocolVersion;
-	const ready = await send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), {
-		...(sid && { [SESSION]: sid }),
-		...(typeof version === "string" && { "mcp-protocol-version": version }),
-	});
-	if (ready.ok) await ready.body?.cancel();
-	else {
-		const text = await ready.text().catch(() => "");
-		// Any other error status is ignored: the session may work all the same.
-		if (ready.status === 404 || turnsAway(service, ready.status, text)) {
-			end(service, handshake, key, sid);
-			return { refused: { status: ready.status, headers: [...ready.headers], text } };
+	let used = false;
+	try {
+		if (!r.ok) return { refused: { status: r.status, headers: [...r.headers], text: await r.text() } };
+		const reply = await answerTo(r, parsed(body)?.id);
+		if (!reply?.result) {
+			const text = reply ? JSON.stringify(reply.error) : "the service did not open a session";
+			return { refused: { status: 502, headers: [], text } };
 		}
+		// It would be saved, and no file of the Hub's holds a key.
+		if (sid.includes(key.key)) {
+			return { refused: { status: 502, headers: [], text: "the session number holds the key" } };
+		}
+		const version = reply.result.protocolVersion;
+		const ready = await send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), {
+			...(sid && { [SESSION]: sid }),
+			...(typeof version === "string" && { "mcp-protocol-version": version }),
+		});
+		if (ready.ok) await ready.body?.cancel();
+		else {
+			const text = await ready.text().catch(() => "");
+			// Any other error status is ignored: the session may work all the same.
+			if (ready.status === 404 || turnsAway(service, ready.status, text)) {
+				return { refused: { status: ready.status, headers: [...ready.headers], text } };
+			}
+		}
+		used = true;
+		return { sid };
+	} finally {
+		// Whatever kept it from use, a time limit included, a session the service has numbered is over.
+		if (!used) end(service, handshake, key, sid);
 	}
-	return { sid };
 }
 
 /** The sessions being opened, so that calls that move together open one. */

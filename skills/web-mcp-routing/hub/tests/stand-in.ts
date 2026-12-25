@@ -46,6 +46,8 @@ export type Account = {
 	numbered?: string;
 	/** A session of this key is opened only once this has settled. */
 	opening?: Promise<void>;
+	/** What this key's `initialize` answers, in place of a result; the session number goes with it all the same. */
+	initialized?: { result: object } | { error: object };
 	/** The HTTP reply this key's `notifications/initialized` gets. */
 	ready?: Http;
 	/** This key's sessions are lost as soon as they are opened. */
@@ -323,6 +325,7 @@ export function standIn() {
 				});
 			};
 			if (msg.method === "initialize") {
+				if (account!.initialized) return answer(account!.initialized);
 				return answer({
 					result: {
 						protocolVersion: "2025-11-25",
