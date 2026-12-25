@@ -308,9 +308,6 @@ class Reader:
 		path = self.store / f"{key_of(source)}.json"
 		return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
-	def records(self):
-		return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(self.store.glob("*.json"))]
-
 	def save(self, record):
 		self.store.mkdir(parents=True, exist_ok=True)
 		_atomic_write(self.store / f"{key_of(record['source'])}.json", json.dumps(record, indent=1))
@@ -322,11 +319,21 @@ class Reader:
 		note = "" if self.launcher or record["kind"] not in ("web", "pdf") else "exa and tavily not tried: no launcher was given"
 		return Page(record, texts, note)
 
-	def forget_failures(self):
-		"""Let the next read try again every route that failed."""
-		for record in self.records():
+	def forget_failures(self, sources):
+		"""Let the next read of each of `sources` try again every route that failed."""
+		for record in filter(None, map(self.record, sources)):
 			record["routes"] = {route: state for route, state in record["routes"].items() if state["ok"]}
 			self.save(record)
+
+	def retracted(self, source):
+		"""The DOIs of a read source that Crossref lists as retracted; an answer it gave is not asked again."""
+		record = self.record(source)
+		states = record.setdefault("retraction", {})
+		for doi in record["dois"]:
+			if doi not in states and (state := retraction(doi, self.http_get)) != "unreachable":
+				states[doi] = state
+		self.save(record)
+		return [doi for doi, state in states.items() if state == "retracted"]
 
 	# ---- reading
 

@@ -298,7 +298,7 @@ def sample_chapter(layout="concept", body=None, **extra):
 
 def built_chapter(layout, body=None, **extra):
 	mode = "learn" if layout in chapter.LAYOUTS["learn"] else "rules"
-	built, problems = chapter.build(sample_chapter(layout, body, **extra), mode, titled=True)
+	built, problems = chapter.build(sample_chapter(layout, body, **extra), mode)
 	assert not problems, (layout, problems)
 	return built
 
@@ -316,9 +316,7 @@ def _():
 	labels = lambda layout: sorted(it.text for it in built_chapter(layout).items.values() if it.label)
 	assert labels("table") == ["Basics", "Drain", "Gate", "Name", "Use"], labels("table")
 	assert labels("decision-tree") == ["Basics", "On?", "no", "yes"], labels("decision-tree")
-	untitled, problems = chapter.build(sample_chapter(), "learn", titled=False)
-	assert not problems and untitled.tree["title"] is None and "Basics" not in [i.text for i in untitled.items.values()]
-	check_, problems = chapter.build({"title": "T", "explanations": {"c1": [S], "c9": [S]}}, "verify", titled=True, claims=("c1",))
+	check_, problems = chapter.build({"title": "T", "explanations": {"c1": [S], "c9": [S]}}, "verify", claims=("c1",))
 	assert not problems and list(check_.tree["body"]) == ["c1"], (problems, check_.tree)
 
 
@@ -332,7 +330,7 @@ def _():
 		(sample_chapter("diagram", {"nodes": [{"id": "a", "label": "A"}], "edges": [{"from": "a", "to": "z"}], "caption": S}), "learn", "z"),
 		(sample_chapter("concept", {"sections": []}), "learn", "section"),
 	):
-		_built, problems = chapter.build(raw, mode, titled=True)
+		_built, problems = chapter.build(raw, mode)
 		assert any(word in p for p in problems), (word, problems)
 
 
@@ -535,7 +533,7 @@ def _():
 			reader.read(url, [QUOTE])
 			assert len(web.calls()) == 2 and len(web.fetched) == 1, (web.calls(), web.fetched)
 			web.answer({"tavily": {url: [tavily(url, f"Now {QUOTE}.")]}})
-			reader.forget_failures()
+			reader.forget_failures([url])
 			assert reader.read(url, [QUOTE]).locate(QUOTE)[0] == "tavily"
 
 

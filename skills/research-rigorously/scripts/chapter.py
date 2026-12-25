@@ -140,8 +140,8 @@ def _body(built, layout, body):
 			return _diagram(built, body)
 
 
-def build(raw, mode, *, titled, claims=()):
-	"""(Built, problems) for a helper's chapter. `titled`: the page shows the chapter's title.
+def build(raw, mode, *, claims=()):
+	"""(Built, problems) for a helper's chapter.
 
 	In a fact-check the chapter holds `explanations`, claim id -> items, for the ids in `claims`.
 	"""
@@ -149,7 +149,7 @@ def build(raw, mode, *, titled, claims=()):
 	if not isinstance(raw, dict):
 		return built, ["`chapter` is an object"]
 	tree = built.tree
-	tree["title"] = built.add(raw.get("title"), "`title`", label=True) if titled else None
+	tree["title"] = built.add(raw.get("title"), "`title`", label=True)
 	if mode == "verify":
 		tree["answer"] = built.add(raw["answer"], "`answer`") if raw.get("answer") else None
 		tree["layout"] = "claims"
