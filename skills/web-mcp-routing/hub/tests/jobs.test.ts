@@ -97,6 +97,24 @@ test("a job number given beside the text counts too", async () => {
 	expect((await asked(status, { id })).by).toEqual(["first"]);
 });
 
+test("a job number nested deeper than the stack goes is read, and the reply passed on", async () => {
+	const deep = `${"[".repeat(100_000)}"${id}"${"]".repeat(100_000)}`;
+	const reply = `{"success":true,"id":${deep}}`;
+	const it = await rig({ service: "firecrawl", settings: { holdMs: 0 } });
+	const first: Account = { name: "first", call: ok(reply) };
+	it.give([first, { name: "second" }]);
+	const call = (name: string, args: object = {}) =>
+		it.rpc("tools/call", { name, arguments: args }, "firecrawl");
+
+	expect((await call("firecrawl_crawl")).result.content).toEqual([{ type: "text", text: reply }]);
+
+	Object.assign(first, { door: spentDoor, credits: 0 });
+	await call("firecrawl_search");
+	delete first.door;
+	await call(status, { id });
+	expect(it.stand.calls().at(-1)).toBe("first");
+});
+
 test("a job is fetched with its key after a restart", async () => {
 	const { asked, restart } = await fired();
 	await restart();
