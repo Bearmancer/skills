@@ -200,14 +200,20 @@ test("a refusal wording in an error that names no request is read", async () => 
 	expect(await search()).toEqual(["answer from second"]);
 });
 
-test("an error that names another request passes as it came, and nothing is held against the key", async () => {
-	const { give, send, written } = await rig();
-	const body = untied("This request exceeds your plan's set usage limit.", 3);
-	give([{ name: "first", credits: 0, call: { status: 200, body, headers: json } }, { name: "second" }]);
+test("an error that names another request answers nothing: the Hub says so at once, with the service's words", async () => {
+	const { stand, give, send, written } = await rig();
+	const wording = "This request exceeds your plan's set usage limit.";
+	const body = untied(`${wording} Sent {key}`, 3);
+	const [key] = give([{ name: "first", call: { status: 200, body, headers: json } }, { name: "second" }]);
 
 	const reply = await send("tools/call", { name: "tavily_search" });
 
-	expect([reply.status, reply.body]).toEqual([200, body]);
+	// The words are told and not judged: no line of the Hub's, no mark, no repeat.
+	const text = `tavily: the reply did not answer the request: ${wording} Sent [key]`;
+	const result = { isError: true, content: [{ type: "text", text }] };
+	expect(JSON.parse(reply.body)).toEqual({ jsonrpc: "2.0", id: 7, result });
+	expect(reply.body).not.toContain(key);
+	expect(stand.calls()).toEqual(["first"]);
 	expect(written()).not.toContain("marked");
 });
 

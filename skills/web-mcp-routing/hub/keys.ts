@@ -35,8 +35,9 @@ function keyIn(value: string): string | undefined {
 	return key.length >= SHORTEST && CARRIED.test(key) && !/^#|["']/.test(key) ? key : undefined;
 }
 
-/** An e-mail address short enough to be a label. */
-const MAIL = /^[\w.+-]{1,31}@[\w-]+(\.[\w-]+)+$/;
+/** An e-mail address short enough to be a label: each side of the "@" is, so that a key joined to an address does not
+ *  pass for a part of it. */
+const MAIL = /^[\w.+-]{1,31}@(?=.{1,31}$)[\w-]+(\.[\w-]+)+$/;
 
 /** What stands where a label does may be a key: the start of one before a comment that holds "=", or a whole one written
  *  `key=name`, alone or among other words. A label is printed, so one that could hold either is named by its line
@@ -47,10 +48,11 @@ const hides = (label: string) =>
 /** The fingerprint in a key's name. */
 export const fingerprintIn = (id: string) => id.slice(id.indexOf("/") + 1);
 
-/** The label of a key something belongs to: as the keys file has it now, else as it was saved, by the same rule. One
- *  saved that could be a key gives way to the fingerprint. */
+/** The label of a key something belongs to: as the keys file has it now, else as it was saved, by the same rule. A
+ *  saved one gives way to the fingerprint when it could be a key, or names a line, where another key may stand now. */
 export const labelOf = (keys: Key[], { key, label }: Owner) =>
-	keys.find((found) => found.id === key)?.label ?? (hides(label) ? fingerprintIn(key) : label);
+	keys.find((found) => found.id === key)?.label
+		?? (hides(label) || /^line \d+$/.test(label) ? fingerprintIn(key) : label);
 
 /** The lines of each keys file that were skipped, as they were last logged. */
 const skipped = new Map<string, string>();

@@ -370,6 +370,20 @@ test("of two errors that name no request the first is the answer, and each is lo
 	expect(written()).not.toContain(key);
 });
 
+test("a long error held back is cut short in the log, after the key in it is taken out", async () => {
+	const { give, send, written } = await rig();
+	// The key stands where the line is cut: cut first, its start would be left in the log.
+	const message = `${"x".repeat(470)}{key}${"y".repeat(2000)}`;
+	give([{ name: "first", call: streamed([progress, stray(message)]) }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	const [line] = written().match(/held back an error .*/)!;
+	expect(line.length).toBeLessThan(600);
+	expect(line).not.toContain("tvly");
+	expect(lastMessage(body).error.message).toEndWith("y".repeat(2000));
+});
+
 test("an error in a call's stream that names another request passes as it came, and is not the answer", async () => {
 	const { give, send, written } = await rig();
 	give([{ name: "first", call: streamed([progress, stray(wording, 3)]) }]);

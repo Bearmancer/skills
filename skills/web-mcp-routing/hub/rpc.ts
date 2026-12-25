@@ -17,8 +17,9 @@ export function answerIn(message: any, id: unknown): any {
 	return message?.error && (message.id ?? null) === null ? { ...message, id } : undefined;
 }
 
+/** `error` has had its keys taken out: cut first, a part of one could stay. */
 export const heldBack = (service: string, error: string) =>
-	log(`${service}: held back an error that names no request: ${error}`);
+	log(`${service}: held back an error that names no request: ${error.slice(0, 500)}`);
 
 /** The events of a stream that answers the request with this number. An error that names no request is held back, and
  *  `onHeld` hears of it: when the stream is over, the first such error stands as the answer, unless a message with the
@@ -45,6 +46,13 @@ export async function* withAnswer(
 		if (answered || !held || resumable()) throw error;
 	}
 	if (!answered && held) yield eventOf(JSON.stringify(held));
+}
+
+/** What an error says that does not answer its request; nothing when the message is no error. */
+export function saidIn(message: any): string | undefined {
+	if (!message?.error) return undefined;
+	mend(message);
+	return message.error.message;
 }
 
 /** Some servers send an error short of what the protocol asks, or its message alone, and an app would wait on or fail

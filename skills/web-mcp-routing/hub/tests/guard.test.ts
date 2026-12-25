@@ -205,6 +205,8 @@ test("a request that no other site sent is served, whatever else a browser marks
 	}
 });
 
+/** As long as a service's keys are, and longer than either side of an e-mail address may be to show. */
+const long = "tvly-SECRET-abcdefghijklmnopqrst";
 for (
 	const [how, line, secret] of [
 		["before a comment with =", "tvly-SECRET-abcdefgh # limit=1000 credits", "tvly-SECRET-abcdefgh"],
@@ -212,6 +214,10 @@ for (
 		["after export", "export tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
 		["before a comment with //", "tvly-SECRET-abcdefgh // plan=1000 credits", "tvly-SECRET-abcdefgh"],
 		["after an address", "me@x.com:tvly-SECRET-abcdefghijkl=main-account", "tvly-SECRET-abcdefghijkl"],
+		["before the @ of an address", `${long}@x.com=main-account`, long],
+		["after an address and a hyphen", `me@x.com-${long}=main-account`, long],
+		["after an address and an underscore", `me@x.com_${long}=main-account`, long],
+		["after an address and a dot", `me@x.com.${long}=main-account`, long],
 	] as const
 ) {
 	test(`a key written ${how} is in the label's place, and is never shown`, async () => {
@@ -297,6 +303,22 @@ for (const { file, service, id, record, line } of savedLabels) {
 		expect(seen.join("") + (existsSync(log) ? readFileSync(log, "utf8") : "")).not.toContain(secret);
 	});
 }
+
+test("a saved line number whose key has left the file gives way to the fingerprint: another may stand there", async () => {
+	const { give, home, restart, http, seen } = await rig();
+	give([{ name: "first" }]);
+	const record = { ...saved("tavily"), label: "line 3" };
+	writeFileSync(join(home, ".rigor", "hub", "jobs.json"), JSON.stringify({ "tavily job-1": record }));
+	await restart();
+	const params = { name: "tavily_search", arguments: { id: "job-1" } };
+
+	await http("/tavily", {
+		method: "POST",
+		body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params }),
+	});
+
+	expect(seen.join("")).toContain(gone);
+});
 
 test("the app's own credentials never reach the service, and the service's cookie never reaches the app", async () => {
 	const { stand, give, send } = await rig({ service: "exa" });

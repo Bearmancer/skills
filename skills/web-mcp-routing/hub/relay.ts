@@ -37,7 +37,8 @@ type Stream = {
 
 /** A reply the service did not give, or gave only half of. Any other error is the Hub's own, and no key's fault. */
 export class LostReply extends Error {
-	constructor(cause: unknown) {
+	/** `said`: what the service sent in place of an answer. The app is told it, and no key is judged by it. */
+	constructor(cause: unknown, readonly said?: string) {
 		super((cause as Error).message);
 	}
 }

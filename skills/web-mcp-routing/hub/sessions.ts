@@ -4,7 +4,7 @@ import { parsed } from "./json";
 import { fingerprintIn, type Key, type Owner } from "./keys";
 import { log } from "./log";
 import { records } from "./records";
-import { answerIn, answersId, heldBack, withAnswer } from "./rpc";
+import { answerIn, answersId, heldBack, saidIn, withAnswer } from "./rpc";
 import { credential, type Service } from "./settings";
 import { dataOf, events, isStream } from "./stream";
 import { turnsAway } from "./verdict";
@@ -35,19 +35,24 @@ export function opened(service: Service, app: string | undefined, handshake: Han
 	return known;
 }
 
-/** A service's answer in place of a session. */
-type Refused = { status: number; headers: [string, string][]; text: string };
+/** A service's answer in place of a session. `said`: an error it sent that answers nothing, told and not judged. */
+type Refused = { status: number; headers: [string, string][]; text: string; said?: string };
 /** A key's session number, empty where the service gives none. */
 export type Upstream = { sid: string } | { refused: Refused };
 
-/** The message of a reply that answers the request with this number. */
+/** The message of a reply that answers the request with this number; else the first error that names another. */
 async function answerTo(r: Response, id: unknown, onHeld: (error: string) => void): Promise<any> {
-	if (!isStream(r)) return answerIn(parsed(await r.text()), id);
+	if (!isStream(r)) {
+		const message = parsed(await r.text());
+		return answerIn(message, id) ?? (message?.error ? message : undefined);
+	}
+	let other: unknown;
 	for await (const event of withAnswer(events(r.body!), id, onHeld)) {
 		const message = parsed(dataOf(event));
 		if (answersId(message, id)) return message;
+		if (message?.error) other ??= message;
 	}
-	return undefined;
+	return other;
 }
 
 /** Open a session with a key, as the app opened its own. */
@@ -70,10 +75,12 @@ async function open(service: Service, handshake: Handshake, key: Key): Promise<U
 		// The error is JSON, so a key in it stands as JSON writes it.
 		const quoted = JSON.stringify(key.key).slice(1, -1);
 		const onHeld = (error: string) => heldBack(service.name, error.replaceAll(quoted, "[key]"));
-		const reply = await answerTo(r, parsed(body)?.id, onHeld);
+		const number = parsed(body)?.id;
+		const reply = await answerTo(r, number, onHeld);
 		if (!reply?.result) {
-			const text = reply ? JSON.stringify(reply.error) : "the service did not open a session";
-			return { refused: { status: 502, headers: [], text } };
+			const answered = answersId(reply, number);
+			const text = answered ? JSON.stringify(reply.error) : "the service did not open a session";
+			return { refused: { status: 502, headers: [], text, said: answered ? undefined : saidIn(reply) } };
 		}
 		// It would be saved, and no file of the Hub's holds a key.
 		if (sid.includes(key.key)) {

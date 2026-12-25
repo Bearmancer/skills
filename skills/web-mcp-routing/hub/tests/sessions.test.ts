@@ -112,17 +112,23 @@ for (
 	});
 }
 
+const another = "This request exceeds your plan's set usage limit. Sent {key}";
 for (
 	const [how, door] of [
-		["a whole reply", { ...turnsAway(rate), body: untied(rate, 3) }],
-		["a stream", streamed([`event: message\ndata: ${untied(rate, 3)}\n\n`])],
+		["a whole reply", { ...turnsAway(another), body: untied(another, 3) }],
+		["a stream", streamed([`event: message\ndata: ${untied(another, 3)}\n\n`])],
 	] as const
 ) {
-	test(`an error that names another request, in ${how} to the session the Hub opens, is not its answer`, async () => {
-		const { accounts, text } = await connected([{ name: "first", credits: 0 }, { name: "second", door }]);
+	test(`an error that names another request, in ${how} to the session the Hub opens, is told and not its answer`, async () => {
+		const { accounts, text, seen, keys } = await connected([
+			{ name: "first", credits: 0 },
+			{ name: "second", door },
+		]);
 		spend(accounts);
 
-		expect(await text()).toEqual(["the service did not open a session"]);
+		const said = another.replace("{key}", "[key]");
+		expect(await text()).toEqual([`the service did not open a session: ${said}`]);
+		for (const key of keys) expect(seen.join("")).not.toContain(key);
 	});
 }
 

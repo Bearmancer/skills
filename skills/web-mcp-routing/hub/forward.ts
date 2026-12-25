@@ -12,7 +12,7 @@ import { markOf } from "./marks";
 import { fields, withHub } from "./plain";
 import { fromService, LostReply, relayed } from "./relay";
 import { answers, type AppRequest, appRequest, errorText, scrub } from "./request";
-import { answerIn, failureOf, mend, outcome, withLines } from "./rpc";
+import { answerIn, failureOf, mend, outcome, saidIn, withLines } from "./rpc";
 import { says } from "./says";
 import { cancel, close, handshakeOf, hold, lose, opened, SESSION, sessionFor } from "./sessions";
 import { credential, type Service } from "./settings";
@@ -61,6 +61,9 @@ function added<T>(ask: AppRequest, write: () => T, own: T): T {
 		return own;
 	}
 }
+
+/** A text of the Hub's, with what the service said in place of an answer. */
+const told = (ask: AppRequest, text?: string, said?: string) => (said ? `${text}: ${scrub(ask, said)}` : text);
 
 /** What fails outside `attempt` is answered and logged all the same. The answer names no request: its number may be what
  *  failed, as one nested too deep cannot be written back. */
@@ -138,7 +141,7 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 			if (req.signal.aborted || !(error instanceof LostReply)) throw error;
 			if (cancelled()) return givenUp();
 			const answer = await lost(ask, keys, key, error);
-			return answer ? failure(answer) : attempt();
+			return answer ? failure({ ...answer, text: told(ask, answer.text, error.said) }) : attempt();
 		}
 	}
 
@@ -209,7 +212,12 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 				&& (plain || (r.status !== 401 && r.status !== 403));
 			if (asItIs && !lines.length) return new Response(text || null, out);
 			if (asItIs && plain) return plainReply(ruling.stuck ? 503 : r.status, text, lines, out.headers);
-			return failure({ text: text || `${name} answered HTTP ${r.status}`, lines, stuck: ruling.stuck });
+			const said = unsent ? upstream.refused.said : undefined;
+			return failure({
+				text: told(ask, text || `${name} answered HTTP ${r.status}`, said),
+				lines,
+				stuck: ruling.stuck,
+			});
 		}
 		if (plain) return passed(keys, key, r, out);
 		async function settle(raw: string): Promise<string | undefined> {
@@ -245,9 +253,9 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 		if (msg.method && id !== null && !answers(ask, parsed(whole))) {
 			const sent = parsed(whole);
 			const found = answerIn(sent, id);
-			if (found) whole = JSON.stringify(found);
-			// An error that names another request goes on as it came.
-			else if (!sent?.error) throw new LostReply(new Error("the reply did not answer the request"));
+			// An error that names another request answers nothing either: the app would wait on for its answer.
+			if (!found) throw new LostReply(new Error("the reply did not answer the request"), saidIn(sent));
+			whole = JSON.stringify(found);
 		}
 		const reply = await settle(whole);
 		return reply === undefined ? attempt() : new Response(reply || null, out);
