@@ -113,10 +113,11 @@ export async function* relayed(
 }
 
 /** The repeat's reply, put into a stream already under way. */
-async function* repeated({ ask, unwanted, attempt }: Stream): AsyncGenerator<string | Uint8Array> {
+async function* repeated({ ask, unwanted, attempt, faultOf }: Stream): AsyncGenerator<string | Uint8Array> {
 	const { id, call } = ask;
 	const r = await attempt();
-	if (unwanted()) return;
+	// Closed at the service too. Not waited for: it ends only once the service's next chunk has come.
+	if (unwanted()) return void r.body?.cancel().catch(faultOf);
 	if (isStream(r)) return yield* chunksOf(r.body!);
 	const text = await r.text();
 	const wrapped = () => failureOf(id, call, `${ask.service.name} answered HTTP ${r.status}: ${text}`, []);

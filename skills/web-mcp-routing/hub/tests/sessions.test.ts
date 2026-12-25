@@ -358,6 +358,31 @@ test("a call the app drops while the keys file is read again opens no session", 
 	expect(since()).toEqual([]);
 });
 
+test("a repeat's stream that nothing waits for any more is closed at the service", async () => {
+	let release = () => {};
+	const hold = new Promise<void>((done) => release = done);
+	const refusal = `data: ${JSON.stringify({ jsonrpc: "2.0", id: 7, ...recorded.tavilySpent })}\n\n`;
+	// Some seconds of a stream still running, so that only being closed ends it soon.
+	const long = streamed([progress, ...Array<string>(200).fill(": still running\n\n")]);
+	const { app, stand, http } = await connected([
+		{ name: "first", credits: 0, call: streamed([refusal]) },
+		{ name: "second", call: long, hold },
+	]);
+	const call = app.send("tools/call", search);
+	while (!stand.calls().includes("second")) await Bun.sleep(10);
+	await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+	});
+	release();
+	await call;
+
+	// At once: a stream left unread is closed only much later, when its reply is cleared away.
+	for (let i = 0; i < 30 && !stand.dropped.includes("second"); i++) await Bun.sleep(10);
+	expect(stand.dropped).toContain("second");
+});
+
 test("a call cancelled while its session is opened is never sent", async () => {
 	let release = () => {};
 	const opening = new Promise<void>((done) => release = done);
