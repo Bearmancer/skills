@@ -324,6 +324,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			const answer = error instanceof LostReply ? await onLost(error).catch(faultOf) : faultOf(error);
 			if (!answer) return yield* repeated();
 			yield eventOf(JSON.stringify(message(answer)));
+		} finally {
+			followed.end();
 		}
 	}
 

@@ -1,6 +1,7 @@
 // The two kinds of GET: a stream to listen on, and the rest of a stream that was cut.
 import { expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { lastMessage, rig } from "./harness";
 import { mayHaveRun } from "./lines";
 import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
@@ -41,6 +42,44 @@ test("the rest of a cut stream is fetched with the key it began on, also after a
 
 	expect(lastMessage(reply.body).result.content).toEqual([{ type: "text", text: "the paid result" }]);
 	expect(stand.requests.at(-1)!.account).toBe("first");
+});
+
+test("an event the app has been given can be resumed, however soon after its stream the Hub is ended", async () => {
+	const { resume, restart } = await cutOff();
+	await restart();
+
+	expect(lastMessage((await resume()).body).result.content[0].text).toBe("the paid result");
+});
+
+/** The stream records on disk; none before the file is first written. */
+function onDisk(home: string): object {
+	const file = join(home, ".rigor", "hub", "streams.json");
+	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+test("the number of an event in a running stream is written a moment later, not with the event", async () => {
+	const { give, open, home } = await rig();
+	give([{ name: "first", call: streamed([begun, ...Array<string>(40).fill(": still running\n\n")]) }]);
+	const reply = await open("tools/call", { name: "tavily_search" });
+	const reader = reply.body!.getReader();
+	await reader.read();
+
+	expect(onDisk(home)).toEqual({});
+	for (let i = 0; i < 100 && !Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
+	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+	await reader.cancel();
+});
+
+test("a stream that has been answered leaves no record behind", async () => {
+	const note = { method: "notifications/progress", params: { progress: 1 } };
+	const call = streamed([event(1, note) + event(2, note) + event(3, { result: { content: [] } })]);
+	const { give, send, home } = await rig();
+	give([{ name: "first", call }]);
+
+	await send("tools/call", { name: "tavily_search" });
+
+	expect(existsSync(join(home, ".rigor", "hub", "streams.json"))).toBe(true);
+	expect(onDisk(home)).toEqual({});
 });
 
 test("the rest of a stream whose key is gone says which key it needs", async () => {

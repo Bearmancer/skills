@@ -1,12 +1,16 @@
 // A stream that the app can resume, by the number of its last event: the request it answers and the key it began on,
 // so that the rest is fetched with that key.
+// Every event of a stream moves its record, so the file is written at most every tenth of a second, and when the stream
+// ends: the Hub is ended on purpose only while no call runs, so that loses nothing. A crash can lose what the last tenth
+// changed in streams still running. The app then asks with an event number the Hub does not know, and gets the rest
+// only if the key in use is still the one the call began on.
 import { records } from "./records";
 import { SESSION } from "./sessions";
 import type { Service } from "./settings";
 
 type Begun = { key: string; label: string; request: unknown; method: string; tool?: string };
 
-const streams = records<Begun>("streams.json", "streams");
+const streams = records<Begun>("streams.json", "streams", true);
 
 /** An event number is unique within its session. */
 const idOf = ({ name }: Service, headers: Headers, event: string) => `${name} ${headers.get(SESSION) ?? ""} ${event}`;
@@ -17,7 +21,8 @@ export function begun(service: Service, headers: Headers): Begun | undefined {
 	return last === null ? undefined : streams.get(idOf(service, headers, last));
 }
 
-/** Follow one stream: `at` takes each new event number, and `done` ends it once there is nothing left to fetch. */
+/** Follow one stream: `at` takes each new event number, `done` drops its record once there is nothing left to fetch,
+ *  and `end` is called when the stream is over, however it ended. */
 export function follow(service: Service, headers: Headers, stream: Begun | undefined) {
 	const last = headers.get("last-event-id");
 	let id = stream && last !== null ? idOf(service, headers, last) : undefined;
@@ -32,5 +37,6 @@ export function follow(service: Service, headers: Headers, stream: Begun | undef
 			id = next;
 		},
 		done,
+		end: streams.flush,
 	};
 }
