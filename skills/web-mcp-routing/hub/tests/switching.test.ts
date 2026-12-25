@@ -31,12 +31,14 @@ test("the same on a streamed reply: progress first, then one final answer", asyn
 
 test("the marks survive a restart", async () => {
 	const { stand, give, search, restart } = await rig();
-	give([spent("first"), { name: "second" }]);
+	const [, second] = give([spent("first"), { name: "second" }]);
 	await search();
 
 	await restart();
+	// With no other key left, the first would be tried once more were its mark lost.
+	stand.accounts.set(second!, spent("second"));
 
-	expect(await search()).toEqual(["answer from second"]);
+	expect((await search()).join("\n")).toContain("L1 exhausted");
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
 });
 

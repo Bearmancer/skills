@@ -74,6 +74,24 @@ test("rows 1 over 3: a 402 that says the key is invalid marks it invalid", async
 });
 
 for (
+	const [rows, body, kind, hub] of [
+		["1 over 7", "{\"error\":\"slow down\",\"tag\":\"INVALID_API_KEY\"}", "invalid", invalid("exa")],
+		["3 over 7", "web_search_exa error (402): You have exceeded your credits limit.", "exhausted", undefined],
+	] as const
+) {
+	test(`rows ${rows}: a rate limit's status does not keep a key that the reply says is ${kind}`, async () => {
+		const { stand, post, written } = await exa({ name: "first", api: { status: 429, body } }, { name: "second" });
+
+		const reply = await post();
+
+		expect([reply.status, reply.body.hub]).toEqual([200, hub]);
+		expect(reply.body).toMatchObject(answerOf("second"));
+		expect(stand.calls()).toEqual(["first", "second"]);
+		expect(written()).toContain(`exa key L1 marked ${kind}`);
+	});
+}
+
+for (
 	const [what, status, body] of [
 		["a rate limit", 429, "{\"error\":\"slow down\",\"tag\":\"RATE_LIMIT_EXCEEDED\"}"],
 		["a fault at Exa", 500, "boom"],
