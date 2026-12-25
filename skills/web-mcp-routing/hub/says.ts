@@ -34,6 +34,14 @@ export const says = {
 	portHeld: (port: number, program: string | undefined, pid: number) =>
 		`Port ${port} is held by another program: ${program ?? "one that cannot be named"} (process ${pid}). `
 		+ "The Hub cannot start until that program lets it go.",
+	updateSilent: (version: string, logFile: string) =>
+		`The Hub's update ${version} did not answer within 15 seconds and is not used. `
+		+ `The last good version stays. See ${logFile}.`,
+	updateCrashed: (version: string, logFile: string) =>
+		`The Hub's update ${version} crashed three times within ten minutes and was undone. `
+		+ `The last good version is back. See ${logFile}.`,
+	keeperFailed: (version: string, logFile: string) =>
+		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
 	frozenUnproven: (pid: number) =>
 		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
 		+ "End it by hand: the keeper then starts a new one.",

@@ -1,4 +1,5 @@
-# Registers the one scheduled task that runs the keeper, at the owner's log on and every minute, or removes it.
+# Registers the one scheduled task that runs the keeper, at the owner's log on and every minute, or removes it. Run it
+# from the installed folder: the task runs from the Hub's own folder and follows what is installed here.
 param([string]$Name = 'WebDataHub', [switch]$Remove)
 $ErrorActionPreference = 'Stop'
 
@@ -10,10 +11,16 @@ if ($Remove) {
 }
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-# wscript.exe has no window, and launch.js hides the one the keeper's console would have.
 $bun = (Get-Command bun -CommandType Application | Select-Object -First 1).Source
+# The first check, run from here, makes the copy that the Hub and the keeper then run from, and starts the Hub.
+$folder = "$env:USERPROFILE\.rigor\hub"
+& $bun "$PSScriptRoot\keeper.ts"
+if ($LASTEXITCODE) { throw "the first check failed: see $folder\hub.log" }
+# The launcher never runs from the installed files, which an update may break.
+Copy-Item "$PSScriptRoot\launch.js" $folder -Force
+# wscript.exe has no window, and launch.js hides the one the keeper's console would have.
 $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\wscript.exe" `
-	-Argument "//B //Nologo //E:JScript `"$PSScriptRoot\launch.js`" `"$bun`""
+	-Argument "//B //Nologo //E:JScript `"$folder\launch.js`" `"$bun`" `"$PSScriptRoot`""
 $triggers = @(
 	New-ScheduledTaskTrigger -AtLogOn -User $user
 	New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)

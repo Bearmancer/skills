@@ -59,13 +59,15 @@ if (forTests && !env.HUB_HOME) {
 export const config = {
 	home: env.HUB_HOME ?? homedir(),
 	port: Number(env.HUB_PORT ?? 8787),
-	/** For the keeper: how long it waits for the check address, ten seconds, and the program it starts as the Hub. */
+	/** For the keeper: how long it waits for the check address, ten seconds. For tests: a program it starts as the Hub in
+	 *  place of the one in its copy. */
 	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
-	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
+	script: env.HUB_SCRIPT,
 	/** How long a new version has to answer on a spare port: 15 seconds. */
 	answerMs: Number(env.HUB_ANSWER_MS ?? 15_000),
-	/** Set by the keeper on the Hub it starts only to try a version. */
+	/** Set by the keeper on the Hub it starts only to try a version, and on the keeper it runs only to prove it. */
 	trial: !!env.HUB_TRIAL,
+	proving: !!env.HUB_PROVING,
 	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
 	notifyFile: env.HUB_NOTIFY_FILE,
 	/** What shows a notification; a test has a stand-in, which shows none. */

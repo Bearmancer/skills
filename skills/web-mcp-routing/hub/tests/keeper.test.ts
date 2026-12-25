@@ -2,7 +2,7 @@
 import { expect, onTestFinished, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { processOf } from "../windows";
 import { sandbox, throwawayHome } from "./harness";
 import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, unusedPort } from "./keeper-harness";
@@ -65,11 +65,17 @@ test("a crashed Hub is started again, and its end is logged", async () => {
 
 // The task's action, without the task: wscript.exe, which has no window, runs launch.js, which hides the keeper's.
 test("the launcher runs the keeper, waits for it and passes its exit code on", async () => {
-	const { env, hub, gone, port, log, home } = keeperRig();
+	const { env, run, hub, gone, port, log, home } = keeperRig();
+	await run(); // the first check makes the copy that the launcher runs
+	process.kill((await hub()).pid);
+	await gone();
+	// Where task.ps1 puts it.
+	const script = join(home, ".rigor", "hub", "launch.js");
+	copyFileSync(join(import.meta.dir, "..", "launch.js"), script);
 	const launch = () => {
-		const script = join(import.meta.dir, "..", "launch.js");
 		const wscript = `${env.SystemRoot}\\System32\\wscript.exe`;
-		return Bun.spawn([wscript, "//B", "//Nologo", "//E:JScript", script, process.execPath], { env }).exited;
+		const command = [wscript, "//B", "//Nologo", "//E:JScript", script, process.execPath, dirname(KEEPER)];
+		return Bun.spawn(command, { env }).exited;
 	};
 
 	expect(await launch()).toBe(0);
@@ -95,6 +101,7 @@ for (
 		["HUB_NOW", ""],
 		["HUB_CHECK_MS", "1"],
 		["HUB_LOGON_AT", "1"],
+		["HUB_ANSWER_MS", "1"],
 	] as const
 ) {
 	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {

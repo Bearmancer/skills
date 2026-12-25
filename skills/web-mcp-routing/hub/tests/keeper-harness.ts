@@ -1,9 +1,10 @@
 // Runs the real keeper command in a throwaway home folder, on an unused port, with its notifications written to a
 // file. Nothing here can reach the real home folder, port 8787, a notification or the Task Scheduler.
 import { expect, onTestFinished } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fromFileTime, isRunning, processOf } from "../windows";
+import { filesOf, versionOf } from "../version";
+import { fromFileTime, holderOf, isRunning, processOf } from "../windows";
 import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
@@ -140,8 +141,8 @@ export const listening = (port: number) =>
 	);
 
 /** A keeper that starts the real Hub, whose one service stands at `url`, never at the real one. */
-export function withRealHub(url = "http://127.0.0.1:9") {
-	const rig = keeperRig({ HUB_SCRIPT: HUB });
+export function withRealHub(url = "http://127.0.0.1:9", extra: Record<string, string> = {}) {
+	const rig = keeperRig({ HUB_SCRIPT: HUB, ...extra });
 	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
 	const balance = tavily.balance.map((b: object) => ({ ...b, url: `${url}/usage/tavily` }));
 	rig.env.HUB_SETTINGS = join(rig.home, "services.json");
@@ -157,4 +158,57 @@ export function forgetStartTime(home: string) {
 	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
 	delete state.hub.started;
 	writeFileSync(stateOf(home), JSON.stringify(state));
+}
+
+const SOURCE = join(import.meta.dir, "..");
+
+/** A keeper over an installed folder of its own, a copy of the real Hub's files that a test can change as an update
+ *  would, run as the scheduled task runs it: by the launcher. Its one service stands at `url`, never at the real one. */
+export function updateRig({ url, ...extra }: Record<string, string> = {}) {
+	// A version on trial is a real Hub that has just started: it gets longer to answer than a stand-in.
+	const rig = withRealHub(url, { HUB_CHECK_MS: "3000", ...extra });
+	delete rig.env.HUB_SCRIPT;
+	const installed = join(rig.home, "installed");
+	mkdirSync(installed);
+	for (const name of filesOf(SOURCE)) copyFileSync(join(SOURCE, name), join(installed, name));
+	// Without a keys file every test would also be told of the fault.
+	writeFileSync(rig.keysFile, "L1=tvly-made-up-update\n");
+	const folder = join(rig.home, ".rigor", "hub");
+
+	const exit = async (command: string[], minute: number) => {
+		const env = { ...rig.env, HUB_NOW: String(T + minute * MINUTE) };
+		expect(await Bun.spawn(command, { env, stdout: "ignore", stderr: "ignore" }).exited).toBe(0);
+	};
+	/** The keeper's check at this minute of its clock. */
+	const tick = (minute: number) => {
+		const wscript = `${rig.env.SystemRoot}\\System32\\wscript.exe`;
+		const launcher = join(folder, "launch.js");
+		return exit([wscript, "//B", "//Nologo", "//E:JScript", launcher, process.execPath, installed], minute);
+	};
+
+	return {
+		...rig,
+		installed,
+		logFile: join(folder, "hub.log"),
+		tick,
+		/** The first check, from the installed folder, as task.ps1 makes it, which leaves a Hub that answers. */
+		async install() {
+			await exit([process.execPath, join(installed, "keeper.ts")], 0);
+			copyFileSync(join(installed, "launch.js"), join(folder, "launch.js"));
+			return rig.hub();
+		},
+		/** Change one installed file, and return the version the folder then has. */
+		change(name: string, to: (text: string) => string = (text) => `${text}\n// changed\n`) {
+			writeFileSync(join(installed, name), to(read(join(installed, name))));
+			return versionOf(installed);
+		},
+		/** The versions whose keeper is in charge, and the one before it. */
+		inCharge: () => read(join(folder, "keeper.txt")).split("\n").filter(Boolean),
+		/** Ends the Hub that answers, as a crash would. */
+		async crash() {
+			const pid = holderOf(rig.port)!;
+			process.kill(pid);
+			await rig.gone();
+		},
+	};
 }

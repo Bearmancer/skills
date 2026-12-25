@@ -1,14 +1,20 @@
 // The keeper: one short check, which the scheduled task (task.ps1) runs at log on and every minute. Run it with
-// `bun keeper.ts`.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+// `bun keeper.ts <installed folder>`; without one, the folder it is in counts as installed.
+//
+// The Hub and the keeper in charge run from copies of the installed files (copies.ts). Installed files that differ, and
+// are the same at two checks in a row, are copied and their Hub is tried on a spare port. It takes over once no call
+// runs, and is undone when it ends three times in its first ten minutes. After those their keeper takes over too.
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { copyIn, hubOf, inCharge, keeperOf, prune, putInCharge, versionAt } from "./copies";
 import { folder, log, logFile } from "./log";
 import { notify } from "./notify";
 import { says } from "./says";
 import { config } from "./settings";
-import { holderOf, isRunning, loggedOnAt, processOf } from "./windows";
+import { COMMAND_MS, holderOf, isRunning, loggedOnAt, processOf } from "./windows";
 
-type Answer = { name: string; faults: { service: string; file: string }[] };
+/** What the check address says. */
+type Answer = { name: string; version: string; calls?: number; faults: { service: string; file: string }[] };
 
 /** The Hub on record, which the keeper started or has taken on record: `at` when, by the keeper's clock, and `started`
  *  its start time as Windows knows the process. */
@@ -34,11 +40,27 @@ type State = {
 	 *  the notification about it cannot be shown. */
 	logged?: string;
 	failed?: string;
+	/** The version of the copy the Hub is run from. */
+	runs?: string;
+	/** Installed files that differ from that copy, as the last check saw them. */
+	seen?: string;
+	/** A version whose Hub has answered on trial and waits until no call runs. */
+	ready?: string;
+	/** Since a swap, until the new Hub has run for ten minutes: when it was, the last good version, and how often the
+	 *  new Hub has ended. */
+	fresh?: { since: number; good: string; ends: number };
+	/** Versions whose Hub did not answer or kept ending, which are not tried again. */
+	rejected?: string[];
+	/** The version whose keeper failed when it was to take over, which is not tried again. */
+	failedKeeper?: string;
+	/** What the owner is still to be told about an update. */
+	news?: string;
 };
 
 /** Two checks without an answer count as two in a row only when less than this apart. */
 const MISS_MS = 3 * 60_000;
-/** Three crashes within ten minutes are worth a notification, at most one an hour. */
+/** Three crashes within ten minutes are worth a notification, at most one an hour, and undo an update that has had no
+ *  ten minutes yet. */
 const CRASHES = 3;
 const CRASH_SPAN_MS = 10 * 60_000;
 const CRASH_NOTICE_MS = 60 * 60_000;
@@ -52,13 +74,18 @@ function isState(saved: unknown): saved is State {
 	const text = (value: unknown) => typeof value === "string";
 	if (!record(saved)) return false;
 	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
+	const { runs, seen, ready, fresh, rejected, failedKeeper, news } = saved;
 	// The process number goes into a command, and that process may be stopped.
 	const hubFits = (value: unknown) =>
 		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
+	const freshFits = (value: unknown) =>
+		record(value) && number(value.since) && text(value.good) && number(value.ends);
 	return absentOr(hub, hubFits)
 		&& [missedAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
-		&& [named, logged, failed].every((value) => absentOr(value, text))
+		&& [named, logged, failed, runs, seen, ready, failedKeeper, news].every((value) => absentOr(value, text))
 		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
+		&& absentOr(fresh, freshFits)
+		&& absentOr(rejected, (value) => Array.isArray(value) && value.every(text))
 		&& absentOr(
 			faults,
 			(value) => record(value) && Object.values(value).every((v) => v === "seen" || v === "told"),
@@ -66,7 +93,7 @@ function isState(saved: unknown): saved is State {
 }
 
 const stateFile = join(folder, "keeper.json");
-const state: State = load();
+let state: State = load();
 function load(): State {
 	try {
 		const saved = JSON.parse(readFileSync(stateFile, "utf8"));
@@ -106,9 +133,9 @@ async function tell(notice: string, note: () => void) {
 const within = (at: number | undefined, span: number, now: number) => at !== undefined && at <= now && now - at < span;
 
 /** What the check address answers, or nothing when the answer is no Hub's or none comes in time. */
-async function ask(): Promise<Answer | undefined> {
+async function ask(url = `http://127.0.0.1:${config.port}`): Promise<Answer | undefined> {
 	try {
-		const r = await fetch(`http://127.0.0.1:${config.port}/check`, {
+		const r = await fetch(`${url}/check`, {
 			signal: AbortSignal.timeout(config.checkMs),
 			// Bun sends even a loopback address to a proxy named in the environment. Its types leave `false` out.
 			proxy: false,
@@ -122,7 +149,7 @@ async function ask(): Promise<Answer | undefined> {
 
 function start(now: number) {
 	// Detached, so that it outlives this check; no window, and no hold on the folder it runs from.
-	const child = Bun.spawn([process.execPath, config.script], {
+	const child = Bun.spawn([process.execPath, config.script ?? hubOf(state.runs!)], {
 		cwd: folder,
 		// Bun lets 256 requests of a process be under way at once, and each app's listening stream is one: tool calls
 		// would wait behind them while the check address still answers.
@@ -174,6 +201,20 @@ function logonTime() {
 	}
 }
 
+/** The Hub ended by itself or was replaced. Three such ends in the ten minutes after a swap undo the swap. */
+function died(now: number) {
+	state.crashes = [...recentCrashes(now), now];
+	const { fresh, runs } = state;
+	if (!fresh || !within(fresh.since, CRASH_SPAN_MS, now) || ++fresh.ends < CRASHES) return;
+	log(`keeper: version ${runs} ended three times and is undone: back to ${fresh.good}`);
+	(state.rejected ??= []).push(runs!);
+	state.news = says.updateCrashed(runs!, logFile);
+	state.runs = fresh.good;
+	// These ends were the undone version's: no notification that the Hub keeps crashing.
+	state.crashes = state.crashes.filter((at) => at < fresh.since);
+	delete state.fresh;
+}
+
 /** The Hub on record is gone, and the keeper did not stop it. */
 function ended({ pid, at }: HubRecord, now: number) {
 	// Logging off and restarting the PC end it too, and are no crash.
@@ -183,18 +224,23 @@ function ended({ pid, at }: HubRecord, now: number) {
 		log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
 	} else {
 		log(`keeper: the Hub, process ${pid}, ended`);
-		state.crashes = [...recentCrashes(now), now];
+		died(now);
 	}
 	forget();
 }
 
-async function replace(pid: number, now: number) {
+/** Stops a process that is proven to be the Hub. */
+async function stop(pid: number) {
 	process.kill(pid);
 	// Its port is free only once it has gone.
 	for (let i = 0; i < 100 && isRunning(pid); i++) await Bun.sleep(50);
 	if (isRunning(pid)) throw new Error(`the Hub, process ${pid}, could not be stopped`);
+}
+
+async function replace(pid: number, now: number) {
+	await stop(pid);
 	log(`keeper: replaced the Hub, process ${pid}, which gave no answer at two checks in a row`);
-	state.crashes = [...recentCrashes(now), now];
+	died(now);
 	forget();
 	start(now);
 }
@@ -291,13 +337,20 @@ async function answered(faults: Answer["faults"], now: number) {
 	await tellOfFaults(faults);
 }
 
-async function check(now: number) {
+/** The check of the Hub on the port, which starts or replaces it. Returns the answer when there was one. */
+async function check(now: number): Promise<Answer | undefined> {
 	const answer = await ask();
-	if (answer) return answered(answer.faults, now);
+	if (answer) {
+		await answered(answer.faults, now);
+		return answer;
+	}
 	forgetSeenFaults();
 	if (state.hub && !stillThere(state.hub)) ended(state.hub, now);
 	const holder = holderOf(config.port);
-	if (holder && holder !== state.hub?.pid) return tellOfForeign(holder);
+	if (holder && holder !== state.hub?.pid) {
+		await tellOfForeign(holder);
+		return;
+	}
 	if (!holder && (state.named || state.logged)) {
 		delete state.named;
 		delete state.logged;
@@ -305,22 +358,157 @@ async function check(now: number) {
 	}
 	// Nothing listens, so a Hub without a start time on record is taken to have gone: what has its number is left alone.
 	if (!holder && state.hub && !state.hub.started) ended(state.hub, now);
-	if (!state.hub) return start(now);
+	if (!state.hub) {
+		start(now);
+		return;
+	}
 	const { pid, started } = state.hub;
 	// The PC may have slept between two checks, so a miss long ago does not count.
 	const second = within(state.missedAt, MISS_MS, now);
 	// Without its start time a process cannot be proven to be the Hub, so it is never stopped.
-	if (second && started) return replace(pid, now);
+	if (second && started) {
+		await replace(pid, now);
+		return;
+	}
 	if (!second) log(`keeper: the Hub, process ${pid}, gave no answer`);
 	state.missedAt = now;
 	save();
 	if (second) await tellOfStuck(pid);
 }
 
+/** The installed folder, which the scheduled task names. */
+const installed = process.argv[2] ?? import.meta.dir;
+
+/** The copy the Hub is run from: the one on record, or else the one whose keeper is in charge, or else, at the first
+ *  check, a new copy of the installed files. */
+function findCopy(): string {
+	const found = [state.runs, ...inCharge()].find((version) => version && existsSync(hubOf(version)));
+	if (found) return (state.runs = found);
+	const version = versionAt(installed);
+	if (!version || !copyIn(installed, version)) throw new Error(`no Hub can be copied from ${installed}`);
+	return (state.runs = version);
+}
+
+/** Whether the Hub of this copy answers as itself on a spare port, where it writes nothing, in time. */
+async function answersOnTrial(version: string): Promise<boolean> {
+	log(`keeper: trying version ${version} on a spare port`);
+	const hub = Bun.spawn([process.execPath, hubOf(version)], {
+		cwd: folder,
+		env: { ...process.env, HUB_PORT: "0", HUB_TRIAL: "1" },
+		// It ends when its input does, so it does not outlive a keeper that is cut off.
+		stdin: "pipe",
+		stdout: "pipe",
+		stderr: "ignore",
+		windowsHide: true,
+	});
+	// Ending it ends whatever is waited for below.
+	const late = setTimeout(() => hub.kill(), config.answerMs);
+	try {
+		let printed = "";
+		for await (const chunk of hub.stdout) {
+			printed += new TextDecoder().decode(chunk);
+			const url = printed.match(/(http:\S+)\r?\n/)?.[1];
+			if (url) return (await ask(url))?.version === version;
+		}
+		return false;
+	} finally {
+		clearTimeout(late);
+		hub.kill();
+		await hub.exited;
+	}
+}
+
+/** Stops the Hub and starts that of this version, unless a call may be running. */
+async function swap(version: string, now: number) {
+	const { hub } = state;
+	const holder = holderOf(config.port);
+	// What listens must be the Hub on record, and say that no call runs. A frozen one is left to the check.
+	if (holder && (holder !== hub?.pid || (await ask())?.calls !== 0)) return;
+	if (hub && stillThere(hub)) {
+		if (!hub.started) return; // not proven to be the Hub, so never stopped
+		await stop(hub.pid);
+	}
+	log(`keeper: swapping the Hub to version ${version}`);
+	// A version that has not had its ten minutes is no good one to go back to: the one before it stays.
+	const good = state.fresh?.good ?? state.runs!;
+	state.fresh = version === good ? undefined : { since: now, good, ends: 0 };
+	state.runs = version;
+	delete state.ready;
+	delete state.seen;
+	forget();
+	start(now);
+}
+
+/** Tries the installed files once they have been the same at two checks in a row, and swaps the Hub to them. */
+async function update(now: number) {
+	const version = versionAt(installed);
+	if (!version || version === state.runs || state.rejected?.includes(version)) {
+		delete state.seen;
+		delete state.ready;
+		return;
+	}
+	if (state.ready !== version) {
+		delete state.ready;
+		// A half-finished install differs from one check to the next.
+		if (state.seen !== version) {
+			state.seen = version;
+			return;
+		}
+		if (!copyIn(installed, version)) return;
+		if (!(await answersOnTrial(version))) {
+			log(`keeper: version ${version} did not answer on the spare port, and is not used`);
+			(state.rejected ??= []).push(version);
+			state.news = says.updateSilent(version, logFile);
+			return;
+		}
+		state.ready = version;
+		save();
+	}
+	await swap(version, now);
+}
+
+/** Once the new Hub has run for ten minutes, its keeper takes over. It makes one check first, and the old keeper stays in
+ *  charge when that fails. */
+function handOver(answer: Answer | undefined, now: number) {
+	const { runs, fresh } = state;
+	if (!runs || answer?.version !== runs) return;
+	if (fresh) {
+		if (now - fresh.since < CRASH_SPAN_MS) return;
+		delete state.fresh;
+	}
+	const [keeper] = inCharge();
+	if (keeper === runs || state.failedKeeper === runs) return;
+	save(); // first: the new keeper reads the state and writes it
+	const { exitCode } = Bun.spawnSync([process.execPath, keeperOf(runs), installed], {
+		// One that is only proving itself neither updates nor hands over.
+		env: { ...process.env, HUB_PROVING: "1" },
+		stdio: ["ignore", "ignore", "ignore"],
+		windowsHide: true,
+		timeout: 2 * COMMAND_MS,
+	});
+	state = load();
+	if (exitCode === 0) {
+		log(`keeper: the keeper of version ${runs} is now in charge`);
+		putInCharge(runs, keeper);
+		return;
+	}
+	log(`keeper: the keeper of version ${runs} failed, and the old one stays in charge`);
+	state.failedKeeper = runs;
+	state.news = says.keeperFailed(runs, logFile);
+}
+
 try {
-	await check(config.now);
+	const copy = findCopy();
+	if (!inCharge().length) putInCharge(copy);
+	const answer = await check(config.now);
 	// After the check, so that a new Hub does not wait for the notification.
 	await tellOfCrashes(config.now);
+	if (!config.proving) {
+		await update(config.now);
+		handOver(answer, config.now);
+		if (state.news) await tell(state.news, () => delete state.news);
+		prune([state.runs, state.fresh?.good, state.ready, ...inCharge()]);
+	}
 	delete state.failed;
 	save();
 } catch (error) {
