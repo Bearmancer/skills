@@ -1,7 +1,7 @@
 // A job is work a service carries on with after it has replied. The Hub remembers which key started one, and sends
 // every later call for it with that key.
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { rig } from "./harness";
 import { type Account, type Http, ok, type Reply, streamed } from "./stand-in";
@@ -172,12 +172,21 @@ test("a job number that is one part of an address in the request steers it", asy
 });
 
 test("a job record ends a week after its last use, and each use starts the week again", async () => {
-	const { asked } = await fired({ HUB_KEEP_MS: "1000" });
-	await Bun.sleep(600);
+	const { asked, home, restart } = await fired();
+	const file = join(home, ".rigor", "hub", "jobs.json");
+	/** Sets the last use of each record this many days back, as days going by would, for a Hub that reads them anew. */
+	const pass = async (days: number) => {
+		const saved = JSON.parse(readFileSync(file, "utf8")) as Record<string, { used: number }>;
+		for (const record of Object.values(saved)) record.used -= days * 864e5;
+		writeFileSync(file, JSON.stringify(saved));
+		await restart();
+	};
+
+	await pass(6);
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-	await Bun.sleep(600);
+	await pass(6); // twelve days after the job started, and six after its last use
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-	await Bun.sleep(1100);
+	await pass(7.1);
 
 	expect((await asked(status, { id })).by).toEqual(["second"]);
 });
