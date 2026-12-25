@@ -4,7 +4,7 @@ import { parsed } from "./json";
 import type { Key, Owner } from "./keys";
 import { log } from "./log";
 import { records } from "./records";
-import { answerIn, answersId, withAnswer } from "./rpc";
+import { answerIn, answersId, heldBack, withAnswer } from "./rpc";
 import { credential, type Service } from "./settings";
 import { dataOf, events, isStream } from "./stream";
 import { turnsAway } from "./verdict";
@@ -41,9 +41,9 @@ type Refused = { status: number; headers: [string, string][]; text: string };
 export type Upstream = { sid: string } | { refused: Refused };
 
 /** The message of a reply that answers the request with this number. */
-async function answerTo(r: Response, id: unknown): Promise<any> {
+async function answerTo(r: Response, id: unknown, onHeld: (error: string) => void): Promise<any> {
 	if (!isStream(r)) return answerIn(parsed(await r.text()), id);
-	for await (const event of withAnswer(events(r.body!), id)) {
+	for await (const event of withAnswer(events(r.body!), id, onHeld)) {
 		const message = parsed(dataOf(event));
 		if (answersId(message, id)) return message;
 	}
@@ -67,7 +67,10 @@ async function open(service: Service, handshake: Handshake, key: Key): Promise<U
 	let used = false;
 	try {
 		if (!r.ok) return { refused: { status: r.status, headers: [...r.headers], text: await r.text() } };
-		const reply = await answerTo(r, parsed(body)?.id);
+		// The error is JSON, so a key in it stands as JSON writes it.
+		const quoted = JSON.stringify(key.key).slice(1, -1);
+		const onHeld = (error: string) => heldBack(service.name, error.replaceAll(quoted, "[key]"));
+		const reply = await answerTo(r, parsed(body)?.id, onHeld);
 		if (!reply?.result) {
 			const text = reply ? JSON.stringify(reply.error) : "the service did not open a session";
 			return { refused: { status: 502, headers: [], text } };

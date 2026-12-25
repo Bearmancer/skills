@@ -274,7 +274,7 @@ for (
 	const [how, call] of [
 		["ends", streamed([progress, stray(rate)])],
 		["is cut", streamed([progress, stray(rate)], true)],
-		["is cut, though the app could resume it,", streamed([begun, stray(rate)], true)],
+		["ends, though the app could have resumed it,", streamed([begun, stray(rate)])],
 	] as const
 ) {
 	test(`a call's stream that ${how} with only an error that names no request has that for its answer`, async () => {
@@ -287,6 +287,49 @@ for (
 		expect(written()).not.toContain("marked");
 	});
 }
+
+for (
+	const [when, later] of [
+		["and nothing more", []],
+		["and then more progress", [`id: 8\n${progress}`]],
+	] as const
+) {
+	test(`a cut stream that the app can resume, with an error that names no request ${when}, gets no answer`, async () => {
+		const call = streamed([begun, stray(rate), ...later], true);
+		const { give, send, http } = await rig();
+		give([{ name: "first", call, listen: rest }]);
+
+		const { body } = await send("tools/call", { name: "tavily_search" });
+
+		expect(body).toBe([begun, ...later].join(""));
+		const resumed = await http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
+		expect(lastMessage(resumed.body).result.content[0].text).toBe("the paid result");
+	});
+}
+
+test("of two errors that name no request the first is the answer, and each is logged without a key", async () => {
+	const { give, send, written } = await rig();
+	const [key] = give([{ name: "first", call: streamed([progress, stray(`${rate} {key}`), stray("and again")]) }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(lastMessage(body).error.message).toBe(`${rate} [key]`);
+	expect(written()).toContain(`tavily: held back an error that names no request: {"code":-32029,"message":"${rate} [key]"}`);
+	expect(written()).toContain('tavily: held back an error that names no request: {"code":-32029,"message":"and again"}');
+	expect(written()).not.toContain(key);
+});
+
+test("an error in a call's stream that names another request passes as it came, and is not the answer", async () => {
+	const { give, send, written } = await rig();
+	give([{ name: "first", call: streamed([progress, stray(wording, 3)]) }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(body).toStartWith(progress + stray(wording, 3));
+	expect(lastMessage(body)).toMatchObject({ id: 7, result: { isError: true } });
+	expect(body).not.toContain("in doubt");
+	expect(written()).not.toContain("marked");
+});
 
 test("a refusal wording in such an error of a stream is read, and the call repeated", async () => {
 	const { give, send } = await rig();

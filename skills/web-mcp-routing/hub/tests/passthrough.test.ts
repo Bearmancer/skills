@@ -199,3 +199,44 @@ test("a refusal wording in an error that names no request is read", async () => 
 
 	expect(await search()).toEqual(["answer from second"]);
 });
+
+test("an error that names another request passes as it came, and nothing is held against the key", async () => {
+	const { give, send, written } = await rig();
+	const body = untied("This request exceeds your plan's set usage limit.", 3);
+	give([{ name: "first", credits: 0, call: { status: 200, body, headers: json } }, { name: "second" }]);
+
+	const reply = await send("tools/call", { name: "tavily_search" });
+
+	expect([reply.status, reply.body]).toEqual([200, body]);
+	expect(written()).not.toContain("marked");
+});
+
+/** Errors short of what the protocol asks, each with what the app is to get. */
+const malformed: [what: string, sent: string, code: number, message: string][] = [
+	["only a text for an error", '{"error":"overloaded"}', -32000, "overloaded"],
+	["no jsonrpc", '{"id":7,"error":{"code":-32029,"message":"busy"}}', -32029, "busy"],
+	["no code", '{"jsonrpc":"2.0","id":7,"error":{"message":"busy"}}', -32000, "busy"],
+	["a code that is no number", '{"jsonrpc":"2.0","id":null,"error":{"code":"E1","message":"busy"}}', -32000, "busy"],
+	["no message", '{"jsonrpc":"2.0","id":7,"error":{"code":503}}', 503, '{"code":503}'],
+	["a list for an error", '{"error":["busy"]}', -32000, '["busy"]'],
+];
+/** A tool call, whose reply is judged, and a request whose reply is not. */
+for (const method of ["tools/call", "resources/list"]) {
+	for (const streams of [false, true]) {
+		for (const [what, sent, code, message] of malformed) {
+			const how = `${method}, ${streams ? "streamed" : "plain"}`;
+			test(`an error with ${what} is made whole for the app: ${how}`, async () => {
+				const { give, send } = await rig();
+				const call = streams
+					? streamed([progress, `event: message\ndata: ${sent}\n\n`])
+					: { status: 200, body: sent, headers: json };
+				give([{ name: "first", call }]);
+
+				const { body } = await send(method, { name: "tavily_search" });
+
+				const reply = streams ? lastMessage(body) : JSON.parse(body);
+				expect(reply).toEqual({ jsonrpc: "2.0", id: 7, error: { code, message } });
+			});
+		}
+	}
+}

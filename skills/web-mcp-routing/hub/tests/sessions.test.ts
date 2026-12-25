@@ -112,6 +112,33 @@ for (
 	});
 }
 
+for (
+	const [how, door] of [
+		["a whole reply", { ...turnsAway(rate), body: untied(rate, 3) }],
+		["a stream", streamed([`event: message\ndata: ${untied(rate, 3)}\n\n`])],
+	] as const
+) {
+	test(`an error that names another request, in ${how} to the session the Hub opens, is not its answer`, async () => {
+		const { accounts, text } = await connected([{ name: "first", credits: 0 }, { name: "second", door }]);
+		spend(accounts);
+
+		expect(await text()).toEqual(["the service did not open a session"]);
+	});
+}
+
+test("an error held back where the Hub opens a session is logged without a key", async () => {
+	const door = streamedAway("no room for {key}");
+	const { accounts, text, written, keys } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", door },
+	]);
+	spend(accounts);
+	await text();
+
+	expect(written()).toContain('tavily: held back an error that names no request: {"code":-32029,"message":"no room for [key]"}');
+	for (const key of keys) expect(written()).not.toContain(key);
+});
+
 test("a refusal wording in such an error is read where the Hub opens a session", async () => {
 	const door = turnsAway("This request exceeds your plan's set usage limit.");
 	const { accounts, text } = await connected([{ name: "first", credits: 0 }, { name: "second", door }, {

@@ -4,7 +4,7 @@
 import { parsed } from "./json";
 import type { Failure } from "./judge";
 import { answers, type AppRequest, scrub } from "./request";
-import { failureOf, withAnswer } from "./rpc";
+import { failureOf, heldBack, withAnswer } from "./rpc";
 import { hold, sentBy } from "./sessions";
 import { chunksOf, dataOf, eventOf, events, isStream, withData } from "./stream";
 import { follow } from "./streams";
@@ -63,8 +63,11 @@ export async function* relayed(
 	let resumable = !!ask.resumes;
 	const canResume = (req.headers.get("mcp-protocol-version") ?? "") < NO_RESUMING;
 	const followed = follow(service, req.headers, ask.resumes);
+	const onHeld = (error: string) => heldBack(service.name, scrub(ask, error));
 	// A stream to listen on answers no request: it passes as it is.
-	const incoming = ask.msg.method && id !== null ? withAnswer(received(source), id) : received(source);
+	const incoming = ask.msg.method && id !== null
+		? withAnswer(received(source), id, onHeld, () => resumable)
+		: received(source);
 	try {
 		for await (const event of incoming) {
 			const clean = scrub(ask, event);

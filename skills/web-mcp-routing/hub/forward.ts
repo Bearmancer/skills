@@ -214,9 +214,11 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 		if (plain) return passed(keys, key, r, out);
 		async function settle(raw: string): Promise<string | undefined> {
 			const message = scrub(ask, raw);
-			const answer = judged ? parsed(message) : undefined;
+			const answer = judged || id !== null ? parsed(message) : undefined;
 			if (!answers(ask, answer)) return message;
 			const mended = mend(answer);
+			// What is not judged is passed on all the same, whole.
+			if (!judged) return mended ? JSON.stringify(answer) : message;
 			const ruling = await judge(ask, keys, key, { ...outcome(answer), judged });
 			if (ruling === "again") return undefined;
 			const said = hubLines(ask, keys, ruling.lines);
@@ -241,9 +243,11 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 		let whole = await fromService(r.text());
 		// A request that has a number is owed an answer with that number.
 		if (msg.method && id !== null && !answers(ask, parsed(whole))) {
-			const found = answerIn(parsed(whole), id);
-			if (!found) throw new LostReply(new Error("the reply did not answer the request"));
-			whole = JSON.stringify(found);
+			const sent = parsed(whole);
+			const found = answerIn(sent, id);
+			if (found) whole = JSON.stringify(found);
+			// An error that names another request goes on as it came.
+			else if (!sent?.error) throw new LostReply(new Error("the reply did not answer the request"));
 		}
 		const reply = await settle(whole);
 		return reply === undefined ? attempt() : new Response(reply || null, out);
