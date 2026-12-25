@@ -105,7 +105,7 @@ test("an app's open listening stream does not hold up an update", async () => {
 });
 
 test("an update that never answers is not used, the owner is told, and it is not tried again", async () => {
-	const { install, tick, change, hub, log, logFile, notices } = updateRig({ HUB_ANSWER_MS: "1500" });
+	const { install, tick, change, hub, log, logFile, notices } = updateRig({ HUB_ANSWER_MS: "500" });
 	const { version: old } = await install();
 
 	const silent = change("hub.ts", () => "setInterval(() => {}, 1000);\n");
@@ -120,7 +120,7 @@ test("an update that never answers is not used, the owner is told, and it is not
 	expect((await hub()).version).toBe(old);
 	expect(log().match(/trying version/g)).toHaveLength(1);
 	expect(notices()).toEqual([
-		`The Hub's update ${silent} did not answer within 1.5 seconds and is not used. `
+		`The Hub's update ${silent} did not answer within 0.5 seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
 	]);
 });

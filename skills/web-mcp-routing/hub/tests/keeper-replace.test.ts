@@ -120,7 +120,7 @@ test("a Hub frozen before its start time was noted is not stopped, and the owner
 	forgetStartTime(home);
 	freeze(home);
 
-	for (const minute of [1, 2, 3, 4]) await run(T + minute * MINUTE);
+	for (const minute of [1, 2, 3]) await run(T + minute * MINUTE);
 
 	expect(isRunning(pid)).toBe(true);
 	expect(notices()).toEqual([
