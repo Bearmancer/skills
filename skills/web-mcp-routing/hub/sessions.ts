@@ -1,7 +1,7 @@
 // The sessions an app holds with a service. The app knows one; each key has its own, which the Hub opens with the app's
 // handshake once the calls have moved to that key, or anew once the service has lost it.
 import { parsed } from "./json";
-import type { Key, Owner } from "./keys";
+import { fingerprintIn, type Key, type Owner } from "./keys";
 import { log } from "./log";
 import { records } from "./records";
 import { answerIn, answersId, heldBack, withAnswer } from "./rpc";
@@ -160,7 +160,15 @@ export function close(service: Service, app: string, keys: Key[]): boolean {
 	const session = sessions.get(id);
 	if (!session) return false;
 	sessions.delete(id);
-	for (const key of keys) end(service, session.handshake, key, session.upstream[key.id] ?? "");
+	for (const [holder, sid] of Object.entries(session.upstream)) {
+		const key = keys.find((found) => found.id === holder);
+		if (key) end(service, session.handshake, key, sid);
+		// With no keys at all the file is at fault, which the caller logs.
+		else if (sid && keys.length) {
+			const gone = `key ${fingerprintIn(holder)} is not in the keys file`;
+			log(`${service.name}: session not ended at the service: ${gone}`);
+		}
+	}
 	return true;
 }
 

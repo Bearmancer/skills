@@ -59,9 +59,12 @@ async function goneWhileJudged(answer: string, credits?: number) {
 	it.give([account, { name: "second" }]);
 	const app = new AbortController();
 	const reply = await it.open("tools/call", { name: "tavily_search" }, app.signal);
-	await reply.body!.getReader().read();
+	const reader = reply.body!.getReader();
+	await reader.read();
 	while (!it.stand.reads.length) await Bun.sleep(10);
 	app.abort();
+	// Held until here: a reader that is dropped may be collected, and its connection closed with it.
+	await reader.read().catch(() => {});
 	await Bun.sleep(500);
 	Object.assign(account, { credits: 0, call: recorded.tavilySpent });
 	await it.search();
@@ -121,10 +124,15 @@ test("the number of an event in a running stream is on disk while the stream run
 	await reader.cancel();
 });
 
-test("thousands of numbered events are carried about as fast as unnumbered ones", async () => {
+test("thousands of numbered events are carried about as fast as unnumbered ones, with thousands of records kept", async () => {
 	const note = { method: "notifications/progress", params: { progress: 1 } };
 	const answer = { result: { content: [] } };
-	const { give, send } = await rig();
+	const { give, send, home, restart } = await rig();
+	const record = { key: "tavily/000000000000", label: "L1", request: 1, method: "tools/call", used: Date.now() };
+	const kept = Object.fromEntries(Array.from({ length: 8000 }, (_, at) => [`tavily other ${at}`, record]));
+	const old = { ...record, used: 0 };
+	writeFileSync(join(home, ".rigor", "hub", "streams.json"), JSON.stringify({ ...kept, "tavily old": old }));
+	await restart();
 	/** How long a call takes whose stream holds 3,000 events before its answer. */
 	async function carried(numbered: boolean) {
 		const events = [...Array.from({ length: 3000 }, (_, at) => event(at, note)), event(3000, answer)].join("");
@@ -136,8 +144,10 @@ test("thousands of numbered events are carried about as fast as unnumbered ones"
 
 	const unnumbered = await carried(false);
 
-	// A file written for each event would add some seconds.
+	// A file written for each event, or every record looked at, would add some seconds.
 	expect(await carried(true)).toBeLessThan(unnumbered + 1500);
+	// What has aged out is dropped all the same.
+	expect(Object.keys(onDisk(home))).not.toContain("tavily old");
 });
 
 test("a record whose write failed is written as its stream ends, without waiting for the retry", async () => {
@@ -148,11 +158,13 @@ test("a record whose write failed is written as its stream ends, without waiting
 	give([{ name: "first", call: streamed([begun, ...Array<string>(200).fill(": still running\n\n")]) }]);
 	const app = new AbortController();
 	const reply = await open("tools/call", { name: "tavily_search" }, app.signal);
-	await reply.body!.getReader().read();
+	const reader = reply.body!.getReader();
+	await reader.read();
 	for (let i = 0; i < 100 && !written().includes("cannot write its streams"); i++) await Bun.sleep(10);
 	rmdirSync(`${file}.tmp`);
 
 	app.abort();
+	await reader.read().catch(() => {});
 
 	// The retry comes a second after the write that failed: the end of the stream does not wait for it.
 	for (let i = 0; i < 40 && !existsSync(file); i++) await Bun.sleep(10);
@@ -179,6 +191,41 @@ test("a stream that has been answered is forgotten a moment later, not at once",
 	expect(Object.keys(onDisk(home))).toEqual(["tavily  1", "tavily  2", "tavily  3"]);
 	for (let i = 0; i < 200 && Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
 	expect(onDisk(home)).toEqual({});
+});
+
+test("the number a stream is resumed from is not forgotten while the resumed stream runs", async () => {
+	const call = streamed([event(7, { result: { content: [] } })]);
+	const listen = streamed(Array<string>(25).fill(": still running\n\n"), true);
+	const { give, send, http, home } = await rig({ env: { HUB_FORGET_MS: "300" } });
+	give([{ name: "first", call, listen }]);
+	await send("tools/call", { name: "tavily_search" });
+
+	await http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
+
+	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+});
+
+test("an event numbered after the answer leaves no record", async () => {
+	const note = { method: "notifications/progress", params: { progress: 1 } };
+	const call = streamed([event(1, note) + event(2, { result: { content: [] } }) + event(3, note)]);
+	const { give, send, home } = await rig({ env: { HUB_FORGET_MS: "100" } });
+	give([{ name: "first", call }]);
+
+	await send("tools/call", { name: "tavily_search" });
+
+	for (let i = 0; i < 100 && Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
+	expect(onDisk(home)).toEqual({});
+});
+
+test("a number used again is not forgotten by the timer its earlier use set", async () => {
+	const { give, send, home } = await rig({ env: { HUB_FORGET_MS: "300" }, settings: { holdMs: 0 } });
+	const again = streamed([begun, ...Array<string>(25).fill(": still running\n\n")], true);
+	const first = { name: "first", credits: 0, call: streamed([begun, event(8, recorded.tavilySpent)]) };
+	give([first, { name: "second", call: again }]);
+
+	await send("tools/call", { name: "tavily_search" });
+
+	expect(onDisk(home)).toMatchObject({ "tavily  7": { label: "L2" } });
 });
 
 test("the rest of a stream whose key is gone says which key it needs", async () => {
@@ -314,8 +361,12 @@ test("of two errors that name no request the first is the answer, and each is lo
 	const { body } = await send("tools/call", { name: "tavily_search" });
 
 	expect(lastMessage(body).error.message).toBe(`${rate} [key]`);
-	expect(written()).toContain(`tavily: held back an error that names no request: {"code":-32029,"message":"${rate} [key]"}`);
-	expect(written()).toContain('tavily: held back an error that names no request: {"code":-32029,"message":"and again"}');
+	expect(written()).toContain(
+		`tavily: held back an error that names no request: {"code":-32029,"message":"${rate} [key]"}`,
+	);
+	expect(written()).toContain(
+		"tavily: held back an error that names no request: {\"code\":-32029,\"message\":\"and again\"}",
+	);
 	expect(written()).not.toContain(key);
 });
 

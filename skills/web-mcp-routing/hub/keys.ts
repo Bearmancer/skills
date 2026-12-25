@@ -44,10 +44,13 @@ const MAIL = /^[\w.+-]{1,31}@[\w-]+(\.[\w-]+)+$/;
 const hides = (label: string) =>
 	label.split(/\s+/).some((word) => word.includes("#") || (word.length >= 20 && !MAIL.test(word)));
 
+/** The fingerprint in a key's name. */
+export const fingerprintIn = (id: string) => id.slice(id.indexOf("/") + 1);
+
 /** The label of a key something belongs to: as the keys file has it now, else as it was saved, by the same rule. One
  *  saved that could be a key gives way to the fingerprint. */
 export const labelOf = (keys: Key[], { key, label }: Owner) =>
-	keys.find((found) => found.id === key)?.label ?? (hides(label) ? key.slice(key.indexOf("/") + 1) : label);
+	keys.find((found) => found.id === key)?.label ?? (hides(label) ? fingerprintIn(key) : label);
 
 /** The lines of each keys file that were skipped, as they were last logged. */
 const skipped = new Map<string, string>();

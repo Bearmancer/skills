@@ -44,13 +44,18 @@ export function follow(service: Service, headers: Headers, stream: Begun | undef
 	const last = headers.get("last-event-id");
 	/** Oldest first. */
 	const numbers = stream && last !== null ? [idOf(service, headers, last)] : [];
+	/** A number in use again is not forgotten by the timer that an earlier use of it set. */
+	function keep(id: string) {
+		clearTimeout(leaving.get(id));
+		leaving.delete(id);
+	}
+	numbers.forEach(keep);
 	return {
 		at(event: string, of: Begun) {
 			const next = idOf(service, headers, event);
 			if (numbers.includes(next)) return;
 			// A stream may number its events as one that has just been answered did.
-			clearTimeout(leaving.get(next));
-			leaving.delete(next);
+			keep(next);
 			numbers.push(next);
 			streams.set([next], of, numbers.length > KEPT ? numbers.shift() : undefined);
 		},

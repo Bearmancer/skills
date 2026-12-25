@@ -4,7 +4,7 @@
 import { parsed } from "./json";
 import type { Failure } from "./judge";
 import { answers, type AppRequest, scrub } from "./request";
-import { failureOf, heldBack, withAnswer } from "./rpc";
+import { failureOf, heldBack, mend, withAnswer } from "./rpc";
 import { hold, sentBy } from "./sessions";
 import { chunksOf, dataOf, eventOf, events, isStream, withData } from "./stream";
 import { follow } from "./streams";
@@ -92,8 +92,9 @@ export async function* relayed(
 			// An app drops an event that was never finished. So the answer is given its end, and a scrap before the
 			// answer is left out, where it would run into what stands in for it.
 			if (!finished && !ask.answered) continue;
-			// Noted just before the event is handed over, so that the number is known when the app has it.
-			if (numbered && resumable && id !== null) followed.at(numbered[1]!, of);
+			// Noted just before the event is handed over, so that the number is known when the app has it. What is numbered
+			// after the answer has nothing left to be fetched.
+			if (numbered && resumable && id !== null && (answering || !ask.answered)) followed.at(numbered[1]!, of);
 			const passed = settled === message ? clean : withData(clean, settled);
 			yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			// Reached only once the event has been taken: until then the app may still ask by an earlier number.
@@ -126,6 +127,9 @@ async function* repeated({ ask, unwanted, attempt, faultOf }: Stream): AsyncGene
 	if (isStream(r)) return yield* chunksOf(r.body!);
 	const text = await r.text();
 	const wrapped = () => failureOf(id, call, `${ask.service.name} answered HTTP ${r.status}: ${text}`, []);
+	const sent = parsed(text);
 	ask.answered = true;
-	yield eventOf(answers(ask, parsed(text)) ? text : JSON.stringify(wrapped()));
+	// A reply over HTTP has not been through `mend`.
+	const own = () => (mend(sent) ? JSON.stringify(sent) : text);
+	yield eventOf(answers(ask, sent) ? own() : JSON.stringify(wrapped()));
 }

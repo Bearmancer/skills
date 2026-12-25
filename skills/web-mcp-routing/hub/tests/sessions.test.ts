@@ -135,7 +135,9 @@ test("an error held back where the Hub opens a session is logged without a key",
 	spend(accounts);
 	await text();
 
-	expect(written()).toContain('tavily: held back an error that names no request: {"code":-32029,"message":"no room for [key]"}');
+	expect(written()).toContain(
+		"tavily: held back an error that names no request: {\"code\":-32029,\"message\":\"no room for [key]\"}",
+	);
 	for (const key of keys) expect(written()).not.toContain(key);
 });
 
@@ -297,6 +299,40 @@ test("an app that ends its session while the keys file is at fault is logged as 
 	expect(r.status).toBe(200);
 	expect(written()).toContain(`tavily: session not ended at the service: cannot read ${keysFile()}`);
 	expect(stand.sessions.size).toBe(1);
+});
+
+test("an app that ends its session after a key has left the file has that key's session logged as not ended", async () => {
+	const { accounts, app, text, keys, keysFile, http, written, stand } = await connected();
+	spend(accounts);
+	await text();
+	writeFileSync(keysFile(), `L2=${keys[1]}\n`);
+
+	const r = await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(200);
+	const gone = new Bun.CryptoHasher("sha256").update(keys[0]!).digest("hex").slice(0, 12);
+	expect(written()).toContain(`tavily: session not ended at the service: key ${gone} is not in the keys file`);
+	expect(written()).not.toContain(keys[0]);
+	for (let i = 0; i < 100 && stand.sessions.size > 1; i++) await Bun.sleep(10);
+	expect([...stand.sessions.values()]).toEqual(["first"]);
+});
+
+test("no browser line follows a browser call whose session could not be opened", async () => {
+	const { stand, give, connect } = await rig({ service: "brightdata", settings: { holdMs: 0 } });
+	stand.state.sessions = true;
+	const first: Account = { name: "first", call: recorded.asleep };
+	const second: Account = { name: "second", initialized: { error: { code: -32603, message: "no room" } } };
+	give([first, second, { name: "third" }]);
+	const app = await connect();
+	const browse = async () => {
+		const { body } = await app.send("tools/call", { name: "scraping_browser_navigate" });
+		return JSON.parse(body).result.content.map((block: { text: string }) => block.text);
+	};
+	expect((await browse()).join()).toContain("no room");
+	delete second.initialized;
+	second.call = recorded.asleep;
+
+	expect(await browse()).toEqual(["answer from third"]);
 });
 
 test("a stream to listen on is opened in the session of the key it is sent with", async () => {

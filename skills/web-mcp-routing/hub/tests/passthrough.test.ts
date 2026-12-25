@@ -213,12 +213,17 @@ test("an error that names another request passes as it came, and nothing is held
 
 /** Errors short of what the protocol asks, each with what the app is to get. */
 const malformed: [what: string, sent: string, code: number, message: string][] = [
-	["only a text for an error", '{"error":"overloaded"}', -32000, "overloaded"],
-	["no jsonrpc", '{"id":7,"error":{"code":-32029,"message":"busy"}}', -32029, "busy"],
-	["no code", '{"jsonrpc":"2.0","id":7,"error":{"message":"busy"}}', -32000, "busy"],
-	["a code that is no number", '{"jsonrpc":"2.0","id":null,"error":{"code":"E1","message":"busy"}}', -32000, "busy"],
-	["no message", '{"jsonrpc":"2.0","id":7,"error":{"code":503}}', 503, '{"code":503}'],
-	["a list for an error", '{"error":["busy"]}', -32000, '["busy"]'],
+	["only a text for an error", "{\"error\":\"overloaded\"}", -32000, "overloaded"],
+	["no jsonrpc", "{\"id\":7,\"error\":{\"code\":-32029,\"message\":\"busy\"}}", -32029, "busy"],
+	["no code", "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"busy\"}}", -32000, "busy"],
+	[
+		"a code that is no number",
+		"{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":\"E1\",\"message\":\"busy\"}}",
+		-32000,
+		"busy",
+	],
+	["no message", "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":503}}", 503, "{\"code\":503}"],
+	["a list for an error", "{\"error\":[\"busy\"]}", -32000, "[\"busy\"]"],
 ];
 /** A tool call, whose reply is judged, and a request whose reply is not. */
 for (const method of ["tools/call", "resources/list"]) {
@@ -240,3 +245,15 @@ for (const method of ["tools/call", "resources/list"]) {
 		}
 	}
 }
+
+test("a malformed error that a repeat puts into a stream over HTTP is made whole too", async () => {
+	const { give, send } = await rig();
+	const refused = JSON.stringify({ jsonrpc: "2.0", id: 7, ...recorded.tavilySpent });
+	const call = streamed([progress, `event: message\ndata: ${refused}\n\n`]);
+	const second = { status: 500, body: "{\"id\":7,\"error\":\"overloaded\"}", headers: json };
+	give([{ name: "first", credits: 0, call }, { name: "second", call: second }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(lastMessage(body)).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "overloaded" } });
+});
