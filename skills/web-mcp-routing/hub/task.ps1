@@ -1,5 +1,6 @@
-# Registers the one scheduled task that runs the keeper, at the owner's log on and every minute, or removes it. Run it
-# from the installed folder: the task runs from the Hub's own folder and follows what is installed here.
+# Registers the one scheduled task that runs the keeper, at the owner's log on and every minute, starts it, or removes
+# it. Run it from the installed folder: the task runs from the Hub's own folder and follows what is installed here. It
+# runs no keeper itself, so that a terminal run as administrator starts no Hub that a plain keeper could not stop.
 param([string]$Name = 'WebDataHub', [switch]$Remove)
 $ErrorActionPreference = 'Stop'
 
@@ -12,11 +13,10 @@ if ($Remove) {
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $bun = (Get-Command bun -CommandType Application | Select-Object -First 1).Source
-# The first check, run from here, makes the copy that the Hub and the keeper then run from, and starts the Hub.
 $folder = "$env:USERPROFILE\.rigor\hub"
-& $bun "$PSScriptRoot\keeper.ts"
-if ($LASTEXITCODE) { throw "the first check failed: see $folder\hub.log" }
+if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $Name }
 # The launcher never runs from the installed files, which an update may break.
+$null = New-Item -ItemType Directory -Force $folder
 Copy-Item "$PSScriptRoot\launch.js" $folder -Force
 # wscript.exe has no window, and launch.js hides the one the keeper's console would have.
 $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\wscript.exe" `
@@ -35,3 +35,15 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 	-MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -Priority 4
 $null = Register-ScheduledTask -TaskName $Name -Action $action -Trigger $triggers -Principal $principal `
 	-Settings $settings -Force
+# The task's first run makes the copy that the Hub and the keeper then run from, and starts the Hub.
+Start-ScheduledTask -TaskName $Name
+$port = if ($env:HUB_PORT) { $env:HUB_PORT } else { 8787 }
+$until = (Get-Date).AddSeconds(30)
+do {
+	try {
+		if ((Invoke-RestMethod "http://127.0.0.1:$port/check" -TimeoutSec 2).name -eq 'web-data-hub') { return }
+	} catch {
+		Start-Sleep -Milliseconds 500
+	}
+} while ((Get-Date) -lt $until)
+throw "the Hub did not answer within 30 seconds: see $folder\hub.log"

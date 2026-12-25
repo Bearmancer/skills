@@ -155,3 +155,17 @@ test("after the clock is set back, the next check counts again 45 seconds later"
 
 	expect(kept(home).fresh.checks).toBe(2);
 });
+
+test("files seen again within 30 seconds, or after the clock was set back, are not yet seen twice", async () => {
+	const { install, tick, change, hub, log } = updateRig();
+	await install();
+	const next = change("says.ts");
+
+	await tick(60);
+	await tick(1);
+	await tick(1.45);
+	expect(log()).not.toContain("trying version");
+	await tick(1.5);
+
+	expect((await hub()).version).toBe(next);
+});

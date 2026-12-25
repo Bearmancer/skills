@@ -1,7 +1,7 @@
 // How the keeper updates the Hub to the installed files, and lets their keeper take over.
-import { copyIn, hubOf, inCharge, keeperOf, putInCharge, versionAt } from "./copies";
+import { copyIn, DONE, hubOf, inCharge, keeperOf, putInCharge, versionAt } from "./copies";
 import { type Answer, ask, forget, start, stillThere, stop } from "./keeper-hub";
-import { reload, save, state } from "./keeper-state";
+import { APART_MS, reload, save, state } from "./keeper-state";
 import { folder, log, logFile } from "./log";
 import { says } from "./says";
 import { config } from "./settings";
@@ -75,11 +75,13 @@ export async function update(now: number) {
 	}
 	if (state.ready !== version) {
 		delete state.ready;
-		// A half-finished install differs from one check to the next.
-		if (state.seen !== version) {
+		// A half-finished install differs from one check to the next. After the clock is set back, it is seen anew.
+		if (state.seen !== version || now < state.seenAt!) {
 			state.seen = version;
+			state.seenAt = now;
 			return;
 		}
+		if (now - state.seenAt! < APART_MS) return;
 		if (!copyIn(installed, version)) return;
 		if (!(await answersOnTrial(version))) {
 			log(`keeper: version ${version} did not answer on the spare port, and is not used`);
@@ -124,7 +126,7 @@ export function handOver(answer: Answer | undefined, now: number) {
 		timeout: 2 * COMMAND_MS,
 	});
 	reload();
-	if (exitCode === 0) {
+	if (exitCode === DONE) {
 		log(`keeper: the keeper of version ${runs} is now in charge`);
 		putInCharge(runs, keeper);
 		return;

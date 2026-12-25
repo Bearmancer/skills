@@ -8,6 +8,9 @@ import { fromFileTime, holderOf, isRunning, processOf } from "../windows";
 import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
+/** How a keeper ends when it has done its check to the end, and when it has but could not show a notification. */
+export const DONE = 10;
+export const UNTOLD = 11;
 const STAND_HUB = join(import.meta.dir, "stand-hub.ts");
 
 /** A port that nothing listens on. */
@@ -104,7 +107,7 @@ export function keeperRig(extra: Record<string, string> = {}) {
 			stderr: "pipe",
 		});
 		const code = await proc.exited;
-		if (code !== 0) expect(await new Response(proc.stderr).text()).toBe(`exit code ${code}`);
+		if (code !== DONE) throw new Error(`exit code ${code}: ${await new Response(proc.stderr).text()}`);
 	}
 
 	return {
@@ -189,9 +192,14 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 	writeFileSync(rig.keysFile, "L1=tvly-made-up-update\n");
 	const folder = join(rig.home, ".rigor", "hub");
 
-	const exit = async (command: string[], minute: number) => {
+	const exit = async (command: string[], minute: number, code = 0) => {
 		const env = { ...rig.env, HUB_NOW: String(T + minute * MINUTE) };
-		expect(await Bun.spawn(command, { env, stdout: "ignore", stderr: "ignore" }).exited).toBe(0);
+		expect(await Bun.spawn(command, { env, stdout: "ignore", stderr: "ignore" }).exited).toBe(code);
+	};
+	/** Put the launcher where task.ps1 puts it. */
+	const launcher = () => {
+		mkdirSync(folder, { recursive: true });
+		copyFileSync(join(installed, "launch.js"), join(folder, "launch.js"));
 	};
 	/** The keeper's check at this minute of its clock. */
 	const tick = (minute: number) => {
@@ -205,10 +213,11 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 		installed,
 		logFile: join(folder, "hub.log"),
 		tick,
-		/** The first check, from the installed folder, as task.ps1 makes it, which leaves a Hub that answers. */
+		launcher,
+		/** A first check of the installed keeper, which leaves a Hub that answers. */
 		async install() {
-			await exit([process.execPath, join(installed, "keeper.ts")], 0);
-			copyFileSync(join(installed, "launch.js"), join(folder, "launch.js"));
+			launcher();
+			await exit([process.execPath, join(installed, "keeper.ts")], 0, DONE);
 			return rig.hub();
 		},
 		/** Change one installed file, and return the version the folder then has. */

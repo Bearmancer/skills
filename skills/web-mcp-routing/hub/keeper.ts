@@ -1,14 +1,15 @@
 // The keeper: one short check, which the scheduled task (task.ps1) runs at log on and every minute. Run it with
-// `bun keeper.ts <installed folder>`; without one, the folder it is in counts as installed.
+// `bun keeper.ts <installed folder>`; without one, the folder it is in counts as installed. A keeper that has done its
+// check to the end says so with a code of its own (copies.ts).
 //
 // The Hub and the keeper in charge run from copies of the installed files (copies.ts). Installed files that differ, and
 // are the same at two checks in a row, are copied and their Hub is tried on a spare port. It takes over once no call
 // runs, and is undone when it ends three times before it has proven itself; once it has, their keeper takes over too
 // (update.ts).
 import { existsSync } from "node:fs";
-import { copyIn, hubOf, inCharge, prune, putInCharge, versionAt } from "./copies";
+import { copyIn, DONE, hubOf, inCharge, keeperOf, prune, putInCharge, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, noteStartTime, start, stillThere, stop } from "./keeper-hub";
-import { type HubRecord, save, state, tell, within } from "./keeper-state";
+import { APART_MS, type HubRecord, save, state, tell, untold, within } from "./keeper-state";
 import { log, logFile } from "./log";
 import { says } from "./says";
 import { config } from "./settings";
@@ -186,13 +187,15 @@ async function check(now: number): Promise<Answer | undefined> {
 		return;
 	}
 	const { pid, started } = state.hub;
-	// The PC may have slept between two checks, so a miss long ago does not count.
-	const second = within(state.missedAt, MISS_MS, now);
+	// The PC may have slept between two checks, so a miss long ago does not count. One seconds ago is the same miss.
+	const missed = within(state.missedAt, MISS_MS, now);
+	const second = missed && now - state.missedAt! >= APART_MS;
 	// Without its start time a process cannot be proven to be the Hub, so it is never stopped.
 	if (second && started) {
 		await replace(pid, now);
 		return;
 	}
+	if (missed && !second) return;
 	if (!second) log(`keeper: the Hub, process ${pid}, gave no answer`);
 	state.missedAt = now;
 	save();
@@ -209,9 +212,16 @@ function findCopy(): string {
 	return (state.runs = version);
 }
 
+/** A failure is logged once, however many checks in a row it lasts. */
+function noteFailure({ message }: Error) {
+	if (state.failed !== message) log(`keeper: failed: ${message}`);
+	state.failed = message;
+}
+
 try {
 	const copy = findCopy();
-	if (!inCharge().length) putInCharge(copy);
+	// Also when keeper.txt names copies that are gone, and the launcher has run the installed keeper.
+	if (!inCharge().some((version) => existsSync(keeperOf(version)))) putInCharge(copy);
 	const answer = await check(config.now);
 	// After the check, so that a new Hub does not wait for the notification.
 	await tellOfCrashes(config.now);
@@ -221,13 +231,13 @@ try {
 		if (state.news) await tell(state.news, () => delete state.news);
 		prune([state.runs, state.fresh?.good, state.ready, ...inCharge()]);
 	}
-	delete state.failed;
+	if (untold) noteFailure(untold);
+	else delete state.failed;
 	save();
+	process.exit(untold ? UNTOLD : DONE);
 } catch (error) {
 	// The task's window is hidden: without this line a keeper that always fails would say nothing.
-	const { message } = error as Error;
-	if (state.failed !== message) log(`keeper: failed: ${message}`);
-	state.failed = message;
+	noteFailure(error as Error);
 	save();
 	process.exit(1);
 }

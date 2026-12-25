@@ -30,8 +30,9 @@ export type State = {
 	failed?: string;
 	/** The version of the copy the Hub is run from. */
 	runs?: string;
-	/** Installed files that differ from that copy, as the last check saw them. */
+	/** Installed files that differ from that copy, as a check saw them, and when it did. */
 	seen?: string;
+	seenAt?: number;
 	/** A version whose Hub has answered on trial and waits until no call runs. */
 	ready?: string;
 	/** Since a swap, until the new Hub has proven itself (update.ts): when it was, the last good version, how often the
@@ -53,7 +54,7 @@ function isState(saved: unknown): saved is State {
 	const number = (value: unknown) => typeof value === "number";
 	const text = (value: unknown) => typeof value === "string";
 	if (!record(saved)) return false;
-	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
+	const { hub, missedAt, seenAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
 	const { runs, seen, ready, fresh, rejected, failedKeeper, news } = saved;
 	// The process number goes into a command, and that process may be stopped.
 	const hubFits = (value: unknown) =>
@@ -61,7 +62,7 @@ function isState(saved: unknown): saved is State {
 	const freshFits = (value: unknown) =>
 		record(value) && text(value.good) && [value.since, value.ends, value.checks, value.at].every(number);
 	return absentOr(hub, hubFits)
-		&& [missedAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
+		&& [missedAt, seenAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
 		&& [named, logged, failed, runs, seen, ready, failedKeeper, news].every((value) => absentOr(value, text))
 		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
 		&& absentOr(fresh, freshFits)
@@ -106,14 +107,27 @@ export function save(): boolean {
 	}
 }
 
+/** Why a notification of this check could not be shown, when one could not. */
+export let untold: Error | undefined;
+
 /** Shows a notification, and only then notes the owner as told. What cannot be noted would show again at every check,
- *  so it waits until the state can be written. It shows again only if writing fails right after it was shown. */
+ *  so it waits until the state can be written. It shows again only if writing fails right after it was shown. One that
+ *  cannot be shown does not end the check. */
 export async function tell(notice: string, note: () => void) {
 	if (!save()) return;
-	await notify(notice);
+	try {
+		await notify(notice);
+	} catch (error) {
+		untold = error as Error;
+		return;
+	}
 	note();
 	save();
 }
+
+/** Two things seen at two checks count as two only this far apart: a keeper that takes over a check from another that
+ *  failed runs seconds after it. */
+export const APART_MS = 30_000;
 
 /** Whether `at` lies less than `span` before now. A time after now, from before the clock was set back, does not. */
 export const within = (at: number | undefined, span: number, now: number) =>

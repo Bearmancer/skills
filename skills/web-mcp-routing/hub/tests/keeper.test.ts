@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { sandbox, throwawayHome } from "./harness";
-import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, unusedPort } from "./keeper-harness";
+import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, UNTOLD, unusedPort } from "./keeper-harness";
 
 test("a missing Hub is started, and stays after the keeper has ended", async () => {
 	const { run, hub, log, notices } = keeperRig();
@@ -87,8 +87,17 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
 	onTestFinished(() => other.stop(true));
 	env.HUB_NOTIFY_FILE = join(home, ".secrets"); // a folder
-	expect(await launch()).not.toBe(0);
+	// The one before the keeper in charge is not run: the check has been done.
+	const folder = join(home, ".rigor", "hub");
+	const marker = join(home, "fallen-back");
+	mkdirSync(join(folder, "copies", "ffffffffffff"));
+	const second = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");`;
+	writeFileSync(join(folder, "copies", "ffffffffffff", "keeper.ts"), second);
+	const [first] = readFileSync(join(folder, "keeper.txt"), "utf8").split("\n");
+	writeFileSync(join(folder, "keeper.txt"), `${first}\nffffffffffff\n`);
+	expect(await launch()).toBe(UNTOLD);
 	expect(log()).toContain("keeper: failed");
+	expect(existsSync(marker)).toBe(false);
 });
 
 for (

@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { folder } from "./log";
 import { filesOf, versionOf } from "./version";
 
+/** How a keeper ends when it has done its check to the end: DONE, or UNTOLD when a notification could not be shown.
+ *  Any other code, such as the 0 of an empty file, is a keeper that failed. launch.js has the same two numbers. */
+export const DONE = 10;
+export const UNTOLD = 11;
+
 const copies = join(folder, "copies");
 export const hubOf = (version: string) => join(copies, version, "hub.ts");
 export const keeperOf = (version: string) => join(copies, version, "keeper.ts");

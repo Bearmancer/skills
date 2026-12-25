@@ -138,3 +138,18 @@ test("a keeper in charge that fails leaves the check to the one before it", asyn
 
 	expect((await hub()).version).toBe(next);
 });
+
+test("an empty keeper is not put in charge", async () => {
+	const { install, tick, change, hub, inCharge, home, log } = updateRig();
+	const { version: old } = await install();
+	change("keeper.ts", () => "");
+	await tick(1);
+	await tick(2);
+	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
+
+	await tick(12);
+
+	expect(inCharge()).toEqual([old]);
+	expect(log()).toContain("failed, and the old one stays in charge");
+});
