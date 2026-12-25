@@ -179,6 +179,7 @@ export async function rig(options: Options = {}) {
 		search,
 		seen,
 		url: () => url,
+		pid: () => proc!.pid,
 		/** One request to any address of the Hub. */
 		http: async (path: string, init?: RequestInit) => {
 			const r = await fetch(`${url}${path}`, init);
