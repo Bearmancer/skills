@@ -1,6 +1,7 @@
 // The two kinds of GET: a stream to listen on, and the rest of a stream that was cut.
 import { expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { lastMessage, rig } from "./harness";
 import { mayHaveRun } from "./lines";
 import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
@@ -41,6 +42,130 @@ test("the rest of a cut stream is fetched with the key it began on, also after a
 
 	expect(lastMessage(reply.body).result.content).toEqual([{ type: "text", text: "the paid result" }]);
 	expect(stand.requests.at(-1)!.account).toBe("first");
+});
+
+test("an event the app has been given can be resumed, however soon after its stream the Hub is ended", async () => {
+	const { resume, restart } = await cutOff();
+	await restart();
+
+	expect(lastMessage((await resume()).body).result.content[0].text).toBe("the paid result");
+});
+
+/** A stream that has given event 7, and whose app goes while the Hub judges the answer that follows. The calls have
+ *  then moved to the second key. */
+async function goneWhileJudged(answer: string, credits?: number) {
+	const it = await rig({ settings: { holdMs: 0 } });
+	const account: Account = { name: "first", credits, readMs: 300, call: streamed([begun, answer]), listen: rest };
+	it.give([account, { name: "second" }]);
+	const app = new AbortController();
+	const reply = await it.open("tools/call", { name: "tavily_search" }, app.signal);
+	await reply.body!.getReader().read();
+	while (!it.stand.reads.length) await Bun.sleep(10);
+	app.abort();
+	await Bun.sleep(500);
+	Object.assign(account, { credits: 0, call: recorded.tavilySpent });
+	await it.search();
+	const resume = () => it.http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
+	return { ...it, resume };
+}
+
+const failed = { result: { isError: true, content: [{ type: "text", text: "boom" }] } };
+const unnumbered = (body: object) => event(8, body).replace("id: 8\n", "");
+const judgedAnswers: [what: string, answer: string, credits?: number][] = [
+	["a numbered answer", event(8, failed)],
+	["an answer without a number", unnumbered(failed)],
+	["a refusal that would be repeated", event(8, recorded.tavilySpent), 0],
+];
+for (const [what, answer, credits] of judgedAnswers) {
+	test(`an app that goes while ${what} is judged can still resume from the event it has`, async () => {
+		const { resume, stand } = await goneWhileJudged(answer, credits);
+
+		const reply = await resume();
+
+		expect(stand.requests.at(-1)!.account).toBe("first");
+		expect(lastMessage(reply.body).result.content[0].text).toBe("the paid result");
+	});
+}
+
+test("the number before the latest is still known, since the latest may never reach the app", async () => {
+	const call = streamed([begun, `id: 8\n${progress}`], true);
+	const { resume, search, restart, stand } = await cutOff({ call });
+	await search();
+	await restart();
+
+	const reply = await resume();
+
+	expect(stand.requests.at(-1)!.account).toBe("first");
+	expect(lastMessage(reply.body).result.content[0].text).toBe("the paid result");
+});
+
+/** The stream records on disk; none before the file is first written. */
+function onDisk(home: string): object {
+	const file = join(home, ".rigor", "hub", "streams.json");
+	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+test("the number of an event in a running stream is on disk while the stream runs", async () => {
+	const { give, open, home } = await rig();
+	give([{ name: "first", call: streamed([begun, ...Array<string>(100).fill(": still running\n\n")]) }]);
+	const reply = await open("tools/call", { name: "tavily_search" });
+	const reader = reply.body!.getReader();
+	await reader.read();
+
+	for (let i = 0; i < 100 && !Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
+
+	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+	await reader.cancel();
+});
+
+test("thousands of numbered events are carried about as fast as unnumbered ones", async () => {
+	const note = { method: "notifications/progress", params: { progress: 1 } };
+	const answer = { result: { content: [] } };
+	const { give, send } = await rig();
+	/** How long a call takes whose stream holds 3,000 events before its answer. */
+	async function carried(numbered: boolean) {
+		const events = [...Array.from({ length: 3000 }, (_, at) => event(at, note)), event(3000, answer)].join("");
+		give([{ name: "first", call: streamed(numbered ? events : events.replace(/^id: .*\n/gm, "")) }]);
+		const from = performance.now();
+		await send("tools/call", { name: "tavily_search" });
+		return performance.now() - from;
+	}
+
+	const unnumbered = await carried(false);
+
+	// A file written for each event would add some seconds.
+	expect(await carried(true)).toBeLessThan(unnumbered + 1500);
+});
+
+test("a record whose write failed is written as its stream ends, without waiting for the retry", async () => {
+	const { give, open, home, written } = await rig();
+	const file = join(home, ".rigor", "hub", "streams.json");
+	// A folder where the new file goes makes the write fail.
+	mkdirSync(`${file}.tmp`, { recursive: true });
+	give([{ name: "first", call: streamed([begun, ...Array<string>(200).fill(": still running\n\n")]) }]);
+	const app = new AbortController();
+	const reply = await open("tools/call", { name: "tavily_search" }, app.signal);
+	await reply.body!.getReader().read();
+	for (let i = 0; i < 100 && !written().includes("cannot write its streams"); i++) await Bun.sleep(10);
+	rmdirSync(`${file}.tmp`);
+
+	app.abort();
+
+	// The retry comes a second after the write that failed: the end of the stream does not wait for it.
+	for (let i = 0; i < 40 && !existsSync(file); i++) await Bun.sleep(10);
+	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+});
+
+test("a stream that has been answered leaves no record behind", async () => {
+	const note = { method: "notifications/progress", params: { progress: 1 } };
+	const call = streamed([event(1, note) + event(2, note) + event(3, { result: { content: [] } })]);
+	const { give, send, home } = await rig();
+	give([{ name: "first", call }]);
+
+	await send("tools/call", { name: "tavily_search" });
+
+	expect(existsSync(join(home, ".rigor", "hub", "streams.json"))).toBe(true);
+	expect(onDisk(home)).toEqual({});
 });
 
 test("the rest of a stream whose key is gone says which key it needs", async () => {

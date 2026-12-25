@@ -46,8 +46,10 @@ export type Account = {
 	numbered?: string;
 	/** A session of this key is opened only once this has settled. */
 	opening?: Promise<void>;
-	/** The HTTP status this key's `notifications/initialized` gets. */
-	ready?: number;
+	/** What this key's `initialize` answers, in place of a result; the session number goes with it all the same. */
+	initialized?: { result: object } | { error: object };
+	/** The HTTP reply this key's `notifications/initialized` gets. */
+	ready?: Http;
 	/** This key's sessions are lost as soon as they are opened. */
 	forgets?: boolean;
 	/** What a GET with this key answers: a stream to listen on, or the rest of a cut one. */
@@ -197,8 +199,13 @@ export function standIn() {
 	const reads: string[] = [];
 	/** The accounts whose requests the Hub dropped before they were done with. */
 	const dropped: string[] = [];
-	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404. */
-	const state = { stream: false, sessions: false };
+	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404.
+	 *  `late`: such a 404 for the request with this number is sent only once `until` has settled. */
+	const state = {
+		stream: false,
+		sessions: false,
+		late: undefined as { id: number; until: Promise<void> } | undefined,
+	};
 	/** The sessions that are open, each with the account that holds it. */
 	const sessions = new Map<string, string>();
 	let opened = 0;
@@ -281,6 +288,7 @@ export function standIn() {
 			if (open && !account!.forgets) sessions.set(open, account!.name);
 			const ready = msg.method === "notifications/initialized";
 			if (state.sessions && session !== null && !ready && sessions.get(session) !== account!.name) {
+				if (state.late && state.late.id === msg.id) await state.late.until;
 				// The protocol's 404 for a session the server has ended.
 				const lost = {
 					jsonrpc: "2.0",
@@ -295,9 +303,7 @@ export function standIn() {
 			}
 			if (req.method === "GET" && account!.listen) return http(account!.listen);
 			if (open) await account!.opening;
-			if (ready && account!.ready) {
-				return new Response("not ready", { status: account!.ready });
-			}
+			if (ready && account!.ready) return http(account!.ready);
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
@@ -319,6 +325,7 @@ export function standIn() {
 				});
 			};
 			if (msg.method === "initialize") {
+				if (account!.initialized) return answer(account!.initialized);
 				return answer({
 					result: {
 						protocolVersion: "2025-11-25",

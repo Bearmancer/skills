@@ -5,8 +5,9 @@ import { stored } from "./state";
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
-export function records<T extends object>(file: string, what: string) {
-	const { data, save } = stored<Record<string, T & { used: number }>>(
+/** `later`: for records that change over and over. They are written a moment after a change, or at `flush`. */
+export function records<T extends object>(file: string, what: string, later = false) {
+	const { data, save, soon, flush } = stored<Record<string, T & { used: number }>>(
 		file,
 		what,
 		() => ({}),
@@ -17,6 +18,7 @@ export function records<T extends object>(file: string, what: string) {
 	const step = config.keepMs / 168;
 	const old = ({ used }: { used: number }) => Date.now() - used >= config.keepMs;
 	const has = (id: string) => Object.hasOwn(data, id);
+	const write = later ? soon : save;
 
 	return {
 		get(id: string): T | undefined {
@@ -24,7 +26,7 @@ export function records<T extends object>(file: string, what: string) {
 			if (!record || old(record)) return undefined;
 			if (Date.now() - record.used >= step) {
 				record.used = Date.now();
-				save();
+				write();
 			}
 			return record;
 		},
@@ -33,12 +35,13 @@ export function records<T extends object>(file: string, what: string) {
 			for (const [other, found] of Object.entries(data)) if (old(found)) delete data[other];
 			if (replaces !== undefined) delete data[replaces];
 			for (const id of ids) data[id] = { ...record, used: Date.now() };
-			save();
+			write();
 		},
 		delete(id: string) {
 			if (!has(id)) return;
 			delete data[id];
-			save();
+			write();
 		},
+		flush,
 	};
 }

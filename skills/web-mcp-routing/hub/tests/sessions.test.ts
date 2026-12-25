@@ -1,5 +1,6 @@
 // The sessions an app holds with a service: the Hub opens them itself for another key, or anew when one is lost.
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { lastMessage, rig } from "./harness";
 import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
 
@@ -84,6 +85,25 @@ test("a second 404 goes back as a tool error, without a third try", async () => 
 	expect(JSON.parse(body).result.isError).toBe(true);
 	expect(JSON.parse(body).result.content[0].text).toContain("Session not found");
 	expect(methods().filter((method) => method === "tools/call")).toHaveLength(2);
+});
+
+test("a late 404 for a lost session leaves the session opened since in place", async () => {
+	const { stand, app, methods, text, http } = await connected();
+	let release = () => {};
+	stand.state.late = { id: 8, until: new Promise<void>((done) => release = done) };
+	stand.sessions.clear();
+	const late = http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: search }),
+	});
+	while (!methods().length) await Bun.sleep(10);
+	expect(await text()).toEqual(["answer from first"]);
+
+	release();
+
+	expect((await late).body).toContain("answer from first");
+	expect(methods().filter((method) => method === "initialize")).toHaveLength(1);
 });
 
 test("a 404 for a session whose handshake the Hub never saw goes back as it is, so that the app connects again", async () => {
@@ -226,6 +246,7 @@ test("a cancel goes to the session that holds the request, also after the calls 
 
 const endings: [what: string, reply: Http, body: string][] = [
 	["ends its stream", streamed([progress]), progress],
+	["cuts its stream", streamed([progress], true), progress],
 	["answers 202 with nothing", { status: 202, body: "" }, ""],
 ];
 for (const [what, reply, body] of endings) {
@@ -262,6 +283,105 @@ for (const stream of [false, true]) {
 		expect(it.stand.calls()).toEqual(["first"]);
 	});
 }
+
+/** A call that its key refuses, held where the Hub reads that key's balance to judge the refusal. */
+async function judging(stream: boolean, signal?: AbortSignal) {
+	const it = await connected([{ name: "first", credits: 0, readMs: 300 }, { name: "second" }], stream);
+	spend(it.accounts);
+	const headers = { "mcp-session-id": it.app.session };
+	const post = (message: object, signal?: AbortSignal) =>
+		it.http("/tavily", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...message }), signal });
+	const call = post({ id: 7, method: "tools/call", params: search }, signal);
+	call.catch(() => {});
+	while (!it.stand.reads.length) await Bun.sleep(10);
+	/** The mark is made and, a moment later, the other key has still been sent nothing. */
+	const leftAlone = async () => {
+		for (let i = 0; i < 200 && !it.written().includes("tavily key L1 marked exhausted"); i++) await Bun.sleep(10);
+		await Bun.sleep(200);
+		expect(it.written()).toContain("tavily key L1 marked exhausted");
+		expect(it.since("second")).toEqual([]);
+	};
+	return { post, call, leftAlone };
+}
+
+for (const stream of [false, true]) {
+	const how = stream ? "streamed" : "plain";
+
+	test(`a call cancelled while its refusal is judged opens no session on the next key, ${how}`, async () => {
+		const { post, call, leftAlone } = await judging(stream);
+
+		await post({ method: "notifications/cancelled", params: { requestId: 7 } });
+
+		expect((await call).body).toBe(stream ? progress : "");
+		await leftAlone();
+	});
+
+	test(`a call the app drops while its refusal is judged opens no session on the next key, ${how}`, async () => {
+		const app = new AbortController();
+		const { leftAlone } = await judging(stream, app.signal);
+
+		app.abort();
+
+		await leftAlone();
+	});
+}
+
+/** A call that waits while the Hub reads a keys file again, since it came without the key in use. */
+async function rereading(signal?: AbortSignal) {
+	const it = await connected();
+	writeFileSync(it.keysFile(), `L2=${it.keys[1]}\n`);
+	const headers = { "mcp-session-id": it.app.session };
+	const post = (message: object, signal?: AbortSignal) =>
+		it.http("/tavily", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...message }), signal });
+	const call = post({ id: 7, method: "tools/call", params: search }, signal);
+	call.catch(() => {});
+	await Bun.sleep(300);
+	return { ...it, post, call };
+}
+
+test("a call cancelled while the keys file is read again opens no session", async () => {
+	const { post, call, since } = await rereading();
+
+	await post({ method: "notifications/cancelled", params: { requestId: 7 } });
+
+	expect((await call).status).toBe(202);
+	expect(since()).toEqual([]);
+});
+
+test("a call the app drops while the keys file is read again opens no session", async () => {
+	const app = new AbortController();
+	const { since } = await rereading(app.signal);
+
+	app.abort();
+	await Bun.sleep(1200);
+
+	expect(since()).toEqual([]);
+});
+
+test("a repeat's stream that nothing waits for any more is closed at the service", async () => {
+	let release = () => {};
+	const hold = new Promise<void>((done) => release = done);
+	const refusal = `data: ${JSON.stringify({ jsonrpc: "2.0", id: 7, ...recorded.tavilySpent })}\n\n`;
+	// Some seconds of a stream still running, so that only being closed ends it soon.
+	const long = streamed([progress, ...Array<string>(200).fill(": still running\n\n")]);
+	const { app, stand, http } = await connected([
+		{ name: "first", credits: 0, call: streamed([refusal]) },
+		{ name: "second", call: long, hold },
+	]);
+	const call = app.send("tools/call", search);
+	while (!stand.calls().includes("second")) await Bun.sleep(10);
+	await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+	});
+	release();
+	await call;
+
+	// At once: a stream left unread is closed only much later, when its reply is cleared away.
+	for (let i = 0; i < 30 && !stand.dropped.includes("second"); i++) await Bun.sleep(10);
+	expect(stand.dropped).toContain("second");
+});
 
 test("a call cancelled while its session is opened is never sent", async () => {
 	let release = () => {};
@@ -302,17 +422,69 @@ test("a session opened while the app ends its own is ended too", async () => {
 	expect([...stand.sessions.values()]).toEqual([]);
 });
 
-test("a key whose session is not ready was sent nothing, and the next key serves", async () => {
-	const { accounts, text, stand } = await connected([
+/** Waits for the service to be told that the second key's session is over. */
+async function onlyFirstHeld({ sessions }: { sessions: Map<string, string> }) {
+	for (let i = 0; i < 100 && [...sessions.values()].includes("second"); i++) await Bun.sleep(10);
+	expect([...sessions.values()]).toEqual(["first"]);
+}
+
+const unusable: [what: string, account: Partial<Account>][] = [
+	["its initialize answers an error", { initialized: { error: { code: -32603, message: "no room" } } }],
+	["its initialize answers no result", { initialized: { result: undefined as unknown as object } }],
+	// No reply at all to the word that the session is ready: the connection is closed, as a time limit would end it.
+	["the connection drops on the word that it is ready", { ready: { status: 200, body: [], drop: true } }],
+];
+for (const [what, account] of unusable) {
+	test(`a session the Hub opens is ended when ${what}`, async () => {
+		const { accounts, app, stand } = await connected([
+			{ name: "first", credits: 0 },
+			{ name: "second", ...account },
+		]);
+		spend(accounts);
+
+		await app.send("tools/call", search);
+
+		expect(stand.calls()).toEqual(["first"]);
+		await onlyFirstHeld(stand);
+	});
+}
+
+/** A connected app whose calls move to a key that meets `ready` when its new session is told it is ready. */
+async function readying(ready: Http) {
+	const it = await connected([
 		{ name: "first", credits: 0 },
-		{ name: "second", ready: 429, credits: 0 },
+		{ name: "second", ready, credits: 0 },
 		{ name: "third" },
 	]);
-	spend(accounts);
+	spend(it.accounts);
+	return it;
+}
 
-	expect(await text()).toEqual(["answer from third"]);
-	expect(stand.calls()).toEqual(["first", "third"]);
-});
+const notReady: [what: string, ready: Http][] = [
+	["HTTP 429", { status: 429, body: "slow down" }],
+	["HTTP 404", { status: 404, body: "gone" }],
+	["a known wording", { status: 400, body: "This request exceeds your plan's set usage limit." }],
+];
+for (const [what, ready] of notReady) {
+	test(`a key whose session is refused as not ready with ${what} has it ended, and the next key serves`, async () => {
+		const { text, stand } = await readying(ready);
+
+		expect(await text()).toEqual(["answer from third"]);
+		expect(stand.calls()).toEqual(["first", "third"]);
+		const held = () => [...stand.sessions.values()];
+		for (let i = 0; i < 100 && held().includes("second"); i++) await Bun.sleep(10);
+		expect(held()).toEqual(["first", "third"]);
+	});
+}
+
+for (const status of [400, 500]) {
+	test(`HTTP ${status} on the word that a session is ready refuses nothing, and the session is used`, async () => {
+		const { text, stand } = await readying({ status, body: "boom" });
+
+		expect(await text()).toEqual(["answer from second"]);
+		expect([...stand.sessions.values()]).toEqual(["first", "second"]);
+	});
+}
 
 test("a session number that holds a key is neither saved nor passed on", async () => {
 	const it = await rig();
@@ -323,6 +495,19 @@ test("a session number that holds a key is neither saved nor passed on", async (
 
 	expect(app.session).toBe("session-[key]");
 	expect(it.written()).not.toContain(key);
+});
+
+test("a session the Hub opens whose number holds a key is neither saved nor used", async () => {
+	const { accounts, text, stand, written, keys } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", numbered: "session-{key}" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["the session number holds the key"]);
+	expect(stand.calls()).toEqual(["first"]);
+	for (const key of keys) expect(written()).not.toContain(key);
+	await onlyFirstHeld(stand);
 });
 
 test("arguments nested without end are carried like any other", async () => {

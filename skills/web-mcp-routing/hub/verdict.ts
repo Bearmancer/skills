@@ -33,6 +33,10 @@ export type Verdict =
 
 const REFUSED = [401, 402, 403, 429];
 
+/** Whether an HTTP error turns a request away, by its status or by a known wording. */
+export const turnsAway = (service: Service, status: number, text: string) =>
+	REFUSED.includes(status) || worded(service, { status, error: true, judged: false, blocks: [text] }).size > 0;
+
 const filled = (value: unknown): value is object =>
 	typeof value === "object" && value !== null && Object.keys(value).length > 0;
 

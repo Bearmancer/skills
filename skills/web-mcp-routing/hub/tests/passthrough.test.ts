@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { lastMessage, rig } from "./harness";
-import { progress, streamed, TOOLS } from "./stand-in";
+import { documented, progress, recorded, streamed, TOOLS } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
 	const { stand, give, rpc, send, search } = await rig();
@@ -141,3 +141,36 @@ for (
 		expect(stand.calls()).toEqual(["first"]);
 	});
 }
+
+const deep = "[".repeat(100_000) + "]".repeat(100_000);
+const json = { "content-type": "application/json" };
+
+test("a reply too deep to be written with a line of the Hub's passes as the service sent it", async () => {
+	const { give, send, written } = await rig();
+	const result = `{"content":[{"type":"text","text":"done"}],"structuredContent":{"a":${deep}}}`;
+	const body = `{"jsonrpc":"2.0","id":7,"result":${result}}`;
+	// The first key is invalid, so the second key's reply has a line to say it.
+	give([
+		{ name: "first", door: recorded.madeUpKey, usage: 401 },
+		{ name: "second", call: { status: 200, body, headers: json } },
+	]);
+
+	const reply = await send("tools/call", { name: "tavily_search" });
+
+	expect(reply.body).toBe(body);
+	expect(written()).toContain("no line of the Hub's added to a reply");
+});
+
+test("a reply on the plain route too deep to be written with a line of the Hub's passes as it came", async () => {
+	const { give, http, written } = await rig({ service: "exa" });
+	const body = `{"results":${deep}}`;
+	give([
+		{ name: "first", api: documented.exaApiMadeUp },
+		{ name: "second", api: { status: 200, body, headers: json } },
+	]);
+
+	const reply = await http("/exa/api/search", { method: "POST", body: "{}" });
+
+	expect([reply.status, reply.body]).toEqual([200, body]);
+	expect(written()).toContain("no line of the Hub's added to a reply");
+});
