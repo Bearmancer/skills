@@ -1,5 +1,6 @@
 // The Hub's own folder, and the one log in it, which the Hub and the keeper both write. At a mebibyte the log becomes
-// the one old copy, in place of the copy before.
+// the one old copy, in place of the copy before. Should both reach that at the same moment, the old copy may be lost:
+// only old lines are at stake.
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "./settings";

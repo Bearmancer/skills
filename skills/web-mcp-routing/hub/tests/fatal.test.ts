@@ -6,26 +6,30 @@ import { pathToFileURL } from "node:url";
 import { HUB, sandbox, throwawayHome } from "./harness";
 import { unusedPort } from "./keeper-harness";
 
-/** Runs a script to its end as a Hub in a throwaway home, and returns what the log holds. */
+/** Runs a script to its end as a Hub in a throwaway home, and returns what the log and the error output hold. */
 async function diesWith(home: string, script: string, port: number) {
 	const hub = Bun.spawn([process.execPath, script], {
 		env: sandbox(home, { HUB_HOME: home, HUB_PORT: String(port) }),
 		stdout: "ignore",
-		stderr: "ignore",
+		stderr: "pipe",
 	});
+	const stderr = await new Response(hub.stderr).text();
 	expect(await hub.exited).toBe(1);
-	return readFileSync(join(home, ".rigor", "hub", "hub.log"), "utf8");
+	return { log: readFileSync(join(home, ".rigor", "hub", "hub.log"), "utf8"), stderr };
 }
 
 test("a Hub that cannot listen logs the error's name, its code and its place", async () => {
 	const port = unusedPort();
 	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
 
-	const log = await diesWith(throwawayHome(), HUB, port).finally(() => other.stop(true));
+	const { log, stderr } = await diesWith(throwawayHome(), HUB, port).finally(() => other.stop(true));
 
 	expect(log).toContain("the Hub ended on an error: Error EADDRINUSE");
 	expect(log).toMatch(/hub\.ts:\d+:\d+/);
 	expect(log).not.toContain("Is port");
+	// Whoever starts the Hub by hand sees it too.
+	expect(stderr).toContain("the Hub ended on an error: Error EADDRINUSE");
+	expect(stderr).not.toContain("Is port");
 });
 
 for (
@@ -46,9 +50,9 @@ for (
 			`import ${JSON.stringify(pathToFileURL(HUB).href)};\nsetTimeout(() => { ${fail}; }, 20);\n`,
 		);
 
-		const log = await diesWith(home, script, unusedPort());
+		const { log, stderr } = await diesWith(home, script, unusedPort());
 
 		expect(log).toContain(`the Hub ended on an error: ${name}`);
-		expect(log).not.toContain("made-up");
+		expect(log + stderr).not.toContain("made-up");
 	});
 }
