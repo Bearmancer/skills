@@ -88,7 +88,7 @@ export async function* relayed(
 			// answer is left out, where it would run into what stands in for it.
 			if (!finished && !ask.answered) continue;
 			// Noted just before the event is handed over, so that the number is known when the app has it.
-			if (numbered && resumable && id !== null && !ask.answered) followed.at(numbered[1]!, of);
+			if (numbered && resumable && id !== null) followed.at(numbered[1]!, of);
 			const passed = settled === message ? clean : withData(clean, settled);
 			yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			// Reached only once the event has been taken: until then the app may still ask by an earlier number.
