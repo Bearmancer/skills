@@ -66,6 +66,17 @@ This table is the one routing table. Rungs 0 to 5 are the default ladder, in thr
 
 Key rotation (402, quota, out of credits, a browser or interact session that a rotation ended, `rotate.py`, a keyed server launch) lives in the `mcp-key-rotation` skill.
 
+## Running the Hub
+
+The Hub (`hub/`) is one background program that holds the keys of the six servers here and passes calls on to them. It runs on Windows and needs Bun. A server goes through the Hub only when the app's entry for it points at the Hub's address, `http://127.0.0.1:8787/<server>`. Run these from this skill's installed folder:
+
+- **Start it for good:** `powershell -NoProfile -ExecutionPolicy Bypass -File hub/task.ps1`. It registers a scheduled task that keeps the Hub running while the user is logged on, and returns once the Hub answers. This changes the PC, so do it only when the user asks. `-Remove` takes the task away and leaves a running Hub alone.
+- **See that it runs:** `curl.exe http://127.0.0.1:8787/check`. The answer names each keys file it cannot read.
+- **Check the keys now:** `curl.exe -X POST http://127.0.0.1:8787/check`, or `/check/<service>` for one. It shows how each key stands and which is in use, by label. For Exa it pays for one small search per key.
+- **When something is wrong:** read `~/.rigor/hub/hub.log`.
+
+An installed change to the Hub takes effect by itself, and is undone if it fails. A change to `launch.js` or `task.ps1` counts only after `task.ps1` is run again, because the task was made from them then. The task follows the folder it was registered from, so where an install gives each version a folder of its own, as a Claude plugin does, run `task.ps1` again after each update.
+
 ## Delegating to a search agent
 
 Every delegation carries the goal, the failed routes so far, the next routes to try and a stop condition: `references/briefing.md`.
