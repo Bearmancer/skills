@@ -3,7 +3,8 @@
 //
 // The Hub and the keeper in charge run from copies of the installed files (copies.ts). Installed files that differ, and
 // are the same at two checks in a row, are copied and their Hub is tried on a spare port. It takes over once no call
-// runs, and is undone when it ends three times in its first ten minutes. After those their keeper takes over too (update.ts).
+// runs, and is undone when it ends three times before it has proven itself; once it has, their keeper takes over too
+// (update.ts).
 import { existsSync } from "node:fs";
 import { copyIn, hubOf, inCharge, prune, putInCharge, versionAt } from "./copies";
 import { type Answer, ask, forget, noteStartTime, start, stillThere, stop } from "./keeper-hub";
@@ -11,14 +12,15 @@ import { type HubRecord, save, state, tell, within } from "./keeper-state";
 import { log, logFile } from "./log";
 import { says } from "./says";
 import { config } from "./settings";
-import { CRASH_SPAN_MS, handOver, installed, update } from "./update";
+import { handOver, installed, update } from "./update";
 import { holderOf, loggedOnAt, processOf } from "./windows";
 
 /** Two checks without an answer count as two in a row only when less than this apart. */
 const MISS_MS = 3 * 60_000;
-/** Three crashes within ten minutes are worth a notification, at most one an hour, and undo an update that has had no
- *  ten minutes yet. */
+/** Three crashes within ten minutes are worth a notification, at most one an hour. Three ends of an update that has not
+ *  proven itself undo it, however far apart they are seen. */
 const CRASHES = 3;
+const CRASH_SPAN_MS = 10 * 60_000;
 const CRASH_NOTICE_MS = 60 * 60_000;
 
 const recentCrashes = (now: number) => (state.crashes ?? []).filter((at) => within(at, CRASH_SPAN_MS, now));
@@ -33,11 +35,11 @@ function logonTime() {
 	}
 }
 
-/** The Hub ended by itself or was replaced. Three such ends in the ten minutes after a swap undo the swap. */
+/** The Hub ended by itself or was replaced. Three such ends of a Hub that has not proven itself undo its swap. */
 function died(now: number) {
 	state.crashes = [...recentCrashes(now), now];
 	const { fresh, runs } = state;
-	if (!fresh || !within(fresh.since, CRASH_SPAN_MS, now) || ++fresh.ends < CRASHES) return;
+	if (!fresh || ++fresh.ends < CRASHES) return;
 	log(`keeper: version ${runs} ended three times and is undone: back to ${fresh.good}`);
 	(state.rejected ??= []).push(runs!);
 	state.news = says.updateCrashed(runs!, logFile);

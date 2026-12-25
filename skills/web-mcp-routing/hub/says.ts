@@ -45,7 +45,7 @@ export const says = {
 		`The Hub's update ${version} did not answer within 15 seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
 	updateCrashed: (version: string, logFile: string) =>
-		`The Hub's update ${version} crashed three times within ten minutes and was undone. `
+		`The Hub's update ${version} crashed three times before it had run for ten minutes and was undone. `
 		+ `The last good version is back. See ${logFile}.`,
 	keeperFailed: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,

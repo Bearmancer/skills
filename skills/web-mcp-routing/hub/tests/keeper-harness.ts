@@ -153,11 +153,25 @@ export function withRealHub(url = "http://127.0.0.1:9", extra: Record<string, st
 /** The keeper's own state file, which a test changes to what a step cut short, or a damaged disk, would leave. */
 export const stateOf = (home: string) => join(home, ".rigor", "hub", "keeper.json");
 
-/** As a keeper stopped before it had noted the Hub's start time leaves its state. */
-export function forgetStartTime(home: string) {
-	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
-	delete state.hub.started;
+export const kept = (home: string): any => JSON.parse(readFileSync(stateOf(home), "utf8"));
+
+/** Write what a test needs into the state, such as what many checks would have left there. */
+export function setState(home: string, change: (state: any) => void) {
+	const state = kept(home);
+	change(state);
 	writeFileSync(stateOf(home), JSON.stringify(state));
+}
+
+/** As a keeper stopped before it had noted the Hub's start time leaves its state. */
+export const forgetStartTime = (home: string) => setState(home, (state) => delete state.hub.started);
+
+/** A Hub that answers on trial, on a spare port, and ends as soon as it is started for real. */
+export const crashing = (text: string) => `if (!process.env.HUB_TRIAL) process.exit(1);\n${text}`;
+
+/** Waits until the Hub that the keeper started last has ended. */
+export async function hubEnded({ log }: { log: () => string }) {
+	const pid = Number([...log().matchAll(/started the Hub, process (\d+)/g)].at(-1)![1]);
+	while (isRunning(pid)) await Bun.sleep(20);
 }
 
 const SOURCE = join(import.meta.dir, "..");

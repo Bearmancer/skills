@@ -34,9 +34,9 @@ export type State = {
 	seen?: string;
 	/** A version whose Hub has answered on trial and waits until no call runs. */
 	ready?: string;
-	/** Since a swap, until the new Hub has run for ten minutes: when it was, the last good version, and how often the
-	 *  new Hub has ended. */
-	fresh?: { since: number; good: string; ends: number };
+	/** Since a swap, until the new Hub has proven itself (update.ts): when it was, the last good version, how often the
+	 *  new Hub has ended, how many checks it has answered, and when the last of them was counted. */
+	fresh?: { since: number; good: string; ends: number; checks: number; at: number };
 	/** Versions whose Hub did not answer or kept ending, which are not tried again. */
 	rejected?: string[];
 	/** The version whose keeper failed when it was to take over, which is not tried again. */
@@ -59,7 +59,7 @@ function isState(saved: unknown): saved is State {
 	const hubFits = (value: unknown) =>
 		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
 	const freshFits = (value: unknown) =>
-		record(value) && number(value.since) && text(value.good) && number(value.ends);
+		record(value) && text(value.good) && [value.since, value.ends, value.checks, value.at].every(number);
 	return absentOr(hub, hubFits)
 		&& [missedAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
 		&& [named, logged, failed, runs, seen, ready, failedKeeper, news].every((value) => absentOr(value, text))

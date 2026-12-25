@@ -7,8 +7,10 @@ import { says } from "./says";
 import { config } from "./settings";
 import { COMMAND_MS, holderOf } from "./windows";
 
-/** Within these ten minutes three ends are too many, and before them no new keeper takes over. */
-export const CRASH_SPAN_MS = 10 * 60_000;
+/** A new Hub has proven itself once it has answered ten checks, each 45 s or more of the keeper's clock after the one
+ *  counted before: ten minutes of running, which time that the PC sleeps or is off does not make up. */
+const PROOF_CHECKS = 10;
+const PROOF_GAP_MS = 45_000;
 
 /** The installed folder, which the scheduled task names. */
 export const installed = process.argv[2] ?? import.meta.dir;
@@ -53,9 +55,9 @@ async function swap(version: string, now: number) {
 		await stop(hub.pid);
 	}
 	log(`keeper: swapping the Hub to version ${version}`);
-	// A version that has not had its ten minutes is no good one to go back to: the one before it stays.
+	// A version that has not proven itself is no good one to go back to: the one before it stays.
 	const good = state.fresh?.good ?? state.runs!;
-	state.fresh = version === good ? undefined : { since: now, good, ends: 0 };
+	state.fresh = version === good ? undefined : { since: now, good, ends: 0, checks: 0, at: now };
 	state.runs = version;
 	delete state.ready;
 	delete state.seen;
@@ -91,13 +93,24 @@ export async function update(now: number) {
 	await swap(version, now);
 }
 
-/** Once the new Hub has run for ten minutes, its keeper takes over. It makes one check first, and the old keeper stays in
+/** Counts a check that the new Hub has answered, and says whether that proves it. */
+function proves(fresh: NonNullable<typeof state.fresh>, now: number): boolean {
+	// The clock has been set back: count on from here, or no check would count until it had caught up.
+	if (now < fresh.at) fresh.at = now;
+	else if (now - fresh.at >= PROOF_GAP_MS) {
+		fresh.at = now;
+		fresh.checks++;
+	}
+	return fresh.checks >= PROOF_CHECKS;
+}
+
+/** Once the new Hub has proven itself, its keeper takes over. It makes one check first, and the old keeper stays in
  *  charge when that fails. */
 export function handOver(answer: Answer | undefined, now: number) {
 	const { runs, fresh } = state;
 	if (!runs || answer?.version !== runs) return;
 	if (fresh) {
-		if (now - fresh.since < CRASH_SPAN_MS) return;
+		if (!proves(fresh, now)) return;
 		delete state.fresh;
 	}
 	const [keeper] = inCharge();

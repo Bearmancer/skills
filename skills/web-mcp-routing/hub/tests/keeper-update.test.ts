@@ -3,7 +3,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
-import { updateRig } from "./keeper-harness";
+import { kept, setState, updateRig } from "./keeper-harness";
 
 /** A service whose tool calls wait until the test lets them go, and whose listening stream stays open. */
 function heldService() {
@@ -120,17 +120,38 @@ test("an update that never answers is not used, the owner is told, and it is not
 	]);
 });
 
-test("a new keeper takes over only after the new Hub has run for ten minutes", async () => {
-	const { install, tick, change, hub, inCharge } = updateRig();
+test("a new keeper takes over after ten checks answered by the new Hub, each 45 seconds after the one before", async () => {
+	const { install, tick, change, hub, inCharge, home } = updateRig();
 	const { version: old } = await install();
 	const next = change("says.ts");
 	await tick(1);
 	await tick(2);
 	await hub();
 
-	await tick(11);
+	await tick(600); // one check, however late, is one
+	expect(kept(home).fresh.checks).toBe(1);
+	setState(home, (state) => (state.fresh.checks = 8));
+	await tick(600.7); // 42 seconds after it
+	expect(kept(home).fresh.checks).toBe(8);
+	await tick(600.75);
 	expect(inCharge()).toEqual([old]);
-	await tick(12);
+	await tick(601.5);
 
 	expect(inCharge()).toEqual([next, old]);
+});
+
+test("after the clock is set back, the next check counts again 45 seconds later", async () => {
+	const { install, tick, change, hub, home } = updateRig();
+	await install();
+	change("says.ts");
+	await tick(1);
+	await tick(2);
+	await hub();
+	await tick(60);
+
+	await tick(3);
+	expect(kept(home).fresh.checks).toBe(1);
+	await tick(4);
+
+	expect(kept(home).fresh.checks).toBe(2);
 });

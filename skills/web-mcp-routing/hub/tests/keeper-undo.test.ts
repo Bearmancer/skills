@@ -1,19 +1,6 @@
 // What the keeper does with a bad update: a Hub that keeps crashing is undone, and a broken keeper is not followed.
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { isRunning } from "../windows";
-import { stateOf, updateRig } from "./keeper-harness";
-
-type Rig = ReturnType<typeof updateRig>;
-
-/** A Hub that answers on trial, on a spare port, and ends as soon as it is started for real. */
-const crashing = (text: string) => `if (!process.env.HUB_TRIAL) process.exit(1);\n${text}`;
-
-/** Waits until the Hub that the keeper started last has ended. */
-async function ended({ log }: Rig) {
-	const pid = Number([...log().matchAll(/started the Hub, process (\d+)/g)].at(-1)![1]);
-	while (isRunning(pid)) await Bun.sleep(20);
-}
+import { crashing, hubEnded, kept, MINUTE, setState, T, updateRig } from "./keeper-harness";
 
 test("an update that crashes three times is undone, the owner is told, and it is not tried again", async () => {
 	const rig = updateRig();
@@ -24,7 +11,7 @@ test("an update that crashes three times is undone, the owner is told, and it is
 	await tick(1);
 	for (const minute of [2, 3, 4]) {
 		await tick(minute);
-		await ended(rig);
+		await hubEnded(rig);
 	}
 	await tick(5);
 	await tick(6);
@@ -32,7 +19,7 @@ test("an update that crashes three times is undone, the owner is told, and it is
 	expect((await hub()).version).toBe(old);
 	expect(log().match(/trying version/g)).toHaveLength(1);
 	expect(notices()).toEqual([
-		`The Hub's update ${bad} crashed three times within ten minutes and was undone. `
+		`The Hub's update ${bad} crashed three times before it had run for ten minutes and was undone. `
 		+ `The last good version is back. See ${logFile}.`,
 	]);
 });
@@ -49,25 +36,60 @@ test("a bad update on top of one that has not had its ten minutes goes back to t
 	change("hub.ts", crashing);
 	await tick(3);
 	await tick(4);
-	await ended(rig);
-	// As after two of its three crashes.
-	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
-	state.fresh.ends = 2;
-	writeFileSync(stateOf(home), JSON.stringify(state));
+	await hubEnded(rig);
+	setState(home, (state) => (state.fresh.ends = 2)); // as after two of its three crashes
 	await tick(5);
 
 	expect((await hub()).version).toBe(old);
 });
 
-test("crashes after the first ten minutes do not undo an update", async () => {
-	const { install, tick, change, hub, crash, notices } = updateRig();
+test("a bad update is undone however late it is checked again, as after the PC has slept", async () => {
+	const rig = updateRig();
+	const { install, tick, change, hub } = rig;
+	const { version: old } = await install();
+	change("hub.ts", crashing);
+	await tick(1);
+	await tick(2);
+
+	for (const minute of [600, 601, 602]) {
+		await hubEnded(rig);
+		await tick(minute);
+	}
+
+	expect((await hub()).version).toBe(old);
+});
+
+test("a restart of the PC is no crash of an update, and leaves it on trial", async () => {
+	const rig = updateRig();
+	const { install, tick, change, hub, home, env, log } = rig;
+	const { version: old } = await install();
+	change("hub.ts", crashing);
+	await tick(1);
+	await tick(2);
+	await hubEnded(rig);
+
+	env.HUB_LOGON_AT = String(T + 5 * MINUTE);
+	await tick(6);
+	expect(log()).toContain("ended with an earlier logon");
+	expect(kept(home).fresh.ends).toBe(0);
+	setState(home, (state) => (state.fresh.ends = 2));
+	await hubEnded(rig);
+	await tick(7);
+
+	expect((await hub()).version).toBe(old);
+});
+
+test("crashes after ten answered checks do not undo an update", async () => {
+	const { install, tick, change, hub, crash, home, notices } = updateRig();
 	await install();
 	const next = change("says.ts");
 	await tick(1);
 	await tick(2);
 	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
+	await tick(3);
 
-	for (const minute of [13, 14, 15]) {
+	for (const minute of [4, 5, 6]) {
 		await crash();
 		await tick(minute);
 		await hub();
@@ -78,13 +100,14 @@ test("crashes after the first ten minutes do not undo an update", async () => {
 });
 
 test("a broken new keeper leaves the old one in charge", async () => {
-	const { install, tick, change, hub, crash, inCharge, logFile, notices } = updateRig();
+	const { install, tick, change, hub, crash, inCharge, home, logFile, notices } = updateRig();
 	const { version: old } = await install();
 	const next = change("keeper.ts", () => "this is no keeper (\n");
 	await tick(1);
 	await tick(2);
 	await hub();
 
+	setState(home, (state) => (state.fresh.checks = 9));
 	await tick(12);
 	await crash();
 	await tick(13);
@@ -99,13 +122,14 @@ test("a broken new keeper leaves the old one in charge", async () => {
 });
 
 test("a keeper in charge that fails leaves the check to the one before it", async () => {
-	const { install, tick, change, hub, crash, inCharge } = updateRig();
+	const { install, tick, change, hub, crash, inCharge, home } = updateRig();
 	const { version: old } = await install();
 	// It makes the one check that proves it, and fails at every one after.
 	const next = change("keeper.ts", (text) => `if (!process.env.HUB_PROVING) process.exit(1);\n${text}`);
 	await tick(1);
 	await tick(2);
 	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
 	await tick(12);
 	expect(inCharge()).toEqual([next, old]);
 	await crash();
