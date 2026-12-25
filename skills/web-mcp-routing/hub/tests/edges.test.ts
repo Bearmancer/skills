@@ -381,3 +381,65 @@ test("a key in doubt that was taken out of the file during its call still says w
 
 	expect((await reply).at(-1)).toBe(inDoubt("tavily", LIMIT, "Now on L2"));
 });
+
+for (
+	const [what, sent] of [["an empty body", ""], [
+		"a body that answers another request",
+		"{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{}}",
+	]] as const
+) {
+	test(`a success with ${what} is a lost reply: answered, and judged`, async () => {
+		const { give, search } = await rig();
+		const call = { status: 200, body: sent, headers: { "content-type": "application/json" } };
+		give([{ name: "first", credits: 0, call }, { name: "second" }]);
+
+		expect(await search()).toEqual([
+			"tavily: the reply did not answer the request",
+			mayHaveRun("tavily", "exhausted"),
+		]);
+	});
+}
+
+test("a no usable key line with no key to name says there is none left to try", async () => {
+	const env = { HUB_MARK_MS: "300" };
+	const settings = { watchMs: undefined, holdMs: 0 };
+	const { stand, give, search, http, keysFile } = await rig({ service: "brightdata", env, settings });
+	const [first, second] = give([{ name: "first", slow: 400, call: recorded.asleep }, {
+		name: "second",
+		credits: 0,
+		free: 0,
+	}]);
+	await http("/check/brightdata", { method: "POST" });
+	stand.accounts.set(second!, { name: "second", readMs: 500 });
+	const read = stand.reads.length;
+
+	const answer = search();
+	// The second key's mark has run out: while its balance is read, it leaves the file.
+	while (!stand.reads.slice(read).includes("second")) await Bun.sleep(10);
+	writeFileSync(keysFile(), `L1=${first}\n`);
+
+	expect((await answer).at(-1)).toBe("[Hub] no usable brightdata key: none is left to try.");
+});
+
+test("a fault of the Hub's own is logged and passed back, and no key is judged for it", async () => {
+	const settings = { refusals: [{ pattern: "(", at: "error", means: "limit" }] };
+	const { stand, give, search, written } = await rig({ settings });
+	give([{ name: "first", credits: 0, call: toolError("Search timed out") }, { name: "second" }]);
+
+	const [text] = await search();
+
+	expect(text).toStartWith("tavily: ");
+	expect(written()).toContain("the Hub failed: tavily: ");
+	expect(written()).not.toContain("marked");
+	expect(stand.calls()).toEqual(["first"]);
+});
+
+test("a result that is no object still carries the Hub's lines", async () => {
+	const { give, call } = await rig();
+	const plain = { result: "plain" } as unknown as Reply;
+	give([madeUp("tavily"), { name: "second", call: plain }]);
+
+	expect((await call()).result).toEqual({
+		content: [{ type: "text", text: "plain" }, { type: "text", text: invalid("tavily") }],
+	});
+});

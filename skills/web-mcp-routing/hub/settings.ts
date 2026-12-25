@@ -19,6 +19,9 @@ export type BalanceRead = Auth & { url: string; meters: Meter[]; minimum: number
 export type Means = "invalid" | "exhausted" | "limit" | "asleep";
 /** The wording of a refusal, and where it stands in a reply that is marked as a success. */
 export type Refusal = { pattern: string; at: string; means: Means };
+/** Where a job number stands in the reply to a tool, or to a path on the plain route, that `of` matches: dotted paths
+ *  into a JSON body of the reply, where `*` stands for every field. With `like`, only a number it matches counts. */
+export type Jobs = { of: string; at: string[]; like?: string };
 export type Service = Auth & {
 	/** The service's address on the Hub: its name in the settings file. */
 	name: string;
@@ -35,6 +38,11 @@ export type Service = Auth & {
 	markMs?: number;
 	/** For a service that runs into debt instead of refusing: its balance is read after a call, this far apart. */
 	watchMs?: number;
+	jobs?: Jobs[];
+	/** Where a text of a reply holds its JSON, when the service sets other words around it: the pattern's one group. */
+	wrapped?: { pattern: string };
+	/** The tools that act in a browser session which has no number of its own. */
+	browser?: { tools: string };
 	/** For a service that shows no balance: the request on its plain route that "check now" makes with each key. */
 	probe?: { path: string; body: object };
 };
@@ -67,6 +75,8 @@ export const config = {
 	toastScript: env.HUB_TOAST_SCRIPT ?? join(import.meta.dir, "toast.ps1"),
 	now: Number(env.HUB_NOW ?? Date.now()),
 	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
+	/** How long a session, a job or a stream is remembered after its last use: a week. */
+	keepMs: Number(env.HUB_KEEP_MS ?? 7 * 864e5),
 	/** How long a mark lasts when the service names no date: a week. */
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */

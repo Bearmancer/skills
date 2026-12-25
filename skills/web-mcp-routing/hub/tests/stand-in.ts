@@ -42,8 +42,20 @@ export type Account = {
 	call?: Reply;
 	/** The HTTP reply this key meets on every MCP request, connecting and listing included. */
 	door?: Http;
+	/** The session number this key is given, "{key}" becoming the key. */
+	numbered?: string;
+	/** A session of this key is opened only once this has settled. */
+	opening?: Promise<void>;
+	/** The HTTP status this key's `notifications/initialized` gets. */
+	ready?: number;
+	/** This key's sessions are lost as soon as they are opened. */
+	forgets?: boolean;
+	/** What a GET with this key answers: a stream to listen on, or the rest of a cut one. */
+	listen?: Http;
 	/** How long a tool call takes, in milliseconds. A streamed one reports progress first and then takes that long. */
 	slow?: number;
+	/** A tool call with this key is answered only once this has settled, so that a test can hold it and let it go. */
+	hold?: Promise<void>;
 	/** The tools this key is shown; all of them unless said. */
 	tools?: readonly string[];
 	/** What the plain API answers this key. */
@@ -183,7 +195,13 @@ export function standIn() {
 	const accounts = new Map<string, Account>();
 	const requests: { service: string; account: string; method: string; headers: Headers; body?: string }[] = [];
 	const reads: string[] = [];
-	const state = { stream: false };
+	/** The accounts whose requests the Hub dropped before they were done with. */
+	const dropped: string[] = [];
+	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404. */
+	const state = { stream: false, sessions: false };
+	/** The sessions that are open, each with the account that holds it. */
+	const sessions = new Map<string, string>();
+	let opened = 0;
 	/** Balance reads under way, and the most there ever were at once. */
 	let reading = 0;
 	let mostReads = 0;
@@ -197,6 +215,7 @@ export function standIn() {
 			const [, part, service = "", ...rest] = pathname.split("/");
 			const key = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? req.headers.get("x-api-key") ?? "";
 			const account = accounts.get(key);
+			req.signal.addEventListener("abort", () => dropped.push(account?.name ?? "unknown"));
 			if (part === "usage") {
 				reads.push(account?.name ?? "unknown");
 				mostReads = Math.max(mostReads, ++reading);
@@ -214,7 +233,7 @@ export function standIn() {
 				return Response.json(account!.report ?? (balances[service] ?? balances.tavily!)[read]!(account!));
 			}
 
-			const sent = req.method === "POST" ? await req.text() : undefined;
+			const sent = req.method === "GET" || req.method === "HEAD" ? undefined : await req.text();
 			const msg = part === "mcp" && sent ? (JSON.parse(sent) as { id?: number; method?: string }) : {};
 			requests.push({
 				service,
@@ -255,17 +274,48 @@ export function standIn() {
 				);
 			}
 			if (door) return http(door);
+			const session = req.headers.get("mcp-session-id");
+			const open = state.sessions && msg.method === "initialize"
+				? account!.numbered?.replace("{key}", key) ?? `s${++opened}-${account!.name}`
+				: undefined;
+			if (open && !account!.forgets) sessions.set(open, account!.name);
+			const ready = msg.method === "notifications/initialized";
+			if (state.sessions && session !== null && !ready && sessions.get(session) !== account!.name) {
+				// The protocol's 404 for a session the server has ended.
+				const lost = {
+					jsonrpc: "2.0",
+					id: msg.id ?? null,
+					error: { code: -32001, message: "Session not found" },
+				};
+				return Response.json(lost, { status: 404 });
+			}
+			if (state.sessions && req.method === "DELETE") {
+				sessions.delete(session!);
+				return new Response(null, { status: 200 });
+			}
+			if (req.method === "GET" && account!.listen) return http(account!.listen);
+			if (open) await account!.opening;
+			if (ready && account!.ready) {
+				return new Response("not ready", { status: account!.ready });
+			}
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));
-				if (!state.stream) return new Response(message, { headers: { "content-type": "application/json" } });
+				const number = open ?? (state.sessions ? session : null);
+				const named: Record<string, string> = number ? { "mcp-session-id": number } : {};
+				if (!state.stream) {
+					return new Response(message, { headers: { "content-type": "application/json", ...named } });
+				}
 				const events = async function*() {
 					yield progress;
-					if (msg.method === "tools/call") await Bun.sleep(account?.slow ?? 0);
+					if (msg.method === "tools/call") {
+						await account?.hold;
+						await Bun.sleep(account?.slow ?? 0);
+					}
 					yield `event: message\ndata: ${message}\n\n`;
 				};
 				return new Response(events as unknown as BodyInit, {
-					headers: { "content-type": "text/event-stream" },
+					headers: { "content-type": "text/event-stream", ...named },
 				});
 			};
 			if (msg.method === "initialize") {
@@ -280,7 +330,10 @@ export function standIn() {
 			if (msg.method === "tools/list") {
 				return answer({ result: { tools: (account!.tools ?? TOOLS).map((name) => ({ name })) } });
 			}
-			if (account!.slow && !state.stream) await Bun.sleep(account!.slow);
+			if (!state.stream) {
+				await account!.hold;
+				await Bun.sleep(account!.slow ?? 0);
+			}
 			const reply = account!.call ?? ok(`answer from ${account!.name}`);
 			return "status" in reply ? http(reply) : answer(reply);
 		},
@@ -291,6 +344,8 @@ export function standIn() {
 		accounts,
 		requests,
 		reads,
+		dropped,
+		sessions,
 		state,
 		get mostReads() {
 			return mostReads;

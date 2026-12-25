@@ -19,6 +19,12 @@ export const says = {
 			next ? `Now on ${next}` : "No other key has more"
 		}. `
 		+ "Retry once if that is safe.",
+	/** `label` is the key the browser tools last ran on. */
+	browserEnded: (service: string, label: string) =>
+		`[Hub] the ${service} browser session ended with key ${label}. Open a new one.`,
+	/** `state` is why the key cannot serve it. */
+	jobKey: (service: string, label: string, state: string) =>
+		`[Hub] this ${service} job belongs to key ${label}, which is ${state}.`,
 	unlisted: (service: string) => `[Hub] ${service} tools cannot be listed: no key could be checked.`,
 	keysFault: (service: string, file: string) => `[Hub] ${service} is stopped: cannot read ${file}.`,
 	noUsableKey: (service: string, keys: { label: string; kind: Kind; until: number }[]) => {
@@ -27,7 +33,8 @@ export const says = {
 				? `${label} invalid`
 				: `${label} ${kind}, tried again ${new Date(until).toISOString()}`
 		);
-		return `[Hub] no usable ${service} key: ${each.join("; ")}.`;
+		// Every key that was tried may have left the file, or be unmarked, before the next one could be.
+		return `[Hub] no usable ${service} key: ${each.join("; ") || "none is left to try"}.`;
 	},
 	keepsCrashing: (times: number, logFile: string) =>
 		`The Hub keeps crashing: ${times} times within ten minutes. See ${logFile}.`,

@@ -218,12 +218,15 @@ test("a key added while a call runs takes that call over when it is refused", as
 
 test("a call refused after the file was changed does not pull work off the new key in use", async () => {
 	const { stand, give, keysFile, search } = await rig();
-	const [, second] = give([{ ...spent("first"), slow: 1500 }, { name: "second" }]);
+	let release = () => {};
+	const hold = new Promise<void>((done) => (release = done));
+	const [, second] = give([{ ...spent("first"), hold }, { name: "second" }]);
 	const running = search();
 	while (!stand.calls().length) await Bun.sleep(10);
 	stand.accounts.set("tvly-made-up-third", { name: "third" });
 	writeFileSync(keysFile(), `L3=tvly-made-up-third\nL2=${second}\n`);
 	expect(await search()).toEqual(["answer from third"]);
+	release();
 
 	expect(await running).toEqual(["answer from third"]);
 	expect(await search()).toEqual(["answer from third"]);

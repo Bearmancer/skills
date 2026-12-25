@@ -40,6 +40,24 @@
 				"means": "invalid"
 			},
 			{ "pattern": "^(?![\\s\\S]*X402_PAYMENT_REQUIRED)[\\w-]+ error \\(402\\):", "at": "error", "means": "exhausted" }
+		],
+		"jobs": [
+			{
+				"of": "^agent_run$",
+				"at": ["id"],
+				"source": "https://docs.exa.ai/reference/exa-mcp"
+			},
+			{
+				"of": "^/agent/runs$",
+				"at": ["id", "data.id"],
+				"like": "^agent_run_",
+				"source": "https://exa.ai/docs/exa-spec.yaml"
+			},
+			{
+				"of": "^/batches$|^/websets/v0/websets(/[^/]+/(searches|enrichments))?$",
+				"at": ["id"],
+				"source": "https://exa.ai/docs/exa-spec.yaml"
+			}
 		]
 	},
 	"firecrawl": {
@@ -59,7 +77,29 @@
 		],
 		"byRefusal": true,
 		"markMs": 86400000,
-		"refusals": [{ "pattern": "insufficient_credits|Insufficient credits", "at": "error", "means": "exhausted" }]
+		"refusals": [{ "pattern": "insufficient_credits|Insufficient credits", "at": "error", "means": "exhausted" }],
+		"jobs": [
+			{
+				"of": "^firecrawl_crawl$",
+				"at": ["id"],
+				"source": "https://docs.firecrawl.dev/api-reference/endpoint/crawl-post"
+			},
+			{
+				"of": "^firecrawl_(scrape|interact)$",
+				"at": ["metadata.scrapeId", "scrapeId"],
+				"source": "https://docs.firecrawl.dev/mcp-server/tools"
+			},
+			{
+				"of": "^firecrawl_(job|batch)_(create|run)$",
+				"at": ["job.id"],
+				"source": "https://github.com/firecrawl/firecrawl-mcp-server/blob/main/src/job-runs.ts"
+			},
+			{
+				"of": "^firecrawl_parse$",
+				"at": ["upload.uploadRef"],
+				"source": "https://github.com/firecrawl/firecrawl-mcp-server/blob/main/src/server.ts"
+			}
+		]
 	},
 	"brightdata": {
 		"url": "https://mcp.brightdata.com/mcp",
@@ -88,7 +128,32 @@
 		"refusals": [
 			{ "pattern": "Account not active", "at": "error", "means": "asleep" },
 			{ "pattern": "Usage limit reached", "at": "error", "means": "limit" }
-		]
+		],
+		"wrapped": {
+			"pattern": "=====UNTRUSTED_\\w+_BEGIN=====\\n([\\s\\S]*)\\n=====UNTRUSTED_\\w+_END=====",
+			"source": "https://github.com/brightdata/brightdata-mcp/blob/main/src/safety/untrusted_content.js"
+		},
+		"jobs": [
+			{
+				"of": "^(run_scraper|query_dataset)$",
+				"at": ["snapshot_id"],
+				"source": "https://docs.brightdata.com/products/mcp-server/tools"
+			},
+			{
+				"of": "^(web_fetch|scrape_batch)$",
+				"at": ["next.snapshot_id"],
+				"source": "https://github.com/brightdata/brightdata-mcp/blob/main/src/fetch/fetch_api.js"
+			},
+			{
+				"of": "^ask_brightdata_assistant$",
+				"at": ["dialog_id"],
+				"source": "https://github.com/brightdata/brightdata-mcp/blob/main/server.js"
+			}
+		],
+		"browser": {
+			"tools": "^scraping_browser_",
+			"source": "https://docs.brightdata.com/products/mcp-server/tools"
+		}
 	},
 	"apify": {
 		"url": "https://mcp.apify.com/",
@@ -106,7 +171,14 @@
 				"source": "https://docs.apify.com/api/v2/users-me-limits-get"
 			}
 		],
-		"refusals": [{ "pattern": "monthly usage (hard )?limit", "at": "error.message", "means": "limit" }]
+		"refusals": [{ "pattern": "monthly usage (hard )?limit", "at": "error.message", "means": "limit" }],
+		"jobs": [
+			{
+				"of": "^(call-actor|call-actor-task|call-actor-mcp-tool|get-actor-run)$|--",
+				"at": ["runId", "storages.datasets.*.id", "storages.keyValueStores.*.id"],
+				"source": "https://github.com/apify/apify-mcp-server/blob/master/src/tools/structured_output_schemas.ts"
+			}
+		]
 	},
 	"zenrows": {
 		"url": "https://mcp.zenrows.com/mcp",
@@ -132,6 +204,13 @@
 				"source": "https://docs.zenrows.com/api-error-codes"
 			},
 			{ "pattern": "AUTH005|AUTH01[012]", "at": "error", "means": "exhausted" }
+		],
+		"jobs": [
+			{
+				"of": "^(browser_navigate|batch_create|crawl_create)$",
+				"at": ["session_id", "job_id", "crawl_id"],
+				"source": "https://docs.zenrows.com/mcp/overview"
+			}
 		]
 	}
 }
