@@ -111,6 +111,13 @@ class Chapter:
 	def save_counts(self):
 		workspace.write_json(self.dir / "counts.json", self.counts)
 
+	def add_late(self, pairs):
+		"""Take in the (url, quote) pairs publishing found gone: settling again removes what rested on them."""
+		held = {(q["url"], q["quote"]) for fact in self.facts.values() for q in fact["quotes"]}
+		if mine := [list(pair) for pair in pairs if pair in held]:
+			self.late["late"].append(mine)
+			workspace.write_json(self.dir / "late.json", self.late)
+
 	# ---- replies
 
 	def path(self, step, part="reply.json"):
@@ -252,6 +259,8 @@ class Chapter:
 		if not self.facts:
 			raise Stuck(self.number, "research", "research found no facts")
 		self.unsettled = [str(x) for x in research.get("unsettled") or []]
+		skipped = research.get("skipped")
+		self.skipped = skipped if isinstance(skipped, int) else 0
 		self.check_sources()
 		claims = [fid for fid, fact in self.facts.items() if fact.get("claim")]
 		written = self.reply("write", lambda r: replies.write(r, mode, self.terms, claims=claims), self.brief_write)

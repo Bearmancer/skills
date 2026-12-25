@@ -45,10 +45,6 @@ def normalize_text(text):
 	return re.sub(r"\s+", " ", text).strip()
 
 
-def claim_hash(text):
-	return hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest()[:16]
-
-
 @lru_cache(maxsize=64)
 def _tokens(page):
 	"""The page's words, normalized and joined, and for each the index of the word of the page it came from."""
@@ -190,6 +186,11 @@ class Item(NamedTuple):
 	section: str = ""
 
 
+def stances(item):
+	"""Whose quotes carry an item: both sides for an attributed or Debate item, the contradicting one for Errata."""
+	return STANCES if item.attributed or item.box == "debate" else ("contradicts",) if item.box == "errata" else ("supports",)
+
+
 def signature(item):
 	"""The exact text and claim of an item: a verdict holds for this and nothing else."""
 	return hashlib.sha256(repr((item.text, sorted(item.facts), item.attributed)).encode("utf-8")).hexdigest()[:16]
@@ -307,8 +308,7 @@ def _words_in_quote(view):
 		mark = view.judged.get(iid, {})
 		if mark.get("verdict") != "supported" or not item.facts:
 			continue
-		stances = STANCES if item.attributed or item.box == "debate" else ("contradicts",) if item.box == "errata" else ("supports",)
-		quotes = [q for fact in _named(view, item) for stance in stances for q in counting(fact, stance, view.context)]
+		quotes = [q for fact in _named(view, item) for stance in stances(item) for q in counting(fact, stance, view.context)]
 		if not any(find_words(q["quote"], mark.get("words", "")) for q in quotes):
 			out[iid] = "the words the checker copied are in none of its quotes"
 	return out

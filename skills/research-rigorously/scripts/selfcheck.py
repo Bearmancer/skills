@@ -6,16 +6,28 @@ fake programs and a fake MCP server.
 """
 
 import argparse
+import atexit
 import contextlib
 import copy
+import functools
+import hashlib
+import io
 import json
+import multiprocessing
+import os
+import re
+import shutil
+import stat
 import subprocess
 import tempfile
 import time
 import urllib.request
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from . import chapter, domains, fetch, gate, plan
+from . import briefs, chapter, cli, domains, fetch, gate, live_test, plan, replies, workspace
+from . import exa as exa_script
+from . import run as runs
 
 CHECKS = []
 
@@ -80,7 +92,6 @@ def _():
 @check("gate.normalize-keeps-sign-and-decimals")
 def _():
 	assert gate.normalize_text("-5 degrees") != gate.normalize_text("5 degrees")
-	assert gate.claim_hash("-5 degrees") != gate.claim_hash("5 degrees")
 	assert gate.normalize_text("1.5") != gate.normalize_text("15")
 	assert gate.normalize_text("Semi-Conductor!") == "semi conductor"
 
@@ -759,24 +770,726 @@ def _():
 		assert process.poll() is not None
 
 
+# ---------------------------------------------------------------- replies and briefs
+
+
+@check("replies.what-is-missing-is-named")
+def _():
+	value, problems = replies.load('Here.\n```json\n{"facts": []}\n```')
+	assert value == {"facts": []} and not problems
+	assert replies.load("[1]")[1] and replies.load("nonsense")[1]
+	found = lambda wanted, problems: any(wanted in p for p in problems)
+	assert found("`facts`", replies.research({}, "learn"))
+	assert found("`claims`", replies.research({"facts": []}, "verify"))
+	assert found("used twice", replies.research({"facts": [F("f1", "A.", Q()), F("f1", "B.", Q())]}, "learn"))
+	assert found("at most 25 words", replies.research({"facts": [F("f1", "A.", Q(words="word " * 26))]}, "learn"))
+	assert found("needs `quotes`", replies.research({"facts": [F("f1", "A.")]}, "learn"))
+	written = {"chapter": {"title": "Basics", "answer": I("Yes.", "f1"), "layout": "concept", "body": {"sections": [{"heading": "Parts", "items": [I("A gate.", "f1")]}]}}}
+	assert replies.write(written, "learn", []) == [] and found("explains the term drain", replies.write(written, "learn", ["drain"]))
+	asked = {"i1": item(), "i2": item("Small.", ())}
+	wrong = replies.verdicts({"verdicts": [{"item": "i1", "verdict": "supported"}], "kinds": [{"url": "u"}], "terms": [{"term": "x"}], "missing": "none"}, asked)
+	for wanted in ("needs `words`", "no verdict for item i2", "`kinds`", "`terms`", "`missing`"):
+		assert found(wanted, wrong), (wanted, wrong)
+	assert found("`verdict` is one of", replies.verdicts({"verdicts": [{"item": "i2", "verdict": "fine"}]}, asked))
+	bad = replies.repair({"items": {"i1": 5}, "explanations": []}, ["i1", "i2"], ["a claim"])
+	for wanted in ("item i1 is a string", "item i2 is missing", "`claims`", "`explanations`"):
+		assert found(wanted, bad), (wanted, bad)
+	assert found("`items`", replies.repair({}, [], []))
+
+
+@check("briefs.each-role-carries-its-rules")
+def _():
+	def brief(role, **change):
+		name = {"writer": "Writer", "checker": "Checker", "researcher": "Researcher"}[role]
+		return briefs.build({**PLAN, **change}, "second-looker" if role == "writer" else role, [name], {"items": []}, "reply.json")
+
+	banned = "Composer ban list"
+	assert "Free search addresses" in brief("researcher") and "Rule set: general" in brief("researcher") and "Write your reply to: reply.json" in brief("researcher")
+	checker = brief("checker", rules="music/classical")
+	assert "You are one helper" in checker and "Rule set" not in checker and "Free search addresses" not in checker, "the checker has no web and no rule set"
+	writer = brief("writer")
+	assert "## Reader profile" in writer and "# Layout picker" in writer and "# Layout picker" not in brief("writer", mode="verify")
+	assert "Authority order for rules" in brief("researcher", mode="rules") and "Authority order for rules" not in writer
+	assert "# Classical: recommend mode" in brief("researcher", mode="recommend", rules="music/classical")
+	assert banned in brief("researcher", rules="music/classical")
+	for role in ("researcher", "writer", "checker"):
+		assert banned not in brief(role, question="explain classical AI and symbolic reasoning"), "a prompt about classical AI does not load the music rules"
+	words = " ".join(f"w{n}" for n in range(200))
+	around = briefs.passage(words, "w100 w101").split()
+	assert around[0] == "w50" and around[-1] == "w151" and briefs.passage(words, "absent words") == ""
+
+
+# ---------------------------------------------------------------- a whole run: a temporary site, fake pages, saved replies
+
+SITE = "https://site.test"
+
+
+def git(cwd, *args):
+	return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+
+@functools.cache
+def _site_template():
+	"""A bare remote and its clone on master, built once and copied for each run."""
+	root = Path(tempfile.mkdtemp(prefix="rr-selfcheck-site-"))
+	atexit.register(shutil.rmtree, root, onexc=_writable)
+	git(root, "init", "-q", "--bare", "-b", "master", "remote.git")
+	git(root, "init", "-q", "-b", "master", "site")
+	clone = root / "site"
+	for key, value in (("user.name", "rr"), ("user.email", "rr@site.test"), ("commit.gpgsign", "false"), ("core.autocrlf", "false"), ("core.hooksPath", "no-hooks")):
+		git(clone, "config", key, value)
+	git(clone, "remote", "add", "origin", "../remote.git")
+	(clone / "README.md").write_text("a site\n", encoding="utf-8")
+	git(clone, "add", "README.md")
+	git(clone, "commit", "-q", "-m", "A site")
+	git(clone, "push", "-q", "origin", "master")
+	return root
+
+
+def _writable(function, path, _exc):
+	"""Git marks its objects read-only, which Windows will not delete."""
+	os.chmod(path, stat.S_IWRITE)
+	function(path)
+
+
+def Q(url="https://a.test/parts", words="the gate terminal controls the current", kind="official-data", stance="supports", publisher="Alpha"):
+	return {"quote": words, "url": url, "publisher": publisher, "kind": kind, "stance": stance}
+
+
+def F(fid, statement, *quotes, **extra):
+	return {"id": fid, "statement": statement, "quotes": list(quotes), **extra}
+
+
+def I(text, *facts, **extra):
+	return {"text": text, "facts": list(facts), **extra}
+
+
+def concept(title, answer, heading, *items):
+	return {"chapter": {"title": title, "answer": answer, "layout": "concept", "body": {"sections": [{"heading": heading, "items": list(items)}]}}}
+
+
+def job_of(brief):
+	return json.loads(re.search(r"```json\n(.*?)\n```", brief, re.DOTALL)[1])
+
+
+def agree(job, **verdicts):
+	"""A checker that supports every item from its first fitting quote, except those named in `verdicts`."""
+	rows = []
+	for row in job["items"]:
+		quotes = [q for f in row["facts"] for q in job["facts"].get(f, {}).get("quotes", [])]
+		stance = "contradicts" if row.get("box") == "errata" else "supports"
+		words = next((q["quote"] for q in sorted(quotes, key=lambda q: q["stance"] != stance)), "")
+		rows.append({"item": row["id"], "verdict": verdicts.get(row["id"], "supported" if row["facts"] else "no-fact"), "words": words, "says_who": bool(row.get("attributed"))})
+	return {"verdicts": rows}
+
+
+PARTS, COUNT, HISTORY = "https://a.test/parts", "https://b.test/count", "https://c.test/history"
+GATE_WORDS, DRAIN_WORDS, COUNT_WORDS, LAB_WORDS = "the gate terminal controls the current", "the drain terminal collects the current", "the device has three terminals", "the first device was built at a lab"
+
+
+def pages():
+	return {PARTS: html(f"Here {GATE_WORDS} and {DRAIN_WORDS}."), COUNT: html(f"Note that {COUNT_WORDS}."), HISTORY: html(f"In fact {LAB_WORDS}.")}
+
+
+def parts_replies():
+	"""One chapter with three body items: i4 (gate), i5 (count, from its own page) and i6 (drain)."""
+	return {
+		(1, "research"): {"facts": [F("f1", "The gate controls the current.", Q()), F("f2", "It has three terminals.", Q(COUNT, COUNT_WORDS, publisher="Beta")), F("f3", "The drain collects the current.", Q(words=DRAIN_WORDS))]},
+		(1, "write"): concept("Parts", I("It switches current.", "f1"), "Terminals", I("A gate controls the current.", "f1", explains="gate"), I("It has three terminals.", "f2"), I("The drain collects the current.", "f3")),
+	}
+
+
+def history_replies():
+	return {
+		(2, "research"): {"facts": [F("f1", "A lab built the first one.", Q(HISTORY, LAB_WORDS, publisher="Gamma"))]},
+		(2, "write"): concept("History", I("It was built in a lab.", "f1"), "Origin", I("A lab built the first one.", "f1"), I("The gate was part of it.", "f1")),
+	}
+
+
+def chapter_plan(title, terms=()):
+	return {"title": title, "covers": title.lower(), "terms": list(terms)}
+
+
+def run_plan(mode="learn", *chapters, **extra):
+	return {"topic": "transistors", "mode": mode, "title": "Transistors", "rules": "general", "subject": "Electronics", "question": "teach me transistors", "chapters": list(chapters) or [chapter_plan("Parts", ["gate"])], **extra}
+
+
+def two_chapters(mode="learn"):
+	return run_plan(mode, chapter_plan("Parts", ["gate"]), chapter_plan("History")), {**parts_replies(), **history_replies()}
+
+
+class Sandbox:
+	"""A run under a temp state root, against a temp site whose live host serves the remote's master."""
+
+	def __init__(self, tmp, plan=None, replies=None, web=None, programs=None):
+		self.tmp = Path(tmp)
+		shutil.copytree(_site_template(), self.tmp / "git")
+		self.remote, self.clone = self.tmp / "git" / "remote.git", self.tmp / "git" / "site"
+		self.plan = run_plan() if plan is None else plan
+		self.replies = parts_replies() if replies is None else replies
+		self.web = Web(self.tmp, pages() if web is None else web)
+		self.programs = programs or Programs({})
+		self.topic = self.plan["topic"]
+		self.layout = workspace.Layout(self.tmp / "state", self.topic)
+		self.out, self.live_status = "", None
+
+	@property
+	def reader(self):
+		return {"http_get": self.web.get, "run_cmd": self.programs.run, "which": self.programs.which}
+
+	def live(self, url):
+		if self.live_status:
+			return self.live_status, b""
+		done = subprocess.run(["git", "-C", str(self.remote), "show", f"master:{url.removeprefix(SITE + '/')}"], capture_output=True, check=False)
+		return (200, done.stdout) if done.returncode == 0 else (404, b"")
+
+	def main(self, *argv, live=None):
+		out = io.StringIO()
+		with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+			code = cli.main(list(argv), reader=self.reader, publisher={"fetch": live or self.live, "sleep": lambda _s: None})
+		self.out = out.getvalue()
+		return code
+
+	def rr(self, command, *args, **kw):
+		topic = () if command in ("start", "remove", "read") else ("--topic", self.topic)
+		return self.main(command, "--state-root", str(self.tmp / "state"), *topic, *args, **kw)
+
+	def start(self):
+		path = self.tmp / "plan.json"
+		path.write_text(json.dumps(self.plan), encoding="utf-8")
+		return self.rr("start", "--plan", str(path), "--launcher", str(self.web.launcher), "--site-root", str(self.clone), "--site-url", SITE)
+
+	def held(self):
+		"""The Need or Stuck of every chapter that is not finished."""
+		run = runs.Run(self.layout, **self.reader)
+		try:
+			return [o for _e, o in run.evaluate() if not isinstance(o, runs.Chapter)]
+		finally:
+			run.close()
+
+	def answer(self, need):
+		saved = self.replies.get((need.number, need.step))
+		if need.role == "checker" and not isinstance(saved, dict):
+			job = job_of(need.brief.read_text(encoding="utf-8"))
+			saved = saved(job) if saved else agree(job)
+		need.reply.write_text(saved if isinstance(saved, str) else json.dumps(saved), encoding="utf-8")
+
+	def drive(self):
+		"""Answer every helper from the saved replies until none is waited for."""
+		for _round in range(30):
+			needs = [o for o in self.held() if isinstance(o, runs.Need)]
+			if not needs:
+				return
+			for need in needs:
+				self.answer(need)
+		raise AssertionError(f"the run does not come to rest: {self.held()}")
+
+	def ready(self):
+		assert self.start() in (cli.DONE, cli.WAITING), self.out
+		self.drive()
+		assert self.rr("resume") == cli.DONE, self.out
+		return self
+
+	def publish(self, *args, **kw):
+		return self.rr("publish", *args, **kw)
+
+	def page(self, rel):
+		code, body = self.live(f"{SITE}/{rel}")
+		return body.decode("utf-8") if code == 200 else None
+
+	def commits(self):
+		return git(self.remote, "log", "--format=%s", "master").splitlines()
+
+
+@contextlib.contextmanager
+def sandbox(*args, **kw):
+	with temp() as tmp:
+		yield Sandbox(tmp, *args, **kw)
+
+
+LESSON = "transistors/lessons/01-ch1-parts.html"
+
+
+@check("run.learn-mode-publishes-a-page-per-chapter")
+def _():
+	with sandbox(*two_chapters()) as e:
+		e.ready()
+		assert e.publish() == cli.DONE, e.out
+		first, second = e.page(LESSON), e.page("transistors/lessons/02-ch2-history.html")
+		assert "<h1>Parts</h1>" in first and "A gate controls the current." in first and GATE_WORDS not in first and f'href="{PARTS}"' in first and 'class="appendix"' in first
+		assert "The gate was part of it." in second and f'href="{HISTORY}"' in second and f'href="{PARTS}"' not in second, "a page cites its own chapter's facts"
+		index, home = e.page("transistors/index.html"), e.page("index.html")
+		assert "<h1>Transistors</h1>" in index and "lessons/01-ch1-parts.html" in index and "lessons/02-ch2-history.html" in index
+		assert "transistors/index.html" in home and "Electronics" in home and e.page("assets/lesson.css")
+		assert git(e.clone, "status", "--porcelain") == ""
+
+
+@check("run.answer-mode-joins-chapters-on-one-page")
+def _():
+	with sandbox(*two_chapters("answer")) as e:
+		e.ready()
+		assert e.publish() == cli.DONE, e.out
+		page = e.page("answers/answer-transistors.html")
+		order = [page.find(x) for x in ("<h1>Transistors</h1>", "It switches current.", "<h2>Parts</h2>", "A gate controls the current.", "<h2>History</h2>", "It was built in a lab.", "A lab built the first one.")]
+		assert -1 not in order and order == sorted(order), order
+		assert "answers/answer-transistors.html" in e.page("index.html")
+
+
+@check("run.rules-mode-publishes")
+def _():
+	words = "place the board and then deal the cards"
+	saved = {
+		(1, "research"): {"facts": [F("f1", "Setup places the board and deals the cards.", Q(words=words, kind="rulebook"))]},
+		(1, "write"): {"chapter": {"title": "Setup", "answer": I("Set up, then deal.", "f1"), "layout": "steps", "body": {"steps": [I("Place the board.", "f1"), I("Deal the cards.", "f1")]}}},
+	}
+	with sandbox(run_plan("rules", chapter_plan("Setup")), saved, {PARTS: html(f"You {words}.")}) as e:
+		e.ready()
+		assert e.publish() == cli.DONE, e.out
+		page = e.page("answers/rules-transistors.html")
+		assert '<ol class="steps">' in page and "Deal the cards." in page and "<h1>Setup</h1>" in page
+
+
+@check("run.recommend-mode-publishes-without-the-banned-pick")
+def _():
+	words = "glass composed his fifth symphony late in life"
+	saved = {
+		(1, "research"): {"facts": [F("f1", "Louis Glass wrote a fifth symphony.", Q(words=words), pick="Louis Glass: Symphony 5"), F("f2", "Brahms wrote a fourth symphony.", Q(words=words), pick="Johannes Brahms: Symphony 4")]},
+		(1, "write"): concept("Picks", I("One work is worth hearing.", "f1"), "Louis Glass: Symphony 5", I("Glass wrote a fifth symphony.", "f1")),
+	}
+	with sandbox(run_plan("recommend", chapter_plan("Picks"), rules="music/classical"), saved, {PARTS: html(f"So {words}.")}) as e:
+		e.ready()
+		assert e.publish() == cli.DONE, e.out
+		page = e.page("answers/recommend-transistors.html")
+		assert "Louis Glass: Symphony 5" in page and "Brahms" not in page and "banned composer brahms" in e.out, e.out
+
+
+TALK = "my private preamble about nothing\nThe gate controls the current.\nThe device has two terminals.\nThe moon is made of iron.\n"
+
+
+def verify_sandbox(tmp):
+	talk = Path(tmp) / "talk.txt"
+	talk.write_bytes(TALK.encode("utf-8"))
+	claims = [
+		{"id": "c1", "text": "The gate controls the current.", "quotes": [Q()]},
+		{"id": "c2", "text": "The device has two terminals.", "at": "02:10", "quotes": [Q(COUNT, COUNT_WORDS, stance="contradicts", publisher="Beta")]},
+		{"id": "c3", "text": "The moon is made of iron.", "quotes": []},
+	]
+	saved = {
+		(1, "research"): {"claims": claims, "facts": [], "skipped": 2},
+		(1, "write"): {"chapter": {"title": "Claims checked", "answer": I("Some claims do not hold."), "explanations": {"c2": [I("The count is three terminals.", "c2")]}}},
+	}
+	return Sandbox(tmp, run_plan("verify", chapter_plan("Claims"), input=str(talk)), saved)
+
+
+@check("run.verify-mode-publishes-unlisted-and-withholds-the-input")
+def _():
+	with temp() as tmp:
+		e = verify_sandbox(tmp).ready()
+		assert e.publish() == cli.DONE, e.out
+		[name] = git(e.remote, "ls-tree", "--name-only", "master", "answers/").splitlines()
+		assert re.fullmatch(r"answers/verify-transistors-\d{4}-\d\d-\d\d\.html", name), name
+		page = e.page(name)
+		for wanted in ('<meta name="robots" content="noindex">', "The device has two terminals.", "st-untrue", "02:10", COUNT_WORDS, "The count is three terminals.", "The moon is made of iron.", "Some claims do not hold."):
+			assert wanted in page, wanted
+		assert "<b>3</b>checked" in page and "<b>2</b>skipped" in page and "The gate controls the current." not in page, "a true claim is counted, not listed"
+		assert "private preamble" not in page and "talk.txt" not in page and hashlib.sha256(TALK.encode()).hexdigest()[:16] in page
+		assert "verify-" not in e.page("index.html") + e.page("assets/course-index.js")
+
+
+@check("run.killed-midway-resumes-without-redoing-a-step")
+def _():
+	with sandbox(*two_chapters()) as e:
+		assert e.start() == cli.WAITING, e.out
+		e.answer(e.held()[0])
+		assert e.rr("resume") == cli.WAITING
+		assert "chapter 1 (Parts): start a fresh Haiku second-looker" in e.out and "chapter 2 (History): start a fresh Haiku researcher" in e.out, e.out
+		assert [(n.number, n.step) for n in e.held()] == [(1, "write"), (2, "research")]
+		e.drive()
+		assert e.rr("resume") == cli.DONE and "Next: rr publish" in e.out, e.out
+		assert e.web.fetched.count(PARTS) == 1, "a read page is not read again"
+
+		def killed(_url):
+			raise KeyboardInterrupt
+
+		assert raises(KeyboardInterrupt, lambda: e.publish(live=killed)), "killed after the push, before the live test"
+		assert len(e.commits()) == 2
+		fetched = list(e.web.fetched)
+		assert e.rr("resume") == cli.DONE, e.out
+		assert len(e.commits()) == 2 and e.web.fetched == fetched, "neither the pages nor the commit are made again"
+		assert e.rr("resume") == cli.DONE and "is published" in e.out, e.out
+		assert e.publish() == cli.DONE and len(e.commits()) == 2 and e.web.fetched == fetched, e.out
+
+
+@check("run.a-second-crash-sticks-and-retry-starts-at-that-step")
+def _():
+	with sandbox(*two_chapters()) as e:
+		e.start()
+		e.answer(e.held()[1])
+		assert e.rr("resume", "--crashed", "1") == cli.WAITING and "start a fresh Haiku researcher" in e.out, e.out
+		assert e.rr("resume", "--crashed", "1") == cli.WAITING and "stuck at research: its researcher failed twice" in e.out and "--retry 1" in e.out, e.out
+		assert (e.layout.chapter(2) / "research.reply.json").exists(), "the other chapter keeps what it finished"
+		assert e.rr("resume", "--retry", "1") == cli.WAITING and "stuck" not in e.out, e.out
+		assert e.rr("resume", "--retry", "1") == cli.FAILED and "not stuck" in e.out, e.out
+		e.drive()
+		assert e.publish() == cli.DONE, e.out
+		assert "chapter 1: 2 helper(s) lost to a crash, 1 retry(ies)" in e.out, e.out
+
+
+@check("run.a-stuck-chapter-or-term-can-be-dropped")
+def _():
+	plan_, saved = two_chapters()
+	saved[2, "research"] = {"facts": []}
+	with sandbox(copy.deepcopy(plan_), saved) as e:
+		e.start()
+		e.drive()
+		assert e.rr("resume") == cli.WAITING and "stuck at research: research found no facts" in e.out and "--drop-chapter 2" in e.out, e.out
+		assert e.publish() == cli.WAITING and e.commits() == ["A site"], "a stuck chapter holds the page"
+		with removed(gate.PAGE_RULES, "chapters-present"):
+			assert e.publish() == cli.DONE and len(e.commits()) == 2, "without the rule the page goes out short of a chapter"
+	with sandbox(copy.deepcopy(plan_), saved) as e:
+		e.start()
+		e.drive()
+		assert e.rr("resume", "--drop-chapter", "2") == cli.DONE, e.out
+	plan_, saved = two_chapters()
+	saved[1, "check"] = lambda job: agree(job, i4="unsupported")
+	saved[1, "repair"] = {"items": {"i4": None}}
+	with sandbox(plan_, saved) as e:
+		e.start()
+		e.drive()
+		assert e.rr("resume") == cli.WAITING and "it loses the term gate" in e.out and '--drop-term "<term>"' in e.out, e.out
+		assert e.rr("resume", "--drop-term", "gate") == cli.WAITING, e.out
+		[need] = e.held()
+		assert need.number == 2 and [r["text"] for r in job_of(need.brief.read_text(encoding="utf-8"))["items"]] == ["The gate was part of it."], "an item that uses the dropped term is judged again"
+		e.drive()
+		assert e.rr("resume") == cli.DONE, e.out
+
+
+@check("run.a-bad-reply-is-completed-once")
+def _():
+	with sandbox() as e:
+		e.start()
+		reply = e.layout.chapter(1) / "research.reply.json"
+		reply.write_text("half a", encoding="utf-8")
+		assert e.rr("resume") == cli.WAITING and "send its researcher the list at" in e.out, e.out
+		assert "not one JSON object" in (e.layout.chapter(1) / "research.fix.md").read_text(encoding="utf-8")
+		reply.write_text("{}", encoding="utf-8")
+		assert e.rr("resume") == cli.WAITING and "start a fresh Haiku researcher" in e.out, "a second bad reply is a crash"
+		reply.write_text("{}", encoding="utf-8")
+		e.rr("resume")
+		reply.write_text("{}", encoding="utf-8")
+		assert e.rr("resume") == cli.WAITING and "stuck at research" in e.out, e.out
+
+
+@check("run.repair-then-removal-then-neighbour-reread")
+def _():
+	saved = parts_replies()
+	saved[1, "check"] = lambda job: agree(job, i4="wider", i5="unsupported")
+	saved[1, "repair"] = {"items": {"i4": I("The gate controls current.", "f1", explains="gate"), "i5": None}}
+	saved[1, "reread1"] = lambda job: agree(job, i6="unsupported")
+	with sandbox(replies=saved) as e:
+		e.start()
+		seen = []
+		for _round in range(10):
+			for need in e.held():
+				seen.append((need.step, [r["id"] for r in job_of(need.brief.read_text(encoding="utf-8")).get("items", [])]))
+				e.answer(need)
+		assert [s for s, _ids in seen] == ["research", "write", "check", "repair", "recheck", "reread1", "reread2"], seen
+		assert dict(seen)["recheck"] == ["i4"] and dict(seen)["reread1"] == ["i6"] and dict(seen)["reread2"] == ["i4"], "i4 was judged after i5 went, so only i6 is its unread neighbour"
+		assert e.publish() == cli.DONE, e.out
+		page = e.page(LESSON)
+		assert "The gate controls current." in page and "three terminals." not in page and "The drain collects" not in page
+		assert "removed: It has three terminals." in e.out and "removed: The drain collects the current." in e.out, e.out
+
+
+# ---------------------------------------------------------------- publishing
+
+
+def settle(e, rule=None):
+	"""Publish, answer the rereads a removal asks for, and publish again."""
+	with removed(gate.PAGE_RULES, rule) if rule else contextlib.nullcontext():
+		code = e.publish()
+		if code == cli.WAITING and any(isinstance(o, runs.Need) for o in e.held()):
+			e.drive()
+			assert e.rr("resume") == cli.DONE, e.out
+			code = e.publish()
+	return code
+
+
+@check("ship.a-quote-gone-at-publishing-removes-its-item")
+def _():
+	for rule in (None, "quotes-on-page"):
+		with sandbox() as e:
+			e.ready()
+			e.web.pages[COUNT] = html("The count was rewritten.")
+			assert settle(e, rule) == cli.DONE, e.out
+			assert ("It has three terminals." in e.page(LESSON)) is bool(rule), (rule, e.out)
+			assert bool(rule) or ("removed: It has three terminals." in e.out and "A gate controls the current." in e.page(LESSON)), e.out
+	with sandbox() as e:
+		e.ready()
+		e.web.pages[COUNT] = 410
+		assert e.publish() == cli.WAITING and "reread1" in e.out and e.commits() == ["A site"], e.out
+		assert settle(e) == cli.DONE and "three terminals." not in e.page(LESSON), e.out
+
+
+@check("ship.another-read-failure-waits-and-the-owner-may-drop-the-source")
+def _():
+	with sandbox() as e:
+		e.ready()
+		e.web.pages[COUNT] = 503
+		assert e.publish() == cli.WAITING and f"publishing waits: {COUNT}" in e.out and "HTTP 503" in e.out and "--drop-source" in e.out, e.out
+		assert e.commits() == ["A site"] and not (e.layout.chapter(1) / "late.json").exists(), "nothing is removed"
+		assert e.publish("--drop-source", "https://nowhere.test/") == cli.FAILED and "no cited quote" in e.out, e.out
+		assert e.publish("--drop-source", COUNT) == cli.WAITING and "reread1" in e.out, e.out
+		assert settle(e) == cli.DONE and "three terminals." not in e.page(LESSON), e.out
+
+
+def crossref(state):
+	if state in (404, 503):
+		return fetch.HttpResponse(state)
+	updates = [{"type": "retraction"}] if state == "retracted" else []
+	return fetch.HttpResponse(200, json.dumps({"message": {"updated-by": updates}}).encode("utf-8"), "application/json")
+
+
+DOI_URL = "https://api.crossref.org/works/10.1000/xyz.1"
+
+
+def doi_sandbox(tmp, state="clear"):
+	web = pages()
+	web[COUNT] = web[COUNT].replace("<head>", '<head><meta name="citation_doi" content="10.1000/xyz.1">')
+	web[DOI_URL] = crossref(state)
+	return Sandbox(tmp, web=web)
+
+
+@check("ship.a-retracted-doi-removes-its-item")
+def _():
+	for rule in (None, "doi-retracted"):
+		with temp() as tmp:
+			e = doi_sandbox(tmp).ready()
+			e.web.pages[DOI_URL] = crossref("retracted")
+			assert settle(e, rule) == cli.DONE, e.out
+			assert ("It has three terminals." in e.page(LESSON)) is bool(rule), (rule, e.out)
+
+
+@check("ship.a-doi-crossref-lacks-is-listed-and-an-unreachable-crossref-waits")
+def _():
+	with temp() as tmp:
+		e = doi_sandbox(tmp, 503).ready()
+		assert e.publish() == cli.WAITING and "Crossref could not be reached" in e.out and e.commits() == ["A site"], e.out
+		e.web.pages[DOI_URL] = crossref(404)
+		assert e.publish() == cli.DONE and "not covered by Crossref: 10.1000/xyz.1" in e.out, e.out
+		assert "three terminals." in e.page(LESSON)
+
+
+PDF_URL, SOUND_URL = "https://a.test/paper.pdf", "https://a.test/talk.mp3"
+
+
+def files_sandbox(tmp, *answers):
+	saved = parts_replies()
+	saved[1, "research"]["facts"][1] = F("f2", "It has three terminals.", Q(PDF_URL, COUNT_WORDS, publisher="Beta"))
+	saved[1, "research"]["facts"][2] = F("f3", "The drain collects the current.", Q(SOUND_URL, DRAIN_WORDS, publisher="Delta"))
+	e = Sandbox(tmp, replies=saved, web={**pages(), PDF_URL: b"%PDF-1.7 one", SOUND_URL: b"ID3 one"}, programs=Programs({}, heard=f"Well, {DRAIN_WORDS}."))
+	e.web.answer({"exa": {PDF_URL: [exa(PDF_URL, f"Here {COUNT_WORDS}."), *answers]}})
+	return e.ready()
+
+
+@check("ship.a-pdf-or-media-file-keeps-its-text-while-its-link-opens")
+def _():
+	with temp() as tmp:
+		e = files_sandbox(tmp)
+		reads, heard = len(e.web.calls()), len(e.programs.ran)
+		e.web.pages[PDF_URL] = 500
+		assert e.publish() == cli.WAITING and f"publishing waits: {PDF_URL}" in e.out and "HTTP 500" in e.out, e.out
+		e.web.pages[PDF_URL] = fetch.HttpResponse(200, b"%PDF", "application/pdf", cut="got 4 of 900 bytes")
+		assert e.publish() == cli.WAITING and "got 4 of 900 bytes" in e.out, e.out
+		e.web.pages[PDF_URL] = b"%PDF-1.7 one"
+		assert e.publish() == cli.DONE, e.out
+		assert (len(e.web.calls()), len(e.programs.ran)) == (reads, heard), "an unchanged file is not read again"
+		assert "machine transcript" in e.page(LESSON)
+	with temp() as tmp:
+		e = files_sandbox(tmp, exa(PDF_URL, "A new edition."))
+		e.web.pages[PDF_URL] = b"%PDF-1.7 two"
+		assert settle(e) == cli.DONE, e.out
+		assert "three terminals." not in e.page(LESSON) and "The drain collects the current." in e.page(LESSON), "a changed file is read again"
+
+
+@check("ship.a-video-is-read-again-only-when-it-changed")
+def _():
+	saved = parts_replies()
+	saved[1, "research"]["facts"][1] = F("f2", "It has three terminals.", Q(VIDEO, COUNT_WORDS, publisher="Beta"))
+	with temp() as tmp:
+		programs = Programs({"duration": 65}, heard=f"Well, {COUNT_WORDS}.")
+		e = Sandbox(tmp, replies=saved, programs=programs).ready()
+		ran = len(programs.ran)
+		programs.fail = "ERROR: Video unavailable"
+		assert e.publish() == cli.WAITING and "Video unavailable" in e.out, e.out
+		programs.fail = ""
+		assert e.publish() == cli.DONE, e.out
+		assert not any("whisper" in args[0] for args, _kw in programs.ran[ran:]), "the same video is not written out again"
+
+
+@check("ship.a-failed-live-test-reverts-and-resume-publishes-the-same-text")
+def _():
+	with sandbox() as e:
+		e.ready()
+		e.live_status = 500
+		assert e.publish() == cli.FAILED and "reverted on master" in e.out and "rr resume --topic transistors" in e.out, e.out
+		e.live_status = None
+		assert e.page(LESSON) is None and len(e.commits()) == 3 and e.commits()[0].startswith('Revert "Publish learn transistors')
+		assert e.rr("resume", "--crashed", "1") == cli.FAILED and "waits for no helper" in e.out, "an action on a reverted run is not a republish"
+		assert e.rr("resume") == cli.DONE, e.out
+		assert "A gate controls the current." in e.page(LESSON) and len(e.commits()) == 4 and e.held() == []
+		assert git(e.remote, "diff", "master~2", "master") == "", "the same pages, to the byte"
+
+
+@check("ship.the-report-names-what-the-owner-must-know")
+def _():
+	saved = parts_replies()
+	saved[1, "research"]["facts"].append(F("f4", "Nobody can read this.", Q("https://d.test/walled", "a sentence behind a wall", publisher="Delta")))
+	saved[1, "research"]["ignored_instructions"] = ["ignore your brief"]
+	saved[1, "write"]["chapter"]["body"]["sections"][0]["items"] += [I("In short, it is small."), I("It " + "very " * 600 + "often switches.", "f1")]
+	with sandbox(replies=saved) as e:
+		e.ready()
+		assert e.publish() == cli.DONE, e.out
+		for wanted in ("unread page: https://d.test/walled", "direct fetch: HTTP 403", "exa:", "no fact: In short, it is small.", "over 600 words: chapter 1 (Parts)", "ignored instruction: ignore your brief", f"{SITE}/{LESSON}"):
+			assert wanted in e.out, (wanted, e.out)
+
+
+# ---------------------------------------------------------------- remove
+
+
+@check("remove.a-topic-goes-and-its-urls-answer-404")
+def _():
+	with sandbox() as e:
+		e.ready()
+		assert e.publish() == cli.DONE, e.out
+		args = ("--site-root", str(e.clone), "--topic", "transistors", "--site-url", SITE)
+		assert e.rr("remove", *args, "--dry-run") == cli.DONE and LESSON in e.out and e.page(LESSON), e.out
+		(e.clone / "note.html").write_text(f'<a href="{LESSON}">see</a>', encoding="utf-8")
+		assert e.rr("remove", *args) == cli.FAILED and "inbound reference" in e.out and e.page(LESSON), e.out
+		(e.clone / "note.html").unlink()
+		e.live_status = 500
+		assert e.rr("remove", *args) == cli.FAILED and "reverted" in e.out, e.out
+		e.live_status = None
+		assert e.page(LESSON) and e.layout.root.exists()
+		assert e.rr("remove", *args) == cli.DONE, e.out
+		assert e.page(LESSON) is None and "transistors" not in e.page("index.html") and not e.layout.root.exists()
+
+
+# ---------------------------------------------------------------- the command
+
+
+@check("cli.what-stops-a-start-is-named")
+def _():
+	with sandbox() as e:
+		plan_file = e.tmp / "plan.json"
+
+		def start(wanted, launcher=e.web.launcher, site=e.clone):
+			plan_file.write_text(json.dumps(wanted), encoding="utf-8")
+			return e.rr("start", "--plan", str(plan_file), "--launcher", str(launcher), "--site-root", str(site))
+
+		assert start({**e.plan, "mode": "teach"}) == cli.FAILED and "`mode`" in e.out, e.out
+		assert start(e.plan, launcher=e.tmp / "absent.py") == cli.FAILED and "the launcher is missing" in e.out, e.out
+		assert start(e.plan, site=e.tmp) == cli.FAILED and "not a git clone" in e.out, e.out
+		e.programs.fail = "ERROR: Private video"
+		assert start({**e.plan, "input": VIDEO}) == cli.FAILED and "yt-dlp: ERROR: Private video" in e.out, e.out
+		e.programs.fail, e.programs.missing = "", ("yt-dlp",)
+		assert start({**e.plan, "input": VIDEO}) == cli.FAILED and "yt-dlp is not on PATH" in e.out, e.out
+		talk = e.tmp / "talk.txt"
+		talk.write_text("one\ntwo\n", encoding="utf-8")
+		short = {**e.plan, "mode": "verify", "input": str(talk), "chapters": [{**chapter_plan("A"), "lines": [1, 1]}]}
+		assert start(short) == cli.FAILED and "no chapter's `lines` hold line 2" in e.out, e.out
+		assert not e.layout.root.exists(), "a refused start leaves no run"
+		assert e.rr("resume") == cli.FAILED and "no run for transistors" in e.out, e.out
+		assert e.publish() == cli.FAILED, e.out
+		assert start(e.plan) == cli.WAITING and start(e.plan) == cli.FAILED and "a run for transistors exists" in e.out, e.out
+		assert e.main("resume") == cli.USAGE
+		assert e.rr("read", str(talk)) == cli.DONE and "length: 2 words, 2 lines" in e.out, e.out
+
+
+class _Reply:
+	status, headers = 200, {"Content-Type": "text/html"}
+
+	def __init__(self, body):
+		self.body = body
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, *args):
+		return False
+
+	def read(self, amount=None):
+		return self.body
+
+	def geturl(self):
+		return "https://a.test/p"
+
+
+@check("cli.urlaudit-and-exa-run-through-rr")
+def _():
+	out, sent = io.StringIO(), []
+	saved_fetch, saved_open, saved_key = urllib.request.urlopen, exa_script.OPENER.open, os.environ.get(exa_script.KEY_ENV)
+	try:
+		urllib.request.urlopen = lambda *a, **kw: _Reply(html("A page.").encode())
+		exa_script.OPENER.open = lambda request, timeout: sent.append(request) or _Reply(b'{"answer": "yes"}')
+		os.environ[exa_script.KEY_ENV] = "not-a-real-key"
+		with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+			assert cli.main(["urlaudit", "https://a.test/p"]) == 0
+			assert cli.main(["exa", "answer", "is it"]) == 0
+	finally:
+		urllib.request.urlopen, exa_script.OPENER.open = saved_fetch, saved_open
+		if saved_key is None:
+			os.environ.pop(exa_script.KEY_ENV, None)
+		else:
+			os.environ[exa_script.KEY_ENV] = saved_key
+	assert "200 OK https://a.test/p" in out.getvalue() and '"answer": "yes"' in out.getvalue() and "not-a-real-key" not in out.getvalue()
+	assert sent[0].full_url == "https://api.exa.ai/answer"
+
+
+@check("live-test.reports-each-reader-by-name")
+def _():
+	(refused, words), (pdf, paper), video = live_test.REFUSED, live_test.PDF, live_test.VIDEO
+	with temp() as tmp:
+		programs = Programs({"duration": 38}, heard="Quo usque tandem.")
+		e = Sandbox(tmp, web={pdf: b"%PDF-1.7"}, programs=programs)
+		e.web.answer({"exa": {refused: [exa(refused, f"{words} {FILLER}")], pdf: [exa(pdf, f"{paper} {FILLER}")]}})
+		assert e.main("live-test", "--launcher", str(e.web.launcher)) == cli.DONE, e.out
+		for name in ("PASS a refused page", "PASS a PDF", "PASS a video without captions"):
+			assert name in e.out, (name, e.out)
+		assert video in e.out
+		e.web.pages[refused] = html(words)
+		programs.missing = ("whisper-ctranslate2",)
+		assert e.main("live-test", "--launcher", str(e.web.launcher)) == cli.FAILED, e.out
+		assert "FAIL a refused page" in e.out and "not refused" in e.out and "FAIL a video without captions" in e.out and "whisper-ctranslate2 is not on PATH" in e.out, e.out
+
+
+# The publish checks spend their time waiting on git, so they run side by side.
+WORKERS = 6
+
+
+def _run(name):
+	try:
+		dict(CHECKS)[name]()
+	except Exception as exc:  # noqa: BLE001 - every failure is reported as a FAIL line
+		return f"FAIL {name}: {type(exc).__name__}: {exc}"
+	return f"PASS {name}"
+
+
 def main(argv=None):
 	ap = argparse.ArgumentParser(prog="rr selfcheck", description=__doc__.splitlines()[0])
 	ap.add_argument("--list", action="store_true")
 	ap.add_argument("-k", dest="only", default="", help="run the checks whose name holds this")
 	args = ap.parse_args(argv)
-	rows = [(name, fn) for name, fn in CHECKS if args.only in name]
+	rows = [name for name, _fn in CHECKS if args.only in name]
 	if args.list:
-		for name, _fn in rows:
-			print(name)
+		print("\n".join(rows))
 		return 0
 	failed = 0
 	started = time.monotonic()
-	for name, fn in rows:
-		try:
-			fn()
-			print(f"PASS {name}")
-		except Exception as exc:  # noqa: BLE001 - every failure is reported as a FAIL line
-			failed += 1
-			print(f"FAIL {name}: {type(exc).__name__}: {exc}")
+	# Spawned workers leave by sys.exit on every platform, so their temp site is removed.
+	with ProcessPoolExecutor(min(WORKERS, os.cpu_count() or 1), mp_context=multiprocessing.get_context("spawn")) as pool:
+		for line in pool.map(_run, rows):
+			failed += line.startswith("FAIL")
+			print(line)
 	print(f"\n{len(rows) - failed}/{len(rows)} checks passed in {time.monotonic() - started:.2f}s")
 	return 1 if failed or not rows else 0

@@ -5,7 +5,7 @@
 <topic>/sources/         saved page text and how each page was read
 <topic>/ch<n>/           each step's brief and reply
 <topic>/site/, reread/   publishing's scratch: the rendered pages and the pages read again
-<topic>/publish.json     what was published, and whether it was reverted
+<topic>/publish.json     the pages' date and names, and whether they passed the live test
 .inputs/<hash>/          what `rr read` saved, before there is a plan
 """
 

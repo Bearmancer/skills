@@ -1,10 +1,10 @@
-"""`rr exa`: the Exa calls the MCP server does not make (registry script routes).
+"""`rr exa`: the Exa calls the MCP server does not make.
 
   rr exa answer <query>
   rr exa batch start --requests <JSON array|@file> [--metadata <JSON object|@file>] | status <id> | cancel <id>
   rr exa agent stop|cancel <run_id>
 
-Run it through the launcher so the live key is in the environment (`EXA_API_KEY`): SKILL.md "Exa script".
+Run it through the `mcp-key-rotation` launcher, which puts the live key into the environment (`EXA_API_KEY`).
 The key goes only to `BASE`, in the `x-api-key` header, and never into any output.
 On a non-2xx reply it prints `exa <op> error (<status>): <message>` to stderr and exits 1; `<message>` is the
 `error` field of the Exa JSON body, verbatim, on one line. Any other output is the reply's JSON on stdout.

@@ -37,7 +37,7 @@ def _extras(plan, role):
 		out.append(sections()["Rules mode"])
 	if mode == "recommend":
 		out.append((domains.DOMAINS_DIR / "music" / "classical" / "recommend.md").read_text(encoding="utf-8").strip())
-	if role == "writer":
+	if role == "second-looker":
 		if mode != "verify":
 			out.append((REFERENCES / "layouts.md").read_text(encoding="utf-8").strip())
 		out.append("## Reader profile\n\n" + sections()["Reader profile"])

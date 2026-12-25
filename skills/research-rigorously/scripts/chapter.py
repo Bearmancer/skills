@@ -282,7 +282,7 @@ def lesson_body(tree, items, prefix, fact_ids=lambda ids: ids):
 	"""The body and boxes of a tree in the renderer's shape: labels as strings, sentences with their claims."""
 
 	def sentence(ref):
-		return {"id": f"s{prefix}-{ref[1:]}", "text": items[ref].text, "claims": fact_ids(items[ref].facts)} if ref else None
+		return {"id": f"s{prefix}-{ref[1:]}", "text": items[ref].text, "claims": fact_ids(items[ref].facts), "stances": gate.stances(items[ref])} if ref else None
 
 	def label(ref):
 		return items[ref].text

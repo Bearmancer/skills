@@ -1,9 +1,11 @@
 import shutil
 import subprocess
+import time
 from collections import namedtuple
 from pathlib import Path
 
 from . import site, workspace
+from .fetch import http_fetch
 from .locks import file_lock
 
 # Always rebuilt from the clone at publish; the render dir holds one topic only.
@@ -15,6 +17,43 @@ class PublishError(RuntimeError):
 
 
 PublishResult = namedtuple("PublishResult", "sha base branch pushed", defaults=(None, None, None, False))
+
+
+def default_live_fetch(url):
+	r = http_fetch(url, {"User-Agent": "research-rigorously-live-check/1", "Cache-Control": "no-cache"}, 30)
+	return r.status, r.body
+
+
+# One policy for publish and remove: a 5 s poll over a 240 s window, so a page that is live early is
+# seen early and a slow deploy still has its minutes.
+LIVE_ATTEMPTS = 48
+LIVE_DELAY = 5.0
+
+
+def live_problems(fetch, base, expected, removed=()):
+	"""Compare live bytes with the committed files; every removed path must 404."""
+	problems = []
+	for rel, want in expected.items():
+		code, body = fetch(f"{base}/{rel}")
+		if code != 200:
+			problems.append(f"{rel}: HTTP {code}")
+		elif site.lf(body) != want:
+			problems.append(f"{rel}: live bytes differ from the published file")
+	for rel in removed:
+		code, _ = fetch(f"{base}/{rel}")
+		if code != 404:
+			problems.append(f"{rel}: HTTP {code}, want 404")
+	return problems
+
+
+def live_check_until(fetch, base, expected, removed=(), sleep=None):
+	"""The one retry loop; returns (problems, attempts)."""
+	sleep = sleep or time.sleep
+	for attempt in range(LIVE_ATTEMPTS):
+		problems = live_problems(fetch, base, expected, removed)
+		if not problems or attempt == LIVE_ATTEMPTS - 1:
+			return problems, attempt + 1
+		sleep(LIVE_DELAY)
 
 
 def rendered_files(root):
@@ -121,14 +160,29 @@ class GitPublisher:
 			self._drop(base)
 		self.pending_path.unlink(missing_ok=True)
 
-	def recover(self, own=None):
+	def recover(self):
 		with file_lock(self.lock_path, timeout=self.lock_timeout):
 			# Dropping a commit resets the branch checked out: guard it first.
 			self._require_master()
 			self._require_idle()
-			if own and self.has_remote:
-				self.pending_path.write_text(" ".join(own), encoding="utf-8")
 			self._recover()
+
+	def standing(self, message):
+		"""The publish with this subject that no revert has undone, pushed if a kill left it local; else None.
+
+		A revert quotes the subject, so the newest commit that names it says which of the two stands.
+		"""
+		with file_lock(self.lock_path, timeout=self.lock_timeout):
+			self._require_master()
+			self._require_idle()
+			self._recover()
+			self._pull()
+			sha, _, subject = self._g("log", "-1", "--fixed-strings", f"--grep={message}", "--format=%H %s").partition(" ")
+			if subject != message:
+				return None
+			if self.has_remote:
+				self._g("push", "-q", self.remote, "master")
+			return PublishResult(sha=sha, base=self._g("rev-parse", f"{sha}^"), branch="master", pushed=self.has_remote)
 
 	def deleted_in(self, sha):
 		return self._g("diff-tree", "-r", "--no-commit-id", "--name-only", "--diff-filter=D", sha).splitlines()

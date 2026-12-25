@@ -108,14 +108,9 @@ def read_page_subject(path):
 	return html.unescape(m.group(1)) if m else None
 
 
-def existing_subjects(site_root):
-	return sorted({r["subject"] for r in index_rows(site_root) if r["subject"]})
-
-
-def write_topic_index(site_root, topic, topic_title=None, kind=None, subject=None, record=None, claims_doc=None):
+def write_topic_index(site_root, topic, title, kind, subject, record, claims_doc):
 	topic_dir = site_root / topic
 	index = topic_dir / "index.html"
-	title = topic_title or (_h1(index) if index.exists() else None) or _title_case(topic)
 	kind = kind or read_course_kind(topic_dir) or "explainer"
 	if kind not in KINDS:
 		raise ValueError(f"course kind must be one of {KINDS}, got {kind!r}")
@@ -123,7 +118,7 @@ def write_topic_index(site_root, topic, topic_title=None, kind=None, subject=Non
 	head_extra = f'<meta name="course-kind" content="{kind}">\n'
 	if subject:
 		head_extra += f'<meta name="subject" content="{footnotes.esc(subject)}">\n'
-	head_extra += render.record_meta(record, claims_doc or {"claims": []})
+	head_extra += render.record_meta(record, claims_doc)
 	rows = "".join(f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{footnotes.esc(href)}">{footnotes.esc(name)}</a></td></tr>' for n, name, href in _chapter_rows(topic_dir))
 	previous = index.read_text(encoding="utf-8") if index.exists() else ""
 	extras = "".join(INDEX_EXTRAS.findall(previous))
@@ -138,9 +133,8 @@ def write_topic_index(site_root, topic, topic_title=None, kind=None, subject=Non
 	return index
 
 
-def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title=None, kind=None, subject=None, record=None):
+def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title, kind=None, record=None):
 	path = lesson_path(site_root, lesson)
-	topic_title = topic_title or _existing_title(site_root, lesson["topic"]) or _title_case(lesson["topic"])
 	page = render.render_lesson(
 		lesson,
 		claims_doc,
@@ -150,13 +144,8 @@ def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title=None
 		record=record,
 	)
 	write_text(path, page)
-	write_topic_index(site_root, lesson["topic"], topic_title, kind, subject or lesson.get("subject"), record=record, claims_doc=claims_doc)
+	write_topic_index(site_root, lesson["topic"], topic_title, kind, lesson["subject"], record, claims_doc)
 	return path
-
-
-def _existing_title(site_root, topic):
-	index = site_root / topic / "index.html"
-	return _h1(index) if index.exists() else None
 
 
 def single_path(site_root, mode, topic):
@@ -177,18 +166,14 @@ def write_single(site_root, lesson, claims_doc, sources_doc, *, record=None):
 	return path
 
 
-def write_verify(site_root, claims_doc, sources_doc, meta, *, record=None):
-	topic = meta.get("slug") or render.slug(meta["title"])
-	path = verify_path(site_root, topic, meta["date"])
-	write_text(path, render.render_verify(claims_doc, sources_doc, meta, asset_prefix="../", record=record))
+def write_verify(site_root, claims_doc, sources_doc, meta, parts, *, record=None):
+	path = verify_path(site_root, meta["slug"], meta["date"])
+	write_text(path, render.render_verify(claims_doc, sources_doc, meta, parts, asset_prefix="../", record=record))
 	return path
 
 
 def index_rows(site_root):
 	rows = []
-	if not site_root.is_dir():
-		# The layout phase asks for existing subjects before render creates the dir.
-		return rows
 	for d in sorted(site_root.iterdir(), key=lambda p: p.name):
 		if not d.is_dir() or d.name.startswith((".", "_")) or d.name in NOT_COURSES:
 			continue

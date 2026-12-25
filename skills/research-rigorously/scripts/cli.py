@@ -8,7 +8,7 @@
   urlaudit <url>... | -f <file>                check that each URL resolves to real content
   exa (answer|batch|agent) ...                 the paid Exa calls
   selfcheck [--list] [-k <part of a name>]     every offline check
-  live-test --launcher <rotate.py>             read a refused page, a PDF and a video for real (never in CI)
+  live-test --launcher <rotate.py>             read a refused page, a PDF and a video without captions for real (never in CI)
 
 `--state-root <dir>` (default ~/.rigor) goes with read, start, resume, publish and remove.
 
@@ -27,7 +27,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import fetch, gate, plan as plans, run as runs, workspace
+from . import fetch, gate, workspace
+from . import plan as plans
+from . import run as runs
 
 DEFAULT_SITE_URL = "https://bearmancer.github.io"
 DONE, FAILED, USAGE, WAITING = 0, 1, 2, 3
@@ -66,6 +68,8 @@ def _read(source, state_root, launcher, reader):
 	store = workspace.inputs_dir(state_root, fetch.key_of(source))
 	handle = fetch.Reader(store, launcher=launcher, local=[source], **reader)
 	try:
+		# Asked again, a route that failed is tried again.
+		handle.forget_failures([source])
 		page = handle.read(source)
 	finally:
 		handle.close()
@@ -156,6 +160,16 @@ def _say(outcome, entry, topic):
 	print(f"{head}: {who} with the brief at {outcome.brief}; it replies to {outcome.reply}")
 
 
+def report(outcomes, topic):
+	"""Print the next step of every chapter; WAITING while any is held."""
+	for entry, outcome in outcomes:
+		_say(outcome, entry, topic)
+	held = [o for _e, o in outcomes if isinstance(o, (runs.Need, runs.Stuck))]
+	if any(isinstance(o, runs.Need) for o in held):
+		print(f"Run the helpers side by side, then: rr resume --topic {topic}. For a helper that crashed or is gone, add --crashed <chapter>.")
+	return WAITING if held else DONE
+
+
 def _next(layout, reader, act=None):
 	"""Apply `act` to the run, then print the next step of every chapter."""
 	run = runs.Run(layout, **reader)
@@ -165,27 +179,16 @@ def _next(layout, reader, act=None):
 		outcomes = run.evaluate()
 	finally:
 		run.close()
-	topic = layout.topic
-	for entry, outcome in outcomes:
-		_say(outcome, entry, topic)
-	held = [o for _e, o in outcomes if isinstance(o, (runs.Need, runs.Stuck))]
-	if not held:
-		print(f"every chapter is ready. Next: rr publish --topic {topic}")
-		return DONE
-	if any(isinstance(o, runs.Need) for o in held):
-		print(f"Run the helpers side by side, then: rr resume --topic {topic}. For a helper that crashed or is gone, add --crashed <chapter>.")
-	return WAITING
+	code = report(outcomes, layout.topic)
+	if code == DONE:
+		print(f"every chapter is ready. Next: rr publish --topic {layout.topic}")
+	return code
 
 
 def cmd_resume(args, reader, publisher):
 	layout = _layout(args.state_root, args.topic)
 	if not layout.plan.exists():
 		return _fail(f"no run for {args.topic} under {layout.state_root}")
-	published = workspace.read_json(layout.published)
-	if published:
-		from . import ship
-
-		return ship.publish(layout, reader=reader, **publisher)
 	act = None
 	if args.crashed is not None:
 		act = lambda run: runs.report_crash(run, args.crashed)
@@ -195,6 +198,10 @@ def cmd_resume(args, reader, publisher):
 		act = lambda run: runs.drop_chapter(run, args.drop_chapter)
 	elif args.drop_term is not None:
 		act = lambda run: runs.drop_term(run, args.drop_term)
+	if act is None and layout.published.exists():
+		from . import ship
+
+		return ship.publish(layout, reader=reader, **publisher)
 	return _next(layout, reader, act)
 
 
@@ -293,7 +300,7 @@ def main(argv=None, *, reader=None, publisher=None):
 			case "live-test":
 				from . import live_test
 
-				return live_test.main(args.launcher)
+				return live_test.main(args.launcher, **reader)
 	except (fetch.SetupError, ValueError, OSError) as exc:
 		return _fail(exc)
 	return USAGE

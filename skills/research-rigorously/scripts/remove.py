@@ -4,18 +4,15 @@ import time
 from pathlib import Path
 
 from . import site, workspace
-from .phases.ship import default_live_fetch, live_check_until
-from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult
+from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult, default_live_fetch, live_check_until
 
-SINGLE_REMOVE_MODES = ("answer", "rules", "recommend")
-INDEX_PATHS = HOME_INDEX
 HREF = re.compile(r'href="([^"]*)"')
 
 
 def resolve_footprint(site_root, topic):
 	"""The topic's published files: single pages, verify cards, the course's files."""
 	found = []
-	for mode in SINGLE_REMOVE_MODES:
+	for mode in site.SINGLE_MODES:
 		path = site.single_path(site_root, mode, topic)
 		if path.is_file():
 			found.append(path)
@@ -136,7 +133,7 @@ def main(
 		shutil.rmtree(target, ignore_errors=True)
 		site.regenerate_index(site_root)
 
-	targets = sorted(set(rels) | set(INDEX_PATHS))
+	targets = sorted(set(rels) | set(HOME_INDEX))
 	publisher = publisher or GitPublisher(site_root, state_root=state_root)
 	try:
 		if sha:
@@ -156,7 +153,7 @@ def main(
 		return 1
 
 	base = site_url.rstrip("/")
-	generated = [(rel, site.lf((site_root / rel).read_bytes())) for rel in INDEX_PATHS if (site_root / rel).is_file()]
+	generated = [(rel, site.lf((site_root / rel).read_bytes())) for rel in HOME_INDEX if (site_root / rel).is_file()]
 	problems, attempts = live_check_until(fetch or default_live_fetch, base, dict(generated), rels, sleep)
 	print("removed:")
 	for rel in rels:
