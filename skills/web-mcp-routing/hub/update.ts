@@ -95,7 +95,7 @@ export async function update(now: number) {
 			return;
 		}
 		if (now - state.seenAt! < APART_MS) return;
-		if (!tryCopyIn(version)) return;
+		if (!copiedForUpdate(version, now)) return;
 		if (!(await answersOnTrial(version))) {
 			// One ended from outside answers no more than a broken one: it is tried a second time at a later check.
 			if (state.triedTrial !== version) {
@@ -113,7 +113,7 @@ export async function update(now: number) {
 		save();
 	}
 	// Also for one that was tried at an earlier check: no copy is run unless it is whole.
-	if (!tryCopyIn(version)) return;
+	if (!copiedForUpdate(version, now)) return;
 	await swap(version, now);
 }
 
@@ -127,10 +127,21 @@ export function tryCopyIn(version: string): boolean {
 	} catch (error) {
 		if (state.uncopied !== version) {
 			log(`keeper: the copy of version ${version} cannot be made: ${(error as Error).message}`);
+			state.uncopiedAt = config.now;
 		}
 		state.uncopied = version;
 		return false;
 	}
+}
+
+/** tryCopyIn for an update, which the owner waits for: told once, when it still cannot be made at a later check. */
+function copiedForUpdate(version: string, now: number): boolean {
+	if (tryCopyIn(version)) return true;
+	if (state.uncopied === version && state.uncopiedAt !== undefined && now - state.uncopiedAt >= APART_MS) {
+		delete state.uncopiedAt; // told
+		state.news = says.updateUncopied(version, logFile);
+	}
+	return false;
 }
 
 /** Puts a keeper in charge. False when keeper.txt cannot be written, which must not cost the check: the launcher runs

@@ -266,7 +266,10 @@ function mendCopy() {
 	const { runs } = state;
 	if (!runs) return void findCopy(); // the first check
 	damaged = isDamaged(runs);
-	if (damaged && usable(runs)) log(`keeper: the copy of version ${runs} was damaged, and is copied anew`);
+	if (damaged && usable(runs)) {
+		log(`keeper: the copy of version ${runs} was damaged, and is copied anew`);
+		delete state.unreadable; // or a short hold later would count as this one lasting
+	}
 }
 
 /** The copy that a Hub is about to be started from: the one on record, unless it is damaged and cannot be copied anew.

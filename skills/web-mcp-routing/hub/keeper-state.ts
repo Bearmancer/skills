@@ -82,6 +82,8 @@ export type State = {
 	unnamed?: string;
 	uncopied?: string;
 	ranDamaged?: string;
+	/** Since when that copy could not be made, until the owner is told of it as an update. */
+	uncopiedAt?: number;
 	/** The version whose copy cannot be read, and since when. */
 	unreadable?: { version: string; at: number };
 	/** The version that has failed its trial once. */
@@ -131,6 +133,7 @@ const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	blindAt: number,
 	unnamed: text,
 	uncopied: text,
+	uncopiedAt: number,
 	ranDamaged: text,
 	unreadable: (value) => record(value) && text(value.version) && number(value.at),
 	triedTrial: text,

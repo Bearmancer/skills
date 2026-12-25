@@ -75,7 +75,7 @@ The Hub (`hub/`) is one background program that holds the keys of the six server
 - **Check the keys now:** `curl.exe -X POST http://127.0.0.1:8787/check`, or `/check/<service>` for one. It shows how each key stands and which is in use, by label. For Exa it pays for one small search per key.
 - **When something is wrong:** read `~/.rigor/hub/hub.log`.
 
-An installed change to the Hub takes effect by itself, and is undone if it fails. A change to `launch.js` or `task.ps1` counts only after `task.ps1` is run again, because the task was made from them then.
+An installed change to the Hub takes effect by itself, and is undone if it fails. A change to `launch.js` or `task.ps1` counts only after `task.ps1` is run again, because the task was made from them then. The task follows the folder it was registered from, so where an install gives each version a folder of its own, as a Claude plugin does, run `task.ps1` again after each update.
 
 ## Delegating to a search agent
 

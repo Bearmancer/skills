@@ -320,6 +320,21 @@ test("right after a swap, ends while the copy cannot be read do not count agains
 	expect(kept(home).rejected).toBeUndefined();
 });
 
+test("a copy that was copied anew is given its time anew when it next cannot be read", async () => {
+	const { install, change, checkBy, crash, hub, home } = updateRig();
+	const { version: old } = await install();
+	spoil(home, old);
+	await checkBy(1, badSector);
+	await checkBy(2, badSector);
+	change("says.ts");
+	await crash();
+
+	await checkBy(3, held);
+
+	expect((await hub()).version).toBe(old);
+	expect(kept(home).runs).toBe(old);
+});
+
 test("a copy that reads again is given its time anew when it next cannot be read", async () => {
 	const { install, change, checkBy, crash, hub, home } = updateRig();
 	const { version: old } = await install();
@@ -355,8 +370,8 @@ test("a damaged copy whose folder is held is written into", async () => {
 	expect(versionOf(copyOf(home, version))).toBe(version);
 });
 
-test("an update whose copy cannot be made costs no check, and is logged once", async () => {
-	const { install, change, checkBy, log, notices } = updateRig();
+test("an update whose copy cannot be made costs no check, is logged once and then told once", async () => {
+	const { install, change, checkBy, log, logFile, notices } = updateRig();
 	await install();
 	const next = change("says.ts");
 	const full = patched(
@@ -367,12 +382,16 @@ test("an update whose copy cannot be made costs no check, and is logged once", a
 		}`,
 	);
 
-	await checkBy(1, full);
+	await checkBy(1, full); // the new files are seen
 	await checkBy(2, full);
+	expect(notices()).toEqual([]); // a disk may be full for a moment
 	await checkBy(3, full);
+	await checkBy(4, full);
 
 	expect(log().match(/cannot be made: disk full/g)).toHaveLength(1);
-	expect(notices()).toEqual([]);
+	expect(notices()).toEqual([
+		`The Hub's update ${next} cannot be copied, and is tried again at each check. See ${logFile}.`,
+	]);
 });
 
 test("that a rejected version leaves only a damaged copy to run is logged once", async () => {

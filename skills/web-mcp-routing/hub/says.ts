@@ -42,6 +42,8 @@ export const says = {
 	portHeld: (port: number, program: string | undefined, pid: number) =>
 		`Port ${port} is held by another program: ${program ?? "one that cannot be named"} (process ${pid}). `
 		+ "The Hub cannot start until that program lets it go.",
+	updateUncopied: (version: string, logFile: string) =>
+		`The Hub's update ${version} cannot be copied, and is tried again at each check. See ${logFile}.`,
 	updateSilent: (version: string, logFile: string) =>
 		`The Hub's update ${version} did not answer within ${config.answerMs / 1000} seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
