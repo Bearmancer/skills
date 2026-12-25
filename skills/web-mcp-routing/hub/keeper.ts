@@ -326,12 +326,9 @@ async function answered(faults: Answer["faults"], now: number) {
 	save();
 	const { hub } = state;
 	if (hub) {
-		// Reading who holds the port is quick, and asking for a start time, which starts PowerShell, is not. So a Hub
-		// started by hand that has got the very number on record passes for it here, and is left alone if it freezes.
-		// Another Hub may be the one that answered.
-		const holds = holderOf(config.port) === hub.pid;
-		if (!holds && !stillThere(hub)) ended(hub, now);
-		else if (holds && !hub.started) noteStartTime(hub);
+		// Another Hub may be the one that answered, even one that has got the number on record.
+		if (!stillThere(hub)) ended(hub, now);
+		else if (!hub.started && holderOf(config.port) === hub.pid) noteStartTime(hub);
 	}
 	if (!state.hub) takeOnRecord(now);
 	await tellOfFaults(faults);

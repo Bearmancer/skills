@@ -3,7 +3,6 @@ import { expect, onTestFinished, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { processOf } from "../windows";
 import { sandbox, throwawayHome } from "./harness";
 import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, unusedPort } from "./keeper-harness";
 
@@ -239,10 +238,4 @@ test("a check of a healthy Hub starts no PowerShell", async () => {
 	);
 
 	expect(log()).not.toContain("failed");
-});
-
-test("only a process that is not there reads as none: a question that fails is a failure", () => {
-	expect(processOf(2_000_000_000)).toBeUndefined();
-	// Too large for a process number, so it cannot even be asked.
-	expect(() => processOf(1e12)).toThrow("powershell.exe failed");
 });

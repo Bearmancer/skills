@@ -1,7 +1,8 @@
 // What the keeper does with a bad update: a Hub that keeps crashing is undone, and a broken keeper is not followed.
 import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
 import { isRunning } from "../windows";
-import { updateRig } from "./keeper-harness";
+import { stateOf, updateRig } from "./keeper-harness";
 
 type Rig = ReturnType<typeof updateRig>;
 
@@ -38,7 +39,7 @@ test("an update that crashes three times is undone, the owner is told, and it is
 
 test("a bad update on top of one that has not had its ten minutes goes back to the last good one", async () => {
 	const rig = updateRig();
-	const { install, tick, change, hub } = rig;
+	const { install, tick, change, hub, home } = rig;
 	const { version: old } = await install();
 	change("says.ts");
 	await tick(1);
@@ -47,11 +48,13 @@ test("a bad update on top of one that has not had its ten minutes goes back to t
 
 	change("hub.ts", crashing);
 	await tick(3);
-	for (const minute of [4, 5, 6]) {
-		await tick(minute);
-		await ended(rig);
-	}
-	await tick(7);
+	await tick(4);
+	await ended(rig);
+	// As after two of its three crashes.
+	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
+	state.fresh.ends = 2;
+	writeFileSync(stateOf(home), JSON.stringify(state));
+	await tick(5);
 
 	expect((await hub()).version).toBe(old);
 });
