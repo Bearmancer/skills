@@ -311,7 +311,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 				const passed = settled === message ? clean : withData(clean, settled);
 				yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			}
-			if (!ask.answered && !resumable && id !== null && !cancelled()) {
+			if (!ask.answered && !resumable && id !== null) {
 				throw new LostReply(new Error("the stream ended without an answer"));
 			}
 		} catch (error) {

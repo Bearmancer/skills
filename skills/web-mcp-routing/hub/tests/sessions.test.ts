@@ -226,6 +226,7 @@ test("a cancel goes to the session that holds the request, also after the calls 
 
 const endings: [what: string, reply: Http, body: string][] = [
 	["ends its stream", streamed([progress]), progress],
+	["cuts its stream", streamed([progress], true), progress],
 	["answers 202 with nothing", { status: 202, body: "" }, ""],
 ];
 for (const [what, reply, body] of endings) {
@@ -390,6 +391,18 @@ test("a session number that holds a key is neither saved nor passed on", async (
 
 	expect(app.session).toBe("session-[key]");
 	expect(it.written()).not.toContain(key);
+});
+
+test("a session the Hub opens whose number holds a key is neither saved nor used", async () => {
+	const { accounts, text, stand, written, keys } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", numbered: "session-{key}" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["the session number holds the key"]);
+	expect(stand.calls()).toEqual(["first"]);
+	for (const key of keys) expect(written()).not.toContain(key);
 });
 
 test("arguments nested without end are carried like any other", async () => {
