@@ -57,7 +57,7 @@ export async function* relayed(
 	source: ReadableStream<Uint8Array>,
 	stream: Stream,
 ): AsyncGenerator<string | Uint8Array> {
-	const { ask, app, of, settle, onLost, onCut, cancelled, faultOf } = stream;
+	const { ask, app, of, settle, onLost, onCut, cancelled, unwanted, faultOf } = stream;
 	const { service, req, id, call } = ask;
 	/** An app resumes a stream whose events are numbered, and gets its answer there. */
 	let resumable = !!ask.resumes;
@@ -69,11 +69,7 @@ export async function* relayed(
 			const finished = /\n\r?\n$/.test(clean);
 			// An app keeps the number of a finished event only, and an empty one is no number.
 			const numbered = finished ? clean.match(/^id:[ \t]*(.*?)\r?$/m) : null;
-			if (numbered) {
-				resumable = canResume && numbered[1] !== "";
-				if (resumable && id !== null) followed.at(numbered[1]!, of);
-				else followed.done();
-			}
+			if (numbered) resumable = canResume && numbered[1] !== "";
 			const message = dataOf(clean);
 			const sent = message ? parsed(message) : undefined;
 			// The app's answer to a request from the service goes where the request came from.
@@ -82,17 +78,21 @@ export async function* relayed(
 			}
 			const settled = message ? await settle(message) : message;
 			if (settled === undefined) {
-				followed.done();
+				// The repeat takes this stream's place. An app that has gone has seen none of it, and may yet resume this one.
+				if (!unwanted()) followed.done();
 				return yield* repeated(stream);
 			}
 			const answering = answers(ask, settled === message ? sent : parsed(settled));
 			ask.answered ||= answering;
-			if (answering) followed.done();
 			// An app drops an event that was never finished. So the answer is given its end, and a scrap before the
 			// answer is left out, where it would run into what stands in for it.
 			if (!finished && !ask.answered) continue;
+			// Noted just before the event is handed over, so that the number is known when the app has it.
+			if (numbered && resumable && id !== null && !ask.answered) followed.at(numbered[1]!, of);
 			const passed = settled === message ? clean : withData(clean, settled);
 			yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
+			// Reached only once the event has been taken: until then the app may still ask by an earlier number.
+			if (answering || (numbered && !resumable)) followed.done();
 		}
 		if (!ask.answered && !resumable && id !== null) {
 			throw new LostReply(new Error("the stream ended without an answer"));

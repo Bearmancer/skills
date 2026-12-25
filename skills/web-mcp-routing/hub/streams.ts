@@ -21,19 +21,23 @@ export function begun(service: Service, headers: Headers): Begun | undefined {
 	return last === null ? undefined : streams.get(idOf(service, headers, last));
 }
 
-/** Follow one stream: `at` takes each new event number, `done` drops its record once there is nothing left to fetch,
- *  and `end` is called when the stream is over, however it ended. */
+/** Follow one stream. `at` takes each new event number, and the one before it stays known, since the new one may never
+ *  reach the app. `done` drops both once there is nothing left to fetch, and `end` is called when the stream is over,
+ *  however it ended. */
 export function follow(service: Service, headers: Headers, stream: Begun | undefined) {
 	const last = headers.get("last-event-id");
 	let id = stream && last !== null ? idOf(service, headers, last) : undefined;
+	let before: string | undefined;
 	const done = () => {
-		if (id !== undefined) streams.delete(id);
-		id = undefined;
+		for (const each of [before, id]) if (each !== undefined) streams.delete(each);
+		before = id = undefined;
 	};
 	return {
 		at(event: string, of: Begun) {
 			const next = idOf(service, headers, event);
-			streams.set([next], of, id);
+			if (next === id) return;
+			streams.set([next], of, before);
+			before = id;
 			id = next;
 		},
 		done,

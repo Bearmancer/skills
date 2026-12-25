@@ -51,6 +51,54 @@ test("an event the app has been given can be resumed, however soon after its str
 	expect(lastMessage((await resume()).body).result.content[0].text).toBe("the paid result");
 });
 
+/** A stream that has given event 7, and whose app goes while the Hub judges the answer that follows. The calls have
+ *  then moved to the second key. */
+async function goneWhileJudged(answer: string, credits?: number) {
+	const it = await rig({ settings: { holdMs: 0 } });
+	const account: Account = { name: "first", credits, readMs: 300, call: streamed([begun, answer]), listen: rest };
+	it.give([account, { name: "second" }]);
+	const app = new AbortController();
+	const reply = await it.open("tools/call", { name: "tavily_search" }, app.signal);
+	await reply.body!.getReader().read();
+	while (!it.stand.reads.length) await Bun.sleep(10);
+	app.abort();
+	await Bun.sleep(500);
+	Object.assign(account, { credits: 0, call: recorded.tavilySpent });
+	await it.search();
+	const resume = () => it.http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
+	return { ...it, resume };
+}
+
+const failed = { result: { isError: true, content: [{ type: "text", text: "boom" }] } };
+const unnumbered = (body: object) => event(8, body).replace("id: 8\n", "");
+const judgedAnswers: [what: string, answer: string, credits?: number][] = [
+	["a numbered answer", event(8, failed)],
+	["an answer without a number", unnumbered(failed)],
+	["a refusal that would be repeated", event(8, recorded.tavilySpent), 0],
+];
+for (const [what, answer, credits] of judgedAnswers) {
+	test(`an app that goes while ${what} is judged can still resume from the event it has`, async () => {
+		const { resume, stand } = await goneWhileJudged(answer, credits);
+
+		const reply = await resume();
+
+		expect(stand.requests.at(-1)!.account).toBe("first");
+		expect(lastMessage(reply.body).result.content[0].text).toBe("the paid result");
+	});
+}
+
+test("the number before the latest is still known, since the latest may never reach the app", async () => {
+	const call = streamed([begun, `id: 8\n${progress}`], true);
+	const { resume, search, restart, stand } = await cutOff({ call });
+	await search();
+	await restart();
+
+	const reply = await resume();
+
+	expect(stand.requests.at(-1)!.account).toBe("first");
+	expect(lastMessage(reply.body).result.content[0].text).toBe("the paid result");
+});
+
 /** The stream records on disk; none before the file is first written. */
 function onDisk(home: string): object {
 	const file = join(home, ".rigor", "hub", "streams.json");
