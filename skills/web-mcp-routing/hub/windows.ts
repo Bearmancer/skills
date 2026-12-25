@@ -1,6 +1,6 @@
 // What the keeper asks Windows about ports, processes and the logon, and how it runs PowerShell. All of it is open to
 // a plain user.
-import { join } from "node:path";
+import { dlopen, type Pointer, ptr, read } from "bun:ffi";
 import { config } from "./settings";
 
 const system32 = `${process.env.SystemRoot}\\System32`;
@@ -52,10 +52,27 @@ export function processOf(pid: number): { name: string; started?: string; samePr
 	return name ? { name, started: started || undefined, sameProgram: same === "True" } : undefined;
 }
 
-/** When the owner logged on to this session, which each log on sets anew; nothing where there is no logon. */
+/** When the owner logged on to this session, in milliseconds since 1970; nothing where there is no logon, as in session 0.
+ *  Each logon sets it anew. When Explorer started would not do: it can be started again while the owner stays logged on.
+ *  https://learn.microsoft.com/windows/win32/api/wtsapi32/ns-wtsapi32-wtsinfow */
 export function loggedOnAt(): number | undefined {
 	if (config.logonAt !== undefined) return config.logonAt;
-	const time = output([...powershell, "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dir, "logon.ps1")])
-		.trim();
-	return time ? Number(time) : undefined;
+	// Asked directly: PowerShell would have to compile the same call, which can take it longer than five seconds.
+	const { symbols } = dlopen(`${system32}\\wtsapi32.dll`, {
+		WTSQuerySessionInformationW: { args: ["ptr", "i32", "i32", "ptr", "ptr"], returns: "i32" },
+		WTSFreeMemory: { args: ["ptr"], returns: "void" },
+	});
+	const data = new BigUint64Array(1);
+	const size = new Uint32Array(1);
+	// -1 is this session, and 24 asks for its WTSINFOW, which ends with the logon time and the time now.
+	if (!symbols.WTSQuerySessionInformationW(null, -1, 24, ptr(data), ptr(size))) {
+		throw new Error("the session cannot be read");
+	}
+	const info = Number(data[0]) as Pointer;
+	const logon = read.i64(info, size[0]! - 16);
+	symbols.WTSFreeMemory(info);
+	return logon ? fromFileTime(logon) : undefined;
 }
+
+/** Windows counts in ten-millionths of a second from 1601; this is the same moment as `Date.now` counts. */
+export const fromFileTime = (time: bigint) => Number(time / 10_000n) - 11_644_473_600_000;
