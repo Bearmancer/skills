@@ -51,6 +51,8 @@ export const says = {
 			? `The copy of the last good version is damaged: version ${instead} runs.`
 			: "The last good version is back.")
 		+ ` See ${logFile}.`,
+	otherVersion: (damaged: string, instead: string, logFile: string) =>
+		`The copy of the Hub's version ${damaged} is damaged: version ${instead} runs instead. See ${logFile}.`,
 	keeperFailed: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
 	keeperFellBack: (version: string, logFile: string) =>

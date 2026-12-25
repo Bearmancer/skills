@@ -53,9 +53,16 @@ export function copyIn(installed: string, version: string): boolean {
 	mkdirSync(partly, { recursive: true });
 	for (const name of filesOf(installed)) copyFileSync(join(installed, name), join(partly, name));
 	if (versionOf(partly) !== version) return false;
-	rmSync(copy, { recursive: true, force: true });
-	renameSync(partly, copy);
-	return true;
+	try {
+		rmSync(copy, { recursive: true, force: true });
+		renameSync(partly, copy);
+		return true;
+	} catch {
+		// The folder is held, and the try to remove it may have emptied it: its files are written into it.
+		mkdirSync(copy, { recursive: true });
+		for (const name of filesOf(partly)) copyFileSync(join(partly, name), join(copy, name));
+		return isWhole(version) === true;
+	}
 }
 
 /** Remove every copy but these. One that is still held is tried again at the next check. */

@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { Worker } from "node:worker_threads";
-import { copyIn, DONE, hubOf, inCharge, isWhole, keeperOf, prune, UNTOLD, versionAt } from "./copies";
+import { DONE, hubOf, inCharge, isWhole, keeperOf, prune, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, noteStartTime, start, stillThere, stop } from "./keeper-hub";
 import {
 	APART_MS,
@@ -25,7 +25,7 @@ import {
 import { log, logFile } from "./log";
 import { says } from "./says";
 import { config } from "./settings";
-import { handOver, installed, nameInCharge, update } from "./update";
+import { handOver, installed, nameInCharge, tryCopyIn, update } from "./update";
 import { holderOf, loggedOnAt, processOf } from "./windows";
 
 /** Two checks without an answer count as two in a row only when less than this apart. */
@@ -55,7 +55,8 @@ let damaged = false;
 function died(now: number) {
 	state.crashes = [...recentCrashes(now), now];
 	const { fresh, runs } = state;
-	if (!fresh) return;
+	// While the copy cannot be read, and is not yet taken for damaged, an end says nothing of the version.
+	if (!fresh || (!damaged && state.unreadable?.version === runs)) return;
 	// One end after a swap is excused for a damaged copy. A Hub that damages its own copy ends again, and counts.
 	if (damaged && !fresh.excused) return void (fresh.excused = true);
 	if (++fresh.ends < CRASHES) return;
@@ -200,7 +201,8 @@ async function check(now: number): Promise<Answer | undefined> {
 		holder = holderOf(config.port);
 	} catch (error) {
 		// A Hub that finds the port taken ends itself, so none is kept down by what only netstat would tell. Such ends
-		// say nothing of its version, and two processes a minute would be of no use.
+		// say nothing of its version, and two processes a minute would be of no use. Accepted: a new version that crashes
+		// is not undone while the port cannot be read.
 		if (!state.hub && !within(state.blindAt, APART_MS, now)) {
 			state.blindAt = now;
 			startHub(now);
@@ -241,14 +243,21 @@ async function check(now: number): Promise<Answer | undefined> {
 }
 
 /** Whether the copy of this version is whole, after it has been copied anew where the installed files are its version. */
-function usable(version: string): boolean {
-	try {
-		return isWhole(version) || (versionAt(installed) === version && copyIn(installed, version));
-	} catch (error) {
-		// Its folder may be held, or the disk full: another copy may still do.
-		log(`keeper: the copy of version ${version} cannot be made anew: ${(error as Error).message}`);
-		return false;
+const usable = (version: string) => isWhole(version) || (versionAt(installed) === version && tryCopyIn(version));
+
+/** Whether the copy that the Hub is run from is damaged. A file that cannot be read may be held for a moment, as by a
+ *  virus scanner, or for good, as on a bad sector: it counts as damaged once that has lasted APART_MS. */
+function isDamaged(version: string): boolean {
+	const whole = isWhole(version);
+	if (whole !== undefined) {
+		delete state.unreadable;
+		if (whole) delete state.ranDamaged;
+		return !whole;
 	}
+	const { unreadable } = state;
+	// After the clock is set back, the time is counted anew.
+	if (unreadable?.version !== version || unreadable.at > config.now) state.unreadable = { version, at: config.now };
+	return config.now - state.unreadable!.at >= APART_MS;
 }
 
 /** At each check: a damaged copy on record is copied anew where it can be. It stays on record where it cannot, as a sound
@@ -256,29 +265,37 @@ function usable(version: string): boolean {
 function mendCopy() {
 	const { runs } = state;
 	if (!runs) return void findCopy(); // the first check
-	damaged = isWhole(runs) === false;
+	damaged = isDamaged(runs);
 	if (damaged && usable(runs)) log(`keeper: the copy of version ${runs} was damaged, and is copied anew`);
 }
 
 /** The copy that a Hub is about to be started from: the one on record, unless it is damaged and cannot be copied anew.
  *  Else the first that is usable of the last good one, those whose keeper is or was in charge, and the installed files. A
- *  version that was rejected runs only when no copy can be read: a damaged one rather than that. */
+ *  version that was rejected runs only when no copy can be read: a damaged one rather than that. Accepted: one that was
+ *  rejected wrongly is passed over in the same way. */
 function findCopy(): string {
 	const { runs, fresh } = state;
 	// One that cannot be read just now is kept, and looked at again at the next check.
-	if (runs && isWhole(runs) !== false) return runs;
+	if (runs && !isDamaged(runs)) return runs;
 	const latest = versionAt(installed);
 	const rejected = !!latest && !!state.rejected?.includes(latest);
 	const copies = [runs, fresh?.good, ...inCharge()];
 	let found = (rejected ? copies : [...copies, latest]).find((version) => version && usable(version));
 	if (!found && rejected) {
 		found = copies.find((version) => version && existsSync(hubOf(version)));
-		if (found) log(`keeper: version ${found} runs from a damaged copy, as the installed version was rejected`);
-		else if (usable(latest!)) found = latest;
+		if (found && state.ranDamaged !== found) {
+			log(`keeper: version ${found} runs from a damaged copy, as the installed version was rejected`);
+			state.ranDamaged = found;
+		}
+		if (!found && usable(latest!)) found = latest;
 	}
 	if (!found) throw new Error(`no Hub can be copied from ${installed}`);
 	if (found !== runs) {
-		if (runs) log(`keeper: the copy of version ${runs} is damaged: version ${found} runs instead`);
+		if (runs) {
+			log(`keeper: the copy of version ${runs} is damaged: version ${found} runs instead`);
+			// An undone update words this anew, and names what runs.
+			state.news = says.otherVersion(runs, found, logFile);
+		}
 		// What was noted of a trial was noted of the version that no longer runs.
 		delete state.fresh;
 		// One that has had no trial is proven, and undone, as any update is, where there is a copy to go back to.

@@ -1,5 +1,15 @@
 // What the keeper keeps from one check for the next, in keeper.json, and the notifications, which are noted there.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmdirSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { folder, log, logFile } from "./log";
 import { notify } from "./notify";
@@ -67,8 +77,13 @@ export type State = {
 	toldUnsavedAt?: number;
 	/** When a Hub was last started while the port could not be read. */
 	blindAt?: number;
-	/** The version that keeper.txt could not be written for, once that has been logged. */
+	/** The version that keeper.txt could not be written for, once that has been logged; likewise the one whose copy
+	 *  could not be made, and the one that runs from a damaged copy. */
 	unnamed?: string;
+	uncopied?: string;
+	ranDamaged?: string;
+	/** The version whose copy cannot be read, and since when. */
+	unreadable?: { version: string; at: number };
 	/** The version that has failed its trial once. */
 	triedTrial?: string;
 	/** The installed folder, once it has been logged that no Hub can be read in it. */
@@ -115,6 +130,9 @@ const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	toldUnsavedAt: number,
 	blindAt: number,
 	unnamed: text,
+	uncopied: text,
+	ranDamaged: text,
+	unreadable: (value) => record(value) && text(value.version) && number(value.at),
 	triedTrial: text,
 	unread: text,
 };
@@ -191,7 +209,12 @@ export async function tellOfUnsaved() {
 	}
 	if (untold || within(state.toldUnsavedAt, NOTICE_GAP_MS, config.now)) return;
 	try {
-		if (!existsSync(mark)) return void mkdirSync(mark);
+		// The mark bears the keeper's time. One made seconds ago is of the same hold, seen by a keeper that stands in.
+		if (!existsSync(mark)) {
+			mkdirSync(mark);
+			return utimesSync(mark, config.now / 1000, config.now / 1000);
+		}
+		if (within(statSync(mark).mtimeMs, APART_MS, config.now)) return;
 		mkdirSync(told);
 	} catch {
 		return; // told already, or no mark can be made: without one it would show at every check

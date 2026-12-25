@@ -95,7 +95,7 @@ export async function update(now: number) {
 			return;
 		}
 		if (now - state.seenAt! < APART_MS) return;
-		if (!copyIn(installed, version)) return;
+		if (!tryCopyIn(version)) return;
 		if (!(await answersOnTrial(version))) {
 			// One ended from outside answers no more than a broken one: it is tried a second time at a later check.
 			if (state.triedTrial !== version) {
@@ -113,8 +113,24 @@ export async function update(now: number) {
 		save();
 	}
 	// Also for one that was tried at an earlier check: no copy is run unless it is whole.
-	if (!copyIn(installed, version)) return;
+	if (!tryCopyIn(version)) return;
 	await swap(version, now);
+}
+
+/** Copies the installed files as this version. A copy that cannot be made, as on a full disk, must not cost the check:
+ *  it is logged once, and tried again when it is next wanted. */
+export function tryCopyIn(version: string): boolean {
+	try {
+		if (!copyIn(installed, version)) return false;
+		delete state.uncopied;
+		return true;
+	} catch (error) {
+		if (state.uncopied !== version) {
+			log(`keeper: the copy of version ${version} cannot be made: ${(error as Error).message}`);
+		}
+		state.uncopied = version;
+		return false;
+	}
 }
 
 /** Puts a keeper in charge. False when keeper.txt cannot be written, which must not cost the check: the launcher runs

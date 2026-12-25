@@ -1,6 +1,6 @@
 // A copy that the keeper runs from and that no longer holds what it is named after, as after a damaged disk.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
 import { hubEnded, kept, setState, updateRig } from "./keeper-harness";
@@ -186,18 +186,19 @@ test("a copy that cannot be copied anew gives way to the last good one", async (
 		return rig;
 	});
 	await crash();
-	const held = patched(
-		"rmSync",
-		`(path, ...rest) => {
-			if (String(path).endsWith("${next}")) throw Object.assign(new Error("held"), { code: "EPERM" });
-			return real(path, ...rest);
+	const full = patched(
+		"copyFileSync",
+		`(from, to, ...rest) => {
+			if (String(to).includes("${next}")) throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+			return real(from, to, ...rest);
 		}`,
 	);
 
-	await checkBy(2, held);
+	await checkBy(2, full);
+	await checkBy(3, full);
 
 	expect((await hub()).version).toBe(old);
-	expect(log()).toContain(`the copy of version ${next} cannot be made anew: held`);
+	expect(log().match(new RegExp(`the copy of version ${next} cannot be made: disk full`, "g"))).toHaveLength(1);
 });
 
 test("an update that writes into its own folder and crashes is undone", async () => {
@@ -253,4 +254,138 @@ test("the keeper of a damaged copy does not take over", async () => {
 	await tick(2);
 
 	expect(inCharge()[0]).toBe(old);
+});
+
+/** A file that stays unreadable, as on a bad sector: one that ends in this line, until it is written anew. */
+const badSector = patched(
+	"readFileSync",
+	`(path, ...rest) => {
+		const data = real(path, ...rest);
+		if (String(data).endsWith("// bad sector")) throw Object.assign(new Error("bad sector"), { code: "EIO" });
+		return data;
+	}`,
+);
+const spoil = (home: string, version: string) =>
+	appendFileSync(join(copyOf(home, version), "forward.ts"), "// bad sector");
+
+test("a file that stays unreadable is copied anew from the installed files", async () => {
+	const { install, checkBy, crash, hub, home } = updateRig();
+	const { version } = await install();
+	spoil(home, version);
+	await crash();
+
+	await checkBy(1, badSector);
+	await hub();
+	await checkBy(2, badSector);
+
+	expect(versionOf(copyOf(home, version))).toBe(version);
+});
+
+test("a proven copy that stays unreadable gives way to the whole one before it, and the owner is told", async () => {
+	const { old, next, change, checkBy, crash, hub, home, notices, logFile } = await swapped();
+	const bad = change("says.ts", (text) => `${text}\n// later\n`);
+	setState(home, (state) => {
+		delete state.fresh;
+		state.rejected = [bad];
+	});
+	writeFileSync(join(home, ".rigor", "hub", "keeper.txt"), `${next}\n${old}\n`);
+	spoil(home, next);
+	await crash();
+
+	await checkBy(2, badSector);
+	await hub();
+	await crash();
+	await checkBy(3, badSector);
+
+	expect((await hub()).version).toBe(old);
+	expect(kept(home).runs).toBe(old);
+	expect(notices()).toEqual([
+		`The copy of the Hub's version ${next} is damaged: version ${old} runs instead. See ${logFile}.`,
+	]);
+});
+
+test("right after a swap, ends while the copy cannot be read do not count against the version", async () => {
+	const { next, checkBy, crash, hub, home } = await swapped();
+	setState(home, (state) => (state.fresh.ends = 2)); // one more would undo the update
+	spoil(home, next);
+	await crash();
+
+	await checkBy(2, badSector);
+	await hub();
+	await crash();
+	await checkBy(3, badSector);
+
+	expect((await hub()).version).toBe(next);
+	expect(kept(home).fresh.ends).toBe(2);
+	expect(kept(home).rejected).toBeUndefined();
+});
+
+test("a copy that reads again is given its time anew when it next cannot be read", async () => {
+	const { install, change, checkBy, crash, hub, home } = updateRig();
+	const { version: old } = await install();
+	await checkBy(1, held);
+	await checkBy(2, "");
+	change("says.ts");
+	await crash();
+
+	await checkBy(3, held);
+
+	expect((await hub()).version).toBe(old);
+	expect(kept(home).runs).toBe(old);
+});
+
+test("a damaged copy whose folder is held is written into", async () => {
+	const { install, checkBy, crash, hub, home } = updateRig();
+	const { version } = await install();
+	empty(home, version, "forward.ts");
+	await crash();
+	// Removing it takes its files, and then fails for the folder.
+	const heldFolder = patched(
+		"rmSync",
+		`(path, options) => {
+			if (!String(path).endsWith("${version}")) return real(path, options);
+			for (const name of fs.readdirSync(path)) real(path + "/" + name);
+			throw Object.assign(new Error("held"), { code: "EBUSY" });
+		}`,
+	);
+
+	await checkBy(1, heldFolder);
+
+	expect((await hub()).version).toBe(version);
+	expect(versionOf(copyOf(home, version))).toBe(version);
+});
+
+test("an update whose copy cannot be made costs no check, and is logged once", async () => {
+	const { install, change, checkBy, log, notices } = updateRig();
+	await install();
+	const next = change("says.ts");
+	const full = patched(
+		"copyFileSync",
+		`(from, to, ...rest) => {
+			if (String(to).includes("${next}")) throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+			return real(from, to, ...rest);
+		}`,
+	);
+
+	await checkBy(1, full);
+	await checkBy(2, full);
+	await checkBy(3, full);
+
+	expect(log().match(/cannot be made: disk full/g)).toHaveLength(1);
+	expect(notices()).toEqual([]);
+});
+
+test("that a rejected version leaves only a damaged copy to run is logged once", async () => {
+	const { install, change, checkBy, crash, home, log } = updateRig();
+	const { version: old } = await install();
+	const bad = change("says.ts");
+	setState(home, (state) => (state.rejected = [bad]));
+	empty(home, old, "task.ps1"); // the Hub does not need it
+	await crash();
+
+	await checkBy(1, "");
+	await crash();
+	await checkBy(2, "");
+
+	expect(log().match(/runs from a damaged copy/g)).toHaveLength(1);
 });

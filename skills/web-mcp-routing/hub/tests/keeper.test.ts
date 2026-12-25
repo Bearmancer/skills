@@ -511,3 +511,17 @@ test("the limits are 75 s for the look at the Hub and 195 s for the whole check"
 
 	expect(readFileSync(limits, "utf8").match(/\d+(?=\))/g)).toEqual(["75000", "195000"]);
 });
+
+test("a keeper that stands in seconds later does not make two of a passing hold on the state", async () => {
+	const { run, hub, home, notices } = keeperRig();
+	await run(T);
+	await hub();
+	mkdirSync(`${stateOf(home)}.tmp`);
+
+	await run(T + MINUTE);
+	await run(T + MINUTE + 10_000);
+	expect(notices()).toEqual([]);
+	await run(T + 2 * MINUTE);
+
+	expect(notices()).toEqual([expect.stringContaining("cannot write its state")]);
+});
