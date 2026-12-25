@@ -116,8 +116,8 @@ test("a fault whose notification could not be shown is told at the next check", 
 });
 
 /** Listens on the port, leaves the socket to a child that lives on, and ends: Windows then still names the ended
- *  process as the port's holder. Returns the child. */
-async function orphanedListener(port: number, env: Record<string, string>): Promise<number> {
+ *  process as the port's holder. Returns both numbers. */
+async function orphanedListener(port: number, env: Record<string, string>): Promise<{ holder: number; child: number }> {
 	const script = `$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, ${port}); $listener.Start(); `
 		+ "$start = [Diagnostics.ProcessStartInfo]::new($env:SystemRoot + '\\System32\\PING.EXE', '-n 30 127.0.0.1'); "
 		+ "$start.UseShellExecute = $false; $start.RedirectStandardOutput = $true; "
@@ -130,12 +130,12 @@ async function orphanedListener(port: number, env: Record<string, string>): Prom
 	});
 	const { value } = await parent.stdout.getReader().read();
 	await parent.exited;
-	return Number(new TextDecoder().decode(value));
+	return { holder: parent.pid, child: Number(new TextDecoder().decode(value)) };
 }
 
-test("a port whose holder cannot be named is logged once", async () => {
+test("a port whose holder cannot be named is logged once, and told once with the process number", async () => {
 	const { run, port, env, log, notices } = keeperRig();
-	const child = await orphanedListener(port, env);
+	const { holder, child } = await orphanedListener(port, env);
 	expect(child).toBeGreaterThan(0);
 	onTestFinished(() => void process.kill(child));
 
@@ -144,7 +144,10 @@ test("a port whose holder cannot be named is logged once", async () => {
 
 	expect(log().match(/cannot be named/g)).toHaveLength(1);
 	expect(log()).not.toContain("started");
-	expect(notices()).toEqual([]);
+	expect(notices()).toEqual([
+		`Port ${port} is held by another program: one that cannot be named (process ${holder}). `
+		+ "The Hub cannot start until that program lets it go.",
+	]);
 });
 
 test("while a notification cannot be shown, its line and the failure are each logged once", async () => {

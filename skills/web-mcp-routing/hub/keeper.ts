@@ -22,7 +22,7 @@ type State = {
 	missedAt?: number;
 	/** The other program on the port that the owner has been told of. */
 	named?: string;
-	/** The process of which it has been said, once, that the keeper can do nothing about it. */
+	/** The process of which the owner has been told, once, that the keeper can do nothing about it. */
 	toldOf?: number;
 	/** When the Hub ended by itself or was replaced; what is older than ten minutes is dropped at the next time. */
 	crashes?: number[];
@@ -202,30 +202,40 @@ function logOnce(line: string) {
 	save();
 }
 
+/** The keeper can do nothing about this process: the owner is told once of its number. */
+async function tellOfProcess(pid: number, line: string, notice: string) {
+	if (state.toldOf === pid) return;
+	logOnce(line);
+	await tell(notice);
+	state.toldOf = pid;
+	save();
+}
+
 /** Another program has the port: it is named once, and left alone. */
 async function tellOfForeign(pid: number) {
 	const program = processOf(pid)?.name;
+	const notice = says.portHeld(config.port, program, pid);
 	if (!program) {
-		if (state.toldOf === pid) return;
-		logOnce(`keeper: port ${config.port} is held by process ${pid}, which cannot be named`);
-		state.toldOf = pid;
-		return save();
+		return tellOfProcess(
+			pid,
+			`keeper: port ${config.port} is held by process ${pid}, which cannot be named`,
+			notice,
+		);
 	}
 	if (program === state.named) return;
 	logOnce(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
-	await tell(says.portHeld(config.port, program, pid));
+	await tell(notice);
 	state.named = program;
 	save();
 }
 
 /** By all the keeper knows this is its Hub, frozen, but it cannot prove it: only the owner can end it. */
-async function tellOfStuck(pid: number) {
-	if (state.toldOf === pid) return;
-	logOnce(`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`);
-	await tell(says.frozenUnproven(pid));
-	state.toldOf = pid;
-	save();
-}
+const tellOfStuck = (pid: number) =>
+	tellOfProcess(
+		pid,
+		`keeper: process ${pid} cannot be proven to be the Hub, and is left as it is`,
+		says.frozenUnproven(pid),
+	);
 
 /** A fault is told once, when two checks in a row have seen it: one check alone may catch a file half saved. */
 async function tellOfFaults(faults: Answer["faults"]) {

@@ -31,8 +31,8 @@ export const says = {
 	},
 	keepsCrashing: (times: number, logFile: string) =>
 		`The Hub keeps crashing: ${times} times within ten minutes. See ${logFile}.`,
-	portHeld: (port: number, program: string, pid: number) =>
-		`Port ${port} is held by another program: ${program} (process ${pid}). `
+	portHeld: (port: number, program: string | undefined, pid: number) =>
+		`Port ${port} is held by another program: ${program ?? "one that cannot be named"} (process ${pid}). `
 		+ "The Hub cannot start until that program lets it go.",
 	frozenUnproven: (pid: number) =>
 		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
