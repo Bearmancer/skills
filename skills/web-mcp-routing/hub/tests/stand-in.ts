@@ -46,8 +46,8 @@ export type Account = {
 	numbered?: string;
 	/** A session of this key is opened only once this has settled. */
 	opening?: Promise<void>;
-	/** The HTTP status this key's `notifications/initialized` gets. */
-	ready?: number;
+	/** The HTTP reply this key's `notifications/initialized` gets. */
+	ready?: Http;
 	/** This key's sessions are lost as soon as they are opened. */
 	forgets?: boolean;
 	/** What a GET with this key answers: a stream to listen on, or the rest of a cut one. */
@@ -295,9 +295,7 @@ export function standIn() {
 			}
 			if (req.method === "GET" && account!.listen) return http(account!.listen);
 			if (open) await account!.opening;
-			if (ready && account!.ready) {
-				return new Response("not ready", { status: account!.ready });
-			}
+			if (ready && account!.ready) return http(account!.ready);
 			if (msg.id === undefined) return new Response(null, { status: 202 });
 			const answer = (reply: object) => {
 				const message = quoted(JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...reply }));

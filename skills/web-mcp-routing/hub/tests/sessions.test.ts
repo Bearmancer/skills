@@ -302,17 +302,42 @@ test("a session opened while the app ends its own is ended too", async () => {
 	expect([...stand.sessions.values()]).toEqual([]);
 });
 
-test("a key whose session is not ready was sent nothing, and the next key serves", async () => {
-	const { accounts, text, stand } = await connected([
+/** A connected app whose calls move to a key that meets `ready` when its new session is told it is ready. */
+async function readying(ready: Http) {
+	const it = await connected([
 		{ name: "first", credits: 0 },
-		{ name: "second", ready: 429, credits: 0 },
+		{ name: "second", ready, credits: 0 },
 		{ name: "third" },
 	]);
-	spend(accounts);
+	spend(it.accounts);
+	return it;
+}
 
-	expect(await text()).toEqual(["answer from third"]);
-	expect(stand.calls()).toEqual(["first", "third"]);
-});
+const notReady: [what: string, ready: Http][] = [
+	["HTTP 429", { status: 429, body: "slow down" }],
+	["HTTP 404", { status: 404, body: "gone" }],
+	["a known wording", { status: 400, body: "This request exceeds your plan's set usage limit." }],
+];
+for (const [what, ready] of notReady) {
+	test(`a key whose session is refused as not ready with ${what} has it ended, and the next key serves`, async () => {
+		const { text, stand } = await readying(ready);
+
+		expect(await text()).toEqual(["answer from third"]);
+		expect(stand.calls()).toEqual(["first", "third"]);
+		const held = () => [...stand.sessions.values()];
+		for (let i = 0; i < 100 && held().includes("second"); i++) await Bun.sleep(10);
+		expect(held()).toEqual(["first", "third"]);
+	});
+}
+
+for (const status of [400, 500]) {
+	test(`HTTP ${status} on the word that a session is ready refuses nothing, and the session is used`, async () => {
+		const { text, stand } = await readying({ status, body: "boom" });
+
+		expect(await text()).toEqual(["answer from second"]);
+		expect([...stand.sessions.values()]).toEqual(["first", "second"]);
+	});
+}
 
 test("a session number that holds a key is neither saved nor passed on", async () => {
 	const it = await rig();

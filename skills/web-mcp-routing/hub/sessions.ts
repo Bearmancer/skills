@@ -7,6 +7,7 @@ import { records } from "./records";
 import { answersId } from "./rpc";
 import { credential, type Service } from "./settings";
 import { dataOf, events, isStream } from "./stream";
+import { turnsAway } from "./verdict";
 
 export const SESSION = "mcp-session-id";
 
@@ -53,7 +54,8 @@ async function answerTo(r: Response, id: unknown): Promise<any> {
 }
 
 /** Open a session with a key, as the app opened its own. */
-async function open(service: Service, { headers, body }: Handshake, key: Key): Promise<Upstream> {
+async function open(service: Service, handshake: Handshake, key: Key): Promise<Upstream> {
+	const { headers, body } = handshake;
 	const [header, value] = credential(service, key.key);
 	const send = (sent: string, extra: Record<string, string> = {}) =>
 		fetch(service.url, {
@@ -80,8 +82,15 @@ async function open(service: Service, { headers, body }: Handshake, key: Key): P
 		...(sid && { [SESSION]: sid }),
 		...(typeof version === "string" && { "mcp-protocol-version": version }),
 	});
-	if (!ready.ok) return { refused: { status: ready.status, headers: [...ready.headers], text: await ready.text() } };
-	await ready.body?.cancel();
+	if (ready.ok) await ready.body?.cancel();
+	else {
+		const text = await ready.text().catch(() => "");
+		// Any other error status is ignored: the session may work all the same.
+		if (ready.status === 404 || turnsAway(service, ready.status, text)) {
+			end(service, handshake, key, sid);
+			return { refused: { status: ready.status, headers: [...ready.headers], text } };
+		}
+	}
 	return { sid };
 }
 
