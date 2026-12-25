@@ -37,7 +37,7 @@ const server = Bun.serve({
 		if (name === "check" && req.method === "POST") {
 			const asked = route === undefined ? Object.values(services) : [serviceOf(route)].filter((found) => !!found);
 			if (!asked.length) return new Response("unknown service", { status: 404 });
-			return Response.json(await checkNow(asked));
+			return counted(checkNow(asked).then((report) => Response.json(report)));
 		}
 		if (pathname === "/check") {
 			const faults = keysFaults(Object.keys(services));

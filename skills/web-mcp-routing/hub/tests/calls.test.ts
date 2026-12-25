@@ -1,6 +1,7 @@
 // The check address says how many calls are running, which the keeper waits for before it swaps the Hub.
 import { expect, test } from "bun:test";
-import { rig } from "./harness";
+import { join } from "node:path";
+import { rig, sandbox, throwawayHome } from "./harness";
 import { progress, streamed } from "./stand-in";
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -121,4 +122,69 @@ test("the rest of a cut call runs as a call, and another resumed stream does not
 	const listening = await resume("99"); // the number of no call's event
 	expect(await calls(hub)).toBe(0);
 	await listening.body!.cancel();
+});
+
+const json = (body: string) => ({ status: 200, body, headers: { "content-type": "application/json" } });
+
+test("a reply that is no stream is a call until the app has read it or dropped it", async () => {
+	const hub = await rig({ service: "exa" });
+	// Far more than the sockets hold.
+	hub.give([{ name: "first", api: json(JSON.stringify({ text: "x".repeat(16 * 1024 * 1024) })) }]);
+
+	const reader = (await fetch(`${hub.url()}/exa/api/big`)).body!.getReader();
+	await reader.read();
+	await Bun.sleep(100);
+	expect(await calls(hub)).toBe(1);
+	await reader.cancel();
+
+	await counts(hub, 0);
+});
+
+test("a reply to a HEAD and one with an empty body leave no call running", async () => {
+	const hub = await rig({ service: "exa" });
+	hub.give([{ name: "first", api: json("") }]);
+	const url = `${hub.url()}/exa/api/nothing`;
+
+	expect((await fetch(url, { method: "HEAD" })).status).toBe(200);
+	expect(await (await fetch(url)).text()).toBe("");
+
+	await counts(hub, 0);
+});
+
+test("\"check now\" is a call", async () => {
+	const hub = await rig();
+	hub.give([{ name: "first", readMs: 500 }]);
+
+	const check = fetch(`${hub.url()}/check`, { method: "POST" });
+
+	await counts(hub, 1);
+	await (await check).text();
+	await counts(hub, 0);
+});
+
+test("a dropped reply is a call until what relays it has ended, however that ends", async () => {
+	const home = throwawayHome();
+	// The relay takes its time to end, and fails: the app's read is under way when it drops the reply.
+	const script = `
+		const { calls, counted } = await import(${JSON.stringify(join(import.meta.dir, "..", "running.ts"))});
+		const relay = Promise.withResolvers();
+		const source = new ReadableStream({ pull: () => new Promise(() => {}), cancel: () => relay.promise });
+		const reader = (await counted(Promise.resolve(new Response(source)))).body.getReader();
+		reader.read();
+		await Bun.sleep(20);
+		const dropped = reader.cancel();
+		await Bun.sleep(20);
+		const during = calls();
+		relay.reject(new Error("the relay failed"));
+		await dropped.catch(() => {});
+		console.log(during, calls());
+	`;
+
+	const proc = Bun.spawn([process.execPath, "-e", script], {
+		env: sandbox(home, { HUB_HOME: home }),
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+
+	expect(await new Response(proc.stdout).text()).toBe("1 0\n");
 });
