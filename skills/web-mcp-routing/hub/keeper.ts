@@ -7,6 +7,7 @@
 // runs, and is undone when it ends three times before it has proven itself; once it has, their keeper takes over too
 // (update.ts).
 import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import { copyIn, DONE, hubOf, inCharge, keeperOf, prune, putInCharge, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, noteStartTime, start, stillThere, stop } from "./keeper-hub";
 import { APART_MS, type HubRecord, save, state, tell, untold, within } from "./keeper-state";
@@ -218,6 +219,18 @@ function noteFailure({ message }: Error) {
 	state.failed = message;
 }
 
+/** The launcher runs the keeper before the one in charge only when that one has failed. */
+async function tellOfFallback() {
+	const [failing, before] = inCharge();
+	if (!failing || before !== basename(import.meta.dir)) return;
+	if (state.fellBack !== failing) {
+		log(`keeper: the keeper of version ${before} does the check in place of that of ${failing}, which failed`);
+		state.fellBack = failing;
+	}
+	if (state.toldFellBack === failing) return;
+	await tell(says.keeperFellBack(failing, logFile), () => (state.toldFellBack = failing));
+}
+
 try {
 	const copy = findCopy();
 	// Also when keeper.txt names copies that are gone, and the launcher has run the installed keeper.
@@ -226,6 +239,7 @@ try {
 	// After the check, so that a new Hub does not wait for the notification.
 	await tellOfCrashes(config.now);
 	if (!config.proving) {
+		await tellOfFallback();
 		await update(config.now);
 		handOver(answer, config.now);
 		if (state.news) await tell(state.news, () => delete state.news);

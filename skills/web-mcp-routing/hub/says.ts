@@ -49,6 +49,8 @@ export const says = {
 		+ `The last good version is back. See ${logFile}.`,
 	keeperFailed: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
+	keeperFellBack: (version: string, logFile: string) =>
+		`The keeper in the Hub's update ${version} no longer works. The one before it checks in its place. See ${logFile}.`,
 	frozenUnproven: (pid: number) =>
 		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
 		+ "End it by hand: the keeper then starts a new one.",

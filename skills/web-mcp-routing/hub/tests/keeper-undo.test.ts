@@ -123,8 +123,8 @@ test("a broken new keeper leaves the old one in charge", async () => {
 	]);
 });
 
-test("a keeper in charge that fails leaves the check to the one before it", async () => {
-	const { install, tick, change, hub, crash, inCharge, home } = updateRig();
+test("a keeper in charge that fails leaves the check to the one before it, and the owner is told once", async () => {
+	const { install, tick, change, hub, crash, inCharge, home, log, logFile, notices } = updateRig();
 	const { version: old } = await install();
 	// It makes the one check that proves it, and fails at every one after.
 	const next = change("keeper.ts", (text) => `if (!process.env.HUB_PROVING) process.exit(1);\n${text}`);
@@ -134,11 +134,17 @@ test("a keeper in charge that fails leaves the check to the one before it", asyn
 	setState(home, (state) => (state.fresh.checks = 9));
 	await tick(12);
 	expect(inCharge()).toEqual([next, old]);
+	expect(notices()).toEqual([]);
 	await crash();
 
 	await tick(13);
+	await tick(14);
 
 	expect((await hub()).version).toBe(next);
+	expect(notices()).toEqual([
+		`The keeper in the Hub's update ${next} no longer works. The one before it checks in its place. See ${logFile}.`,
+	]);
+	expect(log().match(/does the check in place of/g)).toHaveLength(1);
 });
 
 test("an empty keeper is not put in charge", async () => {
