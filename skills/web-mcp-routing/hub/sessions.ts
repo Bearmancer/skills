@@ -4,7 +4,7 @@ import { parsed } from "./json";
 import type { Key, Owner } from "./keys";
 import { log } from "./log";
 import { records } from "./records";
-import { answersId } from "./rpc";
+import { answerIn, answersId, withAnswer } from "./rpc";
 import { credential, type Service } from "./settings";
 import { dataOf, events, isStream } from "./stream";
 import { turnsAway } from "./verdict";
@@ -42,11 +42,8 @@ export type Upstream = { sid: string } | { refused: Refused };
 
 /** The message of a reply that answers the request with this number. */
 async function answerTo(r: Response, id: unknown): Promise<any> {
-	if (!isStream(r)) {
-		const message = parsed(await r.text());
-		return answersId(message, id) ? message : undefined;
-	}
-	for await (const event of events(r.body!)) {
+	if (!isStream(r)) return answerIn(parsed(await r.text()), id);
+	for await (const event of withAnswer(events(r.body!), id)) {
 		const message = parsed(dataOf(event));
 		if (answersId(message, id)) return message;
 	}

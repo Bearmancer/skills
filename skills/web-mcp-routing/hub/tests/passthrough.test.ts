@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { lastMessage, rig } from "./harness";
-import { documented, progress, recorded, streamed, TOOLS } from "./stand-in";
+import { documented, progress, recorded, streamed, TOOLS, untied } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
 	const { stand, give, rpc, send, search } = await rig();
@@ -176,16 +176,15 @@ test("a reply on the plain route too deep to be written with a line of the Hub's
 	expect(written()).toContain("no line of the Hub's added to a reply");
 });
 
-/** An error the service gives without saying which request it answers, as one that turns requests away early may. */
-const untied = (message: string) => ({
+const whole = (message: string) => ({
 	status: 200,
-	body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32029, message } }),
+	body: untied(message),
 	headers: { "content-type": "application/json" },
 });
 
 test("an error that names no request keeps its text, under the app's own number", async () => {
 	const { give, rpc, written } = await rig();
-	give([{ name: "first", call: untied("Rate limit of 100 a minute") }, { name: "second" }]);
+	give([{ name: "first", call: whole("Rate limit of 100 a minute") }, { name: "second" }]);
 
 	const reply = await rpc("tools/call", { name: "tavily_search" });
 
@@ -195,7 +194,7 @@ test("an error that names no request keeps its text, under the app's own number"
 
 test("a refusal wording in an error that names no request is read", async () => {
 	const { give, search } = await rig();
-	const call = untied("This request exceeds your plan's set usage limit.");
+	const call = whole("This request exceeds your plan's set usage limit.");
 	give([{ name: "first", credits: 0, call }, { name: "second" }]);
 
 	expect(await search()).toEqual(["answer from second"]);

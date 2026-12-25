@@ -1,10 +1,39 @@
-// The JSON-RPC shapes of a reply: what it says, and where the Hub's lines go in it.
+// The JSON-RPC shapes of a reply: which message answers, what it says, and where the Hub's lines go in it.
+import { parsed } from "./json";
+import { dataOf, eventOf } from "./stream";
+
 const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
 
 /** Whether this message answers the request with this number. */
 export const answersId = (message: any, id: unknown) => !!(message?.result || message?.error) && message.id === id;
+
+/** The message as the answer to the request with this number. An error that does not carry the number, as a service
+ *  may give when it turns a request away early, answers it all the same, under that number. */
+export function answerIn(message: any, id: unknown): any {
+	if (answersId(message, id)) return message;
+	return message?.error ? { ...message, id } : undefined;
+}
+
+/** The events of a stream that answers the request with this number. An error that does not carry it is held back: when
+ *  the stream is over, however it ends, it stands as the answer, unless a message with the number has come. */
+export async function* withAnswer(source: AsyncIterable<string>, id: unknown): AsyncGenerator<string> {
+	let answered = false;
+	let held: object | undefined;
+	try {
+		for await (const event of source) {
+			const message = parsed(dataOf(event));
+			answered ||= answersId(message, id);
+			const found = answered ? undefined : answerIn(message, id);
+			if (found) held = found;
+			else yield event;
+		}
+	} catch (error) {
+		if (answered || !held) throw error;
+	}
+	if (!answered && held) yield eventOf(JSON.stringify(held));
+}
 
 /** Some servers send an error's message alone, where the protocol has an object. True when the answer was mended. */
 export function mend(answer: any): boolean {

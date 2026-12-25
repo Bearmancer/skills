@@ -4,7 +4,7 @@
 import { parsed } from "./json";
 import type { Failure } from "./judge";
 import { answers, type AppRequest, scrub } from "./request";
-import { failureOf } from "./rpc";
+import { failureOf, withAnswer } from "./rpc";
 import { hold, sentBy } from "./sessions";
 import { chunksOf, dataOf, eventOf, events, isStream, withData } from "./stream";
 import { follow } from "./streams";
@@ -63,8 +63,10 @@ export async function* relayed(
 	let resumable = !!ask.resumes;
 	const canResume = (req.headers.get("mcp-protocol-version") ?? "") < NO_RESUMING;
 	const followed = follow(service, req.headers, ask.resumes);
+	// A stream to listen on answers no request: it passes as it is.
+	const incoming = ask.msg.method && id !== null ? withAnswer(received(source), id) : received(source);
 	try {
-		for await (const event of received(source)) {
+		for await (const event of incoming) {
 			const clean = scrub(ask, event);
 			const finished = /\n\r?\n$/.test(clean);
 			// An app keeps the number of a finished event only, and an empty one is no number.

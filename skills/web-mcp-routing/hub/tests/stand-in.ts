@@ -190,6 +190,9 @@ const balances: Record<string, ((account: Account) => object)[]> = {
 
 /** A key whose every call Tavily refuses, with `credits` left at its balance read. */
 export const spent = (name: string, credits = 0): Account => ({ name, credits, call: recorded.tavilySpent });
+/** An error that names no request of the app's, as a service may give when it turns one away early. */
+export const untied = (message: string, id: number | null = null) =>
+	JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32029, message } });
 export const progress =
 	"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}\n\n";
 

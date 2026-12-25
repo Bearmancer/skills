@@ -12,7 +12,7 @@ import { markOf } from "./marks";
 import { fields, withHub } from "./plain";
 import { fromService, LostReply, relayed } from "./relay";
 import { answers, type AppRequest, appRequest, errorText, scrub } from "./request";
-import { failureOf, mend, outcome, withLines } from "./rpc";
+import { answerIn, failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { cancel, close, handshakeOf, hold, lose, opened, SESSION, sessionFor } from "./sessions";
 import { credential, type Service } from "./settings";
@@ -240,10 +240,9 @@ async function carry(service: Service, req: Request, path?: string): Promise<Res
 		let whole = await fromService(r.text());
 		// A request that has a number is owed an answer with that number.
 		if (msg.method && id !== null && !answers(ask, parsed(whole))) {
-			const stray: any = parsed(whole);
-			if (!stray?.error) throw new LostReply(new Error("the reply did not answer the request"));
-			// An error that names no request, as one that turns it away early may, is the answer all the same.
-			whole = JSON.stringify({ ...stray, id });
+			const found = answerIn(parsed(whole), id);
+			if (!found) throw new LostReply(new Error("the reply did not answer the request"));
+			whole = JSON.stringify(found);
 		}
 		const reply = await settle(whole);
 		return reply === undefined ? attempt() : new Response(reply || null, out);

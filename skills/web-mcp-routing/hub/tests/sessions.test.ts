@@ -2,7 +2,8 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { lastMessage, rig } from "./harness";
-import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
+import { LIMIT } from "./lines";
+import { type Account, type Http, progress, recorded, streamed, untied } from "./stand-in";
 
 const search = { name: "tavily_search" };
 
@@ -81,6 +82,46 @@ test("a stream to listen on whose session stays lost is answered 405", async () 
 
 	expect(r.status).toBe(405);
 	expect(methods()).toEqual(["GET", "initialize", "notifications/initialized", "GET"]);
+});
+
+/** The reply to every request of a key that turns each away with an error that names none. */
+const turnsAway = (message: string): Http => ({
+	status: 200,
+	body: untied(message),
+	headers: { "content-type": "application/json" },
+});
+const streamedAway = (message: string, drop?: boolean) =>
+	streamed([`event: message\ndata: ${untied(message)}\n\n`], drop);
+
+const rate = "Rate limit of 100 a minute";
+for (
+	const [how, door] of [
+		["a whole reply", turnsAway(rate)],
+		["a stream", streamedAway(rate)],
+		["a stream that is cut", streamedAway(rate, true)],
+	] as const
+) {
+	test(`an error that names no request, in ${how} to the session the Hub opens, is its answer`, async () => {
+		const { accounts, app } = await connected([{ name: "first", credits: 0 }, { name: "second", door }]);
+		spend(accounts);
+
+		const reply = JSON.parse((await app.send("tools/call", search)).body);
+
+		expect(reply.id).toBe(7);
+		expect(reply.result.content[0].text).toContain(rate);
+	});
+}
+
+test("a refusal wording in such an error is read where the Hub opens a session", async () => {
+	const door = turnsAway("This request exceeds your plan's set usage limit.");
+	const { accounts, text } = await connected([{ name: "first", credits: 0 }, { name: "second", door }, {
+		name: "third",
+	}]);
+	spend(accounts);
+
+	expect((await text())[1]).toBe(
+		`[Hub] tavily key L2 is in doubt: ${LIMIT}. Now on L3. Retry once if that is safe.`,
+	);
 });
 
 test("a restart followed by a switch keeps the app's session working", async () => {

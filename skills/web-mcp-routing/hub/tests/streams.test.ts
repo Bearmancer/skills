@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { lastMessage, rig } from "./harness";
 import { mayHaveRun } from "./lines";
-import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
+import { type Account, type Http, progress, recorded, streamed, untied } from "./stand-in";
 
 /** The start of a stream that can be resumed: progress under the event number 7. */
 const begun = `id: 7\n${progress}`;
@@ -264,4 +264,60 @@ test("a stream to listen on with no keys file is answered 405", async () => {
 	rmSync(keysFile());
 
 	expect((await http("/tavily", { method: "GET" })).status).toBe(405);
+});
+
+const rate = "Rate limit of 100 a minute";
+const wording = "This request exceeds your plan's set usage limit.";
+const stray = (message: string, id?: number) => `event: message\ndata: ${untied(message, id)}\n\n`;
+
+for (
+	const [how, call] of [
+		["ends", streamed([progress, stray(rate)])],
+		["is cut", streamed([progress, stray(rate)], true)],
+		["is cut, though the app could resume it,", streamed([begun, stray(rate)], true)],
+	] as const
+) {
+	test(`a call's stream that ${how} with only an error that names no request has that for its answer`, async () => {
+		const { give, send, written } = await rig();
+		give([{ name: "first", call }]);
+
+		const { body } = await send("tools/call", { name: "tavily_search" });
+
+		expect(lastMessage(body)).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32029, message: rate } });
+		expect(written()).not.toContain("marked");
+	});
+}
+
+test("a refusal wording in such an error of a stream is read, and the call repeated", async () => {
+	const { give, send } = await rig();
+	give([{ name: "first", credits: 0, call: streamed([progress, stray(wording)]) }, { name: "second" }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(lastMessage(body).result.content).toEqual([{ type: "text", text: "answer from second" }]);
+	expect(body).not.toContain(wording);
+});
+
+test("an answer with the request's number wins over an error that names no request", async () => {
+	const answer = event(8, { result: { content: [] } });
+	const { give, send, written } = await rig();
+	give([{ name: "first", credits: 0, call: streamed([stray(wording), answer]) }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(body).toBe(answer);
+	expect(written()).not.toContain("marked");
+});
+
+test("a stream to listen on is never touched by an error that names another request", async () => {
+	const listen = [
+		stray(rate, 3),
+		"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\n",
+	];
+	const { give, http } = await rig();
+	give([{ name: "first", listen: streamed(listen) }]);
+
+	const reply = await http("/tavily", { method: "GET" });
+
+	expect([reply.status, reply.body]).toEqual([200, listen.join("")]);
 });
