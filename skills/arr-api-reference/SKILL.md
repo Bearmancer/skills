@@ -41,7 +41,7 @@ Done when the changed value reads back and a job went the way it should.
 
 - A job in the wrong place almost always predates the fix, because its category is set when it is grabbed. Look that up first, with `find_arr_job` or in SABnzbd's queue.
 - Probe access with redirects off, `curl.exe -s -o NUL -w '%{http_code}' <url>`: 200 means no login, and a 302 to `/login` is a login wall. With `-L` both show 200.
-- Prove a LAN block from another device on that LAN. A PC that calls its own LAN address never passes its firewall.
+- Prove LAN access, or a block, from another device on that LAN. A PC that calls its own LAN address never passes its firewall.
 
 ## Category wiring
 

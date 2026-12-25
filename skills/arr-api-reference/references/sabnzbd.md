@@ -21,7 +21,7 @@ Code: `set_sab_category_dir`, `remove_sab_category`, `find_arr_job`.
 ## Who may call
 
 - **By name:** `host_whitelist` lists whole names, in lowercase, with no wildcard; any other name gets a 403. The API can set it, and it counts at once. An address, `localhost` and a `.local` name always pass, and so does every name while a login is set.
-- **By address:** `inet_exposure` says what a caller from outside may do, and `local_ranges` says who is inside. The API leaves both as they are without an error, so stop SABnzbd and edit the file. Without the tailnet's ranges there, tailnet callers are outside.
+- **By address:** `inet_exposure` says what a caller from outside may do, and `local_ranges` says who is inside. The API leaves both as they are without an error, so stop SABnzbd and edit the file. List the LAN's range there beside the tailnet's: callers from a range that is missing are outside.
 - **`host = ::`** answers IPv4, IPv6 and loopback on Windows.
 - **Its web login** is `username` and `password` in `[misc]`. Empty means none, and the API wants its key either way.
 
