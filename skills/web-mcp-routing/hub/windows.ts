@@ -28,11 +28,13 @@ export function holderOf(port: number): number | undefined {
 	return found ? Number(found) : undefined;
 }
 
+/** Whether there is a process with this number. Only "no such process" says that there is none: one that this process
+ *  may not open, such as that of an elevated program, runs all the same. */
 export function isRunning(pid: number): boolean {
 	try {
 		return process.kill(pid, 0);
-	} catch {
-		return false;
+	} catch (error) {
+		return (error as { code?: string }).code !== "ESRCH";
 	}
 }
 

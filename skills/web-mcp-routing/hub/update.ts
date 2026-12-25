@@ -48,11 +48,16 @@ async function answersOnTrial(version: string): Promise<boolean> {
 async function swap(version: string, now: number) {
 	const { hub } = state;
 	const holder = holderOf(config.port);
-	// What listens must be the Hub on record, and say that no call runs. A frozen one is left to the check.
-	if (holder && (holder !== hub?.pid || (await ask())?.calls !== 0)) return;
-	if (hub && stillThere(hub)) {
-		if (!hub.started) return; // not proven to be the Hub, so never stopped
-		await stop(hub.pid);
+	// All that takes time is done before the Hub is asked, so that the stop follows its answer at once.
+	const there = hub && stillThere(hub) ? hub : undefined;
+	// While the state cannot be written, the swap would be forgotten, and made anew at every check.
+	if (!save()) return;
+	// What listens must be the Hub on record, and say that no call runs. A frozen one is left to the check. One that
+	// listens and seems to have ended is left too: the port would not be free for the new one.
+	if (holder && (holder !== there?.pid || (await ask())?.calls !== 0)) return;
+	if (there) {
+		if (!there.started) return; // not proven to be the Hub, so never stopped
+		await stop(there.pid);
 	}
 	log(`keeper: swapping the Hub to version ${version}`);
 	// A version that has not proven itself is no good one to go back to: the one before it stays.

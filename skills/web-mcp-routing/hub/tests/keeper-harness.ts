@@ -214,6 +214,21 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 		logFile: join(folder, "hub.log"),
 		tick,
 		launcher,
+		/** One check by the installed keeper itself, with code that runs before it loads. */
+		async checkBy(minute: number, preload: string) {
+			const script = join(rig.home, "preload.ts");
+			writeFileSync(script, preload);
+			await exit([process.execPath, "--preload", script, join(installed, "keeper.ts"), installed], minute, DONE);
+		},
+		/** Leave the installed files as an update that has answered on trial and waits for its swap. */
+		stage() {
+			const version = versionOf(installed);
+			const copy = join(folder, "copies", version);
+			mkdirSync(copy);
+			for (const name of filesOf(installed)) copyFileSync(join(installed, name), join(copy, name));
+			setState(rig.home, (state) => (state.ready = version));
+			return version;
+		},
 		/** A first check of the installed keeper, which leaves a Hub that answers. */
 		async install() {
 			launcher();
