@@ -11,7 +11,7 @@ import { log } from "./log";
 import { markOf } from "./marks";
 import { fields, withHub } from "./plain";
 import { fromService, LostReply, relayed } from "./relay";
-import { answers, appRequest, errorText, scrub } from "./request";
+import { answers, type AppRequest, appRequest, errorText, scrub } from "./request";
 import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
 import { cancel, close, handshakeOf, hold, lose, opened, SESSION, sessionFor } from "./sessions";
@@ -49,6 +49,17 @@ function plainReply(status: number, text: string | undefined, lines: string[], f
 	const headers = new Headers(from);
 	headers.set("content-type", "application/json");
 	return new Response(withHub(text, lines), { status, headers });
+}
+
+/** A reply with the Hub's lines added. One nested too deep to be written out goes as the service gave it: what it holds
+ *  is worth more than the lines. */
+function added<T>(ask: AppRequest, write: () => T, own: T): T {
+	try {
+		return write();
+	} catch (error) {
+		log(`no line of the Hub's added to a reply: ${errorText(ask, error)}`);
+		return own;
+	}
 }
 
 export async function forward(service: Service, req: Request, path?: string): Promise<Response> {
@@ -207,7 +218,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			}
 			const lines = said.join("\n");
 			if (!lines && !ruling.failed) return mended ? JSON.stringify(answer) : message;
-			return JSON.stringify(withLines(answer, lines, ruling.failed));
+			return added(ask, () => JSON.stringify(withLines(answer, lines, ruling.failed)), message);
 		}
 		if (isStream(r)) {
 			const onLost = (error: unknown) => lost(ask, keys, key, error);
@@ -235,7 +246,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
 		const lines = fields(text) ? hubLines(ask, keys, ruling.lines) : [];
 		if (!lines.length) return new Response(text, out);
-		return plainReply(ruling.stuck ? 503 : out.status, text, lines, out.headers);
+		const status = ruling.stuck ? 503 : out.status;
+		return added(ask, () => plainReply(status, text, lines, out.headers), new Response(text, out));
 	}
 
 	async function* cleaned(source: ReadableStream<Uint8Array>, key: Key): AsyncGenerator<string> {
