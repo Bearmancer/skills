@@ -45,7 +45,7 @@ const server = Bun.serve({
 		}
 		const service = serviceOf(name);
 		if (service && route === undefined) {
-			return listening(req) ? forward(service, req) : counted(forward(service, req));
+			return listening(service, req) ? forward(service, req) : counted(forward(service, req));
 		}
 		if (service?.api && route === "api") return counted(forward(service, req, `/${rest.join("/")}${search}`));
 		return new Response("unknown service", { status: 404 });

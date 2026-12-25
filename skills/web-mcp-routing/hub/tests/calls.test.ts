@@ -104,3 +104,21 @@ test("a long stream that the app reads slowly and then drops runs no longer", as
 
 	await counts(hub, 0);
 });
+
+test("the rest of a cut call runs as a call, and another resumed stream does not", async () => {
+	const hub = await rig();
+	const cut = streamed([`id: 7\n${progress}`], true);
+	hub.give([{ name: "first", call: cut, listen: quiet }]);
+	await hub.send("tools/call", { name: "tavily_search" });
+	await counts(hub, 0);
+	const resume = (event: string) => fetch(`${hub.url()}/tavily`, { headers: { "last-event-id": event } });
+
+	const rest = await resume("7");
+	expect(await calls(hub)).toBe(1);
+	await rest.body!.cancel();
+	await counts(hub, 0);
+
+	const listening = await resume("99"); // the number of no call's event
+	expect(await calls(hub)).toBe(0);
+	await listening.body!.cancel();
+});

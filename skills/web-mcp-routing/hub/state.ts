@@ -37,7 +37,7 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 		if (sound(saved)) return saved;
 		log(`${what} file could not be read, set aside and started over`);
 		try {
-			renameSync(path, `${path}.corrupt`);
+			if (!config.trial) renameSync(path, `${path}.corrupt`);
 		} catch (error) {
 			log(`cannot set its ${what} file aside: ${(error as Error).message}`);
 		}
@@ -47,6 +47,7 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 	/** A write that failed is tried again each second: a file held for a moment must not lose what changed. */
 	let again: ReturnType<typeof setTimeout> | undefined;
 	function save() {
+		if (config.trial) return; // a version on trial writes nothing
 		try {
 			writeFileSync(`${path}.tmp`, JSON.stringify(data));
 			renameSync(`${path}.tmp`, path);

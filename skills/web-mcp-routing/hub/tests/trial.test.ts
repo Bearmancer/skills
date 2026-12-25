@@ -10,8 +10,11 @@ test("on trial the Hub answers the check address only, writes nothing and ends w
 	const home = throwawayHome(async () => stand.stop());
 	const folder = join(home, ".rigor", "hub");
 	mkdirSync(folder, { recursive: true });
-	// A damaged state is what would make the Hub log a line as it loads.
-	writeFileSync(join(folder, "state.json"), "{ half");
+	// What would make the Hub write as it loads: a mark long past its time, which it drops, and damaged files, which it
+	// sets aside and logs.
+	const old = { inUse: {}, marks: { gone: { kind: "exhausted", until: 0 } } };
+	writeFileSync(join(folder, "state.json"), JSON.stringify(old));
+	for (const file of ["jobs", "sessions", "streams", "browsers"]) writeFileSync(join(folder, `${file}.json`), "{ half");
 	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
 	const settings = join(home, "services.json");
 	writeFileSync(settings, JSON.stringify({ tavily: { ...tavily, url: `${stand.url}/mcp/tavily` } }));
