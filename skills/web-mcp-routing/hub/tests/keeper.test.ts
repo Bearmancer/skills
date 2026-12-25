@@ -1,6 +1,6 @@
 // The keeper starts the Hub and starts it again, with a stand-in Hub in a throwaway home folder.
 import { expect, onTestFinished, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { sandbox, throwawayHome } from "./harness";
@@ -174,4 +174,30 @@ test("a notification that cannot be noted down as told waits, and does not show 
 	await run(T + 2 * MINUTE);
 	await run(T + 3 * MINUTE);
 	expect(notices()).toEqual([expect.stringContaining("held by another program")]);
+});
+
+test("a log that has reached its size becomes the one old copy, and a new log begins", async () => {
+	const { run, home } = keeperRig();
+	const file = join(home, ".rigor", "hub", "hub.log");
+	const full = `${"a".repeat(1024 * 1024 - 1)}\n`;
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(`${file}.old`, "the copy before that\n");
+	writeFileSync(file, full);
+
+	await run(T);
+
+	expect(readFileSync(`${file}.old`, "utf8")).toBe(full);
+	expect(readFileSync(file, "utf8")).toMatch(/^\S+ keeper: started the Hub, process \d+\n$/);
+});
+
+test("a log one byte short of its size is written on", async () => {
+	const { run, home, log } = keeperRig();
+	const file = join(home, ".rigor", "hub", "hub.log");
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(file, `${"a".repeat(1024 * 1024 - 2)}\n`);
+
+	await run(T);
+
+	expect(existsSync(`${file}.old`)).toBe(false);
+	expect(log()).toContain("started the Hub");
 });
