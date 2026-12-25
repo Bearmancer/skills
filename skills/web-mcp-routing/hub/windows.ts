@@ -28,15 +28,18 @@ export function holderOf(port: number): number | undefined {
 	return found ? Number(found) : undefined;
 }
 
-/** Whether there is a process with this number. Only "no such process" says that there is none: one that this process
- *  may not open, such as that of an elevated program, runs all the same. */
-export function isRunning(pid: number): boolean {
+/** What a signal of 0 finds of the process with this number: none, one that this process may not signal, such as that of
+ *  an elevated program or of another user, or one that it may. Only "no such process" says that there is none. */
+export function reach(pid: number): "gone" | "refused" | "open" {
 	try {
-		return process.kill(pid, 0);
+		process.kill(pid, 0);
+		return "open";
 	} catch (error) {
-		return (error as { code?: string }).code !== "ESRCH";
+		return (error as { code?: string }).code === "ESRCH" ? "gone" : "refused";
 	}
 }
+
+export const isRunning = (pid: number) => reach(pid) !== "gone";
 
 const kernel = () =>
 	dlopen("kernel32.dll", {

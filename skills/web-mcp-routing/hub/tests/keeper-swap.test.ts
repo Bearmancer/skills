@@ -1,9 +1,9 @@
 // The moment of the swap: when the keeper stops the Hub for a new version, and when it leaves it.
 import { expect, onTestFinished, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { holderOf, isRunning, processOf } from "../windows";
-import { keeperRig, MINUTE, setState, stateOf, T, updateRig } from "./keeper-harness";
+import { keeperRig, MINUTE, refusing, setState, stateOf, T, updateRig } from "./keeper-harness";
 
 test("while the state cannot be written, the Hub is not swapped", async () => {
 	const { install, change, stage, tick, hub, home, log } = updateRig();
@@ -111,4 +111,33 @@ test("the copies that nothing uses are removed, and the last good one is kept", 
 
 	expect(existsSync(copy("aaaaaaaaaaaa"))).toBe(true);
 	expect(existsSync(copy("000000000000"))).toBe(false);
+});
+
+test("a Hub that may not be stopped is not swapped, and the owner is told once", async () => {
+	const { install, change, stage, checkBy, hub, port, log, notices } = updateRig();
+	const { version: old } = await install();
+	change("says.ts");
+	stage();
+	const pid = holderOf(port)!;
+
+	await checkBy(1, refusing(pid));
+	await checkBy(2, refusing(pid));
+
+	expect((await hub()).version).toBe(old);
+	expect(notices()).toEqual([expect.stringContaining(`(process ${pid}) cannot be stopped`)]);
+	expect(log()).not.toContain("swapping");
+});
+
+test("with keeper.txt lost before the new Hub has proven itself, the last good keeper takes charge", async () => {
+	const { install, change, stage, tick, hub, inCharge, home } = updateRig();
+	const { version: old } = await install();
+	change("says.ts");
+	stage();
+	await tick(1);
+	await hub();
+	rmSync(join(home, ".rigor", "hub", "keeper.txt"));
+
+	await tick(2);
+
+	expect(inCharge()).toEqual([old]);
 });

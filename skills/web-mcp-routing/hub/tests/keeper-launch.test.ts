@@ -1,9 +1,9 @@
 // The launcher, which the scheduled task runs: which keeper it runs, and what it takes for a success.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
-import { updateRig } from "./keeper-harness";
+import { kept, updateRig } from "./keeper-harness";
 
 for (
 	const [what, pointer] of [
@@ -13,7 +13,7 @@ for (
 	] as const
 ) {
 	test(`the launcher runs the installed keeper when keeper.txt ${what}`, async () => {
-		const { launcher, installed, home, tick, hub, inCharge } = updateRig();
+		const { launcher, installed, home, tick, hub, inCharge, log } = updateRig();
 		launcher();
 		if (pointer !== undefined) writeFileSync(join(home, ".rigor", "hub", "keeper.txt"), pointer);
 
@@ -21,6 +21,8 @@ for (
 
 		expect((await hub()).version).toBe(versionOf(installed));
 		expect(inCharge()).toEqual([versionOf(installed)]);
+		// No copy was run, so none has failed.
+		expect(log()).not.toContain("every saved copy");
 	});
 }
 
@@ -33,4 +35,52 @@ test("an empty keeper in charge leaves the check to the one before it", async ()
 	await tick(1);
 
 	expect((await hub()).version).toBe(old);
+});
+
+for (const broken of [["eeeeeeeeeeee"], ["eeeeeeeeeeee", "ffffffffffff"]]) {
+	test(`when every copy of ${broken.length} fails, the installed keeper runs, and a fix in it takes charge`, async () => {
+		const { launcher, installed, home, tick, hub, inCharge } = updateRig();
+		launcher();
+		const folder = join(home, ".rigor", "hub");
+		for (const version of broken) {
+			mkdirSync(join(folder, "copies", version), { recursive: true });
+			writeFileSync(join(folder, "copies", version, "keeper.ts"), "process.exit(1);\n");
+		}
+		writeFileSync(join(folder, "keeper.txt"), `${broken.join("\n")}\n`);
+
+		await tick(0);
+		await hub();
+		await tick(1);
+
+		expect(inCharge()).toEqual([versionOf(installed)]);
+	});
+}
+
+test("when every copy keeps failing, the owner is told once, at the second such check in a row", async () => {
+	const { install, tick, home, notices, log, logFile, change } = updateRig();
+	// A keeper that runs from a copy fails while there is a file `fail`.
+	const fail = join(home, "fail");
+	const failing = `if (import.meta.dir.includes("copies") && require("node:fs").existsSync(${JSON.stringify(fail)})) {
+	process.exit(1);
+}\n`;
+	change("keeper.ts", (text) => failing + text);
+	await install();
+
+	writeFileSync(fail, "");
+	await tick(1);
+	rmSync(fail);
+	await tick(2); // the copy completes this one, so the row starts again
+	writeFileSync(fail, "");
+	await tick(3);
+	expect(notices()).toEqual([]);
+	await tick(4);
+	await tick(5);
+
+	expect(notices()).toEqual([
+		`Every saved copy of the Hub's keeper has failed. The installed one is doing the checks. See ${logFile}.`,
+	]);
+	expect(log().match(/every saved copy of the keeper failed/g)).toHaveLength(2);
+	rmSync(fail);
+	await tick(6);
+	expect(kept(home).allFailed).toBeUndefined();
 });

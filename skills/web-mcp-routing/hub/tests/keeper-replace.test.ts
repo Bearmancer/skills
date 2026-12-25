@@ -5,7 +5,18 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isRunning } from "../windows";
-import { forgetStartTime, freeze, keeperRig, listening, MINUTE, remove, standHub, stateOf, T } from "./keeper-harness";
+import {
+	forgetStartTime,
+	freeze,
+	keeperRig,
+	listening,
+	MINUTE,
+	refusing,
+	remove,
+	standHub,
+	stateOf,
+	T,
+} from "./keeper-harness";
 
 test("a Hub that misses two checks in a row is replaced", async () => {
 	const { run, hub, home, log, notices } = keeperRig();
@@ -216,4 +227,44 @@ test("a Hub that answers beside a reused process number is taken on record in it
 
 	expect(isRunning(answering.pid)).toBe(false);
 	expect(isRunning(other.pid)).toBe(true);
+});
+
+test("a number that has passed to a process that may not be opened does not keep the Hub down", async () => {
+	const { run, hub, home } = keeperRig();
+	const other = bystander();
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(stateOf(home), JSON.stringify({ hub: { pid: other.pid, at: T, started: "1" } }));
+
+	await run(T + MINUTE, refusing(other.pid, true));
+
+	expect((await hub()).pid).not.toBe(other.pid);
+	expect(isRunning(other.pid)).toBe(true);
+});
+
+test("a Hub that runs elevated stays on record", async () => {
+	const { run, hub, log } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+
+	await run(T + MINUTE, refusing(pid));
+
+	expect(log()).not.toContain("ended");
+	expect(log().match(/started/g)).toHaveLength(1);
+});
+
+test("a frozen Hub that may not be stopped is left, and the owner is told once", async () => {
+	const { run, hub, home, log, notices } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	freeze(home);
+
+	await run(T + MINUTE);
+	for (const minute of [2, 3]) await run(T + minute * MINUTE, refusing(pid));
+
+	expect(isRunning(pid)).toBe(true);
+	expect(notices()).toEqual([
+		`The Hub (process ${pid}) cannot be stopped: Windows refuses it, as for one started from an administrator `
+		+ "terminal. End it by hand: the keeper then starts a new one.",
+	]);
+	expect(log()).not.toContain("failed");
 });

@@ -67,6 +67,8 @@ test("an installed folder without its Hub, as in the middle of an install, is le
 	expect((await hub()).version).toBe(old);
 	expect(log()).not.toContain("trying version");
 	expect(notices()).toEqual([]);
+	// As a folder that has moved, which no update would ever come from: it is logged, once.
+	expect(log().match(/no Hub can be read in/g)).toHaveLength(1);
 });
 
 test("an update waits until no call is running", async () => {
@@ -116,11 +118,12 @@ test("an update that never answers is not used, the owner is told, and it is not
 	while (!log().includes("trying version")) await Bun.sleep(20);
 	expect((await hub()).version).toBe(old);
 	await trial;
-	await tick(3);
+	await tick(3); // the second try
 	await tick(4);
+	await tick(5);
 
 	expect((await hub()).version).toBe(old);
-	expect(log().match(/trying version/g)).toHaveLength(1);
+	expect(log().match(/trying version/g)).toHaveLength(2);
 	expect(notices()).toEqual([
 		`The Hub's update ${silent} did not answer within 0.5 seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
@@ -184,6 +187,8 @@ test("a new version has 15 seconds to answer on the spare port", async () => {
 
 	await tick(1);
 	await tick(2);
+	expect(notices()).toEqual([]);
+	await tick(3);
 
 	expect((await hub()).version).toBe(old);
 	expect(notices()).toEqual([
@@ -224,4 +229,44 @@ test("files that change while they are copied make no copy", async () => {
 
 	expect(await new Response(proc.stdout).text()).toBe("false\n");
 	expect(existsSync(join(home, ".rigor", "hub", "copies", "000000000000"))).toBe(false);
+});
+
+test("a field that a newer keeper has given another shape is dropped, and the rest of the state is kept", async () => {
+	const { install, tick, change, hub, home, log, notices } = updateRig();
+	await install();
+	const next = change("says.ts");
+	await tick(1);
+	setState(home, (state) => {
+		state.news = ["two", "notices"];
+		state.unheardOf = 7;
+	});
+
+	await tick(2);
+
+	expect((await hub()).version).toBe(next);
+	expect(log()).toContain("its state's news could not be read, dropped");
+	expect(notices()).toEqual([]);
+	expect(kept(home).unheardOf).toBe(7);
+});
+
+test("a version whose trial is ended from outside is tried once more, and used", async () => {
+	const { install, tick, change, hub, home, notices } = updateRig();
+	await install();
+	const mark = join(home, "trial-ended");
+	const next = change("hub.ts", (text) =>
+		`const fs = require("node:fs");
+		if (process.env.HUB_TRIAL && !fs.existsSync(${JSON.stringify(mark)})) {
+			fs.writeFileSync(${JSON.stringify(mark)}, "");
+			process.exit(1);
+		}
+		${text}`);
+
+	await tick(1);
+	await tick(2);
+	expect(existsSync(mark)).toBe(true);
+	await tick(3);
+
+	expect((await hub()).version).toBe(next);
+	expect(kept(home).rejected).toBeUndefined();
+	expect(notices()).toEqual([]);
 });

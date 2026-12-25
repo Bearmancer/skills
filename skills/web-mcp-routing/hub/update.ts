@@ -1,6 +1,6 @@
 // How the keeper updates the Hub to the installed files, and lets their keeper take over.
 import { basename } from "node:path";
-import { copyIn, DONE, hubOf, inCharge, keeperOf, putInCharge, UNTOLD, versionAt } from "./copies";
+import { copyIn, DONE, hubOf, inCharge, isWhole, keeperOf, putInCharge, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, start, stillThere, stop } from "./keeper-hub";
 import { APART_MS, reload, save, state } from "./keeper-state";
 import { folder, log, logFile } from "./log";
@@ -58,7 +58,7 @@ async function swap(version: string, now: number) {
 	if (holder && (holder !== there?.pid || (await ask())?.calls !== 0)) return;
 	if (there) {
 		if (!there.started) return; // not proven to be the Hub, so never stopped
-		await stop(there.pid);
+		if (!(await stop(there.pid))) return;
 	}
 	log(`keeper: swapping the Hub to version ${version}`);
 	// A version that has not proven itself is no good one to go back to: the one before it stays.
@@ -74,6 +74,13 @@ async function swap(version: string, now: number) {
 /** Tries the installed files once they have been the same at two checks in a row, and swaps the Hub to them. */
 export async function update(now: number) {
 	const version = versionAt(installed);
+	// A folder that has moved, or cannot be read, would end every update without a word, so it is logged once. So is one
+	// that an install is writing just now, and no more is made of it.
+	if (version) delete state.unread;
+	else if (state.unread !== installed) {
+		log(`keeper: no Hub can be read in ${installed}, so no update comes from it`);
+		state.unread = installed;
+	}
 	if (!version || version === state.runs || state.rejected?.includes(version)) {
 		delete state.seen;
 		delete state.ready;
@@ -88,17 +95,56 @@ export async function update(now: number) {
 			return;
 		}
 		if (now - state.seenAt! < APART_MS) return;
-		if (!copyIn(installed, version)) return;
+		if (!tryCopyIn(version)) return;
 		if (!(await answersOnTrial(version))) {
+			// One ended from outside answers no more than a broken one: it is tried a second time at a later check.
+			if (state.triedTrial !== version) {
+				state.triedTrial = version;
+				log(`keeper: version ${version} did not answer on the spare port, and is tried once more`);
+				return;
+			}
 			log(`keeper: version ${version} did not answer on the spare port, and is not used`);
 			(state.rejected ??= []).push(version);
 			state.news = says.updateSilent(version, logFile);
 			return;
 		}
 		state.ready = version;
+		delete state.triedTrial;
 		save();
 	}
+	// Also for one that was tried at an earlier check: no copy is run unless it is whole.
+	if (!tryCopyIn(version)) return;
 	await swap(version, now);
+}
+
+/** Copies the installed files as this version. A copy that cannot be made, as on a full disk, must not cost the check:
+ *  it is logged once, and tried again when it is next wanted. */
+export function tryCopyIn(version: string): boolean {
+	try {
+		if (!copyIn(installed, version)) return false;
+		delete state.uncopied;
+		return true;
+	} catch (error) {
+		if (state.uncopied !== version) {
+			log(`keeper: the copy of version ${version} cannot be made: ${(error as Error).message}`);
+		}
+		state.uncopied = version;
+		return false;
+	}
+}
+
+/** Puts a keeper in charge. False when keeper.txt cannot be written, which must not cost the check: the launcher runs
+ *  what it names, or else the installed keeper. It is logged once. */
+export function nameInCharge(version: string, before?: string): boolean {
+	try {
+		putInCharge(version, before);
+		delete state.unnamed;
+		return true;
+	} catch (error) {
+		if (state.unnamed !== version) log(`keeper: keeper.txt cannot be written: ${(error as Error).message}`);
+		state.unnamed = version;
+		return false;
+	}
 }
 
 /** Counts a check that the new Hub has answered, and says whether that proves it. */
@@ -123,7 +169,8 @@ export function handOver(answer: Answer | undefined, now: number) {
 		delete state.fresh;
 	}
 	const [keeper, before] = inCharge();
-	if (keeper === runs || state.failedKeeper === runs) return;
+	// A damaged copy is still on record while the Hub that has loaded it answers: its keeper is not run.
+	if (keeper === runs || state.failedKeeper === runs || !isWhole(runs)) return;
 	if (!save()) return; // first: the new keeper reads the state and writes it
 	const { exitCode } = Bun.spawnSync([process.execPath, keeperOf(runs), installed], {
 		// One that is only proving itself neither updates nor hands over.
@@ -134,11 +181,13 @@ export function handOver(answer: Answer | undefined, now: number) {
 	});
 	if (exitCode === DONE || exitCode === UNTOLD) {
 		reload();
-		log(`keeper: the keeper of version ${runs} is now in charge`);
-		// Behind it stands the keeper that works: when this is the one before the keeper in charge, that one has failed.
+		// Behind it stands the copy that has just worked: this keeper's, whether it is in charge or stood in for that one. The
+		// installed keeper, which has no copy, names none: the launcher runs it last in any case.
 		const self = basename(import.meta.dir);
-		const behind = before === self ? self : keeper;
-		putInCharge(runs, behind === runs ? "" : behind);
+		const behind = [keeper, before].includes(self) ? self : "";
+		if (nameInCharge(runs, behind === runs ? "" : behind)) {
+			log(`keeper: the keeper of version ${runs} is now in charge`);
+		}
 		return;
 	}
 	// The file is not read again: what a keeper that failed has written there is not to be trusted.

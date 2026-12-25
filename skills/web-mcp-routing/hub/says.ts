@@ -45,13 +45,26 @@ export const says = {
 	updateSilent: (version: string, logFile: string) =>
 		`The Hub's update ${version} did not answer within ${config.answerMs / 1000} seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
-	updateCrashed: (version: string, logFile: string) =>
+	updateCrashed: (version: string, logFile: string, instead?: string) =>
 		`The Hub's update ${version} crashed three times before it had run for ten minutes and was undone. `
-		+ `The last good version is back. See ${logFile}.`,
+		+ (instead
+			? `The copy of the last good version is damaged: version ${instead} runs.`
+			: "The last good version is back.")
+		+ ` See ${logFile}.`,
+	otherVersion: (damaged: string, instead: string, logFile: string) =>
+		`The copy of the Hub's version ${damaged} is damaged: version ${instead} runs instead. See ${logFile}.`,
 	keeperFailed: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
 	keeperFellBack: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} no longer works. The one before it checks in its place. See ${logFile}.`,
+	keeperAllFailed: (logFile: string) =>
+		`Every saved copy of the Hub's keeper has failed. The installed one is doing the checks. See ${logFile}.`,
+	checkFails: (why: string, logFile: string) => `The check of the Hub keeps failing: ${why}. See ${logFile}.`,
+	unsaved: (logFile: string) =>
+		`The Hub's keeper cannot write its state, so a frozen Hub would not be replaced. See ${logFile}.`,
+	unstoppable: (pid: number) =>
+		`The Hub (process ${pid}) cannot be stopped: Windows refuses it, as for one started from an administrator `
+		+ "terminal. End it by hand: the keeper then starts a new one.",
 	frozenUnproven: (pid: number) =>
 		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
 		+ "End it by hand: the keeper then starts a new one.",

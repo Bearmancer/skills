@@ -118,6 +118,7 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		hub,
 		gone,
 		log,
+		logFile: join(home, ".rigor", "hub", "hub.log"),
 		notices: (): string[] => read(notices).split("\n").filter(Boolean).map((line) => JSON.parse(line)),
 	};
 }
@@ -177,6 +178,23 @@ export async function hubEnded({ log }: { log: () => string }) {
 	while (isRunning(pid)) await Bun.sleep(20);
 }
 
+/** Code for a keeper's preload by which Windows lets it neither signal nor end the process with this number, as with a
+ *  Hub that runs elevated. With `closed` it may not open it either, as with the process of another user. */
+export const refusing = (pid: number, closed = false) => `
+	const kill = process.kill.bind(process);
+	process.kill = (pid, signal) => {
+		if (pid === ${pid}) throw Object.assign(new Error("refused"), { code: "EPERM" });
+		return kill(pid, signal);
+	};
+	const ffi = require("bun:ffi");
+	const { dlopen } = ffi;
+	if (${closed}) ffi.dlopen = (library, calls) => {
+		const { symbols } = dlopen(library, calls);
+		const open = (access, inherit, pid) => (pid === ${pid} ? 0n : symbols.OpenProcess(access, inherit, pid));
+		return { symbols: { ...symbols, OpenProcess: open } };
+	};
+`;
+
 const SOURCE = join(import.meta.dir, "..");
 
 /** A keeper over an installed folder of its own, a copy of the real Hub's files that a test can change as an update
@@ -211,14 +229,13 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 	return {
 		...rig,
 		installed,
-		logFile: join(folder, "hub.log"),
 		tick,
 		launcher,
 		/** One check by the installed keeper itself, with code that runs before it loads. */
-		async checkBy(minute: number, preload: string) {
+		async checkBy(minute: number, preload: string, code = DONE) {
 			const script = join(rig.home, "preload.ts");
 			writeFileSync(script, preload);
-			await exit([process.execPath, "--preload", script, join(installed, "keeper.ts"), installed], minute, DONE);
+			await exit([process.execPath, "--preload", script, join(installed, "keeper.ts"), installed], minute, code);
 		},
 		/** Leave the installed files as an update that has answered on trial and waits for its swap. */
 		stage() {
