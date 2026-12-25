@@ -1,6 +1,6 @@
 // The launcher, which the scheduled task runs: which keeper it runs, and what it takes for a success.
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
 import { updateRig } from "./keeper-harness";
@@ -25,12 +25,9 @@ for (
 }
 
 test("an empty keeper in charge leaves the check to the one before it", async () => {
-	const { install, home, tick, hub, crash } = updateRig();
+	const { install, breakKeeperInCharge, tick, hub, crash } = updateRig();
 	const { version: old } = await install();
-	const folder = join(home, ".rigor", "hub");
-	mkdirSync(join(folder, "copies", "eeeeeeeeeeee"));
-	writeFileSync(join(folder, "copies", "eeeeeeeeeeee", "keeper.ts"), "");
-	writeFileSync(join(folder, "keeper.txt"), `eeeeeeeeeeee\n${old}\n`);
+	breakKeeperInCharge(old);
 	await crash();
 
 	await tick(1);

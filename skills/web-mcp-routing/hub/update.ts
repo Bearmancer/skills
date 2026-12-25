@@ -1,5 +1,6 @@
 // How the keeper updates the Hub to the installed files, and lets their keeper take over.
-import { copyIn, DONE, hubOf, inCharge, keeperOf, putInCharge, versionAt } from "./copies";
+import { basename } from "node:path";
+import { copyIn, DONE, hubOf, inCharge, keeperOf, putInCharge, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, start, stillThere, stop } from "./keeper-hub";
 import { APART_MS, reload, save, state } from "./keeper-state";
 import { folder, log, logFile } from "./log";
@@ -112,7 +113,8 @@ function proves(fresh: NonNullable<typeof state.fresh>, now: number): boolean {
 }
 
 /** Once the new Hub has proven itself, its keeper takes over. It makes one check first, and the old keeper stays in
- *  charge when that fails: it is tried a second time at a later check. */
+ *  charge when that fails: it is tried a second time at a later check. A check that was done to the end proves it, also
+ *  when a notification could not be shown: that stays to be told. */
 export function handOver(answer: Answer | undefined, now: number) {
 	const { runs, fresh } = state;
 	if (!runs || answer?.version !== runs) return;
@@ -120,7 +122,7 @@ export function handOver(answer: Answer | undefined, now: number) {
 		if (!proves(fresh, now)) return;
 		delete state.fresh;
 	}
-	const [keeper] = inCharge();
+	const [keeper, before] = inCharge();
 	if (keeper === runs || state.failedKeeper === runs) return;
 	if (!save()) return; // first: the new keeper reads the state and writes it
 	const { exitCode } = Bun.spawnSync([process.execPath, keeperOf(runs), installed], {
@@ -130,10 +132,13 @@ export function handOver(answer: Answer | undefined, now: number) {
 		windowsHide: true,
 		timeout: 2 * COMMAND_MS,
 	});
-	if (exitCode === DONE) {
+	if (exitCode === DONE || exitCode === UNTOLD) {
 		reload();
 		log(`keeper: the keeper of version ${runs} is now in charge`);
-		putInCharge(runs, keeper);
+		// Behind it stands the keeper that works: when this is the one before the keeper in charge, that one has failed.
+		const self = basename(import.meta.dir);
+		const behind = before === self ? self : keeper;
+		putInCharge(runs, behind === runs ? "" : behind);
 		return;
 	}
 	// The file is not read again: what a keeper that failed has written there is not to be trusted.

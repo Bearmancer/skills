@@ -204,3 +204,42 @@ test("what a new keeper that fails has written to the state is put right", async
 
 	expect(kept(home).runs).toBe(next);
 });
+
+test("after a fallback has handed over, it is the keeper before the new one", async () => {
+	const { install, breakKeeperInCharge, change, stage, tick, hub, inCharge, home } = updateRig();
+	const { version: old } = await install();
+	breakKeeperInCharge(old);
+	const next = change("says.ts");
+	stage();
+	await tick(1);
+	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
+
+	await tick(2);
+
+	expect(inCharge()).toEqual([next, old]);
+});
+
+test("a fallback that takes charge itself names no broken keeper before it", async () => {
+	const { install, breakKeeperInCharge, tick, inCharge } = updateRig();
+	const { version: old } = await install();
+	breakKeeperInCharge(old);
+
+	await tick(1);
+
+	expect(inCharge()).toEqual([old]);
+});
+
+test("a new keeper whose check ends with only a notification not shown is proven", async () => {
+	const { install, tick, change, hub, inCharge, home } = updateRig();
+	const { version: old } = await install();
+	const next = change("keeper.ts", (text) => `if (process.env.HUB_PROVING) process.exit(11);\n${text}`);
+	await tick(1);
+	await tick(2);
+	await hub();
+	setState(home, (state) => (state.fresh.checks = 9));
+
+	await tick(12);
+
+	expect(inCharge()).toEqual([next, old]);
+});

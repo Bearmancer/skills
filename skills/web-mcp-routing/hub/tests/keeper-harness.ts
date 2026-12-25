@@ -242,6 +242,13 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 		},
 		/** The versions whose keeper is in charge, and the one before it. */
 		inCharge: () => read(join(folder, "keeper.txt")).split("\n").filter(Boolean),
+		/** Put an empty keeper in charge, with the keeper of this version before it. */
+		breakKeeperInCharge(before: string) {
+			const copy = join(folder, "copies", "eeeeeeeeeeee");
+			mkdirSync(copy);
+			writeFileSync(join(copy, "keeper.ts"), "");
+			writeFileSync(join(folder, "keeper.txt"), `eeeeeeeeeeee\n${before}\n`);
+		},
 		/** Ends the Hub that answers, as a crash would. */
 		async crash() {
 			const pid = holderOf(rig.port)!;
