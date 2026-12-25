@@ -1,5 +1,6 @@
 // What the Hub and its keeper say. The exact words are a contract.
 // A line of the Hub stands after the service's own text; the keeper's are its notifications.
+import { config } from "./settings";
 import type { Doubt, Kind, Shortage } from "./verdict";
 
 const reasons: Record<Doubt, string> = {
@@ -42,7 +43,7 @@ export const says = {
 		`Port ${port} is held by another program: ${program ?? "one that cannot be named"} (process ${pid}). `
 		+ "The Hub cannot start until that program lets it go.",
 	updateSilent: (version: string, logFile: string) =>
-		`The Hub's update ${version} did not answer within 15 seconds and is not used. `
+		`The Hub's update ${version} did not answer within ${config.answerMs / 1000} seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
 	updateCrashed: (version: string, logFile: string) =>
 		`The Hub's update ${version} crashed three times before it had run for ten minutes and was undone. `

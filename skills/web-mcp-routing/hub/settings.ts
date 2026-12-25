@@ -76,11 +76,13 @@ export const config = {
 	/** Set by the keeper on the Hub it starts only to try a version, and on the keeper it runs only to prove it. */
 	trial: !!env.HUB_TRIAL,
 	proving: !!env.HUB_PROVING,
-	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
+	/** For tests: where notifications are written instead of shown. */
 	notifyFile: env.HUB_NOTIFY_FILE,
 	/** What shows a notification; a test has a stand-in, which shows none. */
 	toastScript: env.HUB_TOAST_SCRIPT ?? join(import.meta.dir, "toast.ps1"),
+	/** The keeper's clock: the time now, unless a test sets it. */
 	now: Number(env.HUB_NOW ?? Date.now()),
+	/** For tests: when the owner logged on. */
 	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
 	/** How long a session, a job or a stream is remembered after its last use: a week. */
 	keepMs: Number(env.HUB_KEEP_MS ?? 7 * 864e5),

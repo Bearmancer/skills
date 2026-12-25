@@ -1,8 +1,9 @@
 // The keeper updates the Hub to what is installed, with the real Hub in a throwaway home folder and a stand-in service.
 import { expect, onTestFinished, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
+import { sandbox, throwawayHome } from "./harness";
 import { kept, setState, updateRig } from "./keeper-harness";
 
 /** A service whose tool calls wait until the test lets them go, and whose listening stream stays open. */
@@ -68,7 +69,7 @@ test("an installed folder without its Hub, as in the middle of an install, is le
 
 test("an update waits until no call is running", async () => {
 	const service = heldService();
-	const { install, tick, change, hub, port } = updateRig({ url: service.url });
+	const { install, tick, change, hub, port, log } = updateRig({ url: service.url });
 	const { version: old } = await install();
 	const call = fetch(`http://127.0.0.1:${port}/tavily`, {
 		method: "POST",
@@ -85,6 +86,7 @@ test("an update waits until no call is running", async () => {
 	await tick(3);
 
 	expect((await hub()).version).toBe(next);
+	expect(log().match(/trying version/g)).toHaveLength(1); // its trial is not made again
 });
 
 test("an app's open listening stream does not hold up an update", async () => {
@@ -108,14 +110,17 @@ test("an update that never answers is not used, the owner is told, and it is not
 
 	const silent = change("hub.ts", () => "setInterval(() => {}, 1000);\n");
 	await tick(1);
-	await tick(2);
+	const trial = tick(2);
+	while (!log().includes("trying version")) await Bun.sleep(20);
+	expect((await hub()).version).toBe(old);
+	await trial;
 	await tick(3);
 	await tick(4);
 
 	expect((await hub()).version).toBe(old);
 	expect(log().match(/trying version/g)).toHaveLength(1);
 	expect(notices()).toEqual([
-		`The Hub's update ${silent} did not answer within 15 seconds and is not used. `
+		`The Hub's update ${silent} did not answer within 1.5 seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
 	]);
 });
@@ -168,4 +173,53 @@ test("files seen again within 30 seconds, or after the clock was set back, are n
 	await tick(1.5);
 
 	expect((await hub()).version).toBe(next);
+});
+
+test("a new version has 15 seconds to answer on the spare port", async () => {
+	const { install, tick, change, hub, logFile, notices } = updateRig();
+	const { version: old } = await install();
+	const silent = change("hub.ts", () => ""); // it ends at once, so nothing is waited for
+
+	await tick(1);
+	await tick(2);
+
+	expect((await hub()).version).toBe(old);
+	expect(notices()).toEqual([
+		`The Hub's update ${silent} did not answer within 15 seconds and is not used. `
+		+ `The last good version stays. See ${logFile}.`,
+	]);
+});
+
+test("a version on trial that answers as another version is not used", async () => {
+	const { install, tick, change, hub, log } = updateRig();
+	const { version: old } = await install();
+	change("hub.ts", () =>
+		`const answer = { name: "web-data-hub", version: "000000000000", calls: 0, faults: [] };
+		const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json(answer) });
+		console.log("listening on http://127.0.0.1:" + server.port);`);
+
+	await tick(1);
+	await tick(2);
+
+	expect((await hub()).version).toBe(old);
+	expect(log()).toContain("did not answer on the spare port");
+});
+
+test("files that change while they are copied make no copy", async () => {
+	const home = throwawayHome();
+	const installed = join(home, "installed");
+	mkdirSync(installed);
+	writeFileSync(join(installed, "hub.ts"), "");
+	// As the version of the files before the change: not that of what is copied.
+	const script = `const { copyIn } = await import(${JSON.stringify(join(import.meta.dir, "..", "copies.ts"))});
+		console.log(copyIn(${JSON.stringify(installed)}, "000000000000"));`;
+
+	const proc = Bun.spawn([process.execPath, "-e", script], {
+		env: sandbox(home, { HUB_HOME: home }),
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+
+	expect(await new Response(proc.stdout).text()).toBe("false\n");
+	expect(existsSync(join(home, ".rigor", "hub", "copies", "000000000000"))).toBe(false);
 });
