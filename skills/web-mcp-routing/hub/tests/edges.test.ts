@@ -1,7 +1,7 @@
 // The edges between the rules: refusals a service words in other ways, verdicts that meet in one call, work that runs at
 // the same time, and a keys file that breaks under a call.
 import { expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import { rig } from "./harness";
 import { inDoubt, invalid, LIMIT, mayHaveRun, noUsable, timeless } from "./lines";
 import { documented, madeUp, progress, recorded, type Reply, spent, streamed, toolError, TOOLS } from "./stand-in";
@@ -253,6 +253,9 @@ test("a keys file half saved as a call begins does not hide the next key", async
 	const { give, search, keysFile } = await rig();
 	const [first, second] = give([spent("first"), { name: "second" }]);
 	writeFileSync(keysFile(), `L1=${first}\n`);
+	// A file at rest: the call that spends the first key waits for no second read of it.
+	const saved = new Date(Date.now() - 60_000);
+	utimesSync(keysFile(), saved, saved);
 	await search();
 	writeFileSync(keysFile(), `L1=${first}\n`);
 

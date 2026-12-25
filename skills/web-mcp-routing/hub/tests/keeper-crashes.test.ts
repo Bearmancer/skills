@@ -1,6 +1,6 @@
 // What the keeper counts as a crash, and when it tells the owner of crashes.
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell } from "../windows";
 import { freeze, keeperRig, listening, MINUTE, standHub, stateOf, T } from "./keeper-harness";
@@ -17,23 +17,37 @@ async function crashing() {
 	return { ...rig, crash };
 }
 
-test("three crashes within ten minutes show one notification, and at most one an hour", async () => {
+const notice = (home: string, times: number) =>
+	`The Hub keeps crashing: ${times} times within ten minutes. See ${join(home, ".rigor", "hub", "hub.log")}.`;
+
+/** Sets down in the keeper's state what earlier checks would have noted, in place of running them. */
+function noted(home: string, earlier: { crashes: number[]; crashNoticeAt?: number }) {
+	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
+	writeFileSync(stateOf(home), JSON.stringify({ ...state, ...earlier }));
+}
+
+test("three crashes within ten minutes show one notification", async () => {
 	const { crash, notices, log, home } = await crashing();
-	const notice = (times: number) =>
-		`The Hub keeps crashing: ${times} times within ten minutes. See ${join(home, ".rigor", "hub", "hub.log")}.`;
 
 	await crash(T + MINUTE);
 	await crash(T + 5 * MINUTE);
 	expect(notices()).toEqual([]);
 	await crash(T + 10.9 * MINUTE); // nine minutes and fifty-four seconds after the first
-	expect(notices()).toEqual([notice(3)]);
 
-	for (const minute of [60, 61, 62, 70.5]) await crash(T + minute * MINUTE);
-	expect(notices()).toEqual([notice(3)]);
-	await crash(T + 70.95 * MINUTE); // an hour after the notice, and within ten minutes of the crash at 61
+	expect(notices()).toEqual([notice(home, 3)]);
+	expect(log().match(/, ended/g)).toHaveLength(3);
+});
 
-	expect(notices()).toEqual([notice(3), notice(4)]);
-	expect(log().match(/, ended/g)).toHaveLength(8);
+test("after a notification that the Hub keeps crashing, the next one waits an hour", async () => {
+	const { crash, notices, log, home } = await crashing();
+	noted(home, { crashNoticeAt: T + 10.9 * MINUTE, crashes: [60, 61, 62].map((minute) => T + minute * MINUTE) });
+
+	await crash(T + 70.5 * MINUTE); // three within ten minutes, and less than an hour after the notification
+	expect(notices()).toEqual([]);
+	await crash(T + 70.95 * MINUTE); // an hour after the notification, and within ten minutes of the crash at 61
+
+	expect(notices()).toEqual([notice(home, 4)]);
+	expect(log().match(/, ended/g)).toHaveLength(2);
 });
 
 test("three crashes that are ten minutes apart from first to last show no notification", async () => {
@@ -47,12 +61,12 @@ test("three crashes that are ten minutes apart from first to last show no notifi
 });
 
 test("a replaced Hub counts as a crash", async () => {
-	const { crash, run, hub, home, notices } = await crashing();
-	await crash(T + MINUTE);
-	await crash(T + 2 * MINUTE);
+	const { env, run, hub, home, notices } = await crashing();
 	await hub();
+	noted(home, { crashes: [T + MINUTE, T + 2 * MINUTE] });
 
 	freeze(home);
+	env.HUB_CHECK_MS = "100"; // a frozen Hub answers no check, however long one waits
 	await run(T + 3 * MINUTE);
 	await run(T + 4 * MINUTE);
 

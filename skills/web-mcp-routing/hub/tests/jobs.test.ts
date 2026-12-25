@@ -103,8 +103,7 @@ test("a job number nested deeper than the stack goes is read, and the reply pass
 	const it = await rig({ service: "firecrawl", settings: { holdMs: 0 } });
 	const first: Account = { name: "first", call: ok(reply) };
 	it.give([first, { name: "second" }]);
-	const call = (name: string, args: object = {}) =>
-		it.rpc("tools/call", { name, arguments: args }, "firecrawl");
+	const call = (name: string, args: object = {}) => it.rpc("tools/call", { name, arguments: args }, "firecrawl");
 
 	expect((await call("firecrawl_crawl")).result.content).toEqual([{ type: "text", text: reply }]);
 
@@ -173,12 +172,12 @@ test("a job number that is one part of an address in the request steers it", asy
 });
 
 test("a job record ends a week after its last use, and each use starts the week again", async () => {
-	const { asked } = await fired({ HUB_KEEP_MS: "2000" });
-	await Bun.sleep(1200);
+	const { asked } = await fired({ HUB_KEEP_MS: "1000" });
+	await Bun.sleep(600);
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-	await Bun.sleep(1200);
+	await Bun.sleep(600);
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-	await Bun.sleep(2100);
+	await Bun.sleep(1100);
 
 	expect((await asked(status, { id })).by).toEqual(["second"]);
 });

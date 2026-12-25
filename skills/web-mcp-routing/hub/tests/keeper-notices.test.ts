@@ -134,7 +134,8 @@ async function orphanedListener(port: number, env: Record<string, string>): Prom
 }
 
 test("a port whose holder cannot be named is logged once, and told once, at the second check that finds it", async () => {
-	const { run, port, env, log, notices } = keeperRig();
+	// The holder answers nothing, so a check need not wait long for it.
+	const { run, port, env, log, notices } = keeperRig({ HUB_CHECK_MS: "100" });
 	const { holder, child } = await orphanedListener(port, env);
 	expect(child).toBeGreaterThan(0);
 	onTestFinished(() => void process.kill(child));
@@ -192,6 +193,7 @@ test("a frozen Hub that cannot be proven is logged once while the notification a
 	await hub();
 	forgetStartTime(home);
 	freeze(home);
+	env.HUB_CHECK_MS = "100"; // a frozen Hub answers no check, however long one waits
 	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
 
 	await run(T + MINUTE);
