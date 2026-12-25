@@ -1,6 +1,6 @@
 // The keeper starts the Hub and starts it again, with a stand-in Hub in a throwaway home folder.
 import { expect, onTestFinished, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { sandbox, throwawayHome } from "./harness";
@@ -201,4 +201,17 @@ test("a log one byte short of its size is written on", async () => {
 
 	expect(existsSync(`${file}.old`)).toBe(false);
 	expect(log()).toContain("started the Hub");
+});
+
+test("a command that fails without a word is logged with its exit code", async () => {
+	const { env, run, home, log } = keeperRig();
+	// A Windows folder whose netstat.exe is ping.exe, which says nothing about an option it does not know.
+	const system32 = join(home, "windows", "System32");
+	mkdirSync(system32, { recursive: true });
+	copyFileSync(join(env.SystemRoot!, "System32", "PING.EXE"), join(system32, "netstat.exe"));
+	env.SystemRoot = join(home, "windows");
+
+	await expect(run(T)).rejects.toThrow();
+
+	expect(log()).toContain("netstat.exe failed: exit code 1");
 });

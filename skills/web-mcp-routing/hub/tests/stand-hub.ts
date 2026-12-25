@@ -1,5 +1,5 @@
 // A stand-in for the Hub, as the keeper starts it: it answers the check address on HUB_PORT. A file `stand-hub` in its
-// throwaway home holding "freeze" leaves every request unanswered.
+// throwaway home holding "freeze" leaves every request unanswered, and "slow" has each answered after two seconds.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,6 +21,7 @@ Bun.serve({
 	idleTimeout: 0,
 	async fetch() {
 		if (mode() === "freeze") await new Promise(() => {});
+		if (mode() === "slow") await Bun.sleep(2000);
 		// `requests` shows what the keeper set in its environment.
 		const requests = process.env.BUN_CONFIG_MAX_HTTP_REQUESTS;
 		return Response.json({ name: "web-data-hub", version: "stand-in", faults: [], pid: process.pid, requests });

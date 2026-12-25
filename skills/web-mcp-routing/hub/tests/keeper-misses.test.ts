@@ -71,3 +71,15 @@ test("after the clock is set back, a miss from the time before does not count", 
 
 	expect(isRunning(pid)).toBe(true);
 });
+
+test("an answer that takes two seconds is well within the ten that a check waits", async () => {
+	const { env, run, hub, home, log } = keeperRig();
+	await run(T);
+	await hub();
+	delete env.HUB_CHECK_MS; // as long as the scheduled task's keeper waits
+	writeFileSync(join(home, "stand-hub"), "slow");
+
+	await run(T + MINUTE);
+
+	expect(log()).not.toContain("gave no answer");
+});
