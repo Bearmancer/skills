@@ -1,5 +1,6 @@
 // The sessions an app holds with a service: the Hub opens them itself for another key, or anew when one is lost.
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { lastMessage, rig } from "./harness";
 import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
 
@@ -324,6 +325,38 @@ for (const stream of [false, true]) {
 		await leftAlone();
 	});
 }
+
+/** A call that waits while the Hub reads a keys file again, since it came without the key in use. */
+async function rereading(signal?: AbortSignal) {
+	const it = await connected();
+	writeFileSync(it.keysFile(), `L2=${it.keys[1]}\n`);
+	const headers = { "mcp-session-id": it.app.session };
+	const post = (message: object, signal?: AbortSignal) =>
+		it.http("/tavily", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...message }), signal });
+	const call = post({ id: 7, method: "tools/call", params: search }, signal);
+	call.catch(() => {});
+	await Bun.sleep(300);
+	return { ...it, post, call };
+}
+
+test("a call cancelled while the keys file is read again opens no session", async () => {
+	const { post, call, since } = await rereading();
+
+	await post({ method: "notifications/cancelled", params: { requestId: 7 } });
+
+	expect((await call).status).toBe(202);
+	expect(since()).toEqual([]);
+});
+
+test("a call the app drops while the keys file is read again opens no session", async () => {
+	const app = new AbortController();
+	const { since } = await rereading(app.signal);
+
+	app.abort();
+	await Bun.sleep(1200);
+
+	expect(since()).toEqual([]);
+});
 
 test("a call cancelled while its session is opened is never sent", async () => {
 	let release = () => {};

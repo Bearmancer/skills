@@ -124,6 +124,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function exchange(keys: Key[], key: Key): Promise<Response> {
 		const headers = carried(req.headers);
 		headers.set(...credential(service, key.key));
+		// The keys file may have taken a second to read: a request given up since opens no session.
+		if (unwanted()) return givenUp();
 		const upstream = app === undefined ? undefined : await fromService(sessionFor(service, app, key));
 		if (cancelled()) return givenUp();
 		let r: Response;
