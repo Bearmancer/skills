@@ -263,6 +263,48 @@ for (const stream of [false, true]) {
 	});
 }
 
+/** A call that its key refuses, held where the Hub reads that key's balance to judge the refusal. */
+async function judging(stream: boolean, signal?: AbortSignal) {
+	const it = await connected([{ name: "first", credits: 0, readMs: 300 }, { name: "second" }], stream);
+	spend(it.accounts);
+	const headers = { "mcp-session-id": it.app.session };
+	const post = (message: object, signal?: AbortSignal) =>
+		it.http("/tavily", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", ...message }), signal });
+	const call = post({ id: 7, method: "tools/call", params: search }, signal);
+	call.catch(() => {});
+	while (!it.stand.reads.length) await Bun.sleep(10);
+	/** The mark is made and, a moment later, the other key has still been sent nothing. */
+	const leftAlone = async () => {
+		for (let i = 0; i < 200 && !it.written().includes("tavily key L1 marked exhausted"); i++) await Bun.sleep(10);
+		await Bun.sleep(200);
+		expect(it.written()).toContain("tavily key L1 marked exhausted");
+		expect(it.since("second")).toEqual([]);
+	};
+	return { post, call, leftAlone };
+}
+
+for (const stream of [false, true]) {
+	const how = stream ? "streamed" : "plain";
+
+	test(`a call cancelled while its refusal is judged opens no session on the next key, ${how}`, async () => {
+		const { post, call, leftAlone } = await judging(stream);
+
+		await post({ method: "notifications/cancelled", params: { requestId: 7 } });
+
+		expect((await call).body).toBe(stream ? progress : "");
+		await leftAlone();
+	});
+
+	test(`a call the app drops while its refusal is judged opens no session on the next key, ${how}`, async () => {
+		const app = new AbortController();
+		const { leftAlone } = await judging(stream, app.signal);
+
+		app.abort();
+
+		await leftAlone();
+	});
+}
+
 test("a call cancelled while its session is opened is never sent", async () => {
 	let release = () => {};
 	const opening = new Promise<void>((done) => release = done);

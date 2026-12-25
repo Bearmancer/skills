@@ -91,6 +91,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	/** A cancelled request is not sent, or sent again, and no answer that stays out is lost. */
 	const cancelled = () => !!held?.cancelled;
 	const givenUp = () => new Response(null, { status: 202 });
+	/** Nothing waits for the reply: the app has cancelled the request, or dropped its connection. */
+	const unwanted = () => cancelled() || req.signal.aborted;
 	const scrubbed = (headers: Headers) =>
 		new Headers([...headers].map(([header, value]) => [header, scrub(ask, value)]));
 
@@ -114,6 +116,8 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 
 	/** Send the request on the best key and pass its reply back. */
 	async function send(): Promise<Response> {
+		// Given up while a refusal was judged, say: no further key is chosen, and no session opened.
+		if (unwanted()) return givenUp();
 		const keys = await readKeys(service);
 		const key = await choose(service, keys, wanted(ask));
 		if (!key) {
@@ -326,7 +330,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	/** The repeat's reply, put into a stream already under way. */
 	async function* repeated(): AsyncGenerator<string | Uint8Array> {
 		const r = await attempt();
-		if (cancelled()) return;
+		if (unwanted()) return;
 		if (isStream(r)) return yield* chunksOf(r.body!);
 		const text = await r.text();
 		const wrapped = () => failureOf(id, call, `${name} answered HTTP ${r.status}: ${text}`, []);
