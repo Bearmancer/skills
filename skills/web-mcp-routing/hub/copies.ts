@@ -1,7 +1,16 @@
 // The copies of the installed files that the Hub and its keeper run from: one folder a version, under `copies` in the
 // Hub's own folder. keeper.txt there names the copy whose keeper is in charge, and on its second line the one before it,
 // which launch.js runs when the first fails.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { folder } from "./log";
 import { filesOf, versionOf } from "./version";

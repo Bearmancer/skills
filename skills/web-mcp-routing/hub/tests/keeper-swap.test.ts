@@ -30,7 +30,9 @@ test("a Hub that listens and seems to have ended is not swapped", async () => {
 	change("says.ts");
 	stage();
 	// Running at the check's first look, and gone at the swap's.
-	await checkBy(1, `
+	await checkBy(
+		1,
+		`
 		const kill = process.kill.bind(process);
 		let looks = 0;
 		process.kill = (pid, signal) => {
@@ -39,7 +41,8 @@ test("a Hub that listens and seems to have ended is not swapped", async () => {
 			}
 			return kill(pid, signal);
 		};
-	`);
+	`,
+	);
 
 	expect((await hub()).version).toBe(old);
 	expect(log()).not.toContain("swapping");
@@ -52,7 +55,9 @@ test("the Hub is stopped right after it has said that no call runs", async () =>
 	const next = stage();
 	const events = join(home, "events");
 
-	await checkBy(1, `
+	await checkBy(
+		1,
+		`
 		import { writeFileSync } from "node:fs";
 		const events = [];
 		const kill = process.kill.bind(process);
@@ -63,7 +68,8 @@ test("the Hub is stopped right after it has said that no call runs", async () =>
 		const ask = globalThis.fetch;
 		globalThis.fetch = (...args) => (events.push("asked"), ask(...args));
 		process.on("exit", () => writeFileSync(${JSON.stringify(events)}, events.join()));
-	`);
+	`,
+	);
 
 	expect(readFileSync(events, "utf8")).toContain("asked,stopped");
 	expect((await hub()).version).toBe(next);

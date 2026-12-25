@@ -15,7 +15,9 @@ function heldService() {
 		idleTimeout: 0,
 		async fetch(req) {
 			if (req.method === "GET") {
-				const open = new ReadableStream({ start: (out) => out.enqueue(new TextEncoder().encode(": open\n\n")) });
+				const open = new ReadableStream({
+					start: (out) => out.enqueue(new TextEncoder().encode(": open\n\n")),
+				});
 				return new Response(open, { headers: { "content-type": "text/event-stream" } });
 			}
 			await held.promise;

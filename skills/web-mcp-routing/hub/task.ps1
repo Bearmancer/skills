@@ -42,7 +42,8 @@ $until = (Get-Date).AddSeconds(30)
 do {
 	try {
 		if ((Invoke-RestMethod "http://127.0.0.1:$port/check" -TimeoutSec 2).name -eq 'web-data-hub') { return }
-	} catch {
+	}
+	catch {
 		Start-Sleep -Milliseconds 500
 	}
 } while ((Get-Date) -lt $until)

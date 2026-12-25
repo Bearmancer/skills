@@ -14,7 +14,9 @@ test("on trial the Hub answers the check address only, writes nothing and ends w
 	// sets aside and logs.
 	const old = { inUse: {}, marks: { gone: { kind: "exhausted", until: 0 } } };
 	writeFileSync(join(folder, "state.json"), JSON.stringify(old));
-	for (const file of ["jobs", "sessions", "streams", "browsers"]) writeFileSync(join(folder, `${file}.json`), "{ half");
+	for (const file of ["jobs", "sessions", "streams", "browsers"]) {
+		writeFileSync(join(folder, `${file}.json`), "{ half");
+	}
 	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
 	const settings = join(home, "services.json");
 	writeFileSync(settings, JSON.stringify({ tavily: { ...tavily, url: `${stand.url}/mcp/tavily` } }));

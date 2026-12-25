@@ -189,9 +189,12 @@ test("a new keeper that fails to prove itself once is tried again", async () => 
 test("what a new keeper that fails has written to the state is put right", async () => {
 	const { install, tick, change, hub, home } = updateRig();
 	await install();
-	const next = change("keeper.ts", () =>
-		`require("node:fs").writeFileSync(process.env.HUB_HOME + "/.rigor/hub/keeper.json", "{}");
-		process.exit(1);`);
+	const next = change(
+		"keeper.ts",
+		() =>
+			`require("node:fs").writeFileSync(process.env.HUB_HOME + "/.rigor/hub/keeper.json", "{}");
+		process.exit(1);`,
+	);
 	await tick(1);
 	await tick(2);
 	await hub();
