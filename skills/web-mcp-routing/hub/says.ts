@@ -1,5 +1,5 @@
-// What the Hub says. The exact words are a contract.
-// Each line stands after the service's own text.
+// What the Hub and its keeper say. The exact words are a contract.
+// A line of the Hub stands after the service's own text; the keeper's are its notifications.
 import type { Doubt, Kind, Shortage } from "./verdict";
 
 const reasons: Record<Doubt, string> = {
@@ -36,4 +36,12 @@ export const says = {
 		// Every key that was tried may have left the file, or be unmarked, before the next one could be.
 		return `[Hub] no usable ${service} key: ${each.join("; ") || "none is left to try"}.`;
 	},
+	keepsCrashing: (times: number, logFile: string) =>
+		`The Hub keeps crashing: ${times} times within ten minutes. See ${logFile}.`,
+	portHeld: (port: number, program: string | undefined, pid: number) =>
+		`Port ${port} is held by another program: ${program ?? "one that cannot be named"} (process ${pid}). `
+		+ "The Hub cannot start until that program lets it go.",
+	frozenUnproven: (pid: number) =>
+		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
+		+ "End it by hand: the keeper then starts a new one.",
 };

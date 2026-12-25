@@ -222,6 +222,7 @@ for (
 			"\"made-up",
 		],
 		["a quote after it", "made-up\""],
+		["a quote before its end", "made-up\";"],
 		["nothing but a comment", " # made nothing"],
 	] as const
 ) {

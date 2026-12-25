@@ -28,12 +28,11 @@ const SHORTEST = 8;
 
 /** The key in a line's value: what stands between its quotes, or all of it, either way without a comment after it.
  *  Quotes and spaces are the file's, not the key's: sent along, they would hide the key from the scrubbing. Nothing
- *  when it is too short, a header cannot carry it, a quote is left over at either end, or the line holds only a
- *  comment. */
+ *  when it is too short, a header cannot carry it, a quote is left in it, or the line holds only a comment. */
 function keyIn(value: string): string | undefined {
 	const [, , quoted] = value.match(/^(["'])(.*?)\1(?:\s+#.*)?$/) ?? [];
 	const key = (quoted ?? value.replace(/\s+#.*$/, "")).trim();
-	return key.length >= SHORTEST && CARRIED.test(key) && !/^["'#]|["']$/.test(key) ? key : undefined;
+	return key.length >= SHORTEST && CARRIED.test(key) && !/^#|["']/.test(key) ? key : undefined;
 }
 
 /** The lines of each keys file that were skipped, as they were last logged. */

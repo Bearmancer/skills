@@ -1,4 +1,5 @@
-// The one home of what differs between services (services.json) and of what the Hub takes from its environment.
+// The one home of what differs between services (services.json) and of what the Hub and its keeper take from their
+// environment.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -47,13 +48,33 @@ export type Service = Auth & {
 };
 
 const env = process.env;
-if (env.HUB_SETTINGS && !env.HUB_HOME) {
-	throw new Error("HUB_SETTINGS is for tests and needs HUB_HOME: refusing to use the real home folder");
+const forTests = [
+	"HUB_SETTINGS",
+	"HUB_SCRIPT",
+	"HUB_NOTIFY_FILE",
+	"HUB_TOAST_SCRIPT",
+	"HUB_NOW",
+	"HUB_CHECK_MS",
+	"HUB_LOGON_AT",
+]
+	// Set to nothing counts too: it is read below as a value.
+	.find((name) => env[name] !== undefined);
+if (forTests && !env.HUB_HOME) {
+	throw new Error(`${forTests} is for tests and needs HUB_HOME: refusing to use the real home folder`);
 }
 
 export const config = {
 	home: env.HUB_HOME ?? homedir(),
 	port: Number(env.HUB_PORT ?? 8787),
+	/** For the keeper: how long it waits for the check address, ten seconds, and the program it starts as the Hub. */
+	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
+	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
+	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
+	notifyFile: env.HUB_NOTIFY_FILE,
+	/** What shows a notification; a test has a stand-in, which shows none. */
+	toastScript: env.HUB_TOAST_SCRIPT ?? join(import.meta.dir, "toast.ps1"),
+	now: Number(env.HUB_NOW ?? Date.now()),
+	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
 	/** How long a session, a job or a stream is remembered after its last use: a week. */
 	keepMs: Number(env.HUB_KEEP_MS ?? 7 * 864e5),
 	/** How long a mark lasts when the service names no date: a week. */
