@@ -44,12 +44,18 @@
 		"jobs": [
 			{
 				"of": "^agent_run$",
-				"at": ["id", "runId"],
+				"at": ["id"],
 				"source": "https://docs.exa.ai/reference/exa-mcp"
 			},
 			{
-				"of": "^/(agent/runs|batches)$|^/v0/websets(/[^/]+/(searches|enrichments))?$",
+				"of": "^/agent/runs$",
 				"at": ["id", "data.id"],
+				"like": "^agent_run_",
+				"source": "https://exa.ai/docs/exa-spec.yaml"
+			},
+			{
+				"of": "^/batches$|^/websets/v0/websets(/[^/]+/(searches|enrichments))?$",
+				"at": ["id"],
 				"source": "https://exa.ai/docs/exa-spec.yaml"
 			}
 		]
@@ -85,8 +91,13 @@
 			},
 			{
 				"of": "^firecrawl_(job|batch)_(create|run)$",
-				"at": ["jobId"],
-				"source": "https://docs.firecrawl.dev/mcp-server/tools"
+				"at": ["job.id"],
+				"source": "https://github.com/firecrawl/firecrawl-mcp-server/blob/main/src/job-runs.ts"
+			},
+			{
+				"of": "^firecrawl_parse$",
+				"at": ["upload.uploadRef"],
+				"source": "https://github.com/firecrawl/firecrawl-mcp-server/blob/main/src/server.ts"
 			}
 		]
 	},
@@ -118,6 +129,10 @@
 			{ "pattern": "Account not active", "at": "error", "means": "asleep" },
 			{ "pattern": "Usage limit reached", "at": "error", "means": "limit" }
 		],
+		"wrapped": {
+			"pattern": "=====UNTRUSTED_\\w+_BEGIN=====\\n([\\s\\S]*)\\n=====UNTRUSTED_\\w+_END=====",
+			"source": "https://github.com/brightdata/brightdata-mcp/blob/main/src/safety/untrusted_content.js"
+		},
 		"jobs": [
 			{
 				"of": "^(run_scraper|query_dataset)$",
@@ -125,9 +140,14 @@
 				"source": "https://docs.brightdata.com/products/mcp-server/tools"
 			},
 			{
+				"of": "^(web_fetch|scrape_batch)$",
+				"at": ["next.snapshot_id"],
+				"source": "https://github.com/brightdata/brightdata-mcp/blob/main/src/fetch/fetch_api.js"
+			},
+			{
 				"of": "^ask_brightdata_assistant$",
 				"at": ["dialog_id"],
-				"source": "https://docs.brightdata.com/products/mcp-server/tools"
+				"source": "https://github.com/brightdata/brightdata-mcp/blob/main/server.js"
 			}
 		],
 		"browser": {

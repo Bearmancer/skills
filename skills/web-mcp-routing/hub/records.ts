@@ -12,7 +12,8 @@ export function records<T extends object>(file: string, what: string) {
 		() => ({}),
 		(saved) => isObject(saved) && Object.values(saved).every(isObject),
 	);
-	/** A record in use is written again only when this much of its week has gone: an hour. */
+	/** A record in use is written again only when this much of its week has gone, an hour, so it may end that much
+	 *  short of a week after its last use. */
 	const step = config.keepMs / 168;
 	const old = ({ used }: { used: number }) => Date.now() - used >= config.keepMs;
 	const has = (id: string) => Object.hasOwn(data, id);

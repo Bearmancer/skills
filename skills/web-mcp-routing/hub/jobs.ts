@@ -1,5 +1,6 @@
 // A job is work a service carries on with after it has replied, such as a crawl, and a session with a number of its own
 // is one too. Which key started each is remembered, and a request that names one goes with that key.
+import { parsed } from "./json";
 import type { Key } from "./keys";
 import { records } from "./records";
 import type { Service } from "./settings";
@@ -58,15 +59,27 @@ function* numbers(body: unknown, path: string[]): Generator<string> {
 	}
 }
 
-/** Keep the job numbers that a reply gives, as the key's. `what` was asked: a tool, or a path on the plain route. */
-export function keepJobs(service: Service, what: string, bodies: unknown[], key: Key) {
-	const paths = (service.jobs ?? []).filter(({ of }) => new RegExp(of).test(what)).flatMap(({ at }) => at);
-	for (const path of paths) {
-		for (const body of bodies) {
-			for (const job of numbers(body, path.split("."))) {
-				// A reply may give a number many times over: it is written when the record changes.
-				const id = idOf(service, job);
-				if (jobs.get(id)?.key !== key.id) jobs.set(id, { key: key.id, label: key.label });
+/** The JSON a text of a reply holds. */
+function bodyOf({ wrapped }: Service, text: string | undefined): unknown {
+	const inside = wrapped && text?.match(new RegExp(wrapped.pattern))?.[1];
+	return parsed(inside ?? text);
+}
+
+/** Keep the job numbers that a reply gives, as the key's. `what` was asked: a tool, or a path on the plain route. The
+ *  reply holds them in its texts, or in the data a tool gave beside them. */
+export function keepJobs(service: Service, what: string, key: Key, texts: (string | undefined)[], beside?: unknown) {
+	const asked = (service.jobs ?? []).filter(({ of }) => new RegExp(of).test(what));
+	if (!asked.length) return;
+	const bodies = [beside, ...texts.map((text) => bodyOf(service, text))];
+	for (const { at, like } of asked) {
+		for (const path of at) {
+			for (const body of bodies) {
+				for (const job of numbers(body, path.split("."))) {
+					if (like && !new RegExp(like).test(job)) continue;
+					// A reply may give a number many times over: it is written when the record changes.
+					const id = idOf(service, job);
+					if (jobs.get(id)?.key !== key.id) jobs.set(id, { key: key.id, label: key.label });
+				}
 			}
 		}
 	}

@@ -1,7 +1,7 @@
 // One request of an app as the Hub carries it: what it asks, and what has happened to it so far.
 import { jobIn, type Owner } from "./jobs";
 import { parsed } from "./json";
-import { holderOf, SESSION } from "./sessions";
+import { holderOf, sentBy, SESSION } from "./sessions";
 import type { Service } from "./settings";
 import { begun } from "./streams";
 
@@ -54,12 +54,15 @@ export async function appRequest(service: Service, req: Request, path?: string):
 	const call = plain || msg.method === "tools/call";
 	const listing = !resumes && msg.method === "tools/list";
 	const session = plain ? undefined : req.headers.get(SESSION) ?? undefined;
-	/** A resumed stream, a cancel and a job's call each belong to one key. */
+	/** A resumed stream, a cancel, an answer to the service and a job's call each belong to one key. */
 	function pinnedTo(): Owner | undefined {
 		if (resumes) return { key: resumes.key, label: resumes.label };
 		if (plain) return jobIn(service, [path, parsed(body)]);
 		if (msg.method === "notifications/cancelled" && session !== undefined) {
 			return holderOf(service, session, msg.params?.requestId);
+		}
+		if (!msg.method && (msg.result || msg.error) && session !== undefined) {
+			return holderOf(service, session, sentBy(msg.id));
 		}
 		return listing || msg.method === "initialize" ? undefined : jobIn(service, msg.params);
 	}

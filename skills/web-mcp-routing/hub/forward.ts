@@ -13,7 +13,7 @@ import { fields, withHub } from "./plain";
 import { answers, appRequest, errorText, scrub } from "./request";
 import { failureOf, mend, outcome, withLines } from "./rpc";
 import { says } from "./says";
-import { close, handshakeOf, hold, lose, opened, SESSION, sessionFor } from "./sessions";
+import { cancel, close, handshakeOf, hold, holderOf, lose, opened, SESSION, sessionFor, sentBy } from "./sessions";
 import { credential, type Service } from "./settings";
 import { chunksOf, dataOf, eventOf, events, isStream, streamOf, withData } from "./stream";
 import { follow } from "./streams";
@@ -84,6 +84,9 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	const app = ask.session;
 	const tool = String(msg.params?.name ?? "");
 	const route = path?.split("?")[0] ?? "";
+	if (app !== undefined && msg.method === "notifications/cancelled") cancel(service, app, msg.params?.requestId);
+	/** A service sends a cancelled request no answer: none that it leaves out is lost. */
+	const cancelled = () => app !== undefined && !!holderOf(service, app, id)?.cancelled;
 	const scrubbed = (headers: Headers) =>
 		new Headers([...headers].map(([header, value]) => [header, scrub(ask, value)]));
 
@@ -123,11 +126,12 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		ask.sent.push(key.key, JSON.stringify(key.key).slice(1, -1));
 		// The longest first: a key may begin like another, as a half-saved file can leave it.
 		ask.sent.sort((a, b) => b.length - a.length);
-		if (app !== undefined && msg.method && id !== null && id !== undefined) hold(service, app, id, key);
+		if (app !== undefined && msg.method && id !== null) hold(service, app, id, { key: key.id, label: key.label });
 		try {
 			return await exchange(keys, key);
 		} catch (error) {
 			if (req.signal.aborted || !(error instanceof LostReply)) throw error;
+			if (cancelled()) return new Response(null, { status: 202 });
 			const answer = await lost(ask, keys, key, error);
 			return answer ? failure(answer) : attempt();
 		}
@@ -208,7 +212,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 			const said = hubLines(ask, keys, ruling.lines);
 			if (call) {
 				const { blocks, structured } = outcome(answer);
-				keepJobs(service, tool, [structured, ...blocks.map(parsed)], key);
+				keepJobs(service, tool, key, blocks, structured);
 				const ended = ruling.failed ? undefined : browserEnded(service, app ?? "", tool, key);
 				if (ended) said.push(ended);
 			}
@@ -237,7 +241,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 		const text = scrub(ask, await fromService(r.text()));
 		const ruling = await judge(ask, keys, key, { error: false, judged, blocks: [text] });
 		if (ruling === "again") return attempt();
-		keepJobs(service, route, [parsed(text)], key);
+		keepJobs(service, route, key, [text]);
 		// The lines need an object to stand in; a key left unnamed here is named by a later reply.
 		const lines = fields(text) ? hubLines(ask, keys, ruling.lines) : [];
 		if (!lines.length) return new Response(text, out);
@@ -247,7 +251,7 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 	async function* cleaned(source: ReadableStream<Uint8Array>, key: Key): AsyncGenerator<string> {
 		for await (const event of events(source)) {
 			const clean = scrub(ask, event);
-			keepJobs(service, route, [parsed(dataOf(clean))], key);
+			keepJobs(service, route, key, [dataOf(clean)]);
 			yield clean;
 		}
 	}
@@ -276,6 +280,11 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 					else followed.done();
 				}
 				const message = dataOf(clean);
+				// The app's answer to a request from the service goes where the request came from.
+				const sent = app === undefined ? undefined : parsed(message);
+				if (sent?.method && sent.id !== undefined) {
+					hold(service, app!, sentBy(sent.id), { key: of.key, label: of.label });
+				}
 				const settled = message ? await settle(message) : message;
 				if (settled === undefined) {
 					followed.done();
@@ -290,11 +299,11 @@ export async function forward(service: Service, req: Request, path?: string): Pr
 				const passed = settled === message ? clean : withData(clean, settled);
 				yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			}
-			if (!ask.answered && !resumable && id !== null) {
+			if (!ask.answered && !resumable && id !== null && !cancelled()) {
 				throw new LostReply(new Error("the stream ended without an answer"));
 			}
 		} catch (error) {
-			if (ask.answered) return; // the app has its answer: nothing it waits for is lost
+			if (ask.answered || cancelled()) return; // nothing the app waits for is lost
 			if (req.signal.aborted || id === null) throw error;
 			// Left without an answer: the app fetches the rest of it, and the result it paid for.
 			if (resumable && error instanceof LostReply) return void await onCut(error).catch(faultOf);

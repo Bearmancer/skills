@@ -1,5 +1,6 @@
 // The sessions an app holds with a service. The app knows one; each key has its own, which the Hub opens with the app's
 // handshake once the calls have moved to that key, or anew once the service has lost it.
+import type { Owner } from "./jobs";
 import { parsed } from "./json";
 import type { Key } from "./keys";
 import { log } from "./log";
@@ -94,7 +95,12 @@ export async function sessionFor(service: Service, app: string, key: Key): Promi
 	const slot = `${id} ${key.id}`;
 	let pending = opening.get(slot);
 	if (!pending) {
-		pending = open(service, session.handshake, key).then((found) => {
+		/** A session that could not be opened, for whatever reason: the request it was for was never sent. */
+		const none = (error: Error): Upstream => {
+			const text = `${service.name}: no session opened: ${error.message}`;
+			return { refused: { status: 502, headers: [], text } };
+		};
+		pending = open(service, session.handshake, key).catch(none).then((found) => {
 			if ("sid" in found) opened(service, app, session.handshake, key, found.sid);
 			return found;
 		}).finally(() => opening.delete(slot));
@@ -130,13 +136,23 @@ export function close(service: Service, app: string, keys: Key[]): boolean {
 	return true;
 }
 
-/** The key that holds each request an app has sent, the latest thousand of them, so that a cancel follows it. */
-const holders = new Map<string, { key: string; label: string }>();
+/** The key that holds each request on its way in a session, from the app or from the service, the latest thousand of
+ *  them: what is said of a request later goes to that key. */
+const holders = new Map<string, Owner & { cancelled?: boolean }>();
 const requestOf = (service: Service, app: string, request: unknown) => `${idOf(service, app)} ${JSON.stringify(request)}`;
 
-export function hold(service: Service, app: string, request: unknown, key: Key) {
-	holders.set(requestOf(service, app, request), { key: key.id, label: key.label });
+/** A request of the service's own, which may have the same number as one of the app's. */
+export const sentBy = (request: unknown) => ["service", request];
+
+export function hold(service: Service, app: string, request: unknown, owner: Owner) {
+	holders.set(requestOf(service, app, request), { ...owner });
 	if (holders.size > 1000) holders.delete(holders.keys().next().value!);
 }
 
 export const holderOf = (service: Service, app: string, request: unknown) => holders.get(requestOf(service, app, request));
+
+/** The app has given its request up. */
+export function cancel(service: Service, app: string, request: unknown) {
+	const holder = holderOf(service, app, request);
+	if (holder) holder.cancelled = true;
+}

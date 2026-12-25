@@ -1,7 +1,7 @@
 // The sessions an app holds with a service: the Hub opens them itself for another key, or anew when one is lost.
 import { expect, test } from "bun:test";
 import { lastMessage, rig } from "./harness";
-import { type Account, progress, recorded, streamed } from "./stand-in";
+import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
 
 const search = { name: "tavily_search" };
 
@@ -190,24 +190,94 @@ test("a stream to listen on is opened in the session of the key it is sent with"
 	expect(methods("second").at(-1)).toBe("GET");
 });
 
-test("a cancel goes to the session that holds the request", async () => {
+/** A call that the service holds until it is released. */
+async function holding(first: Partial<Account> = {}) {
 	let release = () => {};
 	const held = new Promise<void>((done) => release = done);
-	const { accounts, app, text, stand, since, http } = await connected();
-	accounts[0]!.hold = held;
-	const call = text();
-	while (!stand.calls().length) await Bun.sleep(10);
+	const it = await connected([{ name: "first", credits: 0, hold: held, ...first }, { name: "second" }]);
+	const call = it.app.send("tools/call", search);
+	while (!it.stand.calls().length) await Bun.sleep(10);
+	const cancel = () =>
+		it.http("/tavily", {
+			method: "POST",
+			headers: { "mcp-session-id": it.app.session },
+			body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+		});
+	return { ...it, call, cancel, release };
+}
 
-	const r = await http("/tavily", {
+test("a cancel goes to the session that holds the request, also after the calls have moved on", async () => {
+	const { accounts, app, call, cancel, release, since, http } = await holding();
+	Object.assign(accounts[0]!, { door: { status: 402, body: "no credit left" } });
+	// Another number than the held request's, as an app gives each of its requests.
+	const moved = await http("/tavily", {
 		method: "POST",
 		headers: { "mcp-session-id": app.session },
-		body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
+		body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: search }),
 	});
-	release();
-	await call;
+	expect(moved.body).toContain("answer from second");
+	delete accounts[0]!.door;
+
+	const r = await cancel();
 
 	expect(r.status).toBe(202);
 	expect(since().at(-1)!.account).toBe("first");
+	release();
+	await call;
+});
+
+const endings: [what: string, reply: Http, body: string][] = [
+	["ends its stream", streamed([progress]), progress],
+	["answers 202 with nothing", { status: 202, body: "" }, ""],
+];
+for (const [what, reply, body] of endings) {
+	test(`a cancelled call whose service ${what} without an answer marks and switches nothing`, async () => {
+		const { call, cancel, release, stand, written } = await holding({ call: reply });
+		await cancel();
+		release();
+
+		expect((await call).body).toBe(body);
+		expect(stand.reads).toEqual([]);
+		expect(stand.calls()).toEqual(["first"]);
+		expect(written()).not.toMatch(/marked|now on key L2/);
+	});
+}
+
+test("a key whose connection drops while its session is opened was sent nothing, and the next key serves", async () => {
+	const { accounts, text, stand } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", door: { status: 200, body: ["{"], drop: true }, credits: 0 },
+		{ name: "third" },
+	]);
+	spend(accounts);
+
+	expect(await text()).toEqual(["answer from third"]);
+	expect(stand.calls()).toEqual(["first", "third"]);
+});
+
+test("an app's answer to a request from the service goes to the key that sent the request", async () => {
+	const asks = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"srv-1\",\"method\":\"elicitation/create\"}\n\n";
+	const { accounts, app, text, since, http } = await connected([
+		{ name: "first", credits: 0, listen: streamed(asks) },
+		{ name: "second" },
+	]);
+	const headers = { "mcp-session-id": app.session };
+	await http("/tavily", { method: "GET", headers });
+	spend(accounts);
+	await text();
+
+	await http("/tavily", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: "srv-1", result: {} }) });
+
+	expect(since().at(-1)!.account).toBe("first");
+});
+
+test("a session that the service ended while the Hub was down is opened anew", async () => {
+	const { restart, stand, text, methods } = await connected();
+	await restart();
+	stand.sessions.clear();
+
+	expect(await text()).toEqual(["answer from first"]);
+	expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
 });
 
 test("a session unused for longer than a record is kept is forgotten", async () => {
@@ -252,4 +322,18 @@ test("a discovery request of the revision without sessions is judged, and repeat
 	const reply = await rpc("server/discover");
 
 	expect(reply.error).toBeUndefined();
+});
+
+test("the revision without sessions lists tools, and its stream to hear of changes passes through", async () => {
+	const { give, send } = await rig();
+	const changes = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n"
+		+ "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}\n\n";
+	give([{ name: "first", call: streamed(changes) }]);
+	const headers = { "mcp-protocol-version": "2026-07-28" };
+
+	const listed = await send("tools/list", {}, "tavily", headers);
+	const heard = await send("subscriptions/listen", {}, "tavily", headers);
+
+	expect(JSON.parse(listed.body).result.tools.length).toBeGreaterThan(0);
+	expect(heard.body).toBe(changes);
 });

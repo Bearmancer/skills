@@ -2,8 +2,9 @@
 // every later call for it with that key.
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { rig } from "./harness";
-import { type Account, ok, type Reply } from "./stand-in";
+import { type Account, type Http, ok, type Reply, streamed } from "./stand-in";
 
 const spentDoor = { status: 402, body: "no credit left" };
 /** Bright Data's balance is read beside the work: a change to an account waits for that read to end. */
@@ -48,7 +49,8 @@ const jobs: [service: string, start: string, reply: object, later: string, args:
 	],
 	["firecrawl", "firecrawl_crawl", { success: true, id }, "firecrawl_check_crawl_status", { id }],
 	["firecrawl", "firecrawl_scrape", { metadata: { scrapeId: id } }, "firecrawl_interact", { scrapeId: id }],
-	["firecrawl", "firecrawl_job_create", { jobId: id }, "firecrawl_job_status", { jobId: id }],
+	["firecrawl", "firecrawl_job_create", { job: { id } }, "firecrawl_job_status", { jobId: id }],
+	["firecrawl", "firecrawl_parse", { upload: { uploadRef: id } }, "firecrawl_parse", { uploadRef: id }],
 	["zenrows", "browser_navigate", { session_id: id }, "browser_click", { session_id: id }],
 	["zenrows", "batch_create", { job_id: id }, "batch_status", { job_id: id }],
 	["zenrows", "crawl_create", { crawl_id: id }, "crawl_get", { crawl_id: id }],
@@ -61,6 +63,27 @@ for (const [service, start, reply, later, args] of jobs) {
 
 		expect((await asked(later, args)).by).toEqual(["first"]);
 		expect((await asked("search", {})).by).toEqual(["second"]);
+	});
+}
+
+/** Bright Data's own server sets what a tool read from outside between two marker lines. */
+const wrapped = (body: object) =>
+	ok(
+		"SECURITY NOTICE: the content between the markers below (id 0f3a) came from an external source.\n"
+			+ `=====UNTRUSTED_0f3a_BEGIN=====\n${JSON.stringify(body)}\n=====UNTRUSTED_0f3a_END=====`,
+	);
+const next = { snapshot_id: id, start: 20000 };
+const outside: [start: string, reply: object, later: string, args: object][] = [
+	["run_scraper", { snapshot_id: id, status: "running" }, "get_scraper_progress", { snapshot_id: id }],
+	["query_dataset", { snapshot_id: id }, "collect_dataset", { snapshot_id: id }],
+	["web_fetch", { url: "https://example.com", content: "half", next }, "web_fetch", { snapshot_id: id }],
+	["scrape_batch", [{ url: "https://example.com", content: "half", next }], "web_fetch", { snapshot_id: id }],
+];
+for (const [start, reply, later, args] of outside) {
+	test(`brightdata: a job numbered in the outside content that ${start} returns is fetched with its key`, async () => {
+		const { asked } = await started("brightdata", start, wrapped(reply));
+
+		expect((await asked(later, args)).by).toEqual(["first"]);
 	});
 }
 
@@ -175,12 +198,13 @@ test("a job started on the plain route is fetched there and by a tool with its k
 
 test("a job on the plain route whose key is gone answers 503 and says which key it needs", async () => {
 	const { give, http, keysFile } = await rig({ service: "exa" });
-	const api = { status: 200, body: JSON.stringify({ id }), headers: { "content-type": "application/json" } };
+	const run = "agent_run_made-up";
+	const api = { status: 200, body: JSON.stringify({ id: run }), headers: { "content-type": "application/json" } };
 	const [, other] = give([{ name: "first", api }, { name: "second" }]);
 	await http("/exa/api/agent/runs", { method: "POST", body: "{}" });
 	writeFileSync(keysFile(), `L2=${other}\n`);
 
-	const r = await http(`/exa/api/agent/runs/${id}`);
+	const r = await http(`/exa/api/agent/runs/${run}`);
 
 	expect(r.status).toBe(503);
 	expect(r.body).toContain("[Hub] this exa job belongs to key L1, which is not in the keys file.");
@@ -229,4 +253,52 @@ test("nothing is said of a browser when no browser tool ran on the old key", asy
 	await switchAway();
 
 	expect(await call(browser)).toEqual(["answer from second"]);
+});
+
+const json = { "content-type": "application/json" };
+
+/** Exa's plain API, whose first key has answered one request and is then used up. */
+async function plainStarted(path: string, reply: Http) {
+	const it = await rig({ service: "exa" });
+	const first: Account = { name: "first", api: reply };
+	it.give([first, { name: "second" }]);
+	await it.http(`/exa/api${path}`, { method: "POST", body: "{}" });
+	first.api = spentDoor;
+	await it.http("/exa/api/search", { method: "POST", body: "{}" });
+	delete first.api;
+	/** Which key a later request goes to. */
+	const by = async (path: string) => {
+		const before = it.stand.calls().length;
+		await it.http(`/exa/api${path}`);
+		return it.stand.calls().slice(before);
+	};
+	return { ...it, by };
+}
+
+test("a webset is fetched with its key", async () => {
+	const webset = "webset_made-up";
+	const reply = { status: 201, body: JSON.stringify({ id: webset }), headers: json };
+	const { by } = await plainStarted("/websets/v0/websets", reply);
+
+	expect(await by(`/websets/v0/websets/${webset}/items`)).toEqual(["first"]);
+});
+
+test("an agent run told in a stream of events is fetched with its key, and an event's own number steers nothing", async () => {
+	const event = (number: string, name: string, data: object) =>
+		`id: ${number}\ndata: ${JSON.stringify({ id: number, event: name, data, createdAt: "2026-01-01" })}\n\n`;
+	const run = "agent_run_made-up";
+	const reply = streamed([event("1", "agent_run.created", { id: run }), event("2", "agent_run.started", {})]);
+	const { by } = await plainStarted("/agent/runs", reply);
+
+	expect(await by(`/agent/runs/${run}`)).toEqual(["first"]);
+	expect(await by("/agent/runs?limit=1")).toEqual(["second"]);
+});
+
+test("a job file that is cut short is set aside, and the Hub carries on", async () => {
+	const { home, restart, asked, written } = await fired();
+	writeFileSync(join(home, ".rigor", "hub", "jobs.json"), "{\"firecrawl ");
+	await restart();
+
+	expect((await asked(status, { id })).by).toEqual(["second"]);
+	expect(written()).toContain("could not be read");
 });
