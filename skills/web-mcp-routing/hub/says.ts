@@ -45,9 +45,12 @@ export const says = {
 	updateSilent: (version: string, logFile: string) =>
 		`The Hub's update ${version} did not answer within ${config.answerMs / 1000} seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,
-	updateCrashed: (version: string, logFile: string) =>
+	updateCrashed: (version: string, logFile: string, instead?: string) =>
 		`The Hub's update ${version} crashed three times before it had run for ten minutes and was undone. `
-		+ `The last good version is back. See ${logFile}.`,
+		+ (instead
+			? `The copy of the last good version is damaged: version ${instead} runs.`
+			: "The last good version is back.")
+		+ ` See ${logFile}.`,
 	keeperFailed: (version: string, logFile: string) =>
 		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
 	keeperFellBack: (version: string, logFile: string) =>

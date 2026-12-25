@@ -78,14 +78,15 @@ export const config = {
 	/** How long the keeper gives the part of its check that looks after the Hub before it ends itself: 75 s, so that one
 	 *  that hangs there and the next one's check end within two starts of the task, and two misses still count as in a
 	 *  row. That part takes at most 70 s by the limits on its steps: the check address (10 s), netstat (30 s), and one
-	 *  notification that cannot be shown (30 s), after which the rest wait for the next check. */
+	 *  notification (30 s). Those of the keys files, which may be several, come after it. */
 	checkLimitMs: Number(env.HUB_CHECK_LIMIT_MS ?? 75_000),
-	/** And its whole check: three and a half minutes. After the part above come at most one such notification (30 s) and
-	 *  either a trial (15 s) and a swap (netstat 30 s, the check address 10 s, the stop 5 s) or the proof of a new keeper
-	 *  (60 s), so 160 s in all. The task ends after five minutes, which leaves the next keeper 90 s. Accepted: two copies
-	 *  that both hang after their look at the Hub take 420 s, past the task's end, and a keeper that hangs before its
-	 *  timers start is ended only by the task. */
-	limitMs: Number(env.HUB_LIMIT_MS ?? 210_000),
+	/** And its whole check: 195 s, so that one that hangs after its look ends well before the task's fourth start, which
+	 *  then counts a second miss. After the part above come at most one such notification (30 s) and either a trial (15 s)
+	 *  and a swap (netstat 30 s, the check address 10 s, the stop 5 s) or the proof of a new keeper (60 s), so 160 s at
+	 *  most. The task ends after five minutes, which leaves the next keeper 105 s. Accepted: two copies that both hang
+	 *  after their look at the Hub take 390 s, past the task's end, and a keeper that hangs before its timers start is
+	 *  ended only by the task. */
+	limitMs: Number(env.HUB_LIMIT_MS ?? 195_000),
 	/** Set by the keeper on the Hub it starts only to try a version, and on the keeper it runs only to prove it. */
 	trial: !!env.HUB_TRIAL,
 	proving: !!env.HUB_PROVING,

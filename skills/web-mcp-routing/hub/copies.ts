@@ -33,12 +33,13 @@ export function versionAt(installed: string): string | undefined {
 	}
 }
 
-/** Whether the files of the copy still hash to its name. The keeper starts no Hub from one that does not. */
-export function isWhole(version: string): boolean {
+/** Whether the files of the copy still hash to its name: not when one is missing. Nothing when they cannot be read just
+ *  now, as while a virus scanner holds one, which says nothing of the copy. */
+export function isWhole(version: string): boolean | undefined {
 	try {
 		return versionOf(join(copies, version)) === version;
-	} catch {
-		return false;
+	} catch (error) {
+		return (error as { code?: string }).code === "ENOENT" ? false : undefined;
 	}
 }
 

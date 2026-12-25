@@ -3,8 +3,21 @@ import { expect, onTestFinished, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
+import { holderOf } from "../windows";
 import { sandbox, throwawayHome } from "./harness";
-import { freeze, KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, UNTOLD, unusedPort } from "./keeper-harness";
+import {
+	freeze,
+	hubEnded,
+	KEEPER,
+	keeperRig,
+	kept,
+	MINUTE,
+	stateOf,
+	stopStarted,
+	T,
+	UNTOLD,
+	unusedPort,
+} from "./keeper-harness";
 
 test("a missing Hub is started, and stays after the keeper has ended", async () => {
 	const { run, hub, log, notices } = keeperRig();
@@ -285,6 +298,12 @@ test("a state that cannot be written is told once, at the second check, and agai
 	mkdirSync(block);
 	await run(T + 5 * MINUTE);
 	await run(T + 6 * MINUTE);
+	expect(notices()).toHaveLength(1); // at most one an hour
+	rmSync(block, { recursive: true });
+	await run(T + 7 * MINUTE);
+	mkdirSync(block);
+	await run(T + 66 * MINUTE);
+	await run(T + 67 * MINUTE);
 
 	expect(notices()).toHaveLength(2);
 });
@@ -294,9 +313,10 @@ test("a keeper.txt that cannot be written does not cost the check", async () => 
 	mkdirSync(join(home, ".rigor", "hub", "keeper.txt.tmp"), { recursive: true });
 
 	await run(T);
-
 	expect((await hub()).name).toBe("web-data-hub");
-	expect(log()).toContain("keeper.txt cannot be written");
+	await run(T + MINUTE);
+
+	expect(log().match(/keeper\.txt cannot be written/g)).toHaveLength(1);
 });
 
 /** As when netstat cannot be run or takes too long. */
@@ -377,4 +397,117 @@ test("a keeper that cannot set a time limit still does its check", async () => {
 
 	expect((await hub()).name).toBe("web-data-hub");
 	expect(log()).toContain("no time limit can be set: no threads");
+});
+
+test("a check that fails now and then is told at most once an hour", async () => {
+	const { run, hub, home, env, notices } = keeperRig();
+	await run(T);
+	await hub();
+	freeze(home);
+	env.HUB_CHECK_MS = "100";
+	const fail = (minute: number) => expect(run(T + minute * MINUTE, noNetstat)).rejects.toThrow("exit code 1:");
+	// A check that works, by a port listing that can be had again, ends the failure.
+	const works = (minute: number) => run(T + minute * MINUTE);
+
+	await fail(1);
+	await fail(2);
+	await works(10);
+	await fail(11);
+	await fail(12);
+	expect(notices().filter((notice) => notice.includes("keeps failing"))).toHaveLength(1);
+	await fail(63);
+
+	expect(notices().filter((notice) => notice.includes("keeps failing"))).toHaveLength(2);
+});
+
+test("a check that fails also tells of a state that cannot be written", async () => {
+	const { run, hub, home, env, notices } = keeperRig();
+	await run(T);
+	await hub();
+	freeze(home);
+	env.HUB_CHECK_MS = "100";
+	mkdirSync(`${stateOf(home)}.tmp`);
+
+	await expect(run(T + MINUTE, noNetstat)).rejects.toThrow("exit code 1:");
+	await expect(run(T + 2 * MINUTE, noNetstat)).rejects.toThrow("exit code 1:");
+
+	expect(notices()).toEqual([expect.stringContaining("cannot write its state")]);
+});
+
+test("a Hub started while the port cannot be read counts no end, and the next waits 30 seconds", async () => {
+	const rig = keeperRig();
+	const { run, port, home, log } = rig;
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+	const fail = (at: number) => expect(run(at, noNetstat)).rejects.toThrow("exit code 1:");
+
+	await fail(T);
+	await hubEnded(rig);
+	await fail(T + 10_000); // as the keeper that stands in, seconds later
+	expect(log().match(/started the Hub/g)).toHaveLength(1);
+	await fail(T + MINUTE);
+	await hubEnded(rig);
+	await fail(T + MINUTE + 10_000);
+
+	expect(log().match(/started the Hub/g)).toHaveLength(2);
+	expect(kept(home).crashes ?? []).toEqual([]);
+});
+
+test("a Hub started while the port could not be read counts its end once it has answered", async () => {
+	const { run, hub, gone, port, home } = keeperRig();
+	await expect(run(T, noNetstat)).rejects.toThrow("exit code 1:");
+	await hub();
+	await run(T + MINUTE);
+
+	process.kill(holderOf(port)!);
+	await gone();
+	await run(T + 2 * MINUTE);
+
+	expect(kept(home).crashes).toHaveLength(1);
+});
+
+test("notifications that are slow to show are not cut off by the limit for the look at the Hub", async () => {
+	const { env, run, hub, notices } = keeperRig();
+	await run(T);
+	await hub();
+	env.HUB_CHECK_LIMIT_MS = "1500";
+	const faults = `
+		import fs from "node:fs";
+		import { syncBuiltinESMExports } from "node:module";
+		const faults = [{ service: "a", file: "one" }, { service: "b", file: "two" }];
+		globalThis.fetch = async () => Response.json({ name: "web-data-hub", version: "stand-in", faults });
+		const append = fs.appendFileSync;
+		fs.appendFileSync = (path, ...rest) => {
+			if (String(path).endsWith("notices")) for (const end = Date.now() + 1000; Date.now() < end;);
+			return append(path, ...rest);
+		};
+		syncBuiltinESMExports();
+	`;
+
+	await run(T + MINUTE, faults);
+	await run(T + 2 * MINUTE, faults);
+
+	expect(notices()).toHaveLength(2);
+});
+
+test("the limits are 75 s for the look at the Hub and 195 s for the whole check", async () => {
+	const { run, home } = keeperRig();
+	const limits = join(home, "limits");
+	const noted = `
+		import fs from "node:fs";
+		import { syncBuiltinESMExports } from "node:module";
+		import threads from "node:worker_threads";
+		threads.Worker = class {
+			constructor(code) {
+				fs.appendFileSync(${JSON.stringify(limits)}, code + "\\n");
+			}
+			unref() {}
+			terminate() {}
+		};
+		syncBuiltinESMExports();
+	`;
+
+	await run(T, noted);
+
+	expect(readFileSync(limits, "utf8").match(/\d+(?=\))/g)).toEqual(["75000", "195000"]);
 });

@@ -1,6 +1,6 @@
 // How the keeper updates the Hub to the installed files, and lets their keeper take over.
 import { basename } from "node:path";
-import { copyIn, DONE, hubOf, inCharge, keeperOf, putInCharge, UNTOLD, versionAt } from "./copies";
+import { copyIn, DONE, hubOf, inCharge, isWhole, keeperOf, putInCharge, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, start, stillThere, stop } from "./keeper-hub";
 import { APART_MS, reload, save, state } from "./keeper-state";
 import { folder, log, logFile } from "./log";
@@ -117,6 +117,20 @@ export async function update(now: number) {
 	await swap(version, now);
 }
 
+/** Puts a keeper in charge. False when keeper.txt cannot be written, which must not cost the check: the launcher runs
+ *  what it names, or else the installed keeper. It is logged once. */
+export function nameInCharge(version: string, before?: string): boolean {
+	try {
+		putInCharge(version, before);
+		delete state.unnamed;
+		return true;
+	} catch (error) {
+		if (state.unnamed !== version) log(`keeper: keeper.txt cannot be written: ${(error as Error).message}`);
+		state.unnamed = version;
+		return false;
+	}
+}
+
 /** Counts a check that the new Hub has answered, and says whether that proves it. */
 function proves(fresh: NonNullable<typeof state.fresh>, now: number): boolean {
 	// The clock has been set back: count on from here, or no check would count until it had caught up.
@@ -139,7 +153,8 @@ export function handOver(answer: Answer | undefined, now: number) {
 		delete state.fresh;
 	}
 	const [keeper, before] = inCharge();
-	if (keeper === runs || state.failedKeeper === runs) return;
+	// A damaged copy is still on record while the Hub that has loaded it answers: its keeper is not run.
+	if (keeper === runs || state.failedKeeper === runs || !isWhole(runs)) return;
 	if (!save()) return; // first: the new keeper reads the state and writes it
 	const { exitCode } = Bun.spawnSync([process.execPath, keeperOf(runs), installed], {
 		// One that is only proving itself neither updates nor hands over.
@@ -150,12 +165,13 @@ export function handOver(answer: Answer | undefined, now: number) {
 	});
 	if (exitCode === DONE || exitCode === UNTOLD) {
 		reload();
-		log(`keeper: the keeper of version ${runs} is now in charge`);
 		// Behind it stands the copy that has just worked: this keeper's, whether it is in charge or stood in for that one. The
 		// installed keeper, which has no copy, names none: the launcher runs it last in any case.
 		const self = basename(import.meta.dir);
 		const behind = [keeper, before].includes(self) ? self : "";
-		putInCharge(runs, behind === runs ? "" : behind);
+		if (nameInCharge(runs, behind === runs ? "" : behind)) {
+			log(`keeper: the keeper of version ${runs} is now in charge`);
+		}
 		return;
 	}
 	// The file is not read again: what a keeper that failed has written there is not to be trusted.

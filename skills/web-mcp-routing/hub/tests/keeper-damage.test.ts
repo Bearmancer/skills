@@ -3,10 +3,20 @@ import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { versionOf } from "../version";
-import { kept, setState, updateRig } from "./keeper-harness";
+import { hubEnded, kept, setState, updateRig } from "./keeper-harness";
 
 const copyOf = (home: string, version: string) => join(home, ".rigor", "hub", "copies", version);
 const empty = (home: string, version: string, name: string) => writeFileSync(join(copyOf(home, version), name), "");
+const unchanged = (text: string) => text.replace(/\n\/\/ changed\n$/, "");
+
+/** Code for a keeper's preload that stands in for one call of node:fs, which `body` makes; `real` is the call itself. */
+const patched = (name: string, body: string) => `
+	import fs from "node:fs";
+	import { syncBuiltinESMExports } from "node:module";
+	const real = fs.${name};
+	fs.${name} = ${body};
+	syncBuiltinESMExports();
+`;
 
 /** A keeper whose Hub has just been swapped to a new version, which has not proven itself. */
 async function swapped() {
@@ -74,7 +84,7 @@ test("a damaged copy that the installed files have moved past gives way to the o
 
 test("an undone update goes back to a last good copy that is whole", async () => {
 	const { old, change, tick, crash, hub, home } = await swapped();
-	change("says.ts", (text) => text.replace(/\n\/\/ changed\n$/, "")); // the installed files are the old version again
+	change("says.ts", unchanged); // the installed files are the old version again
 	setState(home, (state) => (state.fresh.ends = 2));
 	empty(home, old, "forward.ts");
 	await crash();
@@ -97,4 +107,150 @@ test("a copy damaged while it waits for its swap is copied anew before it runs",
 	expect((await hub()).version).toBe(next);
 	expect(versionOf(copyOf(home, next))).toBe(next);
 	expect(notices()).toEqual([]);
+});
+
+/** As while a virus scanner holds a file of a copy, for as long as one check lasts. */
+const held = patched(
+	"readFileSync",
+	`(path, ...rest) => {
+		if (/copies.*forward\\.ts$/.test(String(path))) throw Object.assign(new Error("held"), { code: "EBUSY" });
+		return real(path, ...rest);
+	}`,
+);
+
+test("a copy that cannot be read for a moment is not taken for damaged", async () => {
+	const { install, change, checkBy, home } = updateRig();
+	const { version: old } = await install();
+	const bad = change("says.ts");
+	setState(home, (state) => (state.rejected = [bad]));
+
+	await checkBy(1, held);
+
+	expect(kept(home).runs).toBe(old);
+});
+
+test("a Hub is started from a copy that cannot be read just now, not from another version", async () => {
+	const { install, change, checkBy, crash, hub, home } = updateRig();
+	const { version: old } = await install();
+	change("says.ts");
+	await crash();
+
+	await checkBy(1, held);
+
+	expect((await hub()).version).toBe(old);
+	expect(kept(home).runs).toBe(old);
+});
+
+test("a damaged copy is run rather than a version that was rejected", async () => {
+	const { install, change, tick, crash, hub, home } = updateRig();
+	const { version: old } = await install();
+	const bad = change("says.ts");
+	setState(home, (state) => (state.rejected = [bad]));
+	empty(home, old, "task.ps1"); // the Hub does not need it
+	await crash();
+
+	await tick(1);
+
+	await hub();
+	expect(kept(home).runs).toBe(old);
+});
+
+test("a damaged running copy does not spare an update its trial and swap", async () => {
+	const { install, change, tick, hub, home, log } = updateRig();
+	const { version: old } = await install();
+	const next = change("says.ts");
+	empty(home, old, "forward.ts"); // the Hub that runs has loaded it long ago
+
+	await tick(1);
+	await tick(2);
+
+	expect((await hub()).version).toBe(next);
+	expect(log()).toContain(`trying version ${next}`);
+	expect(kept(home).fresh.good).toBe(old);
+});
+
+test("old files put back while the new version's copy is damaged are swapped in", async () => {
+	const { old, next, change, tick, hub, home } = await swapped();
+	change("says.ts", unchanged);
+	empty(home, next, "forward.ts");
+
+	await tick(2);
+	await tick(3);
+
+	expect((await hub()).version).toBe(old);
+});
+
+test("a copy that cannot be copied anew gives way to the last good one", async () => {
+	const { old, next, checkBy, crash, hub, log } = await swapped().then((rig) => {
+		empty(rig.home, rig.next, "forward.ts");
+		return rig;
+	});
+	await crash();
+	const held = patched(
+		"rmSync",
+		`(path, ...rest) => {
+			if (String(path).endsWith("${next}")) throw Object.assign(new Error("held"), { code: "EPERM" });
+			return real(path, ...rest);
+		}`,
+	);
+
+	await checkBy(2, held);
+
+	expect((await hub()).version).toBe(old);
+	expect(log()).toContain(`the copy of version ${next} cannot be made anew: held`);
+});
+
+test("an update that writes into its own folder and crashes is undone", async () => {
+	const rig = updateRig();
+	const { install, tick, change, hub, notices } = rig;
+	const { version: old } = await install();
+	const bad = change(
+		"hub.ts",
+		(text) =>
+			`if (!process.env.HUB_TRIAL) {
+	require("node:fs").writeFileSync(import.meta.dir + "/left.txt", "x");
+	process.exit(1);
+}
+${text}`,
+	);
+
+	await tick(1);
+	for (const minute of [2, 3, 4, 5]) {
+		await tick(minute);
+		await hubEnded(rig);
+	}
+	await tick(6);
+
+	expect((await hub()).version).toBe(old);
+	expect(notices()).toContainEqual(expect.stringContaining(`update ${bad} crashed three times`));
+});
+
+test("a version run without a trial, as the only one left, is proven and named like any update", async () => {
+	const { old, next, change, tick, crash, hub, home, notices, logFile, inCharge } = await swapped();
+	const later = change("says.ts", (text) => `${text}\n// later\n`);
+	setState(home, (state) => (state.fresh.ends = 2));
+	empty(home, old, "forward.ts");
+	await crash();
+
+	await tick(2);
+
+	expect((await hub()).version).toBe(later);
+	expect(notices()).toEqual([
+		`The Hub's update ${next} crashed three times before it had run for ten minutes and was undone. `
+		+ `The copy of the last good version is damaged: version ${later} runs. See ${logFile}.`,
+	]);
+	await tick(3);
+	expect(kept(home).fresh.good).toBe(old);
+	expect(inCharge()[0]).toBe(old);
+});
+
+test("the keeper of a damaged copy does not take over", async () => {
+	const { old, next, change, tick, home, inCharge } = await swapped();
+	change("says.ts", (text) => `${text}\n// later\n`);
+	setState(home, (state) => (state.fresh.checks = 9));
+	empty(home, next, "forward.ts");
+
+	await tick(2);
+
+	expect(inCharge()[0]).toBe(old);
 });

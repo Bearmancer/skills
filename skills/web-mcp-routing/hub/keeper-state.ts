@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { folder, log, logFile } from "./log";
 import { notify } from "./notify";
 import { says } from "./says";
+import { config } from "./settings";
 
 /** The Hub on record, which the keeper started or has taken on record: `at` when, by the keeper's clock, and `started`
- *  its start time as Windows knows the process. */
-export type HubRecord = { pid: number; at: number; started?: string };
+ *  its start time as Windows knows the process. `blind` marks one started while the port could not be read, until it has
+ *  answered. */
+export type HubRecord = { pid: number; at: number; started?: string; blind?: boolean };
 
 /** What one check keeps for the next. An older keeper reads this too, when the one in charge fails: a field it does not
  *  know it keeps, and one whose shape it rejects it drops. So a field gets another shape only under another name. */
@@ -40,8 +42,9 @@ export type State = {
 	/** A version whose Hub has answered on trial and waits until no call runs. */
 	ready?: string;
 	/** Since a swap, until the new Hub has proven itself (update.ts): when it was, the last good version, how often the
-	 *  new Hub has ended, how many checks it has answered, and when the last of them was counted. */
-	fresh?: { since: number; good: string; ends: number; checks: number; at: number };
+	 *  new Hub has ended, how many checks it has answered, when the last of them was counted, and whether one end has been
+	 *  excused for a damaged copy. */
+	fresh?: { since: number; good: string; ends: number; checks: number; at: number; excused?: boolean };
 	/** Versions whose Hub did not answer or kept ending, which are not tried again. */
 	rejected?: string[];
 	/** The version whose keeper has failed once when it was to take over, and the one whose keeper failed again, which
@@ -58,6 +61,14 @@ export type State = {
 	/** When the failure in `failed` was first seen, and the one that the owner has been told of. */
 	failedAt?: number;
 	toldFailed?: string;
+	/** When the owner was last told that the check fails, and, from when the state could be written again, that it
+	 *  could not be. */
+	toldFailedAt?: number;
+	toldUnsavedAt?: number;
+	/** When a Hub was last started while the port could not be read. */
+	blindAt?: number;
+	/** The version that keeper.txt could not be written for, once that has been logged. */
+	unnamed?: string;
 	/** The version that has failed its trial once. */
 	triedTrial?: string;
 	/** The installed folder, once it has been logged that no Hub can be read in it. */
@@ -100,6 +111,10 @@ const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	news: text,
 	failedAt: number,
 	toldFailed: text,
+	toldFailedAt: number,
+	toldUnsavedAt: number,
+	blindAt: number,
+	unnamed: text,
 	triedTrial: text,
 	unread: text,
 };
@@ -165,12 +180,16 @@ export async function tell(notice: string, note: () => void) {
 
 const mark = join(folder, "keeper.unsaved");
 /** While the state cannot be written, a frozen Hub is not replaced and `tell` shows nothing, so this is told with marks
- *  of its own: folders, which take next to no room on a full disk. Once may be a passing hold on the file: told at the second
- *  check in a row, once. */
+ *  of its own: folders, which take next to no room on a full disk. Once may be a passing hold on the file: told at the
+ *  second check in a row, once. */
 export async function tellOfUnsaved() {
-	if (save()) return rmSync(mark, { recursive: true, force: true });
-	if (untold) return;
 	const told = join(mark, "told");
+	if (save()) {
+		// Noted only now that it can be, for the once an hour.
+		if (existsSync(told)) state.toldUnsavedAt = config.now;
+		return rmSync(mark, { recursive: true, force: true });
+	}
+	if (untold || within(state.toldUnsavedAt, NOTICE_GAP_MS, config.now)) return;
 	try {
 		if (!existsSync(mark)) return void mkdirSync(mark);
 		mkdirSync(told);
@@ -184,6 +203,9 @@ export async function tellOfUnsaved() {
 		rmdirSync(told);
 	}
 }
+
+/** What can come and go, as a crash or a failing check, is told at most once in this time. */
+export const NOTICE_GAP_MS = 60 * 60_000;
 
 /** Two things seen at two checks count as two only this far apart: a keeper that takes over a check from another that
  *  failed runs seconds after it. */
