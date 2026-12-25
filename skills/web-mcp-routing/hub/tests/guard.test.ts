@@ -1,8 +1,9 @@
 // What the Hub refuses, and what it never lets out.
-import { expect, test } from "bun:test";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, onTestFinished, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { HUB, rig, sandbox, SHIPPED, throwawayHome } from "./harness";
+import { invalid } from "./lines";
 import { recorded, streamed } from "./stand-in";
 
 for (
@@ -169,6 +170,22 @@ test("test settings without a throwaway home are refused, so no test can read a 
 	expect(await proc.exited).not.toBe(0);
 });
 
+for (const name of ["HUB_KEEP_MS", "HUB_MARK_MS", "HUB_GRACE_MS", "HUB_RECHECK_MS", "HUB_FORGET_MS"]) {
+	test(`${name} without a throwaway home is refused too`, async () => {
+		const home = throwawayHome();
+		const env = sandbox(home, { HUB_PORT: "0", [name]: "1" });
+		const proc = Bun.spawn([process.execPath, HUB], { env, stdout: "pipe", stderr: "pipe" });
+		onTestFinished(async () => {
+			proc.kill();
+			await proc.exited;
+		});
+
+		// A Hub that took the setting says on its output that it listens.
+		expect((await proc.stdout.getReader().read()).value).toBeUndefined();
+		expect(await new Response(proc.stderr).text()).toContain("needs HUB_HOME");
+	});
+}
+
 test("no code names a single service: what differs between them stands in the settings file", () => {
 	const names = Object.keys(JSON.parse(readFileSync(SHIPPED, "utf8")));
 	const single = new RegExp(`\\b(${names.join("|")}|bright data)\\b`, "i");
@@ -186,4 +203,169 @@ test("a request that no other site sent is served, whatever else a browser marks
 		const { status } = await send("tools/call", { name: "tavily_search" }, "tavily", { "sec-fetch-site": site });
 		expect(status).toBe(200);
 	}
+});
+
+/** As long as a service's keys are, and longer than either side of an e-mail address may be to show. */
+const long = "tvly-SECRET-abcdefghijklmnopqrst";
+for (
+	const [how, line, secret] of [
+		["before a comment with =", "tvly-SECRET-abcdefgh # limit=1000 credits", "tvly-SECRET-abcdefgh"],
+		["before the label", "tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
+		["after export", "export tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
+		["before a comment with //", "tvly-SECRET-abcdefgh // plan=1000 credits", "tvly-SECRET-abcdefgh"],
+		["after an address", "me@x.com:tvly-SECRET-abcdefghijkl=main-account", "tvly-SECRET-abcdefghijkl"],
+		["before the @ of an address", `${long}@x.com=main-account`, long],
+		["after an address and a hyphen", `me@x.com-${long}=main-account`, long],
+		["after an address and an underscore", `me@x.com_${long}=main-account`, long],
+		["after an address and a dot", `me@x.com.${long}=main-account`, long],
+	] as const
+) {
+	test(`a key written ${how} is in the label's place, and is never shown`, async () => {
+		const { give, keysFile, search, written, seen, http } = await rig();
+		const [key] = give([{ name: "first" }]);
+		writeFileSync(keysFile(), `${line}\nL2=${key}\n`);
+
+		const texts = await search();
+		const check = await http("/check/tavily", { method: "POST" });
+
+		expect(texts).toEqual(["answer from first", invalid("tavily", "line 1")]);
+		expect(JSON.parse(check.body).tavily.keys.map((k: any) => k.label)).toEqual(["line 1", "L2"]);
+		expect(written()).toContain("tavily key line 1 marked invalid");
+		expect(written() + seen.join("")).not.toContain(secret);
+	});
+}
+
+test("a long word names a label by its line, unless it is an e-mail address, and the key is used all the same", async () => {
+	const { give, keysFile, search, http } = await rig();
+	const labels = [
+		"an-account-with-a-long-name",
+		"an account with a long name",
+		"owner.of.this@example.com",
+		"main account",
+		"export L1",
+		"Lance (second account, free)",
+		"TAVILY_API_KEY_2",
+	];
+	const keys = give(labels.map((_, i) => ({ name: i ? `other ${i}` : "first" })));
+	writeFileSync(keysFile(), labels.map((label, i) => `${label}=${keys[i]}\n`).join(""));
+
+	expect(await search()).toEqual(["answer from first"]);
+	const check = await http("/check/tavily", { method: "POST" });
+
+	expect(JSON.parse(check.body).tavily.keys.map((k: any) => k.label)).toEqual(["line 1", ...labels.slice(1)]);
+});
+
+const secret = "tvly-SECRET-abcdefgh";
+/** A record as an earlier version may have saved it: of a key that has left the keys file, under a label that is one. */
+const saved = (service: string, more: object = {}) => ({
+	key: `${service}/000000000000`,
+	label: secret,
+	used: Date.now(),
+	...more,
+});
+const gone = "[Hub] this tavily job belongs to key 000000000000, which is not in the keys file.";
+const savedLabels = [
+	{ file: "jobs.json", service: "tavily", id: "tavily job-1", record: saved("tavily"), line: gone },
+	{
+		file: "streams.json",
+		service: "tavily",
+		id: "tavily  7",
+		record: saved("tavily", { request: 7, method: "tools/call", tool: "tavily_search" }),
+		line: gone,
+	},
+	{
+		file: "browsers.json",
+		service: "brightdata",
+		id: "brightdata ",
+		record: saved("brightdata"),
+		line: "[Hub] the brightdata browser session ended with key 000000000000. Open a new one.",
+	},
+];
+for (const { file, service, id, record, line } of savedLabels) {
+	test(`a label saved in ${file} that could be a key is never printed`, async () => {
+		const { give, home, restart, http, seen } = await rig({ service });
+		give([{ name: "first" }]);
+		writeFileSync(join(home, ".rigor", "hub", file), JSON.stringify({ [id]: record }));
+		await restart();
+		const params = { name: "scraping_browser_navigate", arguments: { id: "job-1" } };
+		const body = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params });
+
+		await http(
+			`/${service}`,
+			file === "streams.json"
+				? { method: "GET", headers: { "last-event-id": "7" } }
+				: { method: "POST", body },
+		);
+
+		expect(seen.join("")).toContain(line);
+		// The file holds the label as it was planted, so only what was sent and what was logged are looked at.
+		const log = join(home, ".rigor", "hub", "hub.log");
+		expect(seen.join("") + (existsSync(log) ? readFileSync(log, "utf8") : "")).not.toContain(secret);
+	});
+}
+
+test("a saved line number whose key has left the file gives way to the fingerprint: another may stand there", async () => {
+	const { give, home, restart, http, seen } = await rig();
+	give([{ name: "first" }]);
+	const record = { ...saved("tavily"), label: "line 3" };
+	writeFileSync(join(home, ".rigor", "hub", "jobs.json"), JSON.stringify({ "tavily job-1": record }));
+	await restart();
+	const params = { name: "tavily_search", arguments: { id: "job-1" } };
+
+	await http("/tavily", {
+		method: "POST",
+		body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params }),
+	});
+
+	expect(seen.join("")).toContain(gone);
+});
+
+test("the app's own credentials never reach the service, and the service's cookie never reaches the app", async () => {
+	const { stand, give, send } = await rig({ service: "exa" });
+	const body = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [] } });
+	const headers = { "content-type": "application/json", "set-cookie": "session=made-up" };
+	give([{ name: "first", call: { status: 200, body, headers } }]);
+	const own = { authorization: "Bearer app-own", "proxy-authorization": "Basic app-own", cookie: "app=own" };
+
+	const reply = await send("tools/call", { name: "web_search_exa" }, "exa", own);
+
+	const sent = stand.requests.at(-1)!.headers;
+	expect(Object.keys(own).map((name) => sent.get(name))).toEqual([null, null, null]);
+	expect(reply.headers.get("set-cookie")).toBeNull();
+});
+
+test("a balance read that is redirected is not followed, so the key goes nowhere else", async () => {
+	const reached: Headers[] = [];
+	const elsewhere = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch(req) {
+			reached.push(req.headers);
+			return Response.json({ credit_limit: 5000, usage_credits: 0 });
+		},
+	});
+	onTestFinished(() => elsewhere.stop(true));
+	const { give, http } = await rig({ service: "zenrows" });
+	give([{ name: "first", moved: `http://127.0.0.1:${elsewhere.port}/` }]);
+
+	const check = await http("/check/zenrows", { method: "POST" });
+
+	expect(reached).toEqual([]);
+	expect(JSON.parse(check.body).zenrows.keys[0].balance).toEqual([{ state: "down" }]);
+});
+
+test("a request the Hub cannot carry is answered and logged, never a bare HTTP 500", async () => {
+	const { give, http, written } = await rig();
+	give([{ name: "first" }]);
+	const id = `${"[".repeat(100_000)}1${"]".repeat(100_000)}`;
+
+	const r = await http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": "made-up" },
+		body: `{"jsonrpc":"2.0","id":${id},"method":"tools/call","params":{"name":"tavily_search"}}`,
+	});
+
+	expect(r.status).toBe(200);
+	expect(JSON.parse(r.body)).toMatchObject({ id: null, error: { message: expect.stringContaining("tavily: ") } });
+	expect(written()).toContain("the Hub failed: tavily: ");
 });

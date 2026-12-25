@@ -19,6 +19,9 @@ export function records<T extends object>(file: string, what: string, later = fa
 	const old = ({ used }: { used: number }) => Date.now() - used >= config.keepMs;
 	const has = (id: string) => Object.hasOwn(data, id);
 	const write = later ? soon : save;
+	/** When what had aged out was last dropped. Looking at every record takes long, so it is done at most once a step. A
+	 *  record past its week is never used, dropped or not. */
+	let swept = -Infinity;
 
 	return {
 		get(id: string): T | undefined {
@@ -32,7 +35,10 @@ export function records<T extends object>(file: string, what: string, later = fa
 		},
 		/** Keep one record under each of these names, in place of the record `replaces` names, and write once. */
 		set(ids: string[], record: T, replaces?: string) {
-			for (const [other, found] of Object.entries(data)) if (old(found)) delete data[other];
+			if (Date.now() - swept >= step) {
+				swept = Date.now();
+				for (const [other, found] of Object.entries(data)) if (old(found)) delete data[other];
+			}
 			if (replaces !== undefined) delete data[replaces];
 			for (const id of ids) data[id] = { ...record, used: Date.now() };
 			write();

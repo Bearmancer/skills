@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { rig } from "./harness";
 import { HIDDEN, inDoubt, invalid, LIMIT, mayHaveRun } from "./lines";
-import { type Account, documented, madeUp, recorded, type Reply, toolError } from "./stand-in";
+import { type Account, documented, madeUp, ok, recorded, type Reply, toolError } from "./stand-in";
 
 /** The services whose credit the balance decides: an empty key, a low one, one at the minimum, the wording that names a
  *  limit, and the balance reads of a key whose credit is partly hidden. */
@@ -51,6 +51,15 @@ const BY_REFUSAL: Record<string, [string, Reply][]> = {
 const ALL = [...Object.keys(BY_BALANCE), ...Object.keys(BY_REFUSAL)];
 const textOf = (reply: Reply): string => (reply as any).result?.content[0].text ?? (reply as any).body;
 const timedOut = toolError("Search timed out");
+/** Each service's known wordings, as a page may quote them. */
+const QUOTED: Record<string, string[]> = {
+	tavily: ["This request exceeds your plan's set usage limit."],
+	exa: [textOf(documented.exaSpent), textOf(recorded.exaMadeUp)],
+	firecrawl: [textOf(documented.firecrawlSpent), "insufficient_credits"],
+	brightdata: [textOf(recorded.asleep), textOf(documented.brightdataLimit)],
+	apify: [textOf(documented.apifyLimit)],
+	zenrows: [textOf(documented.zenrowsSpent), "Zenrows error 402: AUTH005"],
+};
 
 for (const stream of [false, true]) {
 	/** A Hub for one service with these keys, whose replies are streamed or plain. */
@@ -74,6 +83,20 @@ for (const stream of [false, true]) {
 					expect(written()).toContain(`${service} key L1 marked invalid`);
 				});
 			}
+
+			test(`${service}: a page that quotes a known wording changes nothing`, async () => {
+				const first: Account = { name: "first" };
+				const { search, stand, written } = await hub(service, first, { name: "second" });
+
+				for (const wording of QUOTED[service]!) {
+					for (const page of [wording, JSON.stringify({ results: [{ content: wording }] })]) {
+						first.call = ok(page);
+						expect(await search()).toEqual([page]);
+					}
+				}
+				expect(new Set(stand.calls())).toEqual(new Set(["first"]));
+				expect(written()).not.toContain("marked");
+			});
 
 			test(`row 7, ${service}: a timeout passes unchanged, on the same key, with no mark`, async () => {
 				const { search, stand, written } = await hub(service, { name: "first", call: timedOut }, {

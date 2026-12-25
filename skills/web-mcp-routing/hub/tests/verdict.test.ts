@@ -270,14 +270,18 @@ for (
 		}]],
 	] as const
 ) {
-	test(`a reply that holds a result in ${what} neither marks nor repeats`, async () => {
-		const { stand, give, call, written } = await rig();
-		give([{ name: "first", credits: 0, call: { result: { content } } }, { name: "second" }]);
+	for (const stream of [false, true]) {
+		const how = stream ? "streamed" : "plain";
+		test(`a reply that holds a result in ${what} neither marks nor repeats, ${how}`, async () => {
+			const { stand, give, call, written } = await rig();
+			stand.state.stream = stream;
+			give([{ name: "first", credits: 0, call: { result: { content } } }, { name: "second" }]);
 
-		expect((await call()).result).toEqual({ content });
-		expect(stand.calls()).toEqual(["first"]);
-		expect(written()).not.toContain("marked");
-	});
+			expect((await call()).result).toEqual({ content });
+			expect(stand.calls()).toEqual(["first"]);
+			expect(written()).not.toContain("marked");
+		});
+	}
 }
 
 for (

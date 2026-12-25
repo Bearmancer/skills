@@ -1,4 +1,8 @@
-// The JSON-RPC shapes of a reply: what it says, and where the Hub's lines go in it.
+// The JSON-RPC shapes of a reply: which message answers, what it says, and where the Hub's lines go in it.
+import { parsed } from "./json";
+import { log } from "./log";
+import { dataOf, eventOf } from "./stream";
+
 const block = (text: string) => ({ type: "text", text });
 /** A result's content; none when the service sent something else in its place. */
 const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content) ? answer.result.content : []);
@@ -6,10 +10,66 @@ const blocks = (answer: any): unknown[] => (Array.isArray(answer.result?.content
 /** Whether this message answers the request with this number. */
 export const answersId = (message: any, id: unknown) => !!(message?.result || message?.error) && message.id === id;
 
-/** Some servers send an error's message alone, where the protocol has an object. True when the answer was mended. */
+/** The message as the answer to the request with this number. An error that names no request, as a service may give when
+ *  it turns one away early, answers it all the same, under that number. */
+export function answerIn(message: any, id: unknown): any {
+	if (answersId(message, id)) return message;
+	return message?.error && (message.id ?? null) === null ? { ...message, id } : undefined;
+}
+
+/** `error` has had its keys taken out: cut first, a part of one could stay. */
+export const heldBack = (service: string, error: string) =>
+	log(`${service}: held back an error that names no request: ${error.slice(0, 500)}`);
+
+/** The events of a stream that answers the request with this number. An error that names no request is held back, and
+ *  `onHeld` hears of it: when the stream is over, the first such error stands as the answer, unless a message with the
+ *  number has come, or the stream was cut and `resumable` says that the app can fetch the rest of it. */
+export async function* withAnswer(
+	source: AsyncIterable<string>,
+	id: unknown,
+	onHeld: (error: string) => void,
+	resumable = () => false,
+): AsyncGenerator<string> {
+	let answered = false;
+	let held: object | undefined;
+	try {
+		for await (const event of source) {
+			const message = parsed(dataOf(event));
+			answered ||= answersId(message, id);
+			const found = answered ? undefined : answerIn(message, id);
+			if (found) {
+				held ??= found;
+				onHeld(JSON.stringify(found.error));
+			} else yield event;
+		}
+	} catch (error) {
+		if (answered || !held || resumable()) throw error;
+	}
+	if (!answered && held) yield eventOf(JSON.stringify(held));
+}
+
+/** What an error says that does not answer its request; nothing when the message is no error. */
+export function saidIn(message: any): string | undefined {
+	if (!message?.error) return undefined;
+	mend(message);
+	return message.error.message;
+}
+
+/** Some servers send an error short of what the protocol asks, or its message alone, and an app would wait on or fail
+ *  to read it. It is made whole in the service's own words. True when the answer was mended. */
 export function mend(answer: any): boolean {
-	if (!answer.error || typeof answer.error === "object") return false;
-	answer.error = { code: -32000, message: String(answer.error) };
+	const { error } = answer;
+	if (!error) return false;
+	const fields = typeof error === "object" && !Array.isArray(error) ? error : undefined;
+	const coded = Number.isInteger(fields?.code);
+	if (coded && typeof fields.message === "string" && answer.jsonrpc === "2.0") return false;
+	const said = fields?.message ?? error;
+	answer.jsonrpc = "2.0";
+	answer.error = {
+		...fields,
+		code: coded ? fields.code : -32000,
+		message: typeof said === "string" ? said : JSON.stringify(said),
+	};
 	return true;
 }
 

@@ -31,6 +31,9 @@ for (
 		["tavily", { credits: 0, call: recorded.tavilySpent }],
 		["firecrawl", { call: documented.firecrawlSpent }],
 		["exa", { call: documented.exaSpent }],
+		["brightdata", { credits: 0, free: 0, call: documented.brightdataLimit }],
+		["apify", { credits: 0, call: documented.apifyLimit }],
+		["zenrows", { credits: 0, call: documented.zenrowsSpent }],
 	] as const
 ) {
 	test(`${service}: tools are still listed when every key is marked`, async () => {

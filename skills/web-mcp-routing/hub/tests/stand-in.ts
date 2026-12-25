@@ -30,6 +30,8 @@ export type Account = {
 	free?: number;
 	/** The HTTP status the balance reads answer instead; one for each read when they differ. */
 	usage?: number | (number | undefined)[];
+	/** The address the balance reads redirect to. */
+	moved?: string;
 	/** When the service says the balance renews. */
 	resets?: string;
 	/** How long a balance read takes, in milliseconds. */
@@ -188,6 +190,9 @@ const balances: Record<string, ((account: Account) => object)[]> = {
 
 /** A key whose every call Tavily refuses, with `credits` left at its balance read. */
 export const spent = (name: string, credits = 0): Account => ({ name, credits, call: recorded.tavilySpent });
+/** An error that names no request of the app's, as a service may give when it turns one away early. */
+export const untied = (message: string, id: number | null = null) =>
+	JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32029, message } });
 export const progress =
 	"event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progress\":1}}\n\n";
 
@@ -228,6 +233,7 @@ export function standIn() {
 				mostReads = Math.max(mostReads, ++reading);
 				await Bun.sleep(account?.readMs ?? 0);
 				reading--;
+				if (account?.moved) return Response.redirect(account.moved, 302);
 				const read = Number(rest[0]);
 				const status = !account ? 401 : [account.usage].flat()[Array.isArray(account.usage) ? read : 0];
 				// Tavily's documented 401 body; none was recorded.

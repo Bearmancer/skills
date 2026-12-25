@@ -1,16 +1,18 @@
 // What follows from a reply: the key it blames is marked or left, and the request is sent again or passed back with the
 // Hub's lines.
 import { readBalance } from "./balance";
+import { browserEnded } from "./browser";
 import { choose, leave, pick, takeOver, trust, usable, watch } from "./choose";
 import { type Key, KeysFault, ownerOf, readKeys } from "./keys";
 import { log } from "./log";
 import { mark, markOf, takeUntold } from "./marks";
 import { type AppRequest, errorText } from "./request";
 import { says } from "./says";
-import { decide, type Reply } from "./verdict";
+import { decide, type Reply, type Verdict } from "./verdict";
 
-/** What follows from a reply: send the request again, or pass it back with the Hub's lines. `stuck`: no key is usable. */
-export type Ruling = "again" | { failed: boolean; stuck?: boolean; lines: string[] };
+/** What follows from a reply: send the request again, or pass it back with the Hub's lines. `stuck`: no key is usable.
+ *  `refused`: the service turned the request away before doing any work. */
+export type Ruling = "again" | { failed: boolean; stuck?: boolean; refused?: boolean; lines: string[] };
 /** What the Hub answers when it has no reply to pass on. `stuck`: no key is usable, or the keys file is at fault. */
 export type Failure = { text?: string; lines: string[]; stuck?: boolean };
 
@@ -39,11 +41,29 @@ export function hubLines(ask: AppRequest, keys: Key[], lines: string[]): string[
 }
 
 /** Judge a reply and mark the key it blames. `answered` is false for a request whose reply was lost: the key has then
- *  proven nothing. */
+ *  proven nothing. A browser tool that failed may have run on the key all the same, so that is noted. */
 export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply, answered = true): Promise<Ruling> {
+	const verdict = await decide(ask.service, reply, () => readBalance(ask.service, key));
+	const ruling = await weigh(ask, keys, key, reply, verdict, answered);
+	if (ruling === "again") return ruling;
+	const refused = verdict?.refused;
+	// A request no key would take and one refused, as one never sent is, did no work.
+	if (!ruling.stuck && reply.error && !refused && ask.call) {
+		browserEnded(ask.service, ask.session ?? "", String(ask.msg.params?.name ?? ""), keys, key, true);
+	}
+	return { ...ruling, refused };
+}
+
+async function weigh(
+	ask: AppRequest,
+	keys: Key[],
+	key: Key,
+	reply: Reply,
+	verdict: Verdict | undefined,
+	answered: boolean,
+): Promise<Ruling> {
 	const { service, call } = ask;
 	const { name } = service;
-	const verdict = await decide(service, reply, () => readBalance(service, key));
 	if (!verdict || verdict.kind === "not the key") {
 		if (answered && ask.asleep.size) takeOver(service, key, ask.asleep);
 		if (!reply.error) trust(key);
@@ -64,20 +84,25 @@ export async function judge(ask: AppRequest, keys: Key[], key: Key, reply: Reply
 		stopped.push(says.keysFault(name, error.file));
 	}
 	const { refused } = verdict;
+	/** For a request that belongs to one key and was not refused: that it may have run, said beside whose it is. */
+	const ran: string[] = [];
 	if (verdict.kind === "invalid") ask.invalid.add(key.label);
 	else if (verdict.kind === "in doubt") {
 		// Not repeated, unless the request costs nothing: move for the next one.
 		const next = await leave(service, current, key, ask.asleep);
 		const line = says.inDoubt(name, key.label, verdict.doubt, next);
 		if (call && !ask.pinned) return { failed: true, lines: [line, ...stopped] };
-	} else if (verdict.kind !== "asleep" && call && !refused && !ask.pinned) {
+		if (call && !refused) ran.push(line);
+	} else if (verdict.kind !== "asleep" && call && !refused) {
 		// The call may have done work, so it is not repeated: move for the next one.
 		const next = await pick(service, current, new Set(ask.asleep));
 		const moved = next && next.id !== key.id ? next.label : undefined;
-		return { failed: true, lines: [says.mayHaveRun(name, key.label, verdict.kind, moved), ...stopped] };
+		const line = says.mayHaveRun(name, key.label, verdict.kind, moved);
+		if (!ask.pinned) return { failed: true, lines: [line, ...stopped] };
+		ran.push(line);
 	}
 	// A request that belongs to one key is never sent on another.
-	if (ask.pinned) return { failed: true, lines: [says.jobKey(name, key.label, verdict.kind), ...stopped] };
+	if (ask.pinned) return { failed: true, lines: [says.jobKey(name, key.label, verdict.kind), ...ran, ...stopped] };
 	if (stopped.length) return { failed: true, stuck: true, lines: stopped };
 	if (await choose(service, current, wanted(ask))) return "again";
 	// Every key asleep is the service's own error. One that is marked was not asleep.

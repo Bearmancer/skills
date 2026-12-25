@@ -59,6 +59,11 @@ const forTests = [
 	"HUB_ANSWER_MS",
 	"HUB_LIMIT_MS",
 	"HUB_CHECK_LIMIT_MS",
+	"HUB_KEEP_MS",
+	"HUB_MARK_MS",
+	"HUB_GRACE_MS",
+	"HUB_RECHECK_MS",
+	"HUB_FORGET_MS",
 ]
 	// Set to nothing counts too: it is read below as a value.
 	.find((name) => env[name] !== undefined);
@@ -100,6 +105,8 @@ export const config = {
 	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
 	/** How long a session, a job or a stream is remembered after its last use: a week. */
 	keepMs: Number(env.HUB_KEEP_MS ?? 7 * 864e5),
+	/** How long the event numbers of an answered stream stay known: a minute. */
+	forgetMs: Number(env.HUB_FORGET_MS ?? 60_000),
 	/** How long a mark lasts when the service names no date: a week. */
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */
