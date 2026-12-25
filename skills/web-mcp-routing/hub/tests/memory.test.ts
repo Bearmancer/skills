@@ -5,7 +5,7 @@ import { rig } from "./harness";
 import { ok } from "./stand-in";
 
 /** The memory of a process that no other shares, in MB: what it holds in RAM, which is Task Manager's "Memory", and
- *  what Windows has set aside for it, which is its "Commit size" and counts what Bun reserves and never touches.
+ *  what Windows has promised it, which is its "Commit size". Bare Bun takes a good part of that.
  *  https://learn.microsoft.com/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex2 */
 function privateMemory(pid: number): { held: number; reserved: number } {
 	const { symbols } = dlopen("kernel32.dll", {
@@ -23,7 +23,8 @@ function privateMemory(pid: number): { held: number; reserved: number } {
 	return { held: at(80), reserved: at(72) };
 }
 
-// The limit is on the memory held, the measure in which the Hub was compared with the programs it replaces.
+// The limit of 100 MB is on the memory held, the measure in which the Hub was compared with the programs it replaces.
+// What is reserved levels off near 120 MB under this load, and is held to 150.
 test.each([["plain", false], ["streamed", true]] as const)(
 	"at most 100 MB after 1,000 calls with 20 KB replies, %s",
 	async (_, stream) => {
@@ -36,5 +37,6 @@ test.each([["plain", false], ["streamed", true]] as const)(
 		expect(hub.stand.calls()).toHaveLength(1000);
 		expect(held).toBeGreaterThan(0);
 		expect(held).toBeLessThanOrEqual(100);
+		expect(reserved).toBeLessThanOrEqual(150);
 	},
 );

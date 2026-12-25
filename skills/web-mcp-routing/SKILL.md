@@ -68,7 +68,7 @@ Key rotation (402, quota, out of credits, a browser or interact session that a r
 
 ## Running the Hub
 
-The Hub (`hub/`) is one background program that holds the keys of the six servers here and passes calls on to them. It runs on Windows and needs Bun. Run these from this skill's installed folder:
+The Hub (`hub/`) is one background program that holds the keys of the six servers here and passes calls on to them. It runs on Windows and needs Bun. A server goes through the Hub only when the app's entry for it points at the Hub's address, `http://127.0.0.1:8787/<server>`. Run these from this skill's installed folder:
 
 - **Start it for good:** `powershell -NoProfile -ExecutionPolicy Bypass -File hub/task.ps1`. It registers a scheduled task that keeps the Hub running while the user is logged on, and returns once the Hub answers. This changes the PC, so do it only when the user asks. `-Remove` takes the task away and leaves a running Hub alone.
 - **See that it runs:** `curl.exe http://127.0.0.1:8787/check`. The answer names each keys file it cannot read.
