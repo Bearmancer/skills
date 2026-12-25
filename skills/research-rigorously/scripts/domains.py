@@ -1,50 +1,38 @@
+"""The rule files under references/domains: the block a brief carries, and the music bans.
+
+The plan names the rule set. No code guesses it from the words of a question.
+"""
+
 import re
 import unicodedata
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlparse
 
-from . import registry
-
-DOMAINS_DIR = registry.ROOT / "references" / "domains"
-CLASSICAL_WORDS = re.compile(
-	r"\b(classical|symphon\w*|concert(?:o|os|i)|overtures?|tone poems?|string quartets?|(?-i:composers?)|orchestras?|orchestral|opera(?!\s+(?:browser|gx|mini)))\b",
-	re.I,
-)
-POPULAR_WORDS = re.compile(r"\b(rock|pop|jazz|electronic|hip[- ]hop|albums?|bands?|discography|singles?)\b", re.I)
+DOMAINS_DIR = Path(__file__).resolve().parent.parent / "references" / "domains"
+RULE_SETS = ("general", "music/classical", "music/popular")
 NO_ALIAS = {"vaughan williams"}
 FULL_GIVEN = {"bach": ("johann", "sebastian")}
 NAME_TOKEN = re.compile(r"[A-Z][a-z]+|(?:[A-Z]\.)+")
-ERA_WORDS = re.compile(r"(?<!neo-)(?<!neo )\b(baroque|medieval)\b", re.I)
-
-
-def domain_for(mode, prompt):
-	if mode == "recommend" or CLASSICAL_WORDS.search(prompt):
-		return "music/classical"
-	if POPULAR_WORDS.search(prompt):
-		return "music/popular"
-	return "general"
+ERA_WORDS = re.compile(r"(?<!neo-)(?<!neo )\b(baroque|medieval)\b", re.IGNORECASE)
 
 
 def _read(rel):
 	return (DOMAINS_DIR / rel).read_text(encoding="utf-8")
 
 
-def prompt_block(domain):
-	parts = [f"domain: {domain}"]
-	files = [f"{domain}/sources.md", f"{domain}/exclusions.md"]
-	if domain.startswith("music/"):
+def rules_block(rules):
+	parts = [f"Rule set: {rules}"]
+	files = [f"{rules}/sources.md", f"{rules}/exclusions.md"]
+	if rules.startswith("music/"):
 		files.insert(0, "music/rules.md")
 	parts += [_read(rel).strip() for rel in files]
-	parts.append("Domain source order replaces the default preference order; domain bans always apply.")
+	parts.append("This source order replaces any default preference order; these bans always apply.")
 	return "\n\n".join(parts)
 
 
 def _fold(text):
 	return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
-
-
-def _unaccent(text):
-	return _fold(text).lower()
 
 
 @lru_cache(maxsize=1)
@@ -53,8 +41,8 @@ def banned_hosts():
 	return tuple(re.findall(r"`([^`]+)`", line.split(":", 1)[1]))
 
 
-def banned_host(url, domain):
-	if not domain.startswith("music/"):
+def banned_host(url, rules):
+	if not rules.startswith("music/"):
 		return False
 	host = re.sub(r"^www\.", "", (urlparse(url).hostname or "").lower())
 	return any(host.startswith(pat[:-1]) if pat.endswith(".*") else host == pat or host.endswith("." + pat) for pat in banned_hosts())
@@ -66,7 +54,7 @@ def _composer_aliases():
 	line = next(ln for ln in text.splitlines() if "," in ln and not ln.startswith("Unban"))
 	out = {}
 	for entry in line.rstrip(".").split(", "):
-		name = _unaccent(re.sub(r"\(.*?\)", "", entry)).strip()
+		name = _fold(re.sub(r"\(.*?\)", "", entry)).lower().strip()
 		name = re.sub(r"\s+(i|ii)$", "", name)
 		qualifier = re.search(r"\((.*?)\)", entry)
 		words = name.split()
@@ -93,8 +81,8 @@ def _namesake(hay, start, given):
 	return any(not (set(tok.lower().replace(".", "")) <= given if "." in tok else tok.lower() in given) for tok in run)
 
 
-def banned_composer(text, prompt):
-	hay, ask = _fold(text), _unaccent(prompt)
+def banned_composer(text, question):
+	hay, ask = _fold(text), _fold(question).lower()
 	for alias, given in _composer_aliases():
 		if re.search(rf"\ballow\s+{re.escape(alias.split()[-1])}\b", ask):
 			continue
