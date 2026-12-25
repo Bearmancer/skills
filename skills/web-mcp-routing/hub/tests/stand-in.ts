@@ -197,8 +197,9 @@ export function standIn() {
 	const reads: string[] = [];
 	/** The accounts whose requests the Hub dropped before they were done with. */
 	const dropped: string[] = [];
-	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404. */
-	const state = { stream: false, sessions: false };
+	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404.
+	 *  `late`: such a 404 for the request with this number is sent only once `until` has settled. */
+	const state = { stream: false, sessions: false, late: undefined as { id: number; until: Promise<void> } | undefined };
 	/** The sessions that are open, each with the account that holds it. */
 	const sessions = new Map<string, string>();
 	let opened = 0;
@@ -281,6 +282,7 @@ export function standIn() {
 			if (open && !account!.forgets) sessions.set(open, account!.name);
 			const ready = msg.method === "notifications/initialized";
 			if (state.sessions && session !== null && !ready && sessions.get(session) !== account!.name) {
+				if (state.late && state.late.id === msg.id) await state.late.until;
 				// The protocol's 404 for a session the server has ended.
 				const lost = {
 					jsonrpc: "2.0",

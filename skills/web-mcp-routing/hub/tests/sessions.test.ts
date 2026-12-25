@@ -86,6 +86,25 @@ test("a second 404 goes back as a tool error, without a third try", async () => 
 	expect(methods().filter((method) => method === "tools/call")).toHaveLength(2);
 });
 
+test("a late 404 for a lost session leaves the session opened since in place", async () => {
+	const { stand, app, methods, text, http } = await connected();
+	let release = () => {};
+	stand.state.late = { id: 8, until: new Promise<void>((done) => release = done) };
+	stand.sessions.clear();
+	const late = http("/tavily", {
+		method: "POST",
+		headers: { "mcp-session-id": app.session },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 8, method: "tools/call", params: search }),
+	});
+	while (!methods().length) await Bun.sleep(10);
+	expect(await text()).toEqual(["answer from first"]);
+
+	release();
+
+	expect((await late).body).toContain("answer from first");
+	expect(methods().filter((method) => method === "initialize")).toHaveLength(1);
+});
+
 test("a 404 for a session whose handshake the Hub never saw goes back as it is, so that the app connects again", async () => {
 	const { stand, http, methods } = await connected();
 
