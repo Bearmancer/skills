@@ -2,10 +2,9 @@
 import { expect, onTestFinished, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
-import { processOf } from "../windows";
+import { dirname, join } from "node:path";
 import { sandbox, throwawayHome } from "./harness";
-import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, unusedPort } from "./keeper-harness";
+import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, UNTOLD, unusedPort } from "./keeper-harness";
 
 test("a missing Hub is started, and stays after the keeper has ended", async () => {
 	const { run, hub, log, notices } = keeperRig();
@@ -65,11 +64,17 @@ test("a crashed Hub is started again, and its end is logged", async () => {
 
 // The task's action, without the task: wscript.exe, which has no window, runs launch.js, which hides the keeper's.
 test("the launcher runs the keeper, waits for it and passes its exit code on", async () => {
-	const { env, hub, gone, port, log, home } = keeperRig();
+	const { env, run, hub, gone, port, log, home } = keeperRig();
+	await run(); // the first check makes the copy that the launcher runs
+	process.kill((await hub()).pid);
+	await gone();
+	// Where task.ps1 puts it.
+	const script = join(home, ".rigor", "hub", "launch.js");
+	copyFileSync(join(import.meta.dir, "..", "launch.js"), script);
 	const launch = () => {
-		const script = join(import.meta.dir, "..", "launch.js");
 		const wscript = `${env.SystemRoot}\\System32\\wscript.exe`;
-		return Bun.spawn([wscript, "//B", "//Nologo", "//E:JScript", script, process.execPath], { env }).exited;
+		const command = [wscript, "//B", "//Nologo", "//E:JScript", script, process.execPath, dirname(KEEPER)];
+		return Bun.spawn(command, { env }).exited;
 	};
 
 	expect(await launch()).toBe(0);
@@ -82,8 +87,17 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
 	onTestFinished(() => other.stop(true));
 	env.HUB_NOTIFY_FILE = join(home, ".secrets"); // a folder
-	expect(await launch()).not.toBe(0);
+	// The one before the keeper in charge is not run: the check has been done.
+	const folder = join(home, ".rigor", "hub");
+	const marker = join(home, "fallen-back");
+	mkdirSync(join(folder, "copies", "ffffffffffff"));
+	const second = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");`;
+	writeFileSync(join(folder, "copies", "ffffffffffff", "keeper.ts"), second);
+	const [first] = readFileSync(join(folder, "keeper.txt"), "utf8").split("\n");
+	writeFileSync(join(folder, "keeper.txt"), `${first}\nffffffffffff\n`);
+	expect(await launch()).toBe(UNTOLD);
 	expect(log()).toContain("keeper: failed");
+	expect(existsSync(marker)).toBe(false);
 });
 
 for (
@@ -95,6 +109,7 @@ for (
 		["HUB_NOW", ""],
 		["HUB_CHECK_MS", "1"],
 		["HUB_LOGON_AT", "1"],
+		["HUB_ANSWER_MS", "1"],
 	] as const
 ) {
 	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {
@@ -232,10 +247,4 @@ test("a check of a healthy Hub starts no PowerShell", async () => {
 	);
 
 	expect(log()).not.toContain("failed");
-});
-
-test("only a process that is not there reads as none: a question that fails is a failure", () => {
-	expect(processOf(2_000_000_000)).toBeUndefined();
-	// Too large for a process number, so it cannot even be asked.
-	expect(() => processOf(1e12)).toThrow("powershell.exe failed");
 });

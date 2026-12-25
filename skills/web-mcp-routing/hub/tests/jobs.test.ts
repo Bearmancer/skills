@@ -4,7 +4,8 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { rig } from "./harness";
-import { type Account, type Http, ok, type Reply, streamed } from "./stand-in";
+import { HIDDEN, inDoubt, mayHaveRun } from "./lines";
+import { type Account, documented, type Http, ok, recorded, type Reply, streamed, toolError } from "./stand-in";
 
 const spentDoor = { status: 402, body: "no credit left" };
 /** Bright Data's balance is read beside the work: a change to an account waits for that read to end. */
@@ -83,6 +84,32 @@ for (const [start, reply, later, args] of outside) {
 		const { asked } = await started("brightdata", start, wrapped(reply));
 
 		expect((await asked(later, args)).by).toEqual(["first"]);
+	});
+}
+
+const failures: [state: string, first: Partial<Account>, warning: string, next: string][] = [
+	["exhausted", { credits: 0 }, mayHaveRun("apify", "exhausted"), "second"],
+	["nearly empty", { credits: 0.04 }, mayHaveRun("apify", "nearly empty"), "second"],
+	["in doubt", { usage: 403 }, inDoubt("apify", HIDDEN), "second"],
+];
+for (const [state, short, warning, next] of failures) {
+	test(`a job's call that fails unrefused on a key that is ${state} is told it may have run`, async () => {
+		const it = await rig({ service: "apify", settings: { holdMs: 0 } });
+		const first: Account = { name: "first", call: ok(JSON.stringify({ runId: id })) };
+		it.give([first, { name: "second" }]);
+		const call = (name: string, args: object = {}) => it.rpc("tools/call", { name, arguments: args }, "apify");
+		await call("call-actor");
+		Object.assign(first, short, { call: toolError("Run timed out") });
+
+		const { result } = await call("get-actor-run", { runId: id });
+
+		expect(result.content.map((c: { text: string }) => c.text)).toEqual([
+			"Run timed out",
+			`[Hub] this apify job belongs to key L1, which is ${state}.\n${warning}`,
+		]);
+		expect(it.stand.calls()).toEqual(["first", "first"]);
+		await call("search");
+		expect(it.stand.calls().at(-1)).toBe(next);
 	});
 }
 
@@ -250,7 +277,7 @@ async function browsing() {
 		Object.assign(first, { door: spentDoor, credits: 0, free: 0 });
 		return call("search_engine");
 	};
-	return { ...it, call, switchAway };
+	return { ...it, first, call, switchAway };
 }
 
 test("the first browser call after a switch says that the browser session ended", async () => {
@@ -261,6 +288,15 @@ test("the first browser call after a switch says that the browser session ended"
 
 	expect(await call(browser)).toEqual(["answer from second", ended]);
 	expect(await call(browser)).toEqual(["answer from second"]);
+});
+
+test("the browser line names the key by the label it has now", async () => {
+	const { call, switchAway, keysFile } = await browsing();
+	await call(browser);
+	await switchAway();
+	writeFileSync(keysFile("brightdata"), readFileSync(keysFile("brightdata"), "utf8").replace("L1=", "main="));
+
+	expect(await call(browser)).toEqual(["answer from second", ended.replace("key L1", "key main")]);
 });
 
 test("a browser call that is itself repeated on the next key says it too", async () => {
@@ -278,6 +314,84 @@ test("nothing is said of a browser when no browser tool ran on the old key", asy
 	await switchAway();
 
 	expect(await call(browser)).toEqual(["answer from second"]);
+});
+
+test("a long browser call that ends after the switch says nothing, and leaves the record alone", async () => {
+	const { call, switchAway, first, stand } = await browsing();
+	await call(browser);
+	let release = () => {};
+	first.hold = new Promise<void>((done) => release = done);
+	const long = call(browser);
+	while (stand.calls().length < 2) await Bun.sleep(10);
+	await switchAway();
+	expect(await call(browser)).toEqual(["answer from second", ended]);
+
+	release();
+
+	expect(await long).toEqual(["answer from first"]);
+	expect(await call(browser)).toEqual(["answer from second"]);
+});
+
+const failedCalls: [how: string, reply: Reply][] = [
+	["a tool error", toolError("Navigation timed out")],
+	["HTTP 500", { status: 500, body: "boom" }],
+	["a dropped connection", { status: 200, body: [""], drop: true }],
+];
+for (const [how, reply] of failedCalls) {
+	test(`a first browser call that fails with ${how} counts as run on its key`, async () => {
+		const { call, first } = await browsing();
+		Object.assign(first, { call: reply, credits: 0, free: 0 });
+
+		expect((await call(browser)).join()).toContain("may already have run");
+
+		expect(await call(browser)).toEqual(["answer from second", ended]);
+	});
+}
+
+test("a browser call that fails on the new key, through no fault of the key, still says it", async () => {
+	const { call, switchAway, stand } = await browsing();
+	await call(browser);
+	await switchAway();
+	[...stand.accounts.values()][1]!.call = toolError("Navigation timed out");
+
+	expect(await call(browser)).toEqual(["Navigation timed out", ended]);
+});
+
+const refusals: [how: string, account: Partial<Account>][] = [
+	["a usage limit while credit shows", { call: documented.brightdataLimit }],
+	["a usage limit while no balance is read", { call: documented.brightdataLimit, usage: 500 }],
+	["HTTP 429", { call: { status: 429, body: "slow down" } }],
+];
+for (const [how, account] of refusals) {
+	test(`a first browser call refused with ${how} never ran, so nothing is said of it later`, async () => {
+		const { call, send, first, switchAway } = await browsing();
+		Object.assign(first, account);
+		// Sent raw: a refusal over HTTP comes back as the service worded it.
+		await send("tools/call", { name: browser, arguments: {} }, "brightdata");
+		delete first.call;
+		delete first.usage;
+		await switchAway();
+
+		expect(await call(browser)).toEqual(["answer from second"]);
+	});
+}
+
+test("a browser call that finds every key asleep never ran, so nothing is said of it later", async () => {
+	const { call, stand } = await browsing();
+	for (const account of stand.accounts.values()) account.call = recorded.asleep;
+	await call(browser);
+	for (const account of stand.accounts.values()) delete account.call;
+
+	expect(await call(browser)).toEqual(["answer from first"]);
+});
+
+test("a browser call that every key refused never ran, so nothing is said of it later", async () => {
+	const { call, stand, give } = await browsing();
+	for (const account of stand.accounts.values()) Object.assign(account, { door: spentDoor, credits: 0, free: 0 });
+	await call(browser);
+	give([{ name: "third" }]);
+
+	expect(await call(browser)).toEqual(["answer from third"]);
 });
 
 const json = { "content-type": "application/json" };

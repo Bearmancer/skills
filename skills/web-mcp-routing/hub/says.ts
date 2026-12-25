@@ -1,5 +1,6 @@
 // What the Hub and its keeper say. The exact words are a contract.
 // A line of the Hub stands after the service's own text; the keeper's are its notifications.
+import { config } from "./settings";
 import type { Doubt, Kind, Shortage } from "./verdict";
 
 const reasons: Record<Doubt, string> = {
@@ -41,6 +42,16 @@ export const says = {
 	portHeld: (port: number, program: string | undefined, pid: number) =>
 		`Port ${port} is held by another program: ${program ?? "one that cannot be named"} (process ${pid}). `
 		+ "The Hub cannot start until that program lets it go.",
+	updateSilent: (version: string, logFile: string) =>
+		`The Hub's update ${version} did not answer within ${config.answerMs / 1000} seconds and is not used. `
+		+ `The last good version stays. See ${logFile}.`,
+	updateCrashed: (version: string, logFile: string) =>
+		`The Hub's update ${version} crashed three times before it had run for ten minutes and was undone. `
+		+ `The last good version is back. See ${logFile}.`,
+	keeperFailed: (version: string, logFile: string) =>
+		`The keeper in the Hub's update ${version} failed. The old keeper stays in charge. See ${logFile}.`,
+	keeperFellBack: (version: string, logFile: string) =>
+		`The keeper in the Hub's update ${version} no longer works. The one before it checks in its place. See ${logFile}.`,
 	frozenUnproven: (pid: number) =>
 		`The Hub (process ${pid}) is frozen, and it cannot be proven that the keeper started it. `
 		+ "End it by hand: the keeper then starts a new one.",

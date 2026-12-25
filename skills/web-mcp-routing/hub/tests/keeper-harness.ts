@@ -1,12 +1,16 @@
 // Runs the real keeper command in a throwaway home folder, on an unused port, with its notifications written to a
 // file. Nothing here can reach the real home folder, port 8787, a notification or the Task Scheduler.
 import { expect, onTestFinished } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fromFileTime, isRunning, processOf } from "../windows";
+import { filesOf, versionOf } from "../version";
+import { fromFileTime, holderOf, isRunning, processOf } from "../windows";
 import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
+/** How a keeper ends when it has done its check to the end, and when it has but could not show a notification. */
+export const DONE = 10;
+export const UNTOLD = 11;
 const STAND_HUB = join(import.meta.dir, "stand-hub.ts");
 
 /** A port that nothing listens on. */
@@ -103,7 +107,7 @@ export function keeperRig(extra: Record<string, string> = {}) {
 			stderr: "pipe",
 		});
 		const code = await proc.exited;
-		if (code !== 0) expect(await new Response(proc.stderr).text()).toBe(`exit code ${code}`);
+		if (code !== DONE) throw new Error(`exit code ${code}: ${await new Response(proc.stderr).text()}`);
 	}
 
 	return {
@@ -140,8 +144,8 @@ export const listening = (port: number) =>
 	);
 
 /** A keeper that starts the real Hub, whose one service stands at `url`, never at the real one. */
-export function withRealHub(url = "http://127.0.0.1:9") {
-	const rig = keeperRig({ HUB_SCRIPT: HUB });
+export function withRealHub(url = "http://127.0.0.1:9", extra: Record<string, string> = {}) {
+	const rig = keeperRig({ HUB_SCRIPT: HUB, ...extra });
 	const tavily = JSON.parse(readFileSync(SHIPPED, "utf8")).tavily;
 	const balance = tavily.balance.map((b: object) => ({ ...b, url: `${url}/usage/tavily` }));
 	rig.env.HUB_SETTINGS = join(rig.home, "services.json");
@@ -152,9 +156,104 @@ export function withRealHub(url = "http://127.0.0.1:9") {
 /** The keeper's own state file, which a test changes to what a step cut short, or a damaged disk, would leave. */
 export const stateOf = (home: string) => join(home, ".rigor", "hub", "keeper.json");
 
-/** As a keeper stopped before it had noted the Hub's start time leaves its state. */
-export function forgetStartTime(home: string) {
-	const state = JSON.parse(readFileSync(stateOf(home), "utf8"));
-	delete state.hub.started;
+export const kept = (home: string): any => JSON.parse(readFileSync(stateOf(home), "utf8"));
+
+/** Write what a test needs into the state, such as what many checks would have left there. */
+export function setState(home: string, change: (state: any) => void) {
+	const state = kept(home);
+	change(state);
 	writeFileSync(stateOf(home), JSON.stringify(state));
+}
+
+/** As a keeper stopped before it had noted the Hub's start time leaves its state. */
+export const forgetStartTime = (home: string) => setState(home, (state) => delete state.hub.started);
+
+/** A Hub that answers on trial, on a spare port, and ends as soon as it is started for real. */
+export const crashing = (text: string) => `if (!process.env.HUB_TRIAL) process.exit(1);\n${text}`;
+
+/** Waits until the Hub that the keeper started last has ended. */
+export async function hubEnded({ log }: { log: () => string }) {
+	const pid = Number([...log().matchAll(/started the Hub, process (\d+)/g)].at(-1)![1]);
+	while (isRunning(pid)) await Bun.sleep(20);
+}
+
+const SOURCE = join(import.meta.dir, "..");
+
+/** A keeper over an installed folder of its own, a copy of the real Hub's files that a test can change as an update
+ *  would, run as the scheduled task runs it: by the launcher. Its one service stands at `url`, never at the real one. */
+export function updateRig({ url, ...extra }: Record<string, string> = {}) {
+	// A version on trial is a real Hub that has just started: it gets longer to answer than a stand-in.
+	const rig = withRealHub(url, { HUB_CHECK_MS: "3000", ...extra });
+	delete rig.env.HUB_SCRIPT;
+	const installed = join(rig.home, "installed");
+	mkdirSync(installed);
+	for (const name of filesOf(SOURCE)) copyFileSync(join(SOURCE, name), join(installed, name));
+	// Without a keys file every test would also be told of the fault.
+	writeFileSync(rig.keysFile, "L1=tvly-made-up-update\n");
+	const folder = join(rig.home, ".rigor", "hub");
+
+	const exit = async (command: string[], minute: number, code = 0) => {
+		const env = { ...rig.env, HUB_NOW: String(T + minute * MINUTE) };
+		expect(await Bun.spawn(command, { env, stdout: "ignore", stderr: "ignore" }).exited).toBe(code);
+	};
+	/** Put the launcher where task.ps1 puts it. */
+	const launcher = () => {
+		mkdirSync(folder, { recursive: true });
+		copyFileSync(join(installed, "launch.js"), join(folder, "launch.js"));
+	};
+	/** The keeper's check at this minute of its clock. */
+	const tick = (minute: number) => {
+		const wscript = `${rig.env.SystemRoot}\\System32\\wscript.exe`;
+		const launcher = join(folder, "launch.js");
+		return exit([wscript, "//B", "//Nologo", "//E:JScript", launcher, process.execPath, installed], minute);
+	};
+
+	return {
+		...rig,
+		installed,
+		logFile: join(folder, "hub.log"),
+		tick,
+		launcher,
+		/** One check by the installed keeper itself, with code that runs before it loads. */
+		async checkBy(minute: number, preload: string) {
+			const script = join(rig.home, "preload.ts");
+			writeFileSync(script, preload);
+			await exit([process.execPath, "--preload", script, join(installed, "keeper.ts"), installed], minute, DONE);
+		},
+		/** Leave the installed files as an update that has answered on trial and waits for its swap. */
+		stage() {
+			const version = versionOf(installed);
+			const copy = join(folder, "copies", version);
+			mkdirSync(copy);
+			for (const name of filesOf(installed)) copyFileSync(join(installed, name), join(copy, name));
+			setState(rig.home, (state) => (state.ready = version));
+			return version;
+		},
+		/** A first check of the installed keeper, which leaves a Hub that answers. */
+		async install() {
+			launcher();
+			await exit([process.execPath, join(installed, "keeper.ts")], 0, DONE);
+			return rig.hub();
+		},
+		/** Change one installed file, and return the version the folder then has. */
+		change(name: string, to: (text: string) => string = (text) => `${text}\n// changed\n`) {
+			writeFileSync(join(installed, name), to(read(join(installed, name))));
+			return versionOf(installed);
+		},
+		/** The versions whose keeper is in charge, and the one before it. */
+		inCharge: () => read(join(folder, "keeper.txt")).split("\n").filter(Boolean),
+		/** Put an empty keeper in charge, with the keeper of this version before it. */
+		breakKeeperInCharge(before: string) {
+			const copy = join(folder, "copies", "eeeeeeeeeeee");
+			mkdirSync(copy);
+			writeFileSync(join(copy, "keeper.ts"), "");
+			writeFileSync(join(folder, "keeper.txt"), `eeeeeeeeeeee\n${before}\n`);
+		},
+		/** Ends the Hub that answers, as a crash would. */
+		async crash() {
+			const pid = holderOf(rig.port)!;
+			process.kill(pid);
+			await rig.gone();
+		},
+	};
 }

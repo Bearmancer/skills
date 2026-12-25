@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { lastMessage, rig } from "./harness";
-import { documented, progress, recorded, streamed, TOOLS } from "./stand-in";
+import { documented, progress, recorded, streamed, TOOLS, untied } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
 	const { stand, give, rpc, send, search } = await rig();
@@ -46,6 +46,7 @@ test("the check address answers with the Hub's name and version while a slow cal
 		name: "web-data-hub",
 		version: expect.stringMatching(/^[0-9a-f]{12}$/),
 		faults: [{ service: "other", file: keysFile("other") }],
+		calls: 1,
 	});
 	expect(await slow).toEqual(["answer from first"]);
 });
@@ -173,4 +174,92 @@ test("a reply on the plain route too deep to be written with a line of the Hub's
 
 	expect([reply.status, reply.body]).toEqual([200, body]);
 	expect(written()).toContain("no line of the Hub's added to a reply");
+});
+
+const whole = (message: string) => ({
+	status: 200,
+	body: untied(message),
+	headers: { "content-type": "application/json" },
+});
+
+test("an error that names no request keeps its text, under the app's own number", async () => {
+	const { give, rpc, written } = await rig();
+	give([{ name: "first", call: whole("Rate limit of 100 a minute") }, { name: "second" }]);
+
+	const reply = await rpc("tools/call", { name: "tavily_search" });
+
+	expect(reply).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32029, message: "Rate limit of 100 a minute" } });
+	expect(written()).not.toContain("marked");
+});
+
+test("a refusal wording in an error that names no request is read", async () => {
+	const { give, search } = await rig();
+	const call = whole("This request exceeds your plan's set usage limit.");
+	give([{ name: "first", credits: 0, call }, { name: "second" }]);
+
+	expect(await search()).toEqual(["answer from second"]);
+});
+
+test("an error that names another request answers nothing: the Hub says so at once, with the service's words", async () => {
+	const { stand, give, send, written } = await rig();
+	const wording = "This request exceeds your plan's set usage limit.";
+	const body = untied(`${wording} Sent {key}`, 3);
+	const [key] = give([{ name: "first", call: { status: 200, body, headers: json } }, { name: "second" }]);
+
+	const reply = await send("tools/call", { name: "tavily_search" });
+
+	// The words are told and not judged: no line of the Hub's, no mark, no repeat.
+	const text = `tavily: the reply did not answer the request: ${wording} Sent [key]`;
+	const result = { isError: true, content: [{ type: "text", text }] };
+	expect(JSON.parse(reply.body)).toEqual({ jsonrpc: "2.0", id: 7, result });
+	expect(reply.body).not.toContain(key);
+	expect(stand.calls()).toEqual(["first"]);
+	expect(written()).not.toContain("marked");
+});
+
+/** Errors short of what the protocol asks, each with what the app is to get. */
+const malformed: [what: string, sent: string, code: number, message: string][] = [
+	["only a text for an error", "{\"error\":\"overloaded\"}", -32000, "overloaded"],
+	["no jsonrpc", "{\"id\":7,\"error\":{\"code\":-32029,\"message\":\"busy\"}}", -32029, "busy"],
+	["no code", "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"busy\"}}", -32000, "busy"],
+	[
+		"a code that is no number",
+		"{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":\"E1\",\"message\":\"busy\"}}",
+		-32000,
+		"busy",
+	],
+	["no message", "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":503}}", 503, "{\"code\":503}"],
+	["a list for an error", "{\"error\":[\"busy\"]}", -32000, "[\"busy\"]"],
+];
+/** A tool call, whose reply is judged, and a request whose reply is not. */
+for (const method of ["tools/call", "resources/list"]) {
+	for (const streams of [false, true]) {
+		for (const [what, sent, code, message] of malformed) {
+			const how = `${method}, ${streams ? "streamed" : "plain"}`;
+			test(`an error with ${what} is made whole for the app: ${how}`, async () => {
+				const { give, send } = await rig();
+				const call = streams
+					? streamed([progress, `event: message\ndata: ${sent}\n\n`])
+					: { status: 200, body: sent, headers: json };
+				give([{ name: "first", call }]);
+
+				const { body } = await send(method, { name: "tavily_search" });
+
+				const reply = streams ? lastMessage(body) : JSON.parse(body);
+				expect(reply).toEqual({ jsonrpc: "2.0", id: 7, error: { code, message } });
+			});
+		}
+	}
+}
+
+test("a malformed error that a repeat puts into a stream over HTTP is made whole too", async () => {
+	const { give, send } = await rig();
+	const refused = JSON.stringify({ jsonrpc: "2.0", id: 7, ...recorded.tavilySpent });
+	const call = streamed([progress, `event: message\ndata: ${refused}\n\n`]);
+	const second = { status: 500, body: "{\"id\":7,\"error\":\"overloaded\"}", headers: json };
+	give([{ name: "first", credits: 0, call }, { name: "second", call: second }]);
+
+	const { body } = await send("tools/call", { name: "tavily_search" });
+
+	expect(lastMessage(body)).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "overloaded" } });
 });

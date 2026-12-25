@@ -1,0 +1,152 @@
+// How the keeper updates the Hub to the installed files, and lets their keeper take over.
+import { basename } from "node:path";
+import { copyIn, DONE, hubOf, inCharge, keeperOf, putInCharge, UNTOLD, versionAt } from "./copies";
+import { type Answer, ask, forget, start, stillThere, stop } from "./keeper-hub";
+import { APART_MS, reload, save, state } from "./keeper-state";
+import { folder, log, logFile } from "./log";
+import { says } from "./says";
+import { config } from "./settings";
+import { COMMAND_MS, holderOf } from "./windows";
+
+/** A new Hub has proven itself once it has answered ten checks, each 45 s or more of the keeper's clock after the one
+ *  counted before: ten minutes of running, which time that the PC sleeps or is off does not make up. */
+const PROOF_CHECKS = 10;
+const PROOF_GAP_MS = 45_000;
+
+/** The installed folder, which the scheduled task names. */
+export const installed = process.argv[2] ?? import.meta.dir;
+
+/** Whether the Hub of this copy answers as itself on a spare port, where it writes nothing, in time. */
+async function answersOnTrial(version: string): Promise<boolean> {
+	log(`keeper: trying version ${version} on a spare port`);
+	const hub = Bun.spawn([process.execPath, hubOf(version)], {
+		cwd: folder,
+		env: { ...process.env, HUB_PORT: "0", HUB_TRIAL: "1" },
+		// It ends when its input does, so it does not outlive a keeper that is cut off.
+		stdin: "pipe",
+		stdout: "pipe",
+		stderr: "ignore",
+		windowsHide: true,
+	});
+	// Ending it ends whatever is waited for below.
+	const late = setTimeout(() => hub.kill(), config.answerMs);
+	try {
+		let printed = "";
+		for await (const chunk of hub.stdout) {
+			printed += new TextDecoder().decode(chunk);
+			const url = printed.match(/(http:\S+)\r?\n/)?.[1];
+			if (url) return (await ask(url))?.version === version;
+		}
+		return false;
+	} finally {
+		clearTimeout(late);
+		hub.kill();
+		await hub.exited;
+	}
+}
+
+/** Stops the Hub and starts that of this version, unless a call may be running. */
+async function swap(version: string, now: number) {
+	const { hub } = state;
+	const holder = holderOf(config.port);
+	// All that takes time is done before the Hub is asked, so that the stop follows its answer at once.
+	const there = hub && stillThere(hub) ? hub : undefined;
+	// While the state cannot be written, the swap would be forgotten, and made anew at every check.
+	if (!save()) return;
+	// What listens must be the Hub on record, and say that no call runs. A frozen one is left to the check. One that
+	// listens and seems to have ended is left too: the port would not be free for the new one.
+	if (holder && (holder !== there?.pid || (await ask())?.calls !== 0)) return;
+	if (there) {
+		if (!there.started) return; // not proven to be the Hub, so never stopped
+		await stop(there.pid);
+	}
+	log(`keeper: swapping the Hub to version ${version}`);
+	// A version that has not proven itself is no good one to go back to: the one before it stays.
+	const good = state.fresh?.good ?? state.runs!;
+	state.fresh = version === good ? undefined : { since: now, good, ends: 0, checks: 0, at: now };
+	state.runs = version;
+	delete state.ready;
+	delete state.seen;
+	forget();
+	start(now);
+}
+
+/** Tries the installed files once they have been the same at two checks in a row, and swaps the Hub to them. */
+export async function update(now: number) {
+	const version = versionAt(installed);
+	if (!version || version === state.runs || state.rejected?.includes(version)) {
+		delete state.seen;
+		delete state.ready;
+		return;
+	}
+	if (state.ready !== version) {
+		delete state.ready;
+		// A half-finished install differs from one check to the next. After the clock is set back, it is seen anew.
+		if (state.seen !== version || now < state.seenAt!) {
+			state.seen = version;
+			state.seenAt = now;
+			return;
+		}
+		if (now - state.seenAt! < APART_MS) return;
+		if (!copyIn(installed, version)) return;
+		if (!(await answersOnTrial(version))) {
+			log(`keeper: version ${version} did not answer on the spare port, and is not used`);
+			(state.rejected ??= []).push(version);
+			state.news = says.updateSilent(version, logFile);
+			return;
+		}
+		state.ready = version;
+		save();
+	}
+	await swap(version, now);
+}
+
+/** Counts a check that the new Hub has answered, and says whether that proves it. */
+function proves(fresh: NonNullable<typeof state.fresh>, now: number): boolean {
+	// The clock has been set back: count on from here, or no check would count until it had caught up.
+	if (now < fresh.at) fresh.at = now;
+	else if (now - fresh.at >= PROOF_GAP_MS) {
+		fresh.at = now;
+		fresh.checks++;
+	}
+	return fresh.checks >= PROOF_CHECKS;
+}
+
+/** Once the new Hub has proven itself, its keeper takes over. It makes one check first, and the old keeper stays in
+ *  charge when that fails: it is tried a second time at a later check. A check that was done to the end proves it, also
+ *  when a notification could not be shown: that stays to be told. */
+export function handOver(answer: Answer | undefined, now: number) {
+	const { runs, fresh } = state;
+	if (!runs || answer?.version !== runs) return;
+	if (fresh) {
+		if (!proves(fresh, now)) return;
+		delete state.fresh;
+	}
+	const [keeper, before] = inCharge();
+	if (keeper === runs || state.failedKeeper === runs) return;
+	if (!save()) return; // first: the new keeper reads the state and writes it
+	const { exitCode } = Bun.spawnSync([process.execPath, keeperOf(runs), installed], {
+		// One that is only proving itself neither updates nor hands over.
+		env: { ...process.env, HUB_PROVING: "1" },
+		stdio: ["ignore", "ignore", "ignore"],
+		windowsHide: true,
+		timeout: 2 * COMMAND_MS,
+	});
+	if (exitCode === DONE || exitCode === UNTOLD) {
+		reload();
+		log(`keeper: the keeper of version ${runs} is now in charge`);
+		// Behind it stands the keeper that works: when this is the one before the keeper in charge, that one has failed.
+		const self = basename(import.meta.dir);
+		const behind = before === self ? self : keeper;
+		putInCharge(runs, behind === runs ? "" : behind);
+		return;
+	}
+	// The file is not read again: what a keeper that failed has written there is not to be trusted.
+	log(`keeper: the keeper of version ${runs} failed, and the old one stays in charge`);
+	if (state.triedKeeper !== runs) {
+		state.triedKeeper = runs;
+		return;
+	}
+	state.failedKeeper = runs;
+	state.news = says.keeperFailed(runs, logFile);
+}

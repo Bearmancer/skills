@@ -39,7 +39,7 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 		if (sound(saved)) return saved;
 		log(`${what} file could not be read, set aside and started over`);
 		try {
-			renameSync(path, `${path}.corrupt`);
+			if (!config.trial) renameSync(path, `${path}.corrupt`);
 		} catch (error) {
 			log(`cannot set its ${what} file aside: ${(error as Error).message}`);
 		}
@@ -51,6 +51,7 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 	/** Set while a change waits to be written. */
 	let due: ReturnType<typeof setTimeout> | undefined;
 	function save() {
+		if (config.trial) return; // a version on trial writes nothing
 		clearTimeout(due);
 		due = undefined;
 		try {
@@ -66,7 +67,7 @@ export function stored<T>(file: string, what: string, empty: () => T, sound: (sa
 	}
 	/** For what changes over and over: one write, a moment later, takes all that has changed by then. */
 	function soon() {
-		due ??= setTimeout(save, SOON_MS);
+		if (!config.trial) due ??= setTimeout(save, SOON_MS);
 	}
 	/** Write now what `soon` still holds back, or what a failed write has left to be tried again. */
 	function flush() {

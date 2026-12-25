@@ -2,7 +2,8 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { lastMessage, rig } from "./harness";
-import { type Account, type Http, progress, recorded, streamed } from "./stand-in";
+import { LIMIT } from "./lines";
+import { type Account, type Http, progress, recorded, streamed, untied } from "./stand-in";
 
 const search = { name: "tavily_search" };
 
@@ -38,8 +39,9 @@ for (const stream of [false, true]) {
 		expect(await text()).toEqual(["answer from second"]);
 
 		expect(methods("second")).toEqual(["initialize", "notifications/initialized", "tools/call"]);
-		const [opened, , called] = since("second");
+		const [opened, ready, called] = since("second");
 		expect(opened!.body).toBe(stand.requests[0]!.body!);
+		expect(ready!.headers.get("mcp-protocol-version")).toBe("2025-11-25");
 		expect(called!.headers.get("mcp-session-id")).not.toBe(app.session);
 
 		expect(await text()).toEqual(["answer from second"]);
@@ -55,6 +57,107 @@ for (const stream of [false, true]) {
 		expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
 	});
 }
+
+test("the rest of a stream whose session is lost is not asked of a new one", async () => {
+	const call = streamed([`id: 7\n${progress}`], true);
+	const { stand, app, methods, http } = await connected([{ name: "first", call }]);
+	await app.send("tools/call", search);
+	stand.sessions.clear();
+
+	const r = await http("/tavily", {
+		method: "GET",
+		headers: { "mcp-session-id": app.session, "last-event-id": "7" },
+	});
+
+	expect(lastMessage(r.body).result.content[0].text).toContain("Session not found");
+	expect(methods()).toEqual(["tools/call", "GET"]);
+});
+
+test("a stream to listen on whose session stays lost is answered 405", async () => {
+	const { stand, accounts, app, methods, http } = await connected();
+	stand.sessions.clear();
+	accounts[0]!.forgets = true;
+
+	const r = await http("/tavily", { method: "GET", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(405);
+	expect(methods()).toEqual(["GET", "initialize", "notifications/initialized", "GET"]);
+});
+
+/** The reply to every request of a key that turns each away with an error that names none. */
+const turnsAway = (message: string): Http => ({
+	status: 200,
+	body: untied(message),
+	headers: { "content-type": "application/json" },
+});
+const streamedAway = (message: string, drop?: boolean) =>
+	streamed([`event: message\ndata: ${untied(message)}\n\n`], drop);
+
+const rate = "Rate limit of 100 a minute";
+for (
+	const [how, door] of [
+		["a whole reply", turnsAway(rate)],
+		["a stream", streamedAway(rate)],
+		["a stream that is cut", streamedAway(rate, true)],
+	] as const
+) {
+	test(`an error that names no request, in ${how} to the session the Hub opens, is its answer`, async () => {
+		const { accounts, app } = await connected([{ name: "first", credits: 0 }, { name: "second", door }]);
+		spend(accounts);
+
+		const reply = JSON.parse((await app.send("tools/call", search)).body);
+
+		expect(reply.id).toBe(7);
+		expect(reply.result.content[0].text).toContain(rate);
+	});
+}
+
+const another = "This request exceeds your plan's set usage limit. Sent {key}";
+for (
+	const [how, door] of [
+		["a whole reply", { ...turnsAway(another), body: untied(another, 3) }],
+		["a stream", streamed([`event: message\ndata: ${untied(another, 3)}\n\n`])],
+	] as const
+) {
+	test(`an error that names another request, in ${how} to the session the Hub opens, is told and not its answer`, async () => {
+		const { accounts, text, seen, keys } = await connected([
+			{ name: "first", credits: 0 },
+			{ name: "second", door },
+		]);
+		spend(accounts);
+
+		const said = another.replace("{key}", "[key]");
+		expect(await text()).toEqual([`the service did not open a session: ${said}`]);
+		for (const key of keys) expect(seen.join("")).not.toContain(key);
+	});
+}
+
+test("an error held back where the Hub opens a session is logged without a key", async () => {
+	const door = streamedAway("no room for {key}");
+	const { accounts, text, written, keys } = await connected([
+		{ name: "first", credits: 0 },
+		{ name: "second", door },
+	]);
+	spend(accounts);
+	await text();
+
+	expect(written()).toContain(
+		"tavily: held back an error that names no request: {\"code\":-32029,\"message\":\"no room for [key]\"}",
+	);
+	for (const key of keys) expect(written()).not.toContain(key);
+});
+
+test("a refusal wording in such an error is read where the Hub opens a session", async () => {
+	const door = turnsAway("This request exceeds your plan's set usage limit.");
+	const { accounts, text } = await connected([{ name: "first", credits: 0 }, { name: "second", door }, {
+		name: "third",
+	}]);
+	spend(accounts);
+
+	expect((await text())[1]).toBe(
+		`[Hub] tavily key L2 is in doubt: ${LIMIT}. Now on L3. Retry once if that is safe.`,
+	);
+});
 
 test("a restart followed by a switch keeps the app's session working", async () => {
 	const { accounts, restart, methods, text } = await connected();
@@ -191,6 +294,51 @@ test("an app that ends its session ends every session the Hub opened for it", as
 	expect(r.status).toBe(200);
 	for (let i = 0; i < 100 && stand.sessions.size; i++) await Bun.sleep(10);
 	expect(stand.sessions.size).toBe(0);
+});
+
+test("an app that ends its session while the keys file is at fault is logged as ending nothing", async () => {
+	const { app, keysFile, http, written, stand } = await connected();
+	writeFileSync(keysFile(), "");
+
+	const r = await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(200);
+	expect(written()).toContain(`tavily: session not ended at the service: cannot read ${keysFile()}`);
+	expect(stand.sessions.size).toBe(1);
+});
+
+test("an app that ends its session after a key has left the file has that key's session logged as not ended", async () => {
+	const { accounts, app, text, keys, keysFile, http, written, stand } = await connected();
+	spend(accounts);
+	await text();
+	writeFileSync(keysFile(), `L2=${keys[1]}\n`);
+
+	const r = await http("/tavily", { method: "DELETE", headers: { "mcp-session-id": app.session } });
+
+	expect(r.status).toBe(200);
+	const gone = new Bun.CryptoHasher("sha256").update(keys[0]!).digest("hex").slice(0, 12);
+	expect(written()).toContain(`tavily: session not ended at the service: key ${gone} is not in the keys file`);
+	expect(written()).not.toContain(keys[0]);
+	for (let i = 0; i < 100 && stand.sessions.size > 1; i++) await Bun.sleep(10);
+	expect([...stand.sessions.values()]).toEqual(["first"]);
+});
+
+test("no browser line follows a browser call whose session could not be opened", async () => {
+	const { stand, give, connect } = await rig({ service: "brightdata", settings: { holdMs: 0 } });
+	stand.state.sessions = true;
+	const first: Account = { name: "first", call: recorded.asleep };
+	const second: Account = { name: "second", initialized: { error: { code: -32603, message: "no room" } } };
+	give([first, second, { name: "third" }]);
+	const app = await connect();
+	const browse = async () => {
+		const { body } = await app.send("tools/call", { name: "scraping_browser_navigate" });
+		return JSON.parse(body).result.content.map((block: { text: string }) => block.text);
+	};
+	expect((await browse()).join()).toContain("no room");
+	delete second.initialized;
+	second.call = recorded.asleep;
+
+	expect(await browse()).toEqual(["answer from third"]);
 });
 
 test("a stream to listen on is opened in the session of the key it is sent with", async () => {

@@ -120,7 +120,7 @@ test("a Hub frozen before its start time was noted is not stopped, and the owner
 	forgetStartTime(home);
 	freeze(home);
 
-	for (const minute of [1, 2, 3, 4]) await run(T + minute * MINUTE);
+	for (const minute of [1, 2, 3]) await run(T + minute * MINUTE);
 
 	expect(isRunning(pid)).toBe(true);
 	expect(notices()).toEqual([
@@ -132,28 +132,33 @@ test("a Hub frozen before its start time was noted is not stopped, and the owner
 	expect(log()).not.toContain("another program");
 });
 
-test("a frozen Hub whose start time cannot be read at one check stays on record, and is replaced later", async () => {
-	const { run, hub, home, log, notices } = keeperRig();
-	await run(T);
-	const { pid } = await hub();
-	freeze(home);
+for (
+	const [what, call, answer, reason] of [
+		["start time", "OpenProcess", "0n", "the start time of process"],
+		["process list", "CreateToolhelp32Snapshot", "-1n", "the processes cannot be listed"],
+	] as const
+) {
+	test(`a frozen Hub stays on record when Windows cannot give the ${what} at one check, and is replaced later`, async () => {
+		const { run, hub, home, log, notices } = keeperRig();
+		await run(T);
+		const { pid } = await hub();
+		freeze(home);
 
-	// Windows tells the name of the process and fails at its start time, as when it is short of memory.
-	const noStartTime = `const spawnSync = Bun.spawnSync;
-		Bun.spawnSync = ((command: string[], options: object) =>
-			command.at(-1)!.includes("GetProcessById")
-				? { exitCode: 0, stdout: Buffer.from("bun\\r\\n"), stderr: Buffer.from("") }
-				: spawnSync(command, options)) as typeof Bun.spawnSync;`;
-	await expect(run(T + MINUTE, noStartTime)).rejects.toThrow();
-	expect(log()).toContain(`the start time of process ${pid} could not be read`);
-	expect(log()).not.toContain("ended");
-	await run(T + 2 * MINUTE);
-	await run(T + 3 * MINUTE);
+		// Windows refuses this one question, as when it is short of memory.
+		const refused = `const ffi = require("bun:ffi");
+			const { dlopen } = ffi;
+			ffi.dlopen = (library, calls) => ({ symbols: { ...dlopen(library, calls).symbols, ${call}: () => ${answer} } });`;
+		await expect(run(T + MINUTE, refused)).rejects.toThrow();
+		expect(log()).toContain(reason);
+		expect(log()).not.toContain("ended");
+		await run(T + 2 * MINUTE);
+		await run(T + 3 * MINUTE);
 
-	expect(isRunning(pid)).toBe(false);
-	expect(log()).toContain(`replaced the Hub, process ${pid}`);
-	expect(notices()).toEqual([]);
-});
+		expect(isRunning(pid)).toBe(false);
+		expect(log()).toContain(`replaced the Hub, process ${pid}`);
+		expect(notices()).toEqual([]);
+	});
+}
 
 /** A process that is not the Hub, stopped when the test ends. */
 function bystander() {
@@ -176,6 +181,23 @@ test("a process that has got the number of the Hub on record is never stopped", 
 
 	expect(isRunning(other.pid)).toBe(true);
 	expect((await hub()).pid).not.toBe(other.pid);
+});
+
+test("a Hub started by hand that has got the number on record is taken on record, and is replaced when it freezes", async () => {
+	const { run, hub, home, env, log, notices } = keeperRig();
+	const answering = standHub(env);
+	await hub();
+	mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
+	writeFileSync(stateOf(home), JSON.stringify({ hub: { pid: answering.pid, at: T, started: "1" } }));
+	await run(T);
+
+	freeze(home);
+	await run(T + MINUTE);
+	await run(T + 2 * MINUTE);
+
+	expect(isRunning(answering.pid)).toBe(false);
+	expect(log()).toContain(`replaced the Hub, process ${answering.pid}`);
+	expect(notices()).toEqual([]);
 });
 
 test("a Hub that answers beside a reused process number is taken on record in its place", async () => {

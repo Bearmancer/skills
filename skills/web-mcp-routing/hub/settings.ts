@@ -56,6 +56,12 @@ const forTests = [
 	"HUB_NOW",
 	"HUB_CHECK_MS",
 	"HUB_LOGON_AT",
+	"HUB_ANSWER_MS",
+	"HUB_KEEP_MS",
+	"HUB_MARK_MS",
+	"HUB_GRACE_MS",
+	"HUB_RECHECK_MS",
+	"HUB_FORGET_MS",
 ]
 	// Set to nothing counts too: it is read below as a value.
 	.find((name) => env[name] !== undefined);
@@ -66,17 +72,27 @@ if (forTests && !env.HUB_HOME) {
 export const config = {
 	home: env.HUB_HOME ?? homedir(),
 	port: Number(env.HUB_PORT ?? 8787),
-	/** For the keeper: how long it waits for the check address, ten seconds, and the program it starts as the Hub. */
+	/** For the keeper: how long it waits for the check address, ten seconds. For tests: a program it starts as the Hub in
+	 *  place of the one in its copy. */
 	checkMs: Number(env.HUB_CHECK_MS ?? 10_000),
-	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
-	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
+	script: env.HUB_SCRIPT,
+	/** How long a new version has to answer on a spare port: 15 seconds. */
+	answerMs: Number(env.HUB_ANSWER_MS ?? 15_000),
+	/** Set by the keeper on the Hub it starts only to try a version, and on the keeper it runs only to prove it. */
+	trial: !!env.HUB_TRIAL,
+	proving: !!env.HUB_PROVING,
+	/** For tests: where notifications are written instead of shown. */
 	notifyFile: env.HUB_NOTIFY_FILE,
 	/** What shows a notification; a test has a stand-in, which shows none. */
 	toastScript: env.HUB_TOAST_SCRIPT ?? join(import.meta.dir, "toast.ps1"),
+	/** The keeper's clock: the time now, unless a test sets it. */
 	now: Number(env.HUB_NOW ?? Date.now()),
+	/** For tests: when the owner logged on. */
 	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
 	/** How long a session, a job or a stream is remembered after its last use: a week. */
 	keepMs: Number(env.HUB_KEEP_MS ?? 7 * 864e5),
+	/** How long the event numbers of an answered stream stay known: a minute. */
+	forgetMs: Number(env.HUB_FORGET_MS ?? 60_000),
 	/** How long a mark lasts when the service names no date: a week. */
 	markMs: Number(env.HUB_MARK_MS ?? 7 * 864e5),
 	/** How much longer a mark stays when the balance read at its end gives no answer: an hour. */

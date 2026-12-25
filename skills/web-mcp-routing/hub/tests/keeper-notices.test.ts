@@ -1,6 +1,6 @@
 // The notifications about another program on the port and about keys files.
 import { expect, onTestFinished, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell } from "../windows";
 import { forgetStartTime, freeze, keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
@@ -266,3 +266,20 @@ for (const save of [1, 2, 3]) {
 		expect(notices()).toHaveLength(1);
 	});
 }
+
+test("a check whose notification cannot be shown is still done to the end, with a code of its own", async () => {
+	const { env, run, port, hub, gone, home } = keeperRig();
+	await run(T);
+	process.kill((await hub()).pid);
+	await gone();
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+	// A copy that nothing uses, which the end of a check removes.
+	const stale = join(home, ".rigor", "hub", "copies", "000000000000");
+	mkdirSync(stale);
+	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
+
+	await expect(run(T + MINUTE)).rejects.toThrow("exit code 11");
+
+	expect(existsSync(stale)).toBe(false);
+});

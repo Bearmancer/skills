@@ -96,3 +96,17 @@ test("an answer that takes two seconds is well within the ten that a check waits
 
 	expect(log()).not.toContain("gave no answer");
 });
+
+test("a second miss seconds after the first is the same miss", async () => {
+	const { run, hub, home } = keeperRig();
+	await run(T);
+	const { pid } = await hub();
+	freeze(home);
+
+	await run(T + MINUTE);
+	await run(T + MINUTE + 29_000);
+	expect(isRunning(pid)).toBe(true);
+	await run(T + MINUTE + 30_000);
+
+	expect(isRunning(pid)).toBe(false);
+});

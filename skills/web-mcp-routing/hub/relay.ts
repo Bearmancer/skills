@@ -4,7 +4,7 @@
 import { parsed } from "./json";
 import type { Failure } from "./judge";
 import { answers, type AppRequest, scrub } from "./request";
-import { failureOf } from "./rpc";
+import { failureOf, heldBack, mend, withAnswer } from "./rpc";
 import { hold, sentBy } from "./sessions";
 import { chunksOf, dataOf, eventOf, events, isStream, withData } from "./stream";
 import { follow } from "./streams";
@@ -37,7 +37,8 @@ type Stream = {
 
 /** A reply the service did not give, or gave only half of. Any other error is the Hub's own, and no key's fault. */
 export class LostReply extends Error {
-	constructor(cause: unknown) {
+	/** `said`: what the service sent in place of an answer. The app is told it, and no key is judged by it. */
+	constructor(cause: unknown, readonly said?: string) {
 		super((cause as Error).message);
 	}
 }
@@ -63,8 +64,13 @@ export async function* relayed(
 	let resumable = !!ask.resumes;
 	const canResume = (req.headers.get("mcp-protocol-version") ?? "") < NO_RESUMING;
 	const followed = follow(service, req.headers, ask.resumes);
+	const onHeld = (error: string) => heldBack(service.name, scrub(ask, error));
+	// A stream to listen on answers no request: it passes as it is.
+	const incoming = ask.msg.method && id !== null
+		? withAnswer(received(source), id, onHeld, () => resumable)
+		: received(source);
 	try {
-		for await (const event of received(source)) {
+		for await (const event of incoming) {
 			const clean = scrub(ask, event);
 			const finished = /\n\r?\n$/.test(clean);
 			// An app keeps the number of a finished event only, and an empty one is no number.
@@ -87,8 +93,9 @@ export async function* relayed(
 			// An app drops an event that was never finished. So the answer is given its end, and a scrap before the
 			// answer is left out, where it would run into what stands in for it.
 			if (!finished && !ask.answered) continue;
-			// Noted just before the event is handed over, so that the number is known when the app has it.
-			if (numbered && resumable && id !== null) followed.at(numbered[1]!, of);
+			// Noted just before the event is handed over, so that the number is known when the app has it. What is numbered
+			// after the answer has nothing left to be fetched.
+			if (numbered && resumable && id !== null && (answering || !ask.answered)) followed.at(numbered[1]!, of);
 			const passed = settled === message ? clean : withData(clean, settled);
 			yield answering && !finished && settled === message ? `${passed}\n\n` : passed;
 			// Reached only once the event has been taken: until then the app may still ask by an earlier number.
@@ -121,6 +128,9 @@ async function* repeated({ ask, unwanted, attempt, faultOf }: Stream): AsyncGene
 	if (isStream(r)) return yield* chunksOf(r.body!);
 	const text = await r.text();
 	const wrapped = () => failureOf(id, call, `${ask.service.name} answered HTTP ${r.status}: ${text}`, []);
+	const sent = parsed(text);
 	ask.answered = true;
-	yield eventOf(answers(ask, parsed(text)) ? text : JSON.stringify(wrapped()));
+	// A reply over HTTP has not been through `mend`.
+	const own = () => (mend(sent) ? JSON.stringify(sent) : text);
+	yield eventOf(answers(ask, sent) ? own() : JSON.stringify(wrapped()));
 }

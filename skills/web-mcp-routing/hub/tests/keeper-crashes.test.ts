@@ -140,7 +140,12 @@ test("a logon time that cannot be read still has the Hub started again, and its 
 
 	await run(
 		undefined,
-		`require("bun:ffi").dlopen = () => { throw new Error("the library cannot be opened"); };`,
+		`const ffi = require("bun:ffi");
+		const { dlopen } = ffi;
+		ffi.dlopen = (library, calls) => {
+			if (library.endsWith("wtsapi32.dll")) throw new Error("the library cannot be opened");
+			return dlopen(library, calls);
+		};`,
 	);
 
 	expect((await hub()).pid).not.toBe(pid);

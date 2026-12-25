@@ -1,168 +1,31 @@
 // The keeper: one short check, which the scheduled task (task.ps1) runs at log on and every minute. Run it with
-// `bun keeper.ts`.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { folder, log, logFile } from "./log";
-import { notify } from "./notify";
+// `bun keeper.ts <installed folder>`; without one, the folder it is in counts as installed. A keeper that has done its
+// check to the end says so with a code of its own (copies.ts).
+//
+// The Hub and the keeper in charge run from copies of the installed files (copies.ts). Installed files that differ, and
+// are the same at two checks in a row, are copied and their Hub is tried on a spare port. It takes over once no call
+// runs, and is undone when it ends three times before it has proven itself; once it has, their keeper takes over too
+// (update.ts).
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
+import { copyIn, DONE, hubOf, inCharge, keeperOf, prune, putInCharge, UNTOLD, versionAt } from "./copies";
+import { type Answer, ask, forget, noteStartTime, start, stillThere, stop } from "./keeper-hub";
+import { APART_MS, type HubRecord, save, state, tell, untold, within } from "./keeper-state";
+import { log, logFile } from "./log";
 import { says } from "./says";
 import { config } from "./settings";
-import { holderOf, isRunning, loggedOnAt, processOf } from "./windows";
-
-type Answer = { name: string; faults: { service: string; file: string }[] };
-
-/** The Hub on record, which the keeper started or has taken on record: `at` when, by the keeper's clock, and `started`
- *  its start time as Windows knows the process. */
-type HubRecord = { pid: number; at: number; started?: string };
-
-/** What one check keeps for the next. */
-type State = {
-	/** No other process is ever stopped. */
-	hub?: HubRecord;
-	/** When a check last got no answer from it. */
-	missedAt?: number;
-	/** The other program on the port that the owner has been told of. */
-	named?: string;
-	/** The process of which the owner has been told, once, that the keeper can do nothing about it. */
-	toldOf?: number;
-	/** When the Hub ended by itself or was replaced; what is older than ten minutes is dropped at the next time. */
-	crashes?: number[];
-	/** When the owner was last told that it keeps crashing. */
-	crashNoticeAt?: number;
-	/** The keys files at fault at the last check, and whether the owner has been told of each. */
-	faults?: Record<string, "seen" | "told">;
-	/** The last line logged about the port or an unprovable Hub, and the last failure: each is written once, also while
-	 *  the notification about it cannot be shown. */
-	logged?: string;
-	failed?: string;
-};
+import { handOver, installed, update } from "./update";
+import { holderOf, loggedOnAt, processOf } from "./windows";
 
 /** Two checks without an answer count as two in a row only when less than this apart. */
 const MISS_MS = 3 * 60_000;
-/** Three crashes within ten minutes are worth a notification, at most one an hour. */
+/** Three crashes within ten minutes are worth a notification, at most one an hour. Three ends of an update that has not
+ *  proven itself undo it, however far apart they are seen. */
 const CRASHES = 3;
 const CRASH_SPAN_MS = 10 * 60_000;
 const CRASH_NOTICE_MS = 60 * 60_000;
 
-/** Whether what a file holds is a state: a damaged one must not stop every check after it. */
-function isState(saved: unknown): saved is State {
-	const record = (value: unknown): value is Record<string, unknown> =>
-		typeof value === "object" && value !== null && !Array.isArray(value);
-	const absentOr = (value: unknown, fits: (value: unknown) => boolean) => value === undefined || fits(value);
-	const number = (value: unknown) => typeof value === "number";
-	const text = (value: unknown) => typeof value === "string";
-	if (!record(saved)) return false;
-	const { hub, missedAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
-	// The process number goes into a command, and that process may be stopped.
-	const hubFits = (value: unknown) =>
-		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
-	return absentOr(hub, hubFits)
-		&& [missedAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
-		&& [named, logged, failed].every((value) => absentOr(value, text))
-		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
-		&& absentOr(
-			faults,
-			(value) => record(value) && Object.values(value).every((v) => v === "seen" || v === "told"),
-		);
-}
-
-const stateFile = join(folder, "keeper.json");
-const state: State = load();
-function load(): State {
-	try {
-		const saved = JSON.parse(readFileSync(stateFile, "utf8"));
-		if (isState(saved)) return saved;
-		throw new Error("not a state");
-	} catch (error) {
-		if ((error as { code?: string }).code !== "ENOENT") log("keeper: its state could not be read, started over");
-		return {};
-	}
-}
-let unsaved = false;
-/** A state that cannot be written, as on a full disk, must not keep the Hub down: the check goes on, so a missing Hub
- *  is still started. What needs the check before it, as replacing a frozen Hub does, waits until the state can be
- *  written again. False when it was not written. */
-function save(): boolean {
-	try {
-		writeFileSync(`${stateFile}.tmp`, JSON.stringify(state));
-		renameSync(`${stateFile}.tmp`, stateFile);
-		return true;
-	} catch (error) {
-		if (!unsaved) log(`keeper: cannot write its state: ${(error as Error).message}`);
-		unsaved = true;
-		return false;
-	}
-}
-
-/** Shows a notification, and only then notes the owner as told. What cannot be noted would show again at every check,
- *  so it waits until the state can be written. It shows again only if writing fails right after it was shown. */
-async function tell(notice: string, note: () => void) {
-	if (!save()) return;
-	await notify(notice);
-	note();
-	save();
-}
-
-/** Whether `at` lies less than `span` before now. A time after now, from before the clock was set back, does not. */
-const within = (at: number | undefined, span: number, now: number) => at !== undefined && at <= now && now - at < span;
-
-/** What the check address answers, or nothing when the answer is no Hub's or none comes in time. */
-async function ask(): Promise<Answer | undefined> {
-	try {
-		const r = await fetch(`http://127.0.0.1:${config.port}/check`, {
-			signal: AbortSignal.timeout(config.checkMs),
-			// Bun sends even a loopback address to a proxy named in the environment. Its types leave `false` out.
-			proxy: false,
-		} as object);
-		const answer = (await r.json()) as Answer;
-		return answer.name === "web-data-hub" && Array.isArray(answer.faults) ? answer : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function start(now: number) {
-	// Detached, so that it outlives this check; no window, and no hold on the folder it runs from.
-	const child = Bun.spawn([process.execPath, config.script], {
-		cwd: folder,
-		// Bun lets 256 requests of a process be under way at once, and each app's listening stream is one: tool calls
-		// would wait behind them while the check address still answers.
-		// https://bun.com/docs/runtime/networking/fetch
-		env: { ...process.env, BUN_CONFIG_MAX_HTTP_REQUESTS: "2000" },
-		detached: true,
-		stdio: ["ignore", "ignore", "ignore"],
-		windowsHide: true,
-	});
-	child.unref();
-	log(`keeper: started the Hub, process ${child.pid}`);
-	state.hub = { pid: child.pid, at: now };
-	save(); // at once: a Hub that is not on record could never be replaced
-	noteStartTime(state.hub);
-}
-
-/** The start time, with the number, is what proves later that a process is this Hub. */
-function noteStartTime(hub: HubRecord) {
-	hub.started = processOf(hub.pid)?.started;
-	save();
-}
-
-/** Whether the Hub on record may still be running. Without a start time, any process with its number passes. */
-function stillThere({ pid, started }: HubRecord): boolean {
-	if (!isRunning(pid)) return false;
-	if (!started) return true;
-	const found = processOf(pid);
-	// Taken for ended, a frozen Hub would be off the record and never replaced: look again at the next check.
-	if (found && !found.started) throw new Error(`the start time of process ${pid} could not be read`);
-	return found?.started === started;
-}
-
 const recentCrashes = (now: number) => (state.crashes ?? []).filter((at) => within(at, CRASH_SPAN_MS, now));
-
-/** Forget the Hub on record, so that the next step, or the next check, starts one. */
-function forget() {
-	delete state.hub;
-	delete state.missedAt;
-	save();
-}
 
 /** The logon time only tells one end from another: a reading that fails must not leave the Hub down. */
 function logonTime() {
@@ -174,6 +37,20 @@ function logonTime() {
 	}
 }
 
+/** The Hub ended by itself or was replaced. Three such ends of a Hub that has not proven itself undo its swap. */
+function died(now: number) {
+	state.crashes = [...recentCrashes(now), now];
+	const { fresh, runs } = state;
+	if (!fresh || ++fresh.ends < CRASHES) return;
+	log(`keeper: version ${runs} ended three times and is undone: back to ${fresh.good}`);
+	(state.rejected ??= []).push(runs!);
+	state.news = says.updateCrashed(runs!, logFile);
+	state.runs = fresh.good;
+	// These ends were the undone version's: no notification that the Hub keeps crashing.
+	state.crashes = state.crashes.filter((at) => at < fresh.since);
+	delete state.fresh;
+}
+
 /** The Hub on record is gone, and the keeper did not stop it. */
 function ended({ pid, at }: HubRecord, now: number) {
 	// Logging off and restarting the PC end it too, and are no crash.
@@ -183,18 +60,15 @@ function ended({ pid, at }: HubRecord, now: number) {
 		log(`keeper: the Hub, process ${pid}, ended with an earlier logon`);
 	} else {
 		log(`keeper: the Hub, process ${pid}, ended`);
-		state.crashes = [...recentCrashes(now), now];
+		died(now);
 	}
 	forget();
 }
 
 async function replace(pid: number, now: number) {
-	process.kill(pid);
-	// Its port is free only once it has gone.
-	for (let i = 0; i < 100 && isRunning(pid); i++) await Bun.sleep(50);
-	if (isRunning(pid)) throw new Error(`the Hub, process ${pid}, could not be stopped`);
+	await stop(pid);
 	log(`keeper: replaced the Hub, process ${pid}, which gave no answer at two checks in a row`);
-	state.crashes = [...recentCrashes(now), now];
+	died(now);
 	forget();
 	start(now);
 }
@@ -280,24 +154,28 @@ async function answered(faults: Answer["faults"], now: number) {
 	save();
 	const { hub } = state;
 	if (hub) {
-		// Reading who holds the port is quick, and asking for a start time, which starts PowerShell, is not. So a Hub
-		// started by hand that has got the very number on record passes for it here, and is left alone if it freezes.
-		// Another Hub may be the one that answered.
-		const holds = holderOf(config.port) === hub.pid;
-		if (!holds && !stillThere(hub)) ended(hub, now);
-		else if (holds && !hub.started) noteStartTime(hub);
+		// Another Hub may be the one that answered, even one that has got the number on record.
+		if (!stillThere(hub)) ended(hub, now);
+		else if (!hub.started && holderOf(config.port) === hub.pid) noteStartTime(hub);
 	}
 	if (!state.hub) takeOnRecord(now);
 	await tellOfFaults(faults);
 }
 
-async function check(now: number) {
+/** The check of the Hub on the port, which starts or replaces it. Returns the answer when there was one. */
+async function check(now: number): Promise<Answer | undefined> {
 	const answer = await ask();
-	if (answer) return answered(answer.faults, now);
+	if (answer) {
+		await answered(answer.faults, now);
+		return answer;
+	}
 	forgetSeenFaults();
 	if (state.hub && !stillThere(state.hub)) ended(state.hub, now);
 	const holder = holderOf(config.port);
-	if (holder && holder !== state.hub?.pid) return tellOfForeign(holder);
+	if (holder && holder !== state.hub?.pid) {
+		await tellOfForeign(holder);
+		return;
+	}
 	if (!holder && (state.named || state.logged)) {
 		delete state.named;
 		delete state.logged;
@@ -305,29 +183,75 @@ async function check(now: number) {
 	}
 	// Nothing listens, so a Hub without a start time on record is taken to have gone: what has its number is left alone.
 	if (!holder && state.hub && !state.hub.started) ended(state.hub, now);
-	if (!state.hub) return start(now);
+	if (!state.hub) {
+		start(now);
+		return;
+	}
 	const { pid, started } = state.hub;
-	// The PC may have slept between two checks, so a miss long ago does not count.
-	const second = within(state.missedAt, MISS_MS, now);
+	// The PC may have slept between two checks, so a miss long ago does not count. One seconds ago is the same miss.
+	const missed = within(state.missedAt, MISS_MS, now);
+	const second = missed && now - state.missedAt! >= APART_MS;
 	// Without its start time a process cannot be proven to be the Hub, so it is never stopped.
-	if (second && started) return replace(pid, now);
+	if (second && started) {
+		await replace(pid, now);
+		return;
+	}
+	if (missed && !second) return;
 	if (!second) log(`keeper: the Hub, process ${pid}, gave no answer`);
 	state.missedAt = now;
 	save();
 	if (second) await tellOfStuck(pid);
 }
 
-try {
-	await check(config.now);
-	// After the check, so that a new Hub does not wait for the notification.
-	await tellOfCrashes(config.now);
-	delete state.failed;
-	save();
-} catch (error) {
-	// The task's window is hidden: without this line a keeper that always fails would say nothing.
-	const { message } = error as Error;
+/** The copy the Hub is run from: the one on record, or else the one whose keeper is in charge, or else, at the first
+ *  check, a new copy of the installed files. */
+function findCopy(): string {
+	const found = [state.runs, ...inCharge()].find((version) => version && existsSync(hubOf(version)));
+	if (found) return (state.runs = found);
+	const version = versionAt(installed);
+	if (!version || !copyIn(installed, version)) throw new Error(`no Hub can be copied from ${installed}`);
+	return (state.runs = version);
+}
+
+/** A failure is logged once, however many checks in a row it lasts. */
+function noteFailure({ message }: Error) {
 	if (state.failed !== message) log(`keeper: failed: ${message}`);
 	state.failed = message;
+}
+
+/** The launcher runs the keeper before the one in charge only when that one has failed. */
+async function tellOfFallback() {
+	const [failing, before] = inCharge();
+	if (!failing || before !== basename(import.meta.dir)) return;
+	if (state.fellBack !== failing) {
+		log(`keeper: the keeper of version ${before} does the check in place of that of ${failing}, which failed`);
+		state.fellBack = failing;
+	}
+	if (state.toldFellBack === failing) return;
+	await tell(says.keeperFellBack(failing, logFile), () => (state.toldFellBack = failing));
+}
+
+try {
+	const copy = findCopy();
+	// Also when keeper.txt names copies that are gone, and the launcher has run the installed keeper.
+	if (!inCharge().some((version) => existsSync(keeperOf(version)))) putInCharge(copy);
+	const answer = await check(config.now);
+	// After the check, so that a new Hub does not wait for the notification.
+	await tellOfCrashes(config.now);
+	if (!config.proving) {
+		await tellOfFallback();
+		await update(config.now);
+		handOver(answer, config.now);
+		if (state.news) await tell(state.news, () => delete state.news);
+		prune([state.runs, state.fresh?.good, state.ready, ...inCharge()]);
+	}
+	if (untold) noteFailure(untold);
+	else delete state.failed;
+	save();
+	process.exit(untold ? UNTOLD : DONE);
+} catch (error) {
+	// The task's window is hidden: without this line a keeper that always fails would say nothing.
+	noteFailure(error as Error);
 	save();
 	process.exit(1);
 }
