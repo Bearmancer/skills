@@ -110,6 +110,7 @@ for (
 		["HUB_CHECK_MS", "1"],
 		["HUB_LOGON_AT", "1"],
 		["HUB_ANSWER_MS", "1"],
+		["HUB_LIMIT_MS", "1"],
 	] as const
 ) {
 	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {
@@ -125,16 +126,16 @@ for (
 }
 
 for (
-	const content of [
-		"null",
-		"[]",
-		"{ half",
-		"{\"crashes\":5}",
-		"{\"hub\":{\"pid\":\"1; exit\",\"at\":0}}",
-		"{\"faults\":{\"a\":1}}",
-	]
+	const [content, said] of [
+		["null", "its state could not be read, started over"],
+		["[]", "its state could not be read, started over"],
+		["{ half", "its state could not be read, started over"],
+		["{\"crashes\":5}", "its state's crashes could not be read, dropped"],
+		["{\"hub\":{\"pid\":\"1; exit\",\"at\":0}}", "its state's hub could not be read, dropped"],
+		["{\"faults\":{\"a\":1}}", "its state's faults could not be read, dropped"],
+	] as const
 ) {
-	test(`a state file that holds ${content} is started over`, async () => {
+	test(`a state file that holds ${content} is taken only as far as it can be read`, async () => {
 		const { run, hub, home, log } = keeperRig();
 		mkdirSync(join(home, ".rigor", "hub"), { recursive: true });
 		writeFileSync(stateOf(home), content);
@@ -143,7 +144,7 @@ for (
 		await run(T + MINUTE);
 
 		expect((await hub()).name).toBe("web-data-hub");
-		expect(log()).toContain("its state could not be read, started over");
+		expect(log()).toContain(said);
 		expect(log()).not.toContain("failed");
 	});
 }
@@ -247,4 +248,16 @@ test("a check of a healthy Hub starts no PowerShell", async () => {
 	);
 
 	expect(log()).not.toContain("failed");
+});
+
+test("a keeper that hangs ends itself with 1, so that the launcher can run another", async () => {
+	const { env, run } = keeperRig();
+	env.HUB_LIMIT_MS = "800";
+	// It is busy for some seconds, and hears nothing meanwhile.
+	const busy = `globalThis.fetch = () => {
+		for (const end = Date.now() + 4000; Date.now() < end;);
+		return Promise.reject(new Error("no answer"));
+	};`;
+
+	await expect(run(T, busy)).rejects.toThrow("exit code 1:");
 });

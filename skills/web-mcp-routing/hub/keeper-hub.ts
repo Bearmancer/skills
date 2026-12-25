@@ -1,10 +1,11 @@
 // What the keeper does with the Hub's process: asks the check address, starts it, proves that a process is it, and
 // stops it.
 import { hubOf } from "./copies";
-import { type HubRecord, save, state } from "./keeper-state";
+import { type HubRecord, save, state, tell } from "./keeper-state";
 import { folder, log } from "./log";
+import { says } from "./says";
 import { config } from "./settings";
-import { isRunning, processOf } from "./windows";
+import { isRunning, processOf, reach } from "./windows";
 
 /** What the check address says. */
 export type Answer = { name: string; version: string; calls?: number; faults: { service: string; file: string }[] };
@@ -49,14 +50,21 @@ export function noteStartTime(hub: HubRecord) {
 	save();
 }
 
-/** Whether the Hub on record may still be running. Without a start time, any process with its number passes. */
+/** Whether the Hub on record may still be running. Without a start time, any process with its number passes that this
+ *  one may signal. */
 export function stillThere({ pid, started }: HubRecord): boolean {
-	if (!isRunning(pid)) return false;
-	if (!started) return true;
+	const kill = reach(pid);
+	if (kill === "gone") return false;
+	if (kill === "open" && !started) return true;
 	const found = processOf(pid);
-	// Taken for ended, a frozen Hub would be off the record and never replaced: look again at the next check.
-	if (found && !found.started) throw new Error(`the start time of process ${pid} could not be read`);
-	return found?.started === started;
+	if (found && !found.started) {
+		// Neither to be signalled nor asked its start time: another user's, which has got the number, as after a restart
+		// of the PC. A Hub that runs elevated tells its start time.
+		if (kill === "refused") return false;
+		// Taken for ended, a frozen Hub would be off the record and never replaced: look again at the next check.
+		throw new Error(`the start time of process ${pid} could not be read`);
+	}
+	return !!found && (!started || found.started === started);
 }
 
 /** Forget the Hub on record, so that the next step, or the next check, starts one. */
@@ -66,10 +74,21 @@ export function forget() {
 	save();
 }
 
-/** Stops a process that is proven to be the Hub. */
-export async function stop(pid: number) {
-	process.kill(pid);
+/** Stops a process that is proven to be the Hub. False when Windows refuses, as for one that runs elevated: the owner is
+ *  then told, once of each, as every check would find it again. */
+export async function stop(pid: number): Promise<boolean> {
+	try {
+		process.kill(pid);
+	} catch (error) {
+		if ((error as { code?: string }).code !== "EPERM") throw error;
+		if (state.unstoppable !== pid) {
+			log(`keeper: the Hub, process ${pid}, may not be stopped, and is left as it is`);
+			await tell(says.unstoppable(pid), () => (state.unstoppable = pid));
+		}
+		return false;
+	}
 	// Its port is free only once it has gone.
 	for (let i = 0; i < 100 && isRunning(pid); i++) await Bun.sleep(50);
 	if (isRunning(pid)) throw new Error(`the Hub, process ${pid}, could not be stopped`);
+	return true;
 }

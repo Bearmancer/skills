@@ -57,6 +57,7 @@ const forTests = [
 	"HUB_CHECK_MS",
 	"HUB_LOGON_AT",
 	"HUB_ANSWER_MS",
+	"HUB_LIMIT_MS",
 ]
 	// Set to nothing counts too: it is read below as a value.
 	.find((name) => env[name] !== undefined);
@@ -73,6 +74,11 @@ export const config = {
 	script: env.HUB_SCRIPT,
 	/** How long a new version has to answer on a spare port: 15 seconds. */
 	answerMs: Number(env.HUB_ANSWER_MS ?? 15_000),
+	/** How long the keeper gives its own check before it ends itself: three and a half minutes. A sound check takes at
+	 *  most 160 s by the limits on its steps: the check address asked twice (10 s each), netstat twice (30 s each), a
+	 *  trial (15 s), stopping the Hub (5 s) and two notifications (30 s each); a check that proves a new keeper (60 s)
+	 *  swaps nothing. The task ends after five minutes, which leaves the next keeper 90 s. */
+	limitMs: Number(env.HUB_LIMIT_MS ?? 210_000),
 	/** Set by the keeper on the Hub it starts only to try a version, and on the keeper it runs only to prove it. */
 	trial: !!env.HUB_TRIAL,
 	proving: !!env.HUB_PROVING,

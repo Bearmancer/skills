@@ -8,6 +8,7 @@
 // (update.ts).
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
+import { Worker } from "node:worker_threads";
 import { copyIn, DONE, hubOf, inCharge, keeperOf, prune, putInCharge, UNTOLD, versionAt } from "./copies";
 import { type Answer, ask, forget, noteStartTime, start, stillThere, stop } from "./keeper-hub";
 import { APART_MS, type HubRecord, save, state, tell, untold, within } from "./keeper-state";
@@ -66,7 +67,7 @@ function ended({ pid, at }: HubRecord, now: number) {
 }
 
 async function replace(pid: number, now: number) {
-	await stop(pid);
+	if (!(await stop(pid))) return;
 	log(`keeper: replaced the Hub, process ${pid}, which gave no answer at two checks in a row`);
 	died(now);
 	forget();
@@ -219,22 +220,31 @@ function noteFailure({ message }: Error) {
 	state.failed = message;
 }
 
-/** The launcher runs the keeper before the one in charge only when that one has failed. */
+/** The launcher runs the keeper before the one in charge only when that one has failed. Once may be a passing failure:
+ *  the owner is told when it has failed at two checks in a row. */
 async function tellOfFallback() {
 	const [failing, before] = inCharge();
 	if (!failing || before !== basename(import.meta.dir)) return;
 	if (state.fellBack !== failing) {
 		log(`keeper: the keeper of version ${before} does the check in place of that of ${failing}, which failed`);
 		state.fellBack = failing;
+		return;
 	}
 	if (state.toldFellBack === failing) return;
 	await tell(says.keeperFellBack(failing, logFile), () => (state.toldFellBack = failing));
 }
 
+// A keeper that hangs would never make way for another: this one ends itself with 1. The timer has a thread of its own,
+// which runs also while this one is busy.
+const limit = `setTimeout(() => process.kill(process.pid), ${config.limitMs})`;
+new Worker(limit, { eval: true }).unref();
+
 try {
 	const copy = findCopy();
-	// Also when keeper.txt names copies that are gone, and the launcher has run the installed keeper.
-	if (!inCharge().some((version) => existsSync(keeperOf(version)))) putInCharge(copy);
+	// Also when keeper.txt names copies that are gone, and the launcher has run the installed keeper. A new Hub that has
+	// not proven itself does not bring its keeper in this way: the last good one stands.
+	if (!inCharge().some((version) => existsSync(keeperOf(version)))) putInCharge(state.fresh?.good ?? copy);
+	const leads = basename(import.meta.dir) === inCharge()[0];
 	const answer = await check(config.now);
 	// After the check, so that a new Hub does not wait for the notification.
 	await tellOfCrashes(config.now);
@@ -244,6 +254,11 @@ try {
 		handOver(answer, config.now);
 		if (state.news) await tell(state.news, () => delete state.news);
 		prune([state.runs, state.fresh?.good, state.ready, ...inCharge()]);
+	}
+	// The keeper in charge has done its check: an earlier failure of it was a passing one.
+	if (leads) {
+		delete state.fellBack;
+		delete state.toldFellBack;
 	}
 	if (untold) noteFailure(untold);
 	else delete state.failed;

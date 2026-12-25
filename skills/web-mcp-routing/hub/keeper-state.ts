@@ -8,10 +8,13 @@ import { notify } from "./notify";
  *  its start time as Windows knows the process. */
 export type HubRecord = { pid: number; at: number; started?: string };
 
-/** What one check keeps for the next. */
+/** What one check keeps for the next. An older keeper reads this too, when the one in charge fails: a field it does not
+ *  know it keeps, and one whose shape it rejects it drops. So a field gets another shape only under another name. */
 export type State = {
 	/** No other process is ever stopped. */
 	hub?: HubRecord;
+	/** The process of the Hub that the keeper may not stop, once the owner has been told. */
+	unstoppable?: number;
 	/** When a check last got no answer from it. */
 	missedAt?: number;
 	/** The other program on the port that the owner has been told of. */
@@ -44,48 +47,62 @@ export type State = {
 	 *  is not tried again. */
 	triedKeeper?: string;
 	failedKeeper?: string;
-	/** The version whose keeper, once in charge, failed: what is logged of it, and what the owner has been told. */
+	/** The version whose keeper, once in charge, failed at the last check, and whether the owner has been told. */
 	fellBack?: string;
 	toldFellBack?: string;
 	/** What the owner is still to be told about an update. */
 	news?: string;
 };
 
-/** Whether what a file holds is a state: a damaged one must not stop every check after it. */
-function isState(saved: unknown): saved is State {
-	const record = (value: unknown): value is Record<string, unknown> =>
-		typeof value === "object" && value !== null && !Array.isArray(value);
-	const absentOr = (value: unknown, fits: (value: unknown) => boolean) => value === undefined || fits(value);
-	const number = (value: unknown) => typeof value === "number";
-	const text = (value: unknown) => typeof value === "string";
-	if (!record(saved)) return false;
-	const { hub, missedAt, seenAt, named, toldOf, crashes, crashNoticeAt, faults, logged, failed } = saved;
-	const { runs, seen, ready, fresh, rejected, triedKeeper, failedKeeper, fellBack, toldFellBack, news } = saved;
+const record = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+const number = (value: unknown) => typeof value === "number";
+const text = (value: unknown) => typeof value === "string";
+const listOf = (fits: (value: unknown) => boolean) => (value: unknown) => Array.isArray(value) && value.every(fits);
+
+/** Whether a value has the shape of the field: what a file holds may be damaged, or written by another keeper. */
+const shapes: Record<keyof State, (value: unknown) => boolean> = {
 	// The process number goes into a command, and that process may be stopped.
-	const hubFits = (value: unknown) =>
-		record(value) && Number.isInteger(value.pid) && number(value.at) && absentOr(value.started, text);
-	const freshFits = (value: unknown) =>
-		record(value) && text(value.good) && [value.since, value.ends, value.checks, value.at].every(number);
-	return absentOr(hub, hubFits)
-		&& [missedAt, seenAt, toldOf, crashNoticeAt].every((value) => absentOr(value, number))
-		&& [named, logged, failed, runs, seen, ready, news].every((value) => absentOr(value, text))
-		&& [triedKeeper, failedKeeper, fellBack, toldFellBack].every((value) => absentOr(value, text))
-		&& absentOr(crashes, (value) => Array.isArray(value) && value.every(number))
-		&& absentOr(fresh, freshFits)
-		&& absentOr(rejected, (value) => Array.isArray(value) && value.every(text))
-		&& absentOr(
-			faults,
-			(value) => record(value) && Object.values(value).every((v) => v === "seen" || v === "told"),
-		);
-}
+	hub: (value) =>
+		record(value) && Number.isInteger(value.pid) && number(value.at)
+		&& (value.started === undefined || text(value.started)),
+	unstoppable: number,
+	missedAt: number,
+	named: text,
+	toldOf: number,
+	crashes: listOf(number),
+	crashNoticeAt: number,
+	faults: (value) => record(value) && Object.values(value).every((v) => v === "seen" || v === "told"),
+	logged: text,
+	failed: text,
+	runs: text,
+	seen: text,
+	seenAt: number,
+	ready: text,
+	fresh: (value) =>
+		record(value) && text(value.good) && [value.since, value.ends, value.checks, value.at].every(number),
+	rejected: listOf(text),
+	triedKeeper: text,
+	failedKeeper: text,
+	fellBack: text,
+	toldFellBack: text,
+	news: text,
+};
 
 const stateFile = join(folder, "keeper.json");
 export let state: State = load();
+/** Field by field: one that does not fit must not cost the rest, or what two checks must see would never last. */
 function load(): State {
 	try {
-		const saved = JSON.parse(readFileSync(stateFile, "utf8"));
-		if (isState(saved)) return saved;
-		throw new Error("not a state");
+		const saved: unknown = JSON.parse(readFileSync(stateFile, "utf8"));
+		if (!record(saved)) throw new Error("not a state");
+		return Object.fromEntries(
+			Object.entries(saved).filter(([field, value]) => {
+				const fits = !Object.hasOwn(shapes, field) || shapes[field as keyof State](value);
+				if (!fits) log(`keeper: its state's ${field} could not be read, dropped`);
+				return fits;
+			}),
+		);
 	} catch (error) {
 		if ((error as { code?: string }).code !== "ENOENT") log("keeper: its state could not be read, started over");
 		return {};

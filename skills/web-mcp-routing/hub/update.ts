@@ -58,7 +58,7 @@ async function swap(version: string, now: number) {
 	if (holder && (holder !== there?.pid || (await ask())?.calls !== 0)) return;
 	if (there) {
 		if (!there.started) return; // not proven to be the Hub, so never stopped
-		await stop(there.pid);
+		if (!(await stop(there.pid))) return;
 	}
 	log(`keeper: swapping the Hub to version ${version}`);
 	// A version that has not proven itself is no good one to go back to: the one before it stays.
@@ -135,9 +135,10 @@ export function handOver(answer: Answer | undefined, now: number) {
 	if (exitCode === DONE || exitCode === UNTOLD) {
 		reload();
 		log(`keeper: the keeper of version ${runs} is now in charge`);
-		// Behind it stands the keeper that works: when this is the one before the keeper in charge, that one has failed.
+		// Behind it stands the copy that has just worked: this keeper's, whether it is in charge or stood in for that one. The
+		// installed keeper, which has no copy, names none: the launcher runs it last in any case.
 		const self = basename(import.meta.dir);
-		const behind = before === self ? self : keeper;
+		const behind = [keeper, before].includes(self) ? self : "";
 		putInCharge(runs, behind === runs ? "" : behind);
 		return;
 	}

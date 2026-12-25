@@ -225,3 +225,21 @@ test("files that change while they are copied make no copy", async () => {
 	expect(await new Response(proc.stdout).text()).toBe("false\n");
 	expect(existsSync(join(home, ".rigor", "hub", "copies", "000000000000"))).toBe(false);
 });
+
+test("a field that a newer keeper has given another shape is dropped, and the rest of the state is kept", async () => {
+	const { install, tick, change, hub, home, log, notices } = updateRig();
+	await install();
+	const next = change("says.ts");
+	await tick(1);
+	setState(home, (state) => {
+		state.news = ["two", "notices"];
+		state.unheardOf = 7;
+	});
+
+	await tick(2);
+
+	expect((await hub()).version).toBe(next);
+	expect(log()).toContain("its state's news could not be read, dropped");
+	expect(notices()).toEqual([]);
+	expect(kept(home).unheardOf).toBe(7);
+});
