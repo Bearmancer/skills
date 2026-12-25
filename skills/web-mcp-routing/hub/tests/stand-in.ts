@@ -199,7 +199,11 @@ export function standIn() {
 	const dropped: string[] = [];
 	/** `sessions`: an `initialize` opens one, and a request that carries a session its key does not hold is a 404.
 	 *  `late`: such a 404 for the request with this number is sent only once `until` has settled. */
-	const state = { stream: false, sessions: false, late: undefined as { id: number; until: Promise<void> } | undefined };
+	const state = {
+		stream: false,
+		sessions: false,
+		late: undefined as { id: number; until: Promise<void> } | undefined,
+	};
 	/** The sessions that are open, each with the account that holds it. */
 	const sessions = new Map<string, string>();
 	let opened = 0;
