@@ -16,4 +16,7 @@ $document.LoadXml('<toast><visual><binding template="ToastGeneric"><text>Web-dat
 # A text node, so that nothing in the text is read as XML.
 $null = $document.GetElementsByTagName('text').Item(1).AppendChild($document.CreateTextNode($env:HUB_TOAST))
 $toast = [Windows.UI.Notifications.ToastNotification]::new($document)
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)
+$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
+$notifier.Show($toast)
+# Show raises nothing when notifications are switched off, so say what Windows has set for them.
+[string]$notifier.Setting

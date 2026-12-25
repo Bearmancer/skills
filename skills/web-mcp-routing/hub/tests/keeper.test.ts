@@ -89,6 +89,7 @@ for (
 	const [name, value] of [
 		["HUB_SCRIPT", "1"],
 		["HUB_NOTIFY_FILE", "1"],
+		["HUB_TOAST_SCRIPT", "1"],
 		["HUB_NOW", "1"],
 		["HUB_NOW", ""],
 		["HUB_CHECK_MS", "1"],

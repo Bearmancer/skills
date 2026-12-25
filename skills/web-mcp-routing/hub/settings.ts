@@ -40,7 +40,15 @@ export type Service = Auth & {
 };
 
 const env = process.env;
-const forTests = ["HUB_SETTINGS", "HUB_SCRIPT", "HUB_NOTIFY_FILE", "HUB_NOW", "HUB_CHECK_MS", "HUB_LOGON_AT"]
+const forTests = [
+	"HUB_SETTINGS",
+	"HUB_SCRIPT",
+	"HUB_NOTIFY_FILE",
+	"HUB_TOAST_SCRIPT",
+	"HUB_NOW",
+	"HUB_CHECK_MS",
+	"HUB_LOGON_AT",
+]
 	// Set to nothing counts too: it is read below as a value.
 	.find((name) => env[name] !== undefined);
 if (forTests && !env.HUB_HOME) {
@@ -55,6 +63,8 @@ export const config = {
 	script: env.HUB_SCRIPT ?? join(import.meta.dir, "hub.ts"),
 	/** For tests: where notifications are written instead of shown, the keeper's clock, and when the owner logged on. */
 	notifyFile: env.HUB_NOTIFY_FILE,
+	/** What shows a notification; a test has a stand-in, which shows none. */
+	toastScript: env.HUB_TOAST_SCRIPT ?? join(import.meta.dir, "toast.ps1"),
 	now: Number(env.HUB_NOW ?? Date.now()),
 	logonAt: env.HUB_LOGON_AT === undefined ? undefined : Number(env.HUB_LOGON_AT),
 	/** How long a mark lasts when the service names no date: a week. */

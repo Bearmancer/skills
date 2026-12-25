@@ -199,3 +199,37 @@ test("a frozen Hub that cannot be proven is logged once while the notification a
 	expect(log().match(/cannot be proven/g)).toHaveLength(1);
 	expect(log().match(/keeper: failed/g)).toHaveLength(1);
 });
+
+/** A keeper whose notifications go to a stand-in for toast.ps1, which shows none, with its port held so that it has
+ *  one to send. */
+function withToast(script: string) {
+	const rig = keeperRig();
+	const other = Bun.serve({ hostname: "127.0.0.1", port: rig.port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
+	delete rig.env.HUB_NOTIFY_FILE;
+	rig.env.HUB_TOAST_SCRIPT = join(rig.home, "toast.ps1");
+	writeFileSync(rig.env.HUB_TOAST_SCRIPT, script);
+	return rig;
+}
+
+for (const [setting, lines] of [["Enabled", 0], ["DisabledForApplication", 1]] as const) {
+	test(`a notification with the setting ${setting} is logged ${lines} times as not shown`, async () => {
+		const { run, log } = withToast(`'${setting}'`);
+
+		await run(T);
+		await run(T + MINUTE);
+
+		expect(log().match(/Windows is set not to show/g) ?? []).toHaveLength(lines);
+		if (lines) expect(log()).toContain(`(${setting}): Port `);
+		expect(log()).not.toContain("failed");
+	});
+}
+
+test("a notification that fails without a word is logged once, with its exit code", async () => {
+	const { run, log } = withToast("exit 3");
+
+	await expect(run(T)).rejects.toThrow();
+	await expect(run(T + MINUTE)).rejects.toThrow();
+
+	expect(log().match(/was not shown: exit code 3/g)).toHaveLength(1);
+});
