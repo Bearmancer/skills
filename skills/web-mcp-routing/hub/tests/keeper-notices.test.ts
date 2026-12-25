@@ -133,14 +133,16 @@ async function orphanedListener(port: number, env: Record<string, string>): Prom
 	return { holder: parent.pid, child: Number(new TextDecoder().decode(value)) };
 }
 
-test("a port whose holder cannot be named is logged once, and told once with the process number", async () => {
+test("a port whose holder cannot be named is logged once, and told once, at the second check that finds it", async () => {
 	const { run, port, env, log, notices } = keeperRig();
 	const { holder, child } = await orphanedListener(port, env);
 	expect(child).toBeGreaterThan(0);
 	onTestFinished(() => void process.kill(child));
 
 	await run(T);
+	expect(notices()).toEqual([]); // it may have ended since the port was read
 	await run(T + MINUTE);
+	await run(T + 2 * MINUTE);
 
 	expect(log().match(/cannot be named/g)).toHaveLength(1);
 	expect(log()).not.toContain("started");
@@ -233,3 +235,32 @@ test("a notification that fails without a word is logged once, with its exit cod
 
 	expect(log().match(/was not shown: exit code 3/g)).toHaveLength(1);
 });
+
+/** Makes one save of the keeper's state fail, as a scanner that holds the file for a moment does. */
+const failingSave = (save: number) => `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const rename = fs.renameSync;
+let saves = 0;
+fs.renameSync = (from, to) => {
+	if (String(to).endsWith("keeper.json") && ++saves === ${save}) throw new Error("held by a scanner");
+	return rename(from, to);
+};
+syncBuiltinESMExports();
+`;
+
+// The third save is the one just before the notification.
+for (const save of [1, 2, 3]) {
+	test(`when save ${save} of a check fails, the owner is still told of the other program, once`, async () => {
+		const { run, port, notices, log } = keeperRig();
+		const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+		onTestFinished(() => other.stop(true));
+
+		await run(T, failingSave(save));
+		await run(T + MINUTE);
+		await run(T + 2 * MINUTE);
+
+		expect(log()).toContain("cannot write its state: held by a scanner");
+		expect(notices()).toHaveLength(1);
+	});
+}

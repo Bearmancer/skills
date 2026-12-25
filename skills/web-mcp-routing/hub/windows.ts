@@ -40,8 +40,11 @@ export function isRunning(pid: number): boolean {
  *  gets the same number. `sameProgram` says that it runs the program file that this process runs. */
 export function processOf(pid: number): { name: string; started?: string; sameProgram: boolean } | undefined {
 	// Plain .NET, not Get-Process, which loads a module first and takes twice as long.
-	const script = `try { $p = [Diagnostics.Process]::GetProcessById(${pid}); `
-		+ "$p.ProcessName; $p.StartTime.ToFileTimeUtc(); "
+	// No such process is the one failure that means none: any other ends PowerShell, and so fails the check.
+	const script = `$ErrorActionPreference = 'Stop'; `
+		+ `try { $p = [Diagnostics.Process]::GetProcessById(${pid}) } catch [ArgumentException] { exit 0 }; `
+		// A process of another user keeps its start time and its program to itself: what it does tell is kept.
+		+ "try { $p.ProcessName; $p.StartTime.ToFileTimeUtc(); "
 		// Compared here: a path with other than ASCII letters would not come back whole.
 		+ `$p.MainModule.FileName -eq [Diagnostics.Process]::GetProcessById(${process.pid}).MainModule.FileName `
 		+ "} catch {}; exit 0";

@@ -92,9 +92,12 @@ export function keeperRig(extra: Record<string, string> = {}) {
 	}
 	const gone = () => until(async () => !(await check()));
 
-	/** One run of the keeper, as the scheduled task makes it, at the time `at` when given. */
-	async function run(at?: number) {
-		const proc = Bun.spawn([process.execPath, KEEPER], {
+	/** One run of the keeper, as the scheduled task makes it, at the time `at` when given. `preload` is code that runs
+	 *  before the keeper loads, to stand in for a part of Bun. */
+	async function run(at?: number, preload?: string) {
+		const script = join(home, "preload.ts");
+		if (preload) writeFileSync(script, preload);
+		const proc = Bun.spawn([process.execPath, ...(preload ? ["--preload", script] : []), KEEPER], {
 			env: at === undefined ? env : { ...env, HUB_NOW: String(at) },
 			stdin: "ignore",
 			stdout: "ignore",

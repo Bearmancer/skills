@@ -3,6 +3,7 @@ import { expect, onTestFinished, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { processOf } from "../windows";
 import { sandbox, throwawayHome } from "./harness";
 import { KEEPER, keeperRig, MINUTE, stateOf, stopStarted, T, unusedPort } from "./keeper-harness";
 
@@ -214,4 +215,27 @@ test("a command that fails without a word is logged with its exit code", async (
 	await expect(run(T)).rejects.toThrow();
 
 	expect(log()).toContain("netstat.exe failed: exit code 1");
+});
+
+test("a check of a healthy Hub starts no PowerShell", async () => {
+	const { run, hub, log } = keeperRig();
+	await run(T);
+	await hub();
+
+	await run(
+		T + MINUTE,
+		`const spawnSync = Bun.spawnSync;
+		Bun.spawnSync = ((command: string[], options: object) => {
+			if (command[0]!.endsWith("powershell.exe")) throw new Error("PowerShell was started");
+			return spawnSync(command, options);
+		}) as typeof Bun.spawnSync;`,
+	);
+
+	expect(log()).not.toContain("failed");
+});
+
+test("only a process that is not there reads as none: a question that fails is a failure", () => {
+	expect(processOf(2_000_000_000)).toBeUndefined();
+	// Too large for a process number, so it cannot even be asked.
+	expect(() => processOf(1e12)).toThrow("powershell.exe failed");
 });

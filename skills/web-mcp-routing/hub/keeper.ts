@@ -78,8 +78,9 @@ function load(): State {
 	}
 }
 let unsaved = false;
-/** A state that cannot be written, as on a full disk, must not keep the Hub down: the check goes on, and a Hub that is
- *  off the record is taken on record later. False when it was not written. */
+/** A state that cannot be written, as on a full disk, must not keep the Hub down: the check goes on, so a missing Hub
+ *  is still started. What needs the check before it, as replacing a frozen Hub does, waits until the state can be
+ *  written again. False when it was not written. */
 function save(): boolean {
 	try {
 		writeFileSync(`${stateFile}.tmp`, JSON.stringify(state));
@@ -92,9 +93,13 @@ function save(): boolean {
 	}
 }
 
-/** What cannot be noted down as told would show again at every check, so it waits until the state can be written. */
-async function tell(notice: string) {
-	if (save()) await notify(notice);
+/** Shows a notification, and only then notes the owner as told. What cannot be noted would show again at every check,
+ *  so it waits until the state can be written. */
+async function tell(notice: string, note: () => void) {
+	if (!save()) return;
+	await notify(notice);
+	note();
+	save();
 }
 
 /** Whether `at` lies less than `span` before now. A time after now, from before the clock was set back, does not. */
@@ -190,9 +195,7 @@ async function replace(pid: number, now: number) {
 async function tellOfCrashes(now: number) {
 	const { length } = recentCrashes(now);
 	if (length < CRASHES || within(state.crashNoticeAt, CRASH_NOTICE_MS, now)) return;
-	await tell(says.keepsCrashing(length, logFile));
-	state.crashNoticeAt = now;
-	save();
+	await tell(says.keepsCrashing(length, logFile), () => (state.crashNoticeAt = now));
 }
 
 function logOnce(line: string) {
@@ -206,9 +209,7 @@ function logOnce(line: string) {
 async function tellOfProcess(pid: number, line: string, notice: string) {
 	if (state.toldOf === pid) return;
 	logOnce(line);
-	await tell(notice);
-	state.toldOf = pid;
-	save();
+	await tell(notice, () => (state.toldOf = pid));
 }
 
 /** Another program has the port: it is named once, and left alone. */
@@ -216,17 +217,14 @@ async function tellOfForeign(pid: number) {
 	const program = processOf(pid)?.name;
 	const notice = says.portHeld(config.port, program, pid);
 	if (!program) {
-		return tellOfProcess(
-			pid,
-			`keeper: port ${config.port} is held by process ${pid}, which cannot be named`,
-			notice,
-		);
+		const line = `keeper: port ${config.port} is held by process ${pid}, which cannot be named`;
+		// One that has ended since the port was read cannot be named either, so the first check only logs it.
+		if (state.logged !== line) return logOnce(line);
+		return tellOfProcess(pid, line, notice);
 	}
 	if (program === state.named) return;
 	logOnce(`keeper: port ${config.port} is held by another program: ${program} (process ${pid})`);
-	await tell(notice);
-	state.named = program;
-	save();
+	await tell(notice, () => (state.named = program));
 }
 
 /** By all the keeper knows this is its Hub, frozen, but it cannot prove it: only the owner can end it. */
@@ -244,9 +242,7 @@ async function tellOfFaults(faults: Answer["faults"]) {
 	save();
 	for (const { service, file } of faults) {
 		if (known[file] !== "seen") continue;
-		await tell(says.keysFault(service, file));
-		state.faults[file] = "told";
-		save();
+		await tell(says.keysFault(service, file), () => (state.faults![file] = "told"));
 	}
 }
 
@@ -276,9 +272,13 @@ async function answered(faults: Answer["faults"], now: number) {
 	// Saved before any notification, so that one that fails does not undo what this check saw.
 	save();
 	const { hub } = state;
-	// Another Hub may be the one that answered.
-	if (hub && !stillThere(hub)) ended(hub, now);
-	else if (hub && !hub.started && holderOf(config.port) === hub.pid) noteStartTime(hub);
+	if (hub) {
+		// Reading who holds the port is quick, and asking for a start time, which starts PowerShell, is not. Another Hub
+		// may be the one that answered.
+		const holds = holderOf(config.port) === hub.pid;
+		if (!holds && !stillThere(hub)) ended(hub, now);
+		else if (holds && !hub.started) noteStartTime(hub);
+	}
 	if (!state.hub) takeOnRecord(now);
 	await tellOfFaults(faults);
 }
