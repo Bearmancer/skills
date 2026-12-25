@@ -15,7 +15,7 @@ Is something down, stuck or failing right now? Read [triage.md](references/triag
 
 | The user says    | `hostname`        | Tailscale name | Chosen on purpose, so leave it                                                                                                |
 | ---------------- | ----------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| nothing, Desktop | `Home`            | `home`         |                                                                                                                               |
+| nothing, Desktop | `Desktop`         | `desktop`      |                                                                                                                               |
 | laptop           | `Lance-HP-3141KU` | `lance`        | qBittorrent is started by hand. SABnzbd and qBittorrent save some categories straight into the library, not a staging folder. |
 
 Run `hostname`. When it is not the PC that the user means, tell them in one line, and change nothing until they say which one to use.

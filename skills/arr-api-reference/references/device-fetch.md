@@ -66,9 +66,9 @@ Logs: `logs` beside the file for Sonarr, Radarr, Prowlarr and SABnzbd, `log` bes
 
 Compare with it whenever you read these values. A difference is not yours to fix: tell the user, and change it only on their word.
 
-- **A wildcard bind, closed by the firewall.** The apps bind `*`, `0.0.0.0` or `::`. Allow rules take only the tailnet ranges, `100.64.0.0/10` and `fd7a:115c:a1e0::/48`, and block rules cover the LAN ranges. Why: a bind to the PC's own tailnet address fails at boot with `SocketException 10049` when the app starts before Tailscale does, and stops working when the address changes. Limit the firewall rule first, and widen the bind after it.
-- **Names in every allowed-hosts list, no tailnet or LAN address.** List the PC's short Tailscale name and its full one, or `*.<tailnet>.ts.net` where the app takes a wildcard, and loopback where the app does not add it itself. The apps differ in both: [servarr.md](servarr.md#who-may-call), [sabnzbd.md](sabnzbd.md#who-may-call), [qbittorrent.md](qbittorrent.md#who-may-call), [bazarr.md](bazarr.md).
-- **No web login behind that wall,** apart from Emby's. The API keys stay required.
-- **SABnzbd treats the tailnet as local:** `inet_exposure = 0`, with both tailnet ranges in `local_ranges`.
-- **Emby is the exception:** open to the LAN and the tailnet, with its login kept.
+- **A wildcard bind, closed by the firewall.** The apps bind `*`, `0.0.0.0` or `::`. The home LAN and the tailnet ranges, `100.64.0.0/10` and `fd7a:115c:a1e0::/48`, reach the web pages, and one block rule covers every other address. A block beats an allow, so an installer's allow-from-any rule opens nothing. Why: a bind to the PC's own tailnet address fails at boot with `SocketException 10049` when the app starts before Tailscale does, and stops working when the address changes.
+- **Allowed-hosts lists hold what callers use:** loopback, and the PC's short and full Tailscale names. Sonarr, Radarr and Prowlarr list the PC's LAN and tailnet addresses too; qBittorrent takes any name. Each app's rules: [servarr.md](servarr.md#who-may-call), [sabnzbd.md](sabnzbd.md#who-may-call), [qbittorrent.md](qbittorrent.md#who-may-call), [bazarr.md](bazarr.md).
+- **Logins:** Sonarr, Radarr and Prowlarr use a Forms login, disabled for local addresses. SABnzbd has a login. qBittorrent asks none of localhost, the home LAN or the tailnet. The API keys stay required.
+- **SABnzbd treats the LAN and the tailnet as local:** `inet_exposure = 0`, with loopback, the home LAN and both tailnet ranges in `local_ranges`.
+- **Emby** is open to the LAN and the tailnet, with its login kept.
 - **Services start by themselves,** as Windows services or at sign-in, and never from a scheduled task.
