@@ -35,6 +35,7 @@ PY = [sys.executable, "-I", "-c"]
 
 def check(name):
 	def deco(fn):
+		assert name not in dict(CHECKS), f"two cases named {name}"
 		CHECKS.append((name, fn))
 		return fn
 

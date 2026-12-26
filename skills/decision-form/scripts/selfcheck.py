@@ -28,6 +28,7 @@ CASES = []
 
 
 def case(fn):
+	assert fn.__name__ not in dict(CASES), f"two cases named {fn.__name__}"
 	CASES.append((fn.__name__, fn))
 	return fn
 
