@@ -453,7 +453,7 @@ jobs:
             - uses: actions/checkout@v7
             - *setup-bun
             - name: Run the tests
-              run: bun test --parallel=3 ./skills/web-mcp-routing/hub
+              run: bun test --parallel=2 ./skills/web-mcp-routing/hub
 
     # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
