@@ -27,7 +27,7 @@ Plans, specs, research notes and status files live in the issue tracker that `do
 ## Conventions
 
 - Run every selfcheck in full, never a subset.
-- Raise the last part of the plugin version for an edit to a skill, and the middle part when a skill is added or removed.
+- Run `git config core.hooksPath .githooks` once per clone, before the first commit.
 - A selfcheck runs only when the `changes` job in `.github/workflows/checks.yml` matches a changed path: rename a watched folder and its pattern in the same change. Why: a stale pattern skips the check without failing.
 - Agent instructions stay in this file, with `.claude/CLAUDE.md` importing it. Why: the strict plugin check fails on a `CLAUDE.md` at the root.
 - A skill's rules live in its `SKILL.md`, a reference it points to, or a script header; a skill folder holds no `CLAUDE.md`. Why: a nested `CLAUDE.md` is never loaded with the skill.

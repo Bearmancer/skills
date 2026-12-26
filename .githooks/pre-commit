@@ -1,0 +1,50 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.13"
+# ///
+"""Raise the plugin version when a commit leaves skills/ changed and the version not above origin/master's.
+
+Claude keeps its installed copy until the version rises. Adding or removing a skill raises the middle part,
+any other change the last.
+"""
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+MANIFEST = ".claude-plugin/plugin.json"
+
+
+def git(*args: str) -> str:
+	return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+
+def version(manifest: str) -> tuple[int, ...]:
+	return tuple(int(part) for part in json.loads(manifest)["version"].split("."))
+
+
+def main() -> None:
+	os.chdir(git("rev-parse", "--show-toplevel"))
+	# While master is being merged in, its own changes must not count as this branch's.
+	merging = Path(git("rev-parse", "--git-path", "MERGE_HEAD")).exists()
+	base = git("merge-base", "origin/master", "HEAD", *(["MERGE_HEAD"] if merging else []))
+	changes = git("diff", "--cached", "--no-renames", "--name-status", base, "--", "skills").splitlines()
+	if not changes:
+		return
+	major, minor, patch = version(git("show", f"origin/master:{MANIFEST}"))
+	skill_added_or_removed = any(line[0] in "AD" and line.endswith("/SKILL.md") for line in changes)
+	wanted = (major, minor + 1, 0) if skill_added_or_removed else (major, minor, patch + 1)
+	if version(git("show", f":{MANIFEST}")) >= wanted:
+		return
+	raised = ".".join(map(str, wanted))
+	path = Path(MANIFEST)
+	text = path.read_bytes().decode("utf-8")
+	path.write_bytes(re.sub(r'("version"\s*:\s*")[^"]*', rf"\g<1>{raised}", text, count=1).encode("utf-8"))
+	git("add", MANIFEST)
+	print(f"plugin version raised to {raised}")
+
+
+if __name__ == "__main__":
+	main()
