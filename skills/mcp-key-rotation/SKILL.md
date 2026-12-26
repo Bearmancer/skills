@@ -11,8 +11,10 @@ The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env`
 
 `<python>` is `python`, found on PATH (a client starts the script by a fixed command line, so it names the interpreter instead of `uv run`). `<key-rotation dir>` is this skill's folder in an install or clone that stays in one place, never the plugin's install folder, whose path changes with each version. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line, differing between vendors only in the vendor name:
 
-- Claude Code (`~/.claude.json` `mcpServers.<vendor>`): `type` `stdio`, `command` the interpreter, `args` the rest, with the full path of `rotate.py`, because it expands no `~`.
-- OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`): `type` `local`, `command` the whole argv. It expands a leading `~` in `cwd` and never in `command`, so put `<key-rotation dir>` in `cwd` and name `rotate.py` alone.
+- Claude Code (`~/.claude.json` `mcpServers.<vendor>`): `type` `stdio`, `command` the interpreter, `args` the rest.
+- OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`): `type` `local`, `command` the whole argv.
+
+Write the full path of `rotate.py` in both: neither expands `~` there.
 
 `state` reports an entry `ok` when it starts the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, or the case or slash style on Windows), so run `state` with the same line:
 

@@ -668,13 +668,9 @@ def path_interpreter(name):
 
 
 def entry_matches(app, vendor, entry):
-	"""An app entry runs this interpreter and this rotate.py for the vendor, with nothing else in it but an OpenCode `cwd`."""
+	"""An app entry runs this interpreter and this rotate.py for the vendor, with nothing else in it."""
 	want = expected_entry(app, vendor)
-	if not isinstance(entry, dict) or set(entry) - ({"cwd"} if app == "opencode" else set()) != set(want) or entry.get("type") != want["type"]:
-		return False
-	# OpenCode expands a leading ~ in `cwd` and never in `command`, so the script may be named from `cwd`.
-	cwd = entry.get("cwd", "")
-	if not isinstance(cwd, str):
+	if not isinstance(entry, dict) or set(entry) != set(want) or entry.get("type") != want["type"]:
 		return False
 	if app == "claude_code" and not (isinstance(entry.get("command"), str) and isinstance(entry.get("args"), list)):
 		return False
@@ -687,7 +683,7 @@ def entry_matches(app, vendor, entry):
 		return False
 	if os.path.basename(program) == program:
 		program = path_interpreter(program)
-	return same_path(program, want_argv[0]) and same_path(os.path.join(os.path.expanduser(cwd), script), want_argv[2])
+	return same_path(program, want_argv[0]) and same_path(script, want_argv[2])
 
 
 def check_apps(vendors):
