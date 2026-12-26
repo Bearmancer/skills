@@ -22,9 +22,11 @@ jobs:
     changes:
         runs-on: ubuntu-latest
         permissions:
+            actions: read
             contents: read
             pull-requests: read
         outputs:
+            base: ${{ steps.match.outputs.base }}
             rr: ${{ steps.match.outputs.rr }}
             rotation: ${{ steps.match.outputs.rotation }}
             embed: ${{ steps.match.outputs.embed }}
@@ -54,17 +56,18 @@ jobs:
                   EVENT: ${{ github.event_name }}
                   REPO: ${{ github.repository }}
                   PR: ${{ github.event.pull_request.number }}
-                  BEFORE: ${{ github.event.before }}
                   SHA: ${{ github.sha }}
                   REF: ${{ github.ref }}
                   ALL: ${{ inputs.all }}
               run: |
-                  # Every selfcheck runs on a dispatch of master or with `all`, on a new branch, and on a change list GitHub
-                  # truncates. A dispatch of another branch compares it with master. A failed API call fails this job.
+                  # A push to master is compared with the last push whose run succeeded, so what failed since runs again.
+                  # Every selfcheck runs on a dispatch of master or with `all`, on a change list GitHub truncates, and on a
+                  # push with no such run or a failed lookup. A dispatch of another branch compares it with master. Any other
+                  # failed API call fails this job.
                   all=""
                   files=""
                   compare() {
-                    files=$(gh api "repos/$REPO/compare/$1...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)')
+                    files=$(gh api "repos/$REPO/compare/$1...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || return 1
                     if [ "$(wc -l <<<"$files")" -ge 300 ]; then all=1; fi
                   }
                   case "$EVENT" in
@@ -72,7 +75,9 @@ jobs:
                       files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
                       [ "$(wc -l <<<"$files")" -ge 3000 ] && all=1 ;;
                     push)
-                      if [[ "$BEFORE" =~ ^0+$ ]]; then all=1; else compare "$BEFORE"; fi ;;
+                      runs="repos/$REPO/actions/workflows/checks.yml/runs?branch=master&event=push&status=success&per_page=1"
+                      base=$(gh api "$runs" --jq '.workflow_runs[0].head_sha // empty') || base=""
+                      if [ -z "$base" ] || ! compare "$base"; then all=1; else echo "base=$base" >> "$GITHUB_OUTPUT"; fi ;;
                     workflow_dispatch)
                       if [ "$ALL" = true ] || [ "$REF" = refs/heads/master ]; then all=1; else compare master; fi ;;
                     *) all=1 ;;
@@ -102,6 +107,7 @@ jobs:
 
     plugin:
         name: plugin package
+        needs: changes
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -117,14 +123,18 @@ jobs:
               env:
                   # A dispatch has no base: the format workflow starts one on its own commits, so master is the base there.
                   BASE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.base_ref || 'master') }}
+                  # On a push to master, also the last push whose run succeeded, so a missed version stays failed.
+                  PASSED: ${{ needs.changes.outputs.base }}
               run: |
                   manifest=.claude-plugin/plugin.json
-                  if ! old=$(git show "$BASE:$manifest" 2>/dev/null | jq -er .version); then echo "No version to compare at $BASE"; exit 0; fi
-                  if git diff --quiet "$BASE...HEAD" -- skills; then echo "No skill changed since $BASE"; exit 0; fi
                   new=$(jq -er .version "$manifest")
-                  if [ "$new" != "$old" ] && [ "$(printf '%s\n' "$old" "$new" | sort -V | tail -n 1)" = "$new" ]; then echo "$old -> $new"; exit 0; fi
-                  echo "::error file=$manifest::A skill changed, but the version is still $new (it was $old). Raise it."
-                  exit 1
+                  for base in "$BASE" $PASSED; do
+                    if ! old=$(git show "$base:$manifest" 2>/dev/null | jq -er .version); then echo "No version to compare at $base"; continue; fi
+                    if git diff --quiet "$base...HEAD" -- skills; then echo "No skill changed since $base"; continue; fi
+                    if [ "$new" != "$old" ] && [ "$(printf '%s\n' "$old" "$new" | sort -V | tail -n 1)" = "$new" ]; then echo "$old -> $new since $base"; continue; fi
+                    echo "::error file=$manifest::A skill changed since $base, but the version is still $new (it was $old). Raise it."
+                    exit 1
+                  done
 
     research-rigorously:
         name: research-rigorously selfcheck
@@ -426,8 +436,8 @@ jobs:
             - name: Run the tests
               run: bun test --parallel ./skills/web-mcp-routing/hub
 
-    # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
-    # A new check job goes in its needs; a job left out can fail without blocking a merge.
+    # One result for all the checks: it fails when any job failed or was cancelled, and passes over those skipped by their
+    # paths. A new check job goes in its needs; a job left out can fail while this one passes.
     gate:
         if: always()
         needs: [
