@@ -53,12 +53,11 @@ jobs:
                     {"skill": "research-rigorously", "run": "uv run skills/research-rigorously/rr.py selfcheck"},
                     {"skill": "rigorous-debugging", "nopython": true, "bun": true, "run": "bun test ./skills/rigorous-debugging/scripts/dap.test.ts"},
                     {"skill": "subtitle-triage", "ffmpeg": true, "run": "uv run skills/subtitle-triage/scripts/selfcheck.py"},
-                    {"skill": "web-mcp-routing", "name": "trial 8 workers a", "nopython": true, "bun": true, "run": "bun test --parallel=8 ./skills/web-mcp-routing/hub"},
-                    {"skill": "web-mcp-routing", "name": "trial 8 workers b", "nopython": true, "bun": true, "run": "bun test --parallel=8 ./skills/web-mcp-routing/hub"},
-                    {"skill": "web-mcp-routing", "name": "trial 8 workers c", "nopython": true, "bun": true, "run": "bun test --parallel=8 ./skills/web-mcp-routing/hub"},
-                    {"skill": "web-mcp-routing", "name": "trial 8 workers d", "nopython": true, "bun": true, "run": "bun test --parallel=8 ./skills/web-mcp-routing/hub"},
-                    {"skill": "web-mcp-routing", "name": "trial 4 workers a", "nopython": true, "bun": true, "run": "bun test --parallel=4 ./skills/web-mcp-routing/hub"},
-                    {"skill": "web-mcp-routing", "name": "trial 4 workers b", "nopython": true, "bun": true, "run": "bun test --parallel=4 ./skills/web-mcp-routing/hub"}
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 1 of 5", "nopython": true, "bun": true, "run": "bun test --shard=1/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 2 of 5", "nopython": true, "bun": true, "run": "bun test --shard=2/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 3 of 5", "nopython": true, "bun": true, "run": "bun test --shard=3/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 4 of 5", "nopython": true, "bun": true, "run": "bun test --shard=4/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 5 of 5", "nopython": true, "bun": true, "run": "bun test --shard=5/5 ./skills/web-mcp-routing/hub"}
                   ]
                   JSON
                   )
