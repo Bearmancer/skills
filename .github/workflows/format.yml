@@ -1,24 +1,23 @@
 name: format
 
 on:
-    workflow_dispatch:
+    pull_request:
     push:
         branches:
-            - "**"
+            - master
 
 permissions:
-    contents: write
-    # Re-runs the checks on the bot's commit: pushes made with the workflow token start no workflows.
-    actions: write
+    contents: read
 
 concurrency:
     group: format-${{ github.ref }}
-    # A run this job dispatches waits for it instead of cancelling it.
-    cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    # Master requires this job. It only checks: GitHub counts no check on a commit that a workflow pushes.
     format:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - name: Install dprint
@@ -28,18 +27,5 @@ jobs:
                   echo "86871d5d944a9bd8d8827226ccf9620aa02c8e8165f98c1e6199a301ebb6e44b  $RUNNER_TEMP/dprint.zip" | sha256sum -c
                   unzip -q "$RUNNER_TEMP/dprint.zip" -d "$RUNNER_TEMP/dprint"
                   echo "$RUNNER_TEMP/dprint" >> "$GITHUB_PATH"
-            - run: dprint fmt
-            - name: Commit the formatting
-              env:
-                  GH_TOKEN: ${{ github.token }}
-              run: |
-                  git restore .github/workflows
-                  if ! git diff --quiet; then
-                    git config user.name "github-actions[bot]"
-                    git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                    git commit -am "style: dprint fmt"
-                    git push
-                    for wf in checks.yml format.yml; do
-                      for try in 1 2 3; do gh workflow run "$wf" --ref "$GITHUB_REF_NAME" && break; [ "$try" = 3 ] && exit 1; sleep 5; done
-                    done
-                  fi
+            - name: Check the formatting
+              run: dprint check || { echo "::error::Run dprint fmt, then commit and push the result."; exit 1; }

@@ -27,6 +27,7 @@ Plans, specs, research notes and status files live in the issue tracker that `do
 ## Conventions
 
 - Run every selfcheck in full, never a subset.
+- Run `dprint fmt` before every push. Why: master requires the `format` check, which fixes nothing itself.
 - Raise the last part of the plugin version for an edit to a skill, and the middle part when a skill is added or removed.
 - A selfcheck runs only when the `changes` job in `.github/workflows/checks.yml` matches a changed path: rename a watched folder and its pattern in the same change. Why: a stale pattern skips the check without failing.
 - Agent instructions stay in this file, with `.claude/CLAUDE.md` importing it. Why: the strict plugin check fails on a `CLAUDE.md` at the root.
