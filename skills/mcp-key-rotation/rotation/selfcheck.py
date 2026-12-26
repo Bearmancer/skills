@@ -3,8 +3,8 @@
 Offline. Every case builds a temp HOME (`HOME` and `USERPROFILE`) with fake `~/.secrets/<Vendor>.env` files and fake app
 configs, and a temp copy of the skill whose `vendors.json` points every usage URL at a stub on 127.0.0.1. Behaviour cases
 run `rotate.py` as a child through `python -I`; mark-level cases call `core` in-process under the same temp HOME.
-Cases run side by side in worker processes. `safety.no-fake-key-in-output` is the last case: it runs after the others and
-scans the output and `follow.log` of every case.
+Cases run side by side in worker processes, except those registered `alone`, which run one at a time after them.
+`safety.no-fake-key-in-output` is the last case: it scans the output and `follow.log` of every case.
 """
 
 import contextlib
@@ -28,15 +28,18 @@ from types import SimpleNamespace
 from rotation import core
 
 CHECKS = []
+ALONE = set()
 LOG = []
 FAKE_KEYS = set()
 PY = [sys.executable, "-I", "-c"]
 
 
-def check(name):
+def check(name, alone=False):
 	def deco(fn):
 		assert name not in dict(CHECKS), f"two cases named {name}"
 		CHECKS.append((name, fn))
+		if alone:
+			ALONE.add(name)
 		return fn
 
 	return deco
@@ -660,7 +663,7 @@ def _():
 		assert read(box, "tavily", key).spent is None
 
 
-@check("usage.deadline-caps-total")
+@check("usage.deadline-caps-total", alone=True)
 def _():
 	assert core.USAGE_DEADLINE == 10
 	with Box() as box:
@@ -1004,7 +1007,7 @@ def _():
 from rotation import selfcheck_follow  # noqa: E402, F401 - registers the gate, negative, log and follow cases before the last case
 
 
-@check("safety.no-fake-key-in-output")
+@check("safety.no-fake-key-in-output", alone=True)
 def _():
 	def leaks(texts):
 		return sorted({key for key in FAKE_KEYS for text in texts if key in text})
@@ -1051,13 +1054,14 @@ def run(list_only, substr):
 			failed.append(name)
 
 	# Cases change the environment and `core`'s globals, so they run side by side in processes, never in threads.
-	# The last case runs here, after all the others, on what they handed back.
-	last = CHECKS[-1][0]
-	others = [name for name in chosen if name != last]
+	# The `alone` cases run here afterwards, in order: a limit on elapsed time can fail falsely beside busy workers, and
+	# the last case scans what all the others handed back.
+	pooled = [name for name in chosen if name not in ALONE]
 	with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
-		for name, result in zip(others, pool.map(attempt, others), strict=True):
+		for name, result in zip(pooled, pool.map(attempt, pooled), strict=True):
 			report(name, *result)
-	if last in chosen:
-		report(last, *attempt(last))
+	for name in chosen:
+		if name in ALONE:
+			report(name, *attempt(name))
 	print(json.dumps({"passed": len(chosen) - len(failed), "failed": failed}))
 	return 1 if failed else 0

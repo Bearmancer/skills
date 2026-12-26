@@ -629,20 +629,20 @@ def _():
 		assert box.hits("tavily") == [] and events(box, "exit") == []
 
 
-@check("follow.startup-rescue-fits-budget")
+@check("follow.startup-rescue-fits-budget", alone=True)
 def _():
 	with Box() as box:
 		rig, rows = setup(box, vendor="brightdata", usage=("bad_key",))
 		for _label, key, _fp in rows:
-			vendor_usage(box, "brightdata", key, "bad_key", delay=1.5)
+			vendor_usage(box, "brightdata", key, "bad_key", delay=3.5)
 		rig.behave({rows[0][2]: {"start": "exit", "delay": 1.0}})
-		patch(box, "follow", "STARTUP_BUDGET", "2.6")
+		patch(box, "follow", "STARTUP_BUDGET", "4.0")
 		with hosting(box, rig, "brightdata") as host:
 			begun = time.monotonic()
 			host.send({"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
 			reply = host.response(1)
 			elapsed = time.monotonic() - begun
-		assert "error" in reply and elapsed < 4.5, (elapsed, reply)
+		assert "error" in reply and elapsed < 5.9, (elapsed, reply)
 		assert len(box.hits("brightdata")) == 1, "the second source is not called with under 1 s of the budget left"
 		assert all(box.mark("brightdata", fp) is None for _l, _k, fp in rows)
 
@@ -880,7 +880,7 @@ def _():
 		assert box.mark("tavily", fa) is None and len(rig.starts()) == 2
 
 
-@check("follow.check-off-reader-thread")
+@check("follow.check-off-reader-thread", alone=True)
 def _():
 	with Box() as box:
 		rig, ((_, ka, _), _) = setup(box, {"*": {"text": "Tavily API error: slow check"}})
