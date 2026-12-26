@@ -49,7 +49,6 @@ jobs:
             complaints: ${{ steps.match.outputs.complaints }}
             tracker: ${{ steps.match.outputs.tracker }}
             debugging: ${{ steps.match.outputs.debugging }}
-            omc: ${{ steps.match.outputs.omc }}
             hub: ${{ steps.match.outputs.hub }}
         steps:
             - id: match
@@ -111,7 +110,6 @@ jobs:
                   echo "complaints=$(hit '^(skills/complaints-and-escalations/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "tracker=$(hit '^(skills/file-tracker-request/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "debugging=$(hit '^(skills/rigorous-debugging/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
-                  echo "omc=$(hit '^(skills/omc-map/scripts/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   echo "hub=$(hit '^(skills/web-mcp-routing/hub/|\.github/workflows/checks\.yml$)')" >> "$GITHUB_OUTPUT"
                   cat "$GITHUB_OUTPUT"
 
@@ -430,19 +428,6 @@ jobs:
             - name: Run the tests
               run: bun test ./skills/rigorous-debugging/scripts/dap.test.ts
 
-    omc-map:
-        name: omc-map selfcheck
-        needs: changes
-        if: needs.changes.outputs.omc == 'true'
-        runs-on: windows-latest
-        timeout-minutes: 10
-        steps:
-            - uses: actions/checkout@v7
-            - *setup-uv
-            - *setup-python
-            - name: Run the full selfcheck
-              run: uv run skills/omc-map/scripts/selfcheck.py
-
     hub:
         name: Hub tests
         needs: changes
@@ -481,7 +466,6 @@ jobs:
             complaints-and-escalations,
             file-tracker-request,
             rigorous-debugging,
-            omc-map,
             hub,
         ]
         runs-on: ubuntu-latest
