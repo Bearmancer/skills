@@ -57,29 +57,33 @@ Exit codes: `0` done. `1` failed: the reason is printed, and a missing program o
 
 `rr start` checks the plan with [`scripts/plan.py`](scripts/plan.py) and names each problem.
 
-| Field | Rule |
-| --- | --- |
-| `title`, `subject`, `question` | Text. `subject` is the home-page subject. `question` is the owner's request. |
-| `topic` | Lowercase words joined by hyphens, and not a reserved name (step 8). |
-| `mode` | `learn`, `rules`, `answer`, `recommend` or `verify`. |
-| `rules` | `general`, `music/classical` or `music/popular`. Recommend needs `music/classical`. |
-| `kind` | Optional: `narrative` or `explainer`, for learn mode. Without it, the kind of the course already published is kept. |
-| `input` | The source that `rr read` saved. Verify needs it. |
-| `chapters` | One or more. Each has `title`, `covers`, `terms` (a list, may be empty) and optional `lines`: `[first, last]`, the line numbers of the input. Recommend has one chapter. Verify with more than one chapter needs `lines` in every chapter, and together they cover every non-blank line of the input. |
+| Field                          | Rule                                                                                                                                                                                                                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`, `subject`, `question` | Text. `subject` is the home-page subject. `question` is the owner's request.                                                                                                                                                                                                                          |
+| `topic`                        | Lowercase words joined by hyphens, and not a reserved name (step 8).                                                                                                                                                                                                                                  |
+| `mode`                         | `learn`, `rules`, `answer`, `recommend` or `verify`.                                                                                                                                                                                                                                                  |
+| `rules`                        | `general`, `music/classical` or `music/popular`. Recommend needs `music/classical`.                                                                                                                                                                                                                   |
+| `kind`                         | Optional: `narrative` or `explainer`, for learn mode. Without it, the kind of the course already published is kept.                                                                                                                                                                                   |
+| `input`                        | The source that `rr read` saved. Verify needs it.                                                                                                                                                                                                                                                     |
+| `chapters`                     | One or more. Each has `title`, `covers`, `terms` (a list, may be empty) and optional `lines`: `[first, last]`, the line numbers of the input. Recommend has one chapter. Verify with more than one chapter needs `lines` in every chapter, and together they cover every non-blank line of the input. |
 
 A plan that `rr start` accepts:
 
 ```json
 {
-  "topic": "bell-curve-origins",
-  "title": "Where the bell curve came from",
-  "subject": "The history of statistics",
-  "question": "Who first derived the normal distribution?",
-  "mode": "answer",
-  "rules": "general",
-  "chapters": [
-    {"title": "The first derivation", "covers": "Who derived the normal curve, and when", "terms": ["standard deviation"]}
-  ]
+	"topic": "bell-curve-origins",
+	"title": "Where the bell curve came from",
+	"subject": "The history of statistics",
+	"question": "Who first derived the normal distribution?",
+	"mode": "answer",
+	"rules": "general",
+	"chapters": [
+		{
+			"title": "The first derivation",
+			"covers": "Who derived the normal curve, and when",
+			"terms": ["standard deviation"]
+		}
+	]
 }
 ```
 
