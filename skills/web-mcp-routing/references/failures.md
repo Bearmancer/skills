@@ -2,7 +2,7 @@
 
 Lessons measured in `research-rigorously` runs and archived findings, stripped of site names. Read it when a route fails, returns something thin, or you are about to call a page unreachable.
 
-This list never switches keys; key switching is in the `mcp-key-rotation` skill.
+This list never switches keys: "Keys" in [`SKILL.md`](../SKILL.md) says what does. An HTTP 402 that the service answers a call with means its key is out of credit, not that the route failed. A 402 from a web page is that page's refusal.
 
 ## Triage order
 
@@ -13,12 +13,12 @@ This list never switches keys; key switching is in the `mcp-key-rotation` skill.
 
 ## Classes and actions
 
-| Class        | Signs                                                                                                    | Action                                                                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `blocked`    | 403 or 503 from the page, a challenge page, an empty body, "failed to fetch url", `SOURCE_NOT_AVAILABLE` | Next route family, no retry. A 403 from a plain client is a transport block, not proof the URL is invalid or dead: use a reader or render route. |
-| `rate_limit` | 429, "rate limited", `AUTH006` (ZenRows concurrency)                                                     | Wait and retry once; serialize calls on ZenRows.                                                                                                 |
-| `empty`      | answered with no readable text, a stub                                                                   | Next route family.                                                                                                                               |
-| `unknown`    | no status, no code, a vendor-failure page                                                                | Next route.                                                                                                                                      |
+| Class        | Signs                                                                                                         | Action                                                                                                                                           |
+| ------------ | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `blocked`    | 402, 403 or 503 from the page, a challenge page, an empty body, "failed to fetch url", `SOURCE_NOT_AVAILABLE` | Next route family, no retry. A 403 from a plain client is a transport block, not proof the URL is invalid or dead: use a reader or render route. |
+| `rate_limit` | 429, "rate limited", `AUTH006` (ZenRows concurrency)                                                          | Wait and retry once; serialize calls on ZenRows.                                                                                                 |
+| `empty`      | answered with no readable text, a stub                                                                        | Next route family.                                                                                                                               |
+| `unknown`    | no status, no code, a vendor-failure page                                                                     | Next route.                                                                                                                                      |
 
 ## Route codes
 

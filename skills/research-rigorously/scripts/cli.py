@@ -1,14 +1,14 @@
 """The `rr` command, run as `uv run <skill dir>/rr.py <command> ...`.
 
   read <input> [--launcher <rotate.py>]        read a video, article or file the owner gave, save its text
-  start --plan <file> --launcher <rotate.py> --site-root <clone> [--site-url <url>]
+  start --plan <file> [--launcher <rotate.py>] --site-root <clone> [--site-url <url>]
   resume --topic <slug> [--crashed <n> <step> | --retry <n> | --drop-chapter <n> | --drop-term <term>]
   publish --topic <slug> [--drop-source <url>]
   remove --site-root <clone> --topic <slug> [--site-url <url>] [--dry-run] [--force]
   urlaudit <url>... | -f <file>                check that each URL resolves to real content
   exa (answer|batch|agent) ...                 the paid Exa calls
   selfcheck [--list] [-k <part of a name>]     every offline check
-  live-test --launcher <rotate.py>             read a refused page, a PDF and a video without captions for real (never in CI)
+  live-test [--launcher <rotate.py>]           read a refused page, a PDF and a video without captions for real (never in CI)
 
 `--state-root <dir>` (default ~/.rigor) goes with read, start, resume, publish and remove.
 
@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import fetch, gate, site, workspace
+from . import fetch, gate, hub, site, workspace
 from . import plan as plans
 from . import run as runs
 from .publish import GitPublisher, PublishError
@@ -121,9 +121,12 @@ def cmd_start(args, reader):
 		ship.clear_state(layout)
 	if layout.holds_run:
 		return _fail(f"a run for {plan['topic']} exists at {layout.root}: go on with `rr resume`, or delete that folder to start over")
-	launcher, site_root = Path(args.launcher).expanduser().resolve(), Path(args.site_root).expanduser().resolve()
-	if not launcher.is_file():
+	launcher = Path(args.launcher).expanduser().resolve() if args.launcher else None
+	site_root = Path(args.site_root).expanduser().resolve()
+	if launcher and not launcher.is_file():
 		return _fail(f"the launcher is missing: {launcher}")
+	if not launcher and not hub.answers(hub.ADDRESS):
+		return _fail(f"no Hub answers at {hub.ADDRESS}: pass --launcher <rotate.py>")
 	if not (site_root / ".git").exists():
 		return _fail(f"the site root {site_root} is not a git clone; clone the site repo first")
 	try:
@@ -148,7 +151,7 @@ def cmd_start(args, reader):
 	# A new run ends an earlier removal's bookkeeping: it must not end this run.
 	layout.removing.unlink(missing_ok=True)
 	workspace.write_json(layout.plan, plan)
-	workspace.write_json(layout.run, {"site_root": str(site_root), "site_url": args.site_url, "launcher": str(launcher), "id": secrets.token_hex(4), "started": time.time()})
+	workspace.write_json(layout.run, {"site_root": str(site_root), "site_url": args.site_url, "launcher": str(launcher) if launcher else None, "id": secrets.token_hex(4), "started": time.time()})
 	count = len(plan["chapters"])
 	print(f"run started: {layout.root}")
 	print(f"{count} chapter(s), at most {3 * count} helpers")
@@ -261,7 +264,7 @@ def _parser():
 	sub.add_argument("--launcher")
 	sub = command("start")
 	sub.add_argument("--plan", required=True)
-	sub.add_argument("--launcher", required=True)
+	sub.add_argument("--launcher")
 	sub.add_argument("--site-root", required=True)
 	sub.add_argument("--site-url", default=DEFAULT_SITE_URL)
 	sub = command("resume")
@@ -281,7 +284,7 @@ def _parser():
 	sub.add_argument("--dry-run", action="store_true")
 	sub.add_argument("--force", action="store_true")
 	sub = command("live-test", state=False)
-	sub.add_argument("--launcher", required=True)
+	sub.add_argument("--launcher")
 	return ap
 
 

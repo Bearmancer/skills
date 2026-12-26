@@ -23,6 +23,7 @@ Hosted MCP calls draw a separate daily allowance and never move the key's team-c
 
 ## Gotchas
 
+- Through the Hub the server is Firecrawl's hosted one: its tools need an `objective`, and it has no research agent (`agent`, `agent_status`).
 - Search returns snippets, not bodies. Fetch the chosen URLs.
 - `scrapeOptions` on search ignores `maxAge` and bills each result. Do not use it "to be thorough".
 - Authenticated search always adds Alexandria matches; they describe capabilities and run nothing until `alexandria_library_read`.

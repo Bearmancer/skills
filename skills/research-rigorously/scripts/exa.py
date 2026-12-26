@@ -4,10 +4,12 @@
   rr exa batch start --requests <JSON array|@file> [--metadata <JSON object|@file>] | status <id> | cancel <id>
   rr exa agent stop|cancel <run_id>
 
-Run it through the `mcp-key-rotation` launcher, which puts the live key into the environment (`EXA_API_KEY`).
-The key goes only to `BASE`, in the `x-api-key` header, and never into any output.
+With no key in the environment the call goes through the Hub, which holds the keys. Run through the
+`mcp-key-rotation` launcher, which puts the live key into `EXA_API_KEY`, it goes to `BASE` with that key in the
+`x-api-key` header; the key goes nowhere else and never into any output.
 On a non-2xx reply it prints `exa <op> error (<status>): <message>` to stderr and exits 1; `<message>` is the
-`error` field of the Exa JSON body, verbatim, on one line. Any other output is the reply's JSON on stdout.
+`error` field of the JSON body and the Hub's `hub` field, verbatim, on one line. Any other output is the reply's
+JSON on stdout.
 
 Docs: https://exa.ai/docs/exa-spec.yaml (`/answer`, `/batches`, `/batches/{id}`, `/batches/{id}/cancel`, `/agent/runs/{id}/stop`, `/agent/runs/{id}/cancel`).
 stop ends an `ultra` agent run early and keeps its results; cancel drops a queued or running run. Both bill accrued usage.
@@ -24,18 +26,15 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import hub
+
 BASE = "https://api.exa.ai"
 KEY_ENV = "EXA_API_KEY"
 UA = "research-rigorously-exa/1"
 BATCH_BETA = {"Exa-Beta": "batches-2026-06-06"}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-	def redirect_request(self, *args, **kw):
-		return None
-
-
-OPENER = urllib.request.build_opener(_NoRedirect)
+OPENER = urllib.request.build_opener(hub.NoRedirect)
 
 
 class ExaError(Exception):
@@ -56,27 +55,30 @@ def _body(raw):
 
 
 def _error_message(payload):
-	if isinstance(payload, dict) and isinstance(payload.get("error"), str):
-		return _one_line(payload["error"])
+	if isinstance(payload, dict):
+		if said := [payload[field] for field in ("error", "hub") if isinstance(payload.get(field), str)]:
+			return _one_line(" ".join(said))
 	return _one_line(payload if isinstance(payload, str) else json.dumps(payload)) if payload else ""
 
 
 def call(op, method, path, body=None, headers=None):
 	key = os.environ.get(KEY_ENV, "").strip()
-	if not key:
-		raise ExaError(op, "-", f"{KEY_ENV} is unset")
+	opener, base, auth = (OPENER, BASE, {"x-api-key": key}) if key else (hub.OPENER, f"{hub.ADDRESS}/exa/api", {})
 	data = json.dumps(body).encode("utf-8") if body is not None else None
-	req_headers = {"User-Agent": UA, "Accept": "application/json", "x-api-key": key, **(headers or {})}
+	req_headers = {"User-Agent": UA, "Accept": "application/json", **auth, **(headers or {})}
 	if data is not None:
 		req_headers["Content-Type"] = "application/json"
-	req = urllib.request.Request(BASE + path, data=data, method=method, headers=req_headers)
+	req = urllib.request.Request(base + path, data=data, method=method, headers=req_headers)
 	try:
-		with OPENER.open(req, timeout=60) as resp:
+		with opener.open(req, timeout=60) as resp:
 			return _body(resp.read())
 	except urllib.error.HTTPError as exc:
 		raise ExaError(op, exc.code, _error_message(_body(exc.read()))) from None
 	except (urllib.error.URLError, TimeoutError, OSError) as exc:
-		raise ExaError(op, "-", _one_line(str(getattr(exc, "reason", exc)))) from None
+		why = _one_line(str(getattr(exc, "reason", exc)))
+		if not key and not hub.answers(hub.ADDRESS):
+			why = f"no Hub answers at {hub.ADDRESS} ({why}) and {KEY_ENV} is unset: run this through the mcp-key-rotation launcher"
+		raise ExaError(op, "-", why) from None
 
 
 def _json_arg(value):
