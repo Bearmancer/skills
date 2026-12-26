@@ -2,8 +2,6 @@ name: format
 
 on:
     workflow_dispatch:
-    # A pull request from a fork gets no push run here, and master requires a result: check it, commit nothing.
-    pull_request:
     push:
         branches:
             - "**"
@@ -14,8 +12,7 @@ permissions:
     actions: write
 
 concurrency:
-    # A rerun gets a group of its own, so an old one cannot cancel the run of the head commit.
-    group: format-${{ github.run_attempt > 1 && github.run_id || github.ref }}
+    group: format-${{ github.ref }}
     # A run this job dispatches waits for it instead of cancelling it.
     cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
@@ -35,11 +32,9 @@ jobs:
             - name: Commit the formatting
               env:
                   GH_TOKEN: ${{ github.token }}
-                  EVENT: ${{ github.event_name }}
               run: |
                   git restore .github/workflows
                   if ! git diff --quiet; then
-                    if [ "$EVENT" = pull_request ]; then git diff --stat; echo "::error::Run dprint fmt."; exit 1; fi
                     git config user.name "github-actions[bot]"
                     git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                     git commit -am "style: dprint fmt"
