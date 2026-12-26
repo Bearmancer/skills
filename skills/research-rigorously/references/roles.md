@@ -111,7 +111,9 @@ An item marked `label` is a heading or label: one that names no fact takes `no-f
 
 For `supported`, copy into `words`, word for word, at least three words of one of the quotes that carry it, or the whole quote when it is shorter. For an item marked `attributed`, set `says_who` to true only when its text says who claims it. Under `kinds` list each source whose kind is wrong, with the right one of the source kinds. Under `terms` list each term that an item uses before it is explained: a term is explained when the list of earlier terms holds it, or an item before this one explains it. Under `missing` list, in a fact-check, the text of each claim of the source section that the claim list lacks, each a string.
 
-Reply: `{"verdicts": [{"item": "i1", "verdict": "supported", "words": "...", "says_who": false}], "kinds": [{"url": "...", "kind": "..."}], "terms": [{"term": "...", "item": "i3"}], "missing": [], "ignored_instructions": []}`
+Under `claims_to_confirm` (a fact-check) are the claims the page would call untrue or disputed, with the side each of their quotes is given. Read each quote in its passage against the claim's own words: `supports` says the claim is so, `contradicts` says it is not, and a quote about something near it does neither. Denying what people believed is not denying that they believed it: "The earth is round" does not contradict the claim "Sailors feared that the earth was flat". Under `wrong_sides` list each quote that does not take the side it is given, as `{"id": "c2.1", "takes": "neither"}`, where `takes` is the side it does take, `supports` or `contradicts`, or `neither`. When every quote takes its side, `wrong_sides` is `[]`.
+
+Reply: `{"verdicts": [{"item": "i1", "verdict": "supported", "words": "...", "says_who": false}], "kinds": [{"url": "...", "kind": "..."}], "terms": [{"term": "...", "item": "i3"}], "wrong_sides": [], "missing": [], "ignored_instructions": []}`
 
 ## Reader profile
 

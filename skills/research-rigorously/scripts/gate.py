@@ -21,6 +21,8 @@ T2 = ("established-outlet", "reference-work", "quality-journalism")
 T3 = ("forum", "blog", "social", "unknown")
 KINDS = T1 + T2 + T3
 STANCES = ("supports", "contradicts")
+# The verdicts a fact-check's page lists a claim under: each needs its quotes confirmed on their side.
+LISTED = ("untrue", "disputed")
 _EXCLUSIONS = (domains.DOMAINS_DIR / "general" / "exclusions.md").read_text(encoding="utf-8")
 LEAD_ONLY = tuple("." + host for line in _EXCLUSIONS.splitlines() if line.startswith("- Proof bans") for host in re.findall(r"`([^`]+)`", line))
 TIMING = re.compile(r"\b\d{1,3}:\d\d\b|\b\d+\s*(?:min|mins|minutes)\b", re.IGNORECASE)

@@ -112,8 +112,8 @@ def _texts(row, *keys):
 	return all(isinstance(row.get(key), str) and row[key] for key in keys)
 
 
-def verdicts(reply, asked, facts, context):
-	"""`asked`: item id -> the item judged. What the gate would refuse in a verdict itself goes back to the
+def verdicts(reply, asked, facts, context, confirm=()):
+	"""`asked`: item id -> the item judged; `confirm`: the ids of the quotes to check for their side. What the gate would refuse in a verdict itself goes back to the
 	checker, so that its slip costs the item nothing."""
 	problems, seen = [], set()
 	for row in _rows(reply, "verdicts", problems, required=True):
@@ -134,6 +134,9 @@ def verdicts(reply, asked, facts, context):
 	problems += [f"no verdict for item {name}" for name in asked if name not in seen]
 	problems += [f"`kinds`: each is a url and a kind out of {', '.join(gate.KINDS)}" for row in _rows(reply, "kinds", problems, required=False) if not _texts(row, "url", "kind") or row["kind"] not in gate.KINDS]
 	problems += ["`terms`: each is a term and the item that uses it" for row in _rows(reply, "terms", problems, required=False) if not _texts(row, "term", "item")]
+	sides = (*gate.STANCES, "neither")
+	wrong = _rows(reply, "wrong_sides", problems, required=bool(confirm))
+	problems += [f"`wrong_sides`: each has an `id` out of {', '.join(confirm) or 'none'} and `takes`, one of {', '.join(sides)}" for row in wrong if not _texts(row, "id", "takes") or row["id"] not in confirm or row["takes"] not in sides]
 	missing = reply.get("missing", [])
 	if not isinstance(missing, list) or not all(isinstance(m, str) for m in missing):
 		problems.append("`missing` is a list of claim texts")

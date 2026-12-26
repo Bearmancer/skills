@@ -97,7 +97,7 @@ A plan that `rr start` accepts:
 
 Choose by the owner's words, then confirm the choice in the plan.
 
-- `verify`: a fact-check of a video, an article or pasted claims. Needs `input`. Output: one unlisted page of claim cards, under an answer that `rr` counts from the final verdicts.
+- `verify`: a fact-check of a video, an article or pasted claims. Needs `input`. Output: one unlisted page of claim cards, under an answer that `rr` counts from the final verdicts. Its checker also confirms the side of each quote behind a claim shown as untrue or disputed.
 - `rules`: a rulebook or "how do I play". Output: one page.
 - `learn`: "teach me", "chapter by chapter" or a course. Output: one page per chapter.
 - `recommend`: classical works wanted. Output: one picks page.

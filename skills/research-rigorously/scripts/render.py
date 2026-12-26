@@ -1,6 +1,7 @@
 import re
 
 from .footnotes import Notes, esc, safe_url
+from .gate import LISTED
 
 THEME_INIT = "<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
 STATUS_ORDER = ("true", "untrue", "disputed", "not-found")
@@ -315,7 +316,7 @@ def render_verify(claims_doc, sources_doc, meta, parts, *, asset_prefix, record=
 	for part in parts:
 		if len(parts) > 1:
 			body.append(f"<h2>{esc(part['title'])}</h2>\n")
-		cards = [_card(ctx, ctx.claims[cid], part["body"].get(cid, [])) for cid in part["claims"] if ctx.claims[cid]["status"] in ("untrue", "disputed")]
+		cards = [_card(ctx, ctx.claims[cid], part["body"].get(cid, [])) for cid in part["claims"] if ctx.claims[cid]["status"] in LISTED]
 		listed += len(cards)
 		if cards:
 			body.append(f'<ul class="cards">{"".join(cards)}</ul>\n')

@@ -12,6 +12,8 @@ from . import briefs, chapter, fetch, gate, replies, workspace
 
 CRASH_LIMIT = 2
 SOURCE_WORKERS = 8
+# What an item breaks when only the evidence under it has moved since its verdict: it is judged again.
+MOVED = ("exact-text", "words-in-quote")
 # The page shows a failed source's reason in these words only: a tool's own error can hold paths and names.
 RETRACTED, GONE = "it has been retracted", "it was gone when the page was published"
 ABSENT, UNREAD = "the quote was not found on the page", "the page could not be read"
@@ -97,6 +99,7 @@ class Chapter:
 		self.marks, self.unexplained, self.kinds = {}, {}, {}
 		self.order, self.seen = [], {}  # reading order; id -> (ids removed, terms dropped) when last judged
 		self.removed = {}  # id -> (text, why)
+		self.sided = set()  # items naming a claim a checker moved a quote of
 		self.banned, self.unsettled, self.ignored = [], [], []
 		self.answer = None
 		self.content = []
@@ -247,20 +250,50 @@ class Chapter:
 			for ref in gone:
 				self.removed.setdefault(ref, (self.items[ref].text, why.get(ref) or ["it rested on a removed item"]))
 
-	def remove_failing(self, keep=()):
+	def moved_by(self, ref):
+		"""What the repair leaves `ref` to break and be judged again: its evidence moved under its verdict."""
+		return MOVED if ref in self.sided else ("exact-text",)
+
+	def remove_failing(self, keep=None):
 		"""Take out every item that fails, the repair being over, until the rest pass; return those left to
-		judge again."""
+		judge again. `keep`: item id -> the rules it may fail and stay."""
 		while True:
 			bad = self.violations(repaired=True)
-			out = {ref for ref, why in bad.items() if not all(w.startswith(tuple(keep)) for w in why)} if keep else set(bad)
+			out = {ref for ref, why in bad.items() if not all(w.startswith(keep(ref)) for w in why)} if keep else set(bad)
 			if not out:
 				return set(bad)
 			self.remove(out, bad)
 
+	# ---- a fact-check's claims
+
+	def hide_unlisted(self):
+		"""A fact-check shows an explanation only under a claim it lists."""
+		if self.run.mode == "verify":
+			hidden = {ref for cid, refs in self.tree["body"].items() if gate.verdict(self.facts[cid], self.run.context) not in gate.LISTED for ref in refs}
+			self.tree = chapter.prune(self.tree, hidden)[0]
+
+	def to_confirm(self):
+		"""Quote id -> quote, to be checked for its side: all that count for a claim the page would list,
+		once one of them has not been."""
+		out = {}
+		if self.run.mode != "verify":
+			return out
+		for cid, fact in self.facts.items():
+			if fact.get("claim") and gate.verdict(fact, self.run.context) in gate.LISTED:
+				counted = [q for stance in gate.STANCES for q in gate.counting(fact, stance, self.run.context)]
+				quotes = {f"{cid}.{n}": q for n, q in enumerate(fact["quotes"], 1) if q in counted}
+				if not all(q.get("confirmed") for q in quotes.values()):
+					out.update(quotes)
+		return out
+
+	def quote(self, qid):
+		cid, n = qid.rsplit(".", 1)
+		return self.facts[cid]["quotes"][int(n) - 1]
+
 	# ---- the steps
 
 	def evaluate(self):
-		run, mode = self.run, self.run.mode
+		mode = self.run.mode
 		research = self.reply("research", lambda r: replies.research(r, mode), self.brief_research)
 		self.merge(research, ("claims", "facts") if mode == "verify" else ("facts",))
 		if not self.facts:
@@ -277,18 +310,14 @@ class Chapter:
 		self.items, self.tree = built.items, built.tree
 		self.answer = built.tree["answer"]
 		self.content = [] if mode == "verify" else chapter.content(built)
-		if mode == "verify":
-			# Only a claim the page lists can show an explanation.
-			listed = {fid for fid in claims if gate.verdict(self.facts[fid], run.context) in ("untrue", "disputed")}
-			hidden = {ref for cid, refs in self.tree["body"].items() if cid not in listed for ref in refs}
-			self.tree = chapter.prune(self.tree, hidden)[0]
+		self.hide_unlisted()
 		self.order = list(chapter.refs(self.tree))
 
 		missing = self.judge("check", self.order)
 		known = {gate.normalize_text(f["statement"]) for f in self.facts.values()}
 		missing = [m for m in missing if mode == "verify" and gate.normalize_text(m) not in known]
-		# Evidence a checker moved by correcting a source's kind is asked about again, not repaired.
-		failed = {ref: why for ref, why in self.violations().items() if not all(w.startswith("exact-text") for w in why)}
+		# Evidence a checker moved, by a source's kind or a quote's side, is asked about again, not repaired.
+		failed = {ref: why for ref, why in self.violations().items() if not all(w.startswith(self.moved_by(ref)) for w in why)}
 		if failed or missing:
 			self.repair(failed, missing)
 		self.settle()
@@ -299,19 +328,28 @@ class Chapter:
 	def judge(self, step, ids):
 		"""One pass of the checker over `ids`; returns the claims it found missing."""
 		shown = self.shown()
-		fresh = {"items": {ref: self.signature(ref, shown) for ref in ids}, "removed": sorted(self.removed), "dropped": self.run.dropped_terms}
+		fresh = {"items": {ref: self.signature(ref, shown) for ref in ids}, "removed": sorted(self.removed), "dropped": self.run.dropped_terms, "confirm": list(self.to_confirm())}
 		asked = self.asked(step, fresh)
 		target = {ref: shown.get(ref, self.items[ref]) for ref in asked["items"] if ref in self.items}
 
+		confirm = {qid: self.quote(qid) for qid in asked.get("confirm", [])}
+
 		def brief():
 			self.save_asked(step, fresh)
-			return self.checker_job(list(target))
+			return self.checker_job(list(target), confirm)
 
-		reply = self.reply(step, lambda r: replies.verdicts(r, target, self.facts, self.run.context), brief)
+		reply = self.reply(step, lambda r: replies.verdicts(r, target, self.facts, self.run.context, list(confirm)), brief)
 		for row in reply["verdicts"]:
 			if row["item"] in target:
 				self.marks[row["item"]] = {"verdict": row["verdict"], "words": str(row.get("words") or ""), "says_who": row.get("says_who") is True, "signature": asked["items"][row["item"]]}
 		self.set_kinds(reply.get("kinds") or [])
+		# A quote that takes neither side counts for nothing from here on.
+		takes = {row["id"]: row["takes"] for row in reply.get("wrong_sides") or []}
+		for qid, q in confirm.items():
+			q["stance"], q["confirmed"] = takes.get(qid, q["stance"]), True
+		moved = {qid.rsplit(".", 1)[0] for qid in takes}
+		self.sided |= {ref for ref, item in self.items.items() if moved & set(item.facts)}
+		self.hide_unlisted()
 		for ref in target:
 			self.unexplained.pop(ref, None)
 			self.seen[ref] = (set(asked["removed"]), set(asked["dropped"]))
@@ -346,7 +384,7 @@ class Chapter:
 			changed.append(ref)
 		# A claim the checker found missing brings its explanation with it.
 		for cid, entries in (reply.get("explanations") or {}).items():
-			if cid in held or cid not in self.facts or gate.verdict(self.facts[cid], self.run.context) not in ("untrue", "disputed"):
+			if cid in held or cid not in self.facts or gate.verdict(self.facts[cid], self.run.context) not in gate.LISTED:
 				continue
 			built = chapter.Built("verify")
 			built.items = self.items
@@ -360,7 +398,7 @@ class Chapter:
 		# The repair's quotes change the evidence under items it did not rewrite: they are judged again too.
 		if again := sorted({*changed, *self.outdated()} & set(chapter.refs(self.tree)), key=self.order.index):
 			self.judge("recheck", again)
-		self.remove_failing(keep=("exact-text",))
+		self.remove_failing(keep=self.moved_by)
 
 	def neighbours_to_judge(self):
 		"""The items a removal or a dropped term has changed the sense of since they were judged."""
@@ -393,7 +431,7 @@ class Chapter:
 			# After every cut: no reread is asked for a chapter that has lost what it cannot lose.
 			if lost := gate.losses(gate.Whole(self.run.mode, self.shown(), self.answer, self.terms, self.content)):
 				raise Stuck(self.number, "repair", f"it loses {', '.join(lost)}")
-			if need := self.neighbours_to_judge() | self.outdated():
+			if (need := self.neighbours_to_judge() | self.outdated()) or self.to_confirm():
 				self.judge(f"reread{number}", sorted(need, key=self.order.index))
 				number += 1
 			elif late:
@@ -405,7 +443,7 @@ class Chapter:
 					return
 				continue
 			# An item that fails only because its evidence moved is asked about again, not removed.
-			self.remove_failing(keep=("exact-text", "words-in-quote"))
+			self.remove_failing(keep=lambda _ref: MOVED)
 
 	# ---- briefs
 
@@ -424,6 +462,10 @@ class Chapter:
 				out["the_owner's_source"]["saved_text"] = [str(self.run.layout.sources / s["file"]) for s in page.record["routes"].values() if s["ok"]][:1]
 		return {**out, **extra}
 
+	def passage(self, q):
+		texts = self.run.reader.page(q["url"]).texts.values()
+		return next(filter(None, (briefs.passage(t, q["quote"]) for t in texts)), "")
+
 	def fact_rows(self, ids=None, *, passages=False):
 		rows = {}
 		for fid, fact in self.facts.items():
@@ -435,8 +477,7 @@ class Chapter:
 				if passages:
 					if not q["found"]:
 						continue
-					texts = self.run.reader.page(q["url"]).texts.values()
-					row["passage"] = next(filter(None, (briefs.passage(t, q["quote"]) for t in texts)), "")
+					row["passage"] = self.passage(q)
 				else:
 					row["found"] = q["found"]
 					if not q["found"]:
@@ -482,7 +523,16 @@ class Chapter:
 		row = self.item_row(ref, item)
 		return {**row, "words_from": gate.sides(item, self.facts, self.run.context)} if item.facts else row
 
-	def checker_job(self, ids):
+	def claim_rows(self, confirm):
+		"""The claims of the quotes to confirm, each with those quotes and the side each is given."""
+		rows = {}
+		for qid, q in confirm.items():
+			cid = qid.rsplit(".", 1)[0]
+			row = rows.setdefault(cid, {"claim": self.facts[cid]["statement"], "quotes": []})
+			row["quotes"].append({"id": qid, "quote": q["quote"], "url": q["url"], "stance": q["stance"], "passage": self.passage(q)})
+		return rows
+
+	def checker_job(self, ids, confirm):
 		shown = self.shown()
 		used = {f for ref in ids for f in self.items[ref].facts}
 		extra = {
@@ -493,6 +543,8 @@ class Chapter:
 		}
 		if self.run.mode == "verify":
 			extra["claim_list"] = [f["statement"] for f in self.facts.values() if f.get("claim")]
+		if confirm:
+			extra["claims_to_confirm"] = self.claim_rows(confirm)
 		job = self.job(**extra)
 		job.pop("other_chapters")
 		job.get("the_owner's_source", {}).pop("saved_text", None)

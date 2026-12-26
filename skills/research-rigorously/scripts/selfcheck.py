@@ -962,6 +962,10 @@ def _():
 	for wanted in ("item i1 is a string", "item i2 is missing", "`claims`", "`explanations`"):
 		assert found(wanted, bad), (wanted, bad)
 	assert found("`items`", replies.repair({}, [], []))
+	for wrong in (None, ["c2.1"], [{"id": "c9.1", "takes": "neither"}], [{"id": "c2.1", "takes": "denies"}]):
+		told = replies.verdicts({"verdicts": [], **({} if wrong is None else {"wrong_sides": wrong})}, {}, held, GENERAL, ["c2.1"])
+		assert found("`wrong_sides`", told), (wrong, told)
+	assert replies.verdicts({"verdicts": [], "wrong_sides": [{"id": "c2.1", "takes": "supports"}]}, {}, held, GENERAL, ["c2.1"]) == []
 
 
 @check("briefs.each-role-carries-its-rules")
@@ -998,6 +1002,7 @@ def _():
 			holds("as UTF-8", *(f"`{kind}`" for kind in gate.KINDS))
 			if briefs.role_of(step) == "checker":
 				holds("`label`", "at least three words", "`words_from`", "each a string", *(f"`{verdict}`" for verdict in replies.VERDICTS))
+				holds("`claims_to_confirm`", "`wrong_sides`", "`neither`", "Denying what people believed is not denying that they believed it")
 				continue
 			holds("holds no web address or file path")
 			if step in ("write", "repair") and mode == "verify":
@@ -1212,7 +1217,7 @@ def agree(job, **verdicts):
 		stance = "contradicts" if row.get("box") == "errata" else "supports"
 		words = next((q["quote"] for q in sorted(quotes, key=lambda q: q["stance"] != stance)), "")
 		rows.append({"item": row["id"], "verdict": verdicts.get(row["id"], "supported" if row["facts"] else "no-fact"), "words": words, "says_who": bool(row.get("attributed"))})
-	return {"verdicts": rows}
+	return {"verdicts": rows, **({"wrong_sides": []} if "claims_to_confirm" in job else {})}
 
 
 PARTS, COUNT, HISTORY = "https://a.test/parts", "https://b.test/count", "https://c.test/history"
@@ -1804,6 +1809,70 @@ def _():
 		[need] = e.held()
 		assert [row["id"] for row in job_of(need.brief.read_text(encoding="utf-8"))["items"]] == ["i5"]
 		assert settle(e) == cli.DONE and "It has three terminals." not in e.page(LESSON), e.out
+
+
+def confirming(need):
+	"""claim id -> the (quote id, stance) pairs its checker is asked to confirm."""
+	rows = job_of(need.brief.read_text(encoding="utf-8")).get("claims_to_confirm", {})
+	return {cid: [(q["id"], q["stance"]) for q in row["quotes"]] for cid, row in rows.items()}
+
+
+def wrong_sides(*wrong, **reply):
+	return lambda job: {**agree(job), "wrong_sides": [{"id": qid, "takes": takes} for qid, takes in wrong], **reply}
+
+
+@check("run.a-fact-checks-quotes-are-confirmed-on-their-side")
+def _():
+	with temp() as tmp:
+		e = verify_sandbox(tmp)
+		# c2 starts disputed: one quote each way.
+		e.replies[1, "research"]["claims"][1]["quotes"].append(Q())
+		e.replies[1, "check"] = wrong_sides(("c2.2", "neither"), missing=["The device glows."])
+		e.replies[1, "repair"] = {"facts": [], "claims": [{"id": "c5", "text": "The device glows.", "quotes": [Q(HISTORY, LAB_WORDS, stance="contradicts", publisher="Gamma")]}], "items": {}, "explanations": {"c5": [I("A lab built it.", "c5")]}}
+		e.replies[1, "recheck"] = wrong_sides(("c5.1", "supports"))
+		e.start()
+		asked = {}
+		for _round in range(8):
+			for need in e.held():
+				if need.role == "checker":
+					asked[need.step] = (confirming(need), [r["id"] for r in job_of(need.brief.read_text(encoding="utf-8"))["items"]])
+				e.answer(need)
+		assert list(asked) == ["check", "recheck"], asked
+		assert asked["check"][0] == {"c2": [("c2.1", "contradicts"), ("c2.2", "supports")]}, asked
+		assert asked["recheck"] == ({"c5": [("c5.1", "contradicts")]}, ["i3", "i4"]), "a new claim is asked about, a confirmed one is not, and an item whose quotes changed is judged again"
+		assert e.publish() == cli.DONE, e.out
+		[name] = git(e.remote, "ls-tree", "--name-only", "master", "answers/").splitlines()
+		page = e.page(name)
+		assert "5 claims were checked: 2 are true, 1 is untrue and 2 are not settled." in page and "The count is three terminals." in page, page
+		assert "A lab built it." not in page and GATE_WORDS not in page, "a claim that is true after all loses its explanation, and a quote that takes no side is no evidence"
+
+
+@check("run.a-fact-check-on-disk-is-confirmed-before-it-publishes")
+def _():
+	with temp() as tmp:
+		e = verify_sandbox(tmp)
+		e.replies[1, "reread1"] = lambda job: {"verdicts": [], "wrong_sides": [{"id": "c2.1", "takes": "neither"}]}
+		e.start()
+		e.answer(e.held()[0])
+		e.answer(e.held()[0])
+		[need] = e.held()
+		# As a finished run on disk holds it: its checker was asked about no claim's quotes.
+		path = e.layout.chapter(1) / "check.asked.json"
+		asked = json.loads(path.read_text(encoding="utf-8"))
+		asked.pop("confirm", None)
+		path.write_text(json.dumps(asked), encoding="utf-8")
+		e.answer(need)
+		assert e.publish() == cli.WAITING and "reread1" in e.out and e.commits() == ["A site"], e.out
+		[need] = e.held()
+		assert confirming(need) == {"c2": [("c2.1", "contradicts")]} and job_of(need.brief.read_text(encoding="utf-8"))["items"] == [], need.step
+		e.answer(need)
+		assert e.rr("resume") == cli.DONE, e.out
+		run = runs.Run(e.layout, **e.reader)
+		try:
+			[(_entry, ch)] = run.evaluate()
+			assert gate.verdict(ch.facts["c2"], run.context) == "not-found" and ch.tree["body"] == {}, "no longer untrue: no card and no explanation"
+		finally:
+			run.close()
 
 
 @check("run.an-explanation-has-its-own-box")
