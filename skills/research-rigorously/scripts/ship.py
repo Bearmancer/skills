@@ -305,7 +305,7 @@ def _render(run, chapters, date):
 	out.mkdir(parents=True)
 	site.sync_assets(out, main_root)
 	record = {"date": date}
-	title = plan["title"] if len(chapters) > 1 else None
+	title = plan["title"]
 
 	def lesson(parts, machine, **extra):
 		return {"topic": topic, "mode": mode, "subject": plan["subject"], "title": title or parts[0]["title"], "parts": parts, "machine": machine, **extra}
@@ -318,7 +318,7 @@ def _render(run, chapters, date):
 			part["claims"] = [_fact_id(ch.number, fid) for fid, fact in ch.facts.items() if fact.get("claim")]
 			part["body"] = {_fact_id(ch.number, cid): sentences for cid, sentences in part["body"].items()}
 			parts.append(part)
-		meta = {"title": title or parts[0]["title"], "slug": topic, "date": date[:10], "input_ref": _shown_url(run, run.input), "skipped": sum(ch.skipped for ch in chapters), "machine": machine}
+		meta = {"title": title, "slug": topic, "date": date[:10], "input_ref": _shown_url(run, run.input), "skipped": sum(ch.skipped for ch in chapters), "machine": machine}
 		site.write_verify(out, claims, sources, meta, parts, record=record)
 	elif mode in site.SINGLE_MODES:
 		claims, sources, machine = _docs(run, chapters)
@@ -328,7 +328,8 @@ def _render(run, chapters, date):
 		title = None
 		for number, ch in enumerate(chapters, 1):
 			claims, sources, machine = _docs(run, [ch])
-			site.write_lesson(out, lesson([_part(ch)], machine, chapter=number), claims, sources, topic_title=plan["title"], kind=kind, record=record)
+			site.write_lesson(out, lesson([_part(ch)], machine, chapter=number), claims, sources, record=record)
+		site.write_topic_index(out, topic, plan["title"], kind, plan["subject"], record, _docs(run, chapters)[0])
 	return rendered_files(out)
 
 

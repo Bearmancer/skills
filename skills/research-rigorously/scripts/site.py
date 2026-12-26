@@ -116,7 +116,7 @@ def write_topic_index(site_root, topic, title, kind, subject, record, claims_doc
 	return index
 
 
-def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title, kind=None, record=None):
+def write_lesson(site_root, lesson, claims_doc, sources_doc, *, record=None):
 	path = lesson_path(site_root, lesson)
 	page = render.render_lesson(
 		lesson,
@@ -127,7 +127,6 @@ def write_lesson(site_root, lesson, claims_doc, sources_doc, *, topic_title, kin
 		record=record,
 	)
 	write_text(path, page)
-	write_topic_index(site_root, lesson["topic"], topic_title, kind, lesson["subject"], record, claims_doc)
 	return path
 
 

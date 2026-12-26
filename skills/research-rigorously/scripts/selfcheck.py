@@ -1359,6 +1359,8 @@ def _():
 		assert "The gate was part of it." in second and f'href="{HISTORY}"' in second and f'href="{PARTS}"' not in second, "a page cites its own chapter's facts"
 		index, home = e.page("transistors/index.html"), e.page("index.html")
 		assert "<h1>Transistors</h1>" in index and "lessons/01-ch1-parts.html" in index and "lessons/02-ch2-history.html" in index
+		true = [int(re.search(r'claims-true"\s+content="(\d+)"', page).group(1)) for page in (index, first, second)]
+		assert true[0] == true[1] + true[2] and min(true) > 0, f"the course's page counts every chapter: {true}"
 		assert "transistors/index.html" in home and "Electronics" in home and "made by build.py" in home and e.page("assets/lesson.css")
 		assert git(e.clone, "status", "--porcelain") == ""
 		green(e)
@@ -1386,7 +1388,7 @@ def _():
 		e.ready()
 		assert e.publish() == cli.DONE, e.out
 		page = e.page("answers/rules-transistors.html")
-		assert '<ol class="steps">' in page and "Deal the cards." in page and "<h1>Setup</h1>" in page
+		assert '<ol class="steps">' in page and "Deal the cards." in page and "<h1>Transistors</h1>" in page, "a page of one chapter carries the plan's title"
 
 
 @check("run.recommend-mode-publishes-without-the-banned-pick")
@@ -1433,7 +1435,7 @@ def _():
 		[name] = git(e.remote, "ls-tree", "--name-only", "master", "answers/").splitlines()
 		assert re.fullmatch(r"answers/verify-transistors-\d{4}-\d\d-\d\d\.html", name), name
 		page = e.page(name)
-		for wanted in ('<meta name="robots" content="noindex">', "The device has two terminals.", "st-untrue", "02:10", COUNT_WORDS, "The count is three terminals.", "The moon is made of iron.", "4 claims were checked: 1 is true, 1 is untrue and 2 are not settled."):
+		for wanted in ('<meta name="robots" content="noindex">', "<h1>Transistors</h1>", "The device has two terminals.", "st-untrue", "02:10", COUNT_WORDS, "The count is three terminals.", "The moon is made of iron.", "4 claims were checked: 1 is true, 1 is untrue and 2 are not settled."):
 			assert wanted in page, wanted
 		assert "AppData" not in page and "Somebody" not in page and "notes.txt" not in page and "b.test" in page, "no tool error, helper's name for a source or free text in `at`"
 		assert "the page could not be read" in page and "AppData" in e.out, e.out
