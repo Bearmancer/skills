@@ -314,14 +314,18 @@ Invoke-WizardStep 'Type'
 '@
 	$open = "& '$pwsh' -NoProfile -ExecutionPolicy Bypass -File '$($PSScriptRoot.Replace("'", "''"))\open-wizard.ps1' '{0}' *>&1 | Out-File -LiteralPath '__OUT__' -Append"
 	$direct = "& '$pwsh' -NoProfile -ExecutionPolicy Bypass -File '{0}'"
-	# One at a time: windows that open together on a busy machine can each take longer than open-wizard.ps1 waits.
-	$logs = @{
-		refused    = Wait-InSessionZero (Start-InSessionZero ($direct -f $refused.Replace("'", "''")))
-		unattended = Wait-InSessionZero (Start-InSessionZero ($direct -f $unattended.Replace("'", "''")))
-		system     = Wait-InSessionZero (Start-InSessionZero ($open -f $system.Replace("'", "''")) 'SYSTEM')
-		fails      = Wait-InSessionZero (Start-InSessionZero ($open -f $fails.Replace("'", "''")))
-		early      = Wait-InSessionZero (Start-InSessionZero ($open -f $early.Replace("'", "''")))
+	# The two run directly open no window, so they run beside the rest. Those that open one go one at a time: windows
+	# that open together on a busy machine can each take longer than open-wizard.ps1 waits.
+	$beside = @{
+		refused    = Start-InSessionZero ($direct -f $refused.Replace("'", "''"))
+		unattended = Start-InSessionZero ($direct -f $unattended.Replace("'", "''"))
 	}
+	$logs = @{
+		system = Wait-InSessionZero (Start-InSessionZero ($open -f $system.Replace("'", "''")) 'SYSTEM')
+		fails  = Wait-InSessionZero (Start-InSessionZero ($open -f $fails.Replace("'", "''")))
+		early  = Wait-InSessionZero (Start-InSessionZero ($open -f $early.Replace("'", "''")))
+	}
+	foreach ($name in $beside.Keys) { $logs[$name] = Wait-InSessionZero $beside[$name] }
 	function Get-Said([string]$File) { (Test-Path -LiteralPath "$File.txt") ? [string](Get-Content -LiteralPath "$File.txt" -Raw) : '' }
 	Assert-Case 'a wizard that needs a person is refused there and ends by itself' { $logs.refused -match 'host session 0 exit 1' -and (Get-Said $refused) -match 'nobody can see' ? $true : $(throw "$($logs.refused) $(Get-Said $refused)") }
 	Assert-Case 'an unattended one runs there' { $logs.unattended -match 'host session 0 exit 0' -and (Get-Said $unattended) -match '^session 0' ? $true : $(throw "$($logs.unattended) $(Get-Said $unattended)") }

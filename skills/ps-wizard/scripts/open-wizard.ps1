@@ -57,7 +57,8 @@ try {
 	}
 	if (-not $state) { throw "The window did not report within 90 s; task result $((Get-ScheduledTaskInfo -TaskName $task).LastTaskResult)." }
 	if ($state.session -eq 0 -or -not $state.visible) { throw "The wizard started without a visible window (session $($state.session), visible $($state.visible)); stop pid $($state.pid)." }
-	Start-Sleep -Seconds 4
+	# A wizard that fails at once ends its window process, which ends this wait early.
+	Wait-Process -Id $state.pid -Timeout 4 -ErrorAction SilentlyContinue
 	$state = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
 	if ($state.exit) { throw "The wizard exited at once with code $($state.exit). A log, if the run got that far, is under Desktop\ps-wizard\$([IO.Path]::GetFileNameWithoutExtension($wizard)). Its window ended with:`n$($state.screen)" }
 	Write-Host "visible window: pid $($state.pid), session $($state.session), wizard $wizard, $(if ($null -eq $state.exit) { 'running' } else { 'finished, exit 0' })"
