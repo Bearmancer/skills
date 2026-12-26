@@ -10,7 +10,7 @@ Every repo doc is anti-brittle: it stays true when the code, the tracker or the 
 - **Brief.** Nothing a hook, workflow, test, schema, generated-file header or the folder layout already enforces or states. No counts or lists a lookup returns; name the lookup.
 - **Rewrite, never amend.** Rewrite a changed fact in place in its one home. No amendment notes, superseding bullets or history; git keeps history.
 - **No dates.** No ruling dates, read dates or other timestamps.
-- **No environment ties.** Paths are relative to the file's folder or resolved at run time; a skill keeps its files in its own folder and reaches another skill by name. The one exception is the owner's Fibery guide, `~/.claude/fibery.md`.
+- **No environment ties.** Paths are relative to the file's folder or resolved at run time; a skill keeps its files in its own folder and reaches another skill by name.
 
 Each doc takes a format from the Matt Pocock skill pack; a doc that fits none is deleted.
 
