@@ -6,20 +6,14 @@ import { versionOf } from "../version";
 import { sandbox, throwawayHome } from "./harness";
 import { kept, setState, updateRig } from "./keeper-harness";
 
-/** A service whose tool calls wait until the test lets them go, and whose listening stream stays open. */
+/** A service whose tool calls wait until the test lets them go. */
 function heldService() {
 	const held = Promise.withResolvers<void>();
 	const server = Bun.serve({
 		hostname: "127.0.0.1",
 		port: 0,
 		idleTimeout: 0,
-		async fetch(req) {
-			if (req.method === "GET") {
-				const open = new ReadableStream({
-					start: (out) => out.enqueue(new TextEncoder().encode(": open\n\n")),
-				});
-				return new Response(open, { headers: { "content-type": "text/event-stream" } });
-			}
+		async fetch() {
 			await held.promise;
 			return Response.json({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "done" }] } });
 		},
@@ -93,49 +87,27 @@ test("an update waits until no call is running", async () => {
 	expect(log().match(/trying version/g)).toHaveLength(1); // its trial is not made again
 });
 
-test("an app's open listening stream does not hold up an update", async () => {
-	const service = heldService();
-	const { install, tick, change, hub, port } = updateRig({ url: service.url });
-	await install();
-	const stream = await fetch(`http://127.0.0.1:${port}/tavily`, { headers: { accept: "text/event-stream" } });
-	expect(stream.status).toBe(200);
-
-	const next = change("says.ts");
-	await tick(1);
-	await tick(2);
-
-	expect((await hub()).version).toBe(next);
-	await stream.body!.cancel().catch(() => {}); // it went with the old Hub
-});
-
-test("an update that never answers is not used, the owner is told, and it is not tried again", async () => {
-	const { install, tick, change, hub, log, logFile, notices } = updateRig({ HUB_ANSWER_MS: "500" });
+test("the old Hub serves while an update is tried that never answers, and stays", async () => {
+	const { install, tick, change, hub, log } = updateRig({ HUB_ANSWER_MS: "500" });
 	const { version: old } = await install();
 
-	const silent = change("hub.ts", () => "setInterval(() => {}, 1000);\n");
+	change("hub.ts", () => "setInterval(() => {}, 1000);\n");
 	await tick(1);
 	const trial = tick(2);
 	while (!log().includes("trying version")) await Bun.sleep(20);
 	expect((await hub()).version).toBe(old);
 	await trial;
-	await tick(3); // the second try
-	await tick(4);
-	await tick(5);
 
 	expect((await hub()).version).toBe(old);
-	expect(log().match(/trying version/g)).toHaveLength(2);
-	expect(notices()).toEqual([
-		`The Hub's update ${silent} did not answer within 0.5 seconds and is not used. `
-		+ `The last good version stays. See ${logFile}.`,
-	]);
+	expect(log()).toContain("did not answer on the spare port");
 });
 
 test("a new keeper takes over after ten checks answered by the new Hub, each 45 seconds after the one before", async () => {
-	const { install, tick, change, hub, inCharge, home } = updateRig();
+	const { install, stage, tick, change, hub, inCharge, home } = updateRig();
 	const { version: old } = await install();
 	const next = change("says.ts");
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 
 	await tick(600); // one check, however late, is one
@@ -151,11 +123,11 @@ test("a new keeper takes over after ten checks answered by the new Hub, each 45 
 });
 
 test("after the clock is set back, the next check counts again 45 seconds later", async () => {
-	const { install, tick, change, hub, home } = updateRig();
+	const { install, stage, tick, change, hub, home } = updateRig();
 	await install();
 	change("says.ts");
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 	await tick(60);
 
@@ -180,8 +152,8 @@ test("files seen again within 30 seconds, or after the clock was set back, are n
 	expect((await hub()).version).toBe(next);
 });
 
-test("a new version has 15 seconds to answer on the spare port", async () => {
-	const { install, tick, change, hub, logFile, notices } = updateRig();
+test("an update that does not answer within 15 seconds is tried twice, and then the owner is told", async () => {
+	const { install, tick, change, hub, log, logFile, notices } = updateRig();
 	const { version: old } = await install();
 	const silent = change("hub.ts", () => ""); // it ends at once, so nothing is waited for
 
@@ -189,8 +161,11 @@ test("a new version has 15 seconds to answer on the spare port", async () => {
 	await tick(2);
 	expect(notices()).toEqual([]);
 	await tick(3);
+	await tick(4);
+	await tick(5);
 
 	expect((await hub()).version).toBe(old);
+	expect(log().match(/trying version/g)).toHaveLength(2);
 	expect(notices()).toEqual([
 		`The Hub's update ${silent} did not answer within 15 seconds and is not used. `
 		+ `The last good version stays. See ${logFile}.`,

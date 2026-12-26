@@ -11,12 +11,13 @@ test("an update that crashes three times is undone, the owner is told, and it is
 
 	const bad = change("hub.ts", crashing);
 	await tick(1);
-	for (const minute of [2, 3, 4]) {
+	// However late it is checked again, as after the PC has slept.
+	for (const minute of [2, 600, 601]) {
 		await tick(minute);
 		await hubEnded(rig);
 	}
-	await tick(5);
-	await tick(6);
+	await tick(602);
+	await tick(603);
 
 	expect((await hub()).version).toBe(old);
 	expect(log().match(/trying version/g)).toHaveLength(1);
@@ -28,11 +29,11 @@ test("an update that crashes three times is undone, the owner is told, and it is
 
 test("a bad update on top of one that has not had its ten minutes goes back to the last good one", async () => {
 	const rig = updateRig();
-	const { install, tick, change, hub, home } = rig;
+	const { install, stage, tick, change, hub, home } = rig;
 	const { version: old } = await install();
 	change("says.ts");
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 
 	change("hub.ts", crashing);
@@ -45,29 +46,13 @@ test("a bad update on top of one that has not had its ten minutes goes back to t
 	expect((await hub()).version).toBe(old);
 });
 
-test("a bad update is undone however late it is checked again, as after the PC has slept", async () => {
-	const rig = updateRig();
-	const { install, tick, change, hub } = rig;
-	const { version: old } = await install();
-	change("hub.ts", crashing);
-	await tick(1);
-	await tick(2);
-
-	for (const minute of [600, 601, 602]) {
-		await hubEnded(rig);
-		await tick(minute);
-	}
-
-	expect((await hub()).version).toBe(old);
-});
-
 test("a restart of the PC is no crash of an update, and leaves it on trial", async () => {
 	const rig = updateRig();
-	const { install, tick, change, hub, home, env, log } = rig;
+	const { install, stage, tick, change, hub, home, env, log } = rig;
 	const { version: old } = await install();
 	change("hub.ts", crashing);
+	stage();
 	await tick(1);
-	await tick(2);
 	await hubEnded(rig);
 
 	env.HUB_LOGON_AT = String(T + 5 * MINUTE);
@@ -82,11 +67,11 @@ test("a restart of the PC is no crash of an update, and leaves it on trial", asy
 });
 
 test("crashes after ten answered checks do not undo an update", async () => {
-	const { install, tick, change, hub, crash, home, notices } = updateRig();
+	const { install, stage, tick, change, hub, crash, home, notices } = updateRig();
 	await install();
 	const next = change("says.ts");
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 	setState(home, (state) => (state.fresh.checks = 9));
 	await tick(3);
@@ -102,11 +87,11 @@ test("crashes after ten answered checks do not undo an update", async () => {
 });
 
 test("a broken new keeper leaves the old one in charge", async () => {
-	const { install, tick, change, hub, crash, inCharge, home, log, logFile, notices } = updateRig();
+	const { install, stage, tick, change, hub, crash, inCharge, home, log, logFile, notices } = updateRig();
 	const { version: old } = await install();
-	const next = change("keeper.ts", () => "this is no keeper (\n");
+	const next = change("keeper.ts", () => ""); // it ends with 0, which is no success of a keeper's
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 
 	setState(home, (state) => (state.fresh.checks = 9));
@@ -125,87 +110,30 @@ test("a broken new keeper leaves the old one in charge", async () => {
 	]);
 });
 
-test("a keeper in charge that fails leaves the check to the one before it, and the owner is told once", async () => {
-	const { install, tick, change, hub, crash, inCharge, home, log, logFile, notices } = updateRig();
-	const { version: old } = await install();
-	// It makes the one check that proves it, and fails at every one after.
-	const next = change("keeper.ts", (text) => `if (!process.env.HUB_PROVING) process.exit(1);\n${text}`);
-	await tick(1);
-	await tick(2);
-	await hub();
-	setState(home, (state) => (state.fresh.checks = 9));
-	await tick(12);
-	expect(inCharge()).toEqual([next, old]);
-	expect(notices()).toEqual([]);
-	await crash();
-
-	await tick(13);
-	expect(notices()).toEqual([]);
-	await tick(14);
-
-	expect((await hub()).version).toBe(next);
-	expect(notices()).toEqual([
-		`The keeper in the Hub's update ${next} no longer works. The one before it checks in its place. See ${logFile}.`,
-	]);
-	expect(log().match(/does the check in place of/g)).toHaveLength(1);
-});
-
-test("an empty keeper is not put in charge", async () => {
-	const { install, tick, change, hub, inCharge, home, log } = updateRig();
-	const { version: old } = await install();
-	change("keeper.ts", () => "");
-	await tick(1);
-	await tick(2);
-	await hub();
-	setState(home, (state) => (state.fresh.checks = 9));
-
-	await tick(12);
-
-	expect(inCharge()).toEqual([old]);
-	expect(log()).toContain("failed, and the old one stays in charge");
-});
-
 test("a new keeper that fails to prove itself once is tried again", async () => {
-	const { install, tick, change, hub, inCharge, home, notices } = updateRig();
+	const { install, stage, tick, change, hub, inCharge, home, notices } = updateRig();
 	const { version: old } = await install();
 	const next = change("keeper.ts", (text) =>
 		`const fs = require("node:fs");
 		const mark = process.env.HUB_HOME + "/tried";
 		if (process.env.HUB_PROVING && !fs.existsSync(mark)) {
 			fs.writeFileSync(mark, "");
+			fs.writeFileSync(process.env.HUB_HOME + "/.rigor/hub/keeper.json", "{}");
 			process.exit(1);
 		}
 		${text}`);
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 	setState(home, (state) => (state.fresh.checks = 9));
 	await tick(12);
 	expect(inCharge()).toEqual([old]);
+	expect(kept(home).runs).toBe(next); // what the one that failed has written there is put right
 
 	await tick(13);
 
 	expect(inCharge()).toEqual([next, old]);
 	expect(notices()).toEqual([]);
-});
-
-test("what a new keeper that fails has written to the state is put right", async () => {
-	const { install, tick, change, hub, home } = updateRig();
-	await install();
-	const next = change(
-		"keeper.ts",
-		() =>
-			`require("node:fs").writeFileSync(process.env.HUB_HOME + "/.rigor/hub/keeper.json", "{}");
-		process.exit(1);`,
-	);
-	await tick(1);
-	await tick(2);
-	await hub();
-	setState(home, (state) => (state.fresh.checks = 9));
-
-	await tick(12);
-
-	expect(kept(home).runs).toBe(next);
 });
 
 test("after a fallback has handed over, it is the keeper before the new one", async () => {
@@ -234,11 +162,11 @@ test("a fallback that takes charge itself names no broken keeper before it", asy
 });
 
 test("a new keeper whose check ends with only a notification not shown is proven", async () => {
-	const { install, tick, change, hub, inCharge, home } = updateRig();
+	const { install, stage, tick, change, hub, inCharge, home } = updateRig();
 	const { version: old } = await install();
 	const next = change("keeper.ts", (text) => `if (process.env.HUB_PROVING) process.exit(11);\n${text}`);
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 	setState(home, (state) => (state.fresh.checks = 9));
 
@@ -248,7 +176,7 @@ test("a new keeper whose check ends with only a notification not shown is proven
 });
 
 test("one passing failure of the keeper in charge is not told, and two in a row are", async () => {
-	const { install, tick, home, notices, change } = updateRig();
+	const { install, tick, home, notices, change, log, logFile } = updateRig();
 	// The keeper in charge fails while there is a file `fail`, and the one before it, from the folder of another name,
 	// does not.
 	change("keeper.ts", (text) =>
@@ -270,16 +198,20 @@ ${text}`);
 	await tick(3);
 	expect(notices()).toEqual([]);
 	await tick(4);
+	await tick(5);
 
-	expect(notices()).toEqual([expect.stringContaining("no longer works")]);
+	expect(notices()).toEqual([
+		`The keeper in the Hub's update ${old} no longer works. The one before it checks in its place. See ${logFile}.`,
+	]);
+	expect(log().match(/does the check in place of/g)).toHaveLength(2); // one for each row of failures
 });
 
 test("a keeper.txt that cannot be written at the hand-over costs nothing but the hand-over", async () => {
-	const { install, tick, change, hub, home, log, notices, inCharge } = updateRig();
+	const { install, stage, tick, change, hub, home, log, notices, inCharge } = updateRig();
 	const { version: old } = await install();
 	change("says.ts");
+	stage();
 	await tick(1);
-	await tick(2);
 	await hub();
 	setState(home, (state) => (state.fresh.checks = 9));
 	const block = join(home, ".rigor", "hub", "keeper.txt.tmp");

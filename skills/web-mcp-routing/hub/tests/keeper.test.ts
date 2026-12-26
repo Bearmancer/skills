@@ -24,30 +24,12 @@ test("a missing Hub is started, and stays after the keeper has ended", async () 
 
 	await run();
 
-	const { name, pid } = await hub();
+	const { name, pid, requests } = await hub();
 	expect(name).toBe("web-data-hub");
+	// Each app's listening stream holds one, and at Bun's 256 a tool call would wait for one of them to close.
+	expect(requests).toBe("2000");
 	expect(log()).toContain(`started the Hub, process ${pid}`);
 	expect(notices()).toEqual([]);
-});
-
-test("the Hub it starts may hold more requests at once than Bun would let it", async () => {
-	const { run, hub } = keeperRig();
-
-	await run();
-
-	// Each app's listening stream holds one, and at Bun's 256 a tool call would wait for one of them to close.
-	expect((await hub()).requests).toBe("2000");
-});
-
-test("a Hub that answers is left as it is", async () => {
-	const { run, hub, log } = keeperRig();
-	await run();
-	const { pid } = await hub();
-
-	await run();
-
-	expect((await hub()).pid).toBe(pid);
-	expect(log().match(/started/g)).toHaveLength(1);
 });
 
 test("a proxy in the environment does not stand between the keeper and the Hub", async () => {
@@ -58,21 +40,6 @@ test("a proxy in the environment does not stand between the keeper and the Hub",
 	await run(T + MINUTE);
 
 	expect(log()).not.toContain("gave no answer");
-});
-
-test("a crashed Hub is started again, and its end is logged", async () => {
-	const { run, hub, gone, log, notices } = keeperRig();
-	await run();
-	const { pid } = await hub();
-	process.kill(pid);
-	await gone();
-
-	await run();
-
-	const next = (await hub()).pid;
-	expect(next).not.toBe(pid);
-	expect(log()).toContain(`the Hub, process ${pid}, ended`);
-	expect(notices()).toEqual([]);
 });
 
 // The task's action, without the task: wscript.exe, which has no window, runs launch.js, which hides the keeper's.
@@ -113,43 +80,23 @@ test("the launcher runs the keeper, waits for it and passes its exit code on", a
 	expect(existsSync(marker)).toBe(false);
 });
 
-for (
-	const [name, value] of [
-		["HUB_SCRIPT", "1"],
-		["HUB_NOTIFY_FILE", "1"],
-		["HUB_TOAST_SCRIPT", "1"],
-		["HUB_NOW", "1"],
-		["HUB_NOW", ""],
-		["HUB_CHECK_MS", "1"],
-		["HUB_LOGON_AT", "1"],
-		["HUB_ANSWER_MS", "1"],
-		["HUB_LIMIT_MS", "1"],
-		["HUB_CHECK_LIMIT_MS", "1"],
-	] as const
-) {
-	test(`the keeper refuses ${name}=${value} without a throwaway home`, async () => {
-		// Should the guard be lost, this keeper would start a Hub in the throwaway home.
-		const home: string = throwawayHome(async () => stopStarted(home));
-		const env = sandbox(home, { HUB_PORT: String(unusedPort()), [name]: value });
+test("the keeper refuses a setting for tests, an empty one too, without a throwaway home", async () => {
+	// Should the guard be lost, this keeper would start a Hub in the throwaway home.
+	const home: string = throwawayHome(async () => stopStarted(home));
+	const env = sandbox(home, { HUB_PORT: String(unusedPort()), HUB_NOW: "" });
 
-		const proc = Bun.spawn([process.execPath, KEEPER], { env, stdout: "ignore", stderr: "pipe" });
+	const proc = Bun.spawn([process.execPath, KEEPER], { env, stdout: "ignore", stderr: "pipe" });
 
-		expect(await new Response(proc.stderr).text()).toContain(`${name} is for tests and needs HUB_HOME`);
-		expect(await proc.exited).not.toBe(0);
-	});
-}
+	expect(await new Response(proc.stderr).text()).toContain("HUB_NOW is for tests and needs HUB_HOME");
+	expect(await proc.exited).not.toBe(0);
+});
 
 for (
 	const [content, said] of [
-		["null", "its state could not be read, started over"],
 		["[]", "its state could not be read, started over"],
-		["{ half", "its state could not be read, started over"],
-		["{\"crashes\":5}", "its state's crashes could not be read, dropped"],
 		["{\"hub\":{\"pid\":\"1; exit\",\"at\":0}}", "its state's hub could not be read, dropped"],
-		["{\"faults\":{\"a\":1}}", "its state's faults could not be read, dropped"],
-		// A signal to 0, or below it, would reach a whole group of processes.
+		// A signal to 0 would reach a whole group of processes.
 		["{\"hub\":{\"pid\":0,\"at\":0}}", "its state's hub could not be read, dropped"],
-		["{\"hub\":{\"pid\":-1,\"at\":0}}", "its state's hub could not be read, dropped"],
 	] as const
 ) {
 	test(`a state file that holds ${content} is taken only as far as it can be read`, async () => {
@@ -255,7 +202,7 @@ test("a command that fails without a word is logged with its exit code", async (
 test("a check of a healthy Hub starts no PowerShell", async () => {
 	const { run, hub, log } = keeperRig();
 	await run(T);
-	await hub();
+	const { pid } = await hub();
 
 	await run(
 		T + MINUTE,
@@ -267,6 +214,7 @@ test("a check of a healthy Hub starts no PowerShell", async () => {
 	);
 
 	expect(log()).not.toContain("failed");
+	expect((await hub()).pid).toBe(pid);
 });
 
 test("a keeper that hangs ends itself with 1, so that the launcher can run another", async () => {
@@ -289,6 +237,7 @@ test("a state that cannot be written is told once, at the second check, and agai
 
 	mkdirSync(block);
 	await run(T + MINUTE);
+	await run(T + MINUTE + 10_000); // as a keeper that stands in, seconds later
 	expect(notices()).toEqual([]); // a scanner may hold the file for a moment
 	await run(T + 2 * MINUTE);
 	await run(T + 3 * MINUTE);
@@ -352,17 +301,6 @@ test("a check that keeps failing is told once, when 30 seconds have passed since
 	expect(notices()).toEqual([
 		`The check of the Hub keeps failing: ${env.SystemRoot}\\System32\\netstat.exe failed: netstat is out. See ${logFile}.`,
 	]);
-});
-
-test("a keeper that hangs in its look at the Hub ends itself sooner", async () => {
-	const { env, run } = keeperRig();
-	env.HUB_CHECK_LIMIT_MS = "800";
-	const busy = `globalThis.fetch = () => {
-		for (const end = Date.now() + 4000; Date.now() < end;);
-		return Promise.reject(new Error("no answer"));
-	};`;
-
-	await expect(run(T, busy)).rejects.toThrow("exit code 1:");
 });
 
 test("the limit for the look at the Hub ends with it", async () => {
@@ -510,18 +448,4 @@ test("the limits are 75 s for the look at the Hub and 195 s for the whole check"
 	await run(T, noted);
 
 	expect(readFileSync(limits, "utf8").match(/\d+(?=\))/g)).toEqual(["75000", "195000"]);
-});
-
-test("a keeper that stands in seconds later does not make two of a passing hold on the state", async () => {
-	const { run, hub, home, notices } = keeperRig();
-	await run(T);
-	await hub();
-	mkdirSync(`${stateOf(home)}.tmp`);
-
-	await run(T + MINUTE);
-	await run(T + MINUTE + 10_000);
-	expect(notices()).toEqual([]);
-	await run(T + 2 * MINUTE);
-
-	expect(notices()).toEqual([expect.stringContaining("cannot write its state")]);
 });

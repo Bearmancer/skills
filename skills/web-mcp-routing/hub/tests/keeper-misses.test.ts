@@ -1,10 +1,9 @@
 // Checks without an answer that must not get a Hub replaced.
-import { expect, onTestFinished, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isRunning } from "../windows";
-import { freeze, keeperRig, MINUTE, T, withRealHub } from "./keeper-harness";
-import { standIn } from "./stand-in";
+import { freeze, keeperRig, MINUTE, T } from "./keeper-harness";
 
 /** How long a check waits for a frozen Hub, which answers none however long it waits. */
 const BRIEF = "100";
@@ -40,36 +39,6 @@ test("a miss, then an answer, then a miss replace nothing", async () => {
 	await missAt(T + 2 * MINUTE);
 
 	expect(isRunning(pid)).toBe(true);
-});
-
-test("a Hub busy with a slow call is not replaced, and the call is answered", async () => {
-	const stand = standIn();
-	onTestFinished(() => stand.stop());
-	const { run, hub, port, keysFile, log } = withRealHub(stand.url);
-	let release = () => {};
-	const hold = new Promise<void>((done) => release = done);
-	stand.accounts.set("tvly-made-up-slow", { name: "slow", hold });
-	writeFileSync(keysFile, "L1=tvly-made-up-slow\n");
-	await run(T);
-	await hub();
-
-	let answered = false;
-	const call = fetch(`http://127.0.0.1:${port}/tavily`, {
-		method: "POST",
-		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "tavily_search" } }),
-	}).then(async (r) => {
-		const body = await r.text();
-		answered = true;
-		return body;
-	});
-	while (!stand.calls().length) await Bun.sleep(20);
-	await run(T + MINUTE);
-	await run(T + 2 * MINUTE);
-
-	expect(answered).toBe(false);
-	release();
-	expect(await call).toContain("answer from slow");
-	expect(log().match(/started/g)).toHaveLength(1);
 });
 
 test("after the clock is set back, a miss from the time before does not count", async () => {

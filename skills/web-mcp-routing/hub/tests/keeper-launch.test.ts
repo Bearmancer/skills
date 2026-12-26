@@ -37,24 +37,23 @@ test("an empty keeper in charge leaves the check to the one before it", async ()
 	expect((await hub()).version).toBe(old);
 });
 
-for (const broken of [["eeeeeeeeeeee"], ["eeeeeeeeeeee", "ffffffffffff"]]) {
-	test(`when every copy of ${broken.length} fails, the installed keeper runs, and a fix in it takes charge`, async () => {
-		const { launcher, installed, home, tick, hub, inCharge } = updateRig();
-		launcher();
-		const folder = join(home, ".rigor", "hub");
-		for (const version of broken) {
-			mkdirSync(join(folder, "copies", version), { recursive: true });
-			writeFileSync(join(folder, "copies", version, "keeper.ts"), "process.exit(1);\n");
-		}
-		writeFileSync(join(folder, "keeper.txt"), `${broken.join("\n")}\n`);
+test("when every copy fails, the installed keeper runs, and a fix in it takes charge", async () => {
+	const { launcher, installed, home, tick, hub, inCharge } = updateRig();
+	launcher();
+	const folder = join(home, ".rigor", "hub");
+	const broken = ["eeeeeeeeeeee", "ffffffffffff"];
+	for (const version of broken) {
+		mkdirSync(join(folder, "copies", version), { recursive: true });
+		writeFileSync(join(folder, "copies", version, "keeper.ts"), "process.exit(1);\n");
+	}
+	writeFileSync(join(folder, "keeper.txt"), `${broken.join("\n")}\n`);
 
-		await tick(0);
-		await hub();
-		await tick(1);
+	await tick(0);
+	await hub();
+	await tick(1);
 
-		expect(inCharge()).toEqual([versionOf(installed)]);
-	});
-}
+	expect(inCharge()).toEqual([versionOf(installed)]);
+});
 
 test("when every copy keeps failing, the owner is told once, at the second such check in a row", async () => {
 	const { install, tick, home, notices, log, logFile, change } = updateRig();

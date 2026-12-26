@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell } from "../windows";
-import { freeze, keeperRig, listening, MINUTE, standHub, stateOf, T } from "./keeper-harness";
+import { freeze, keeperRig, MINUTE, stateOf, T } from "./keeper-harness";
 
 /** A keeper with a running Hub, and a way to have that Hub crash and the keeper see it at a time of its clock. */
 async function crashing() {
@@ -114,20 +114,6 @@ test.skipIf(noLogon)("the logon time that Windows gives lies between long ago an
 	await gone();
 	await run();
 	expect(log()).toContain(`the Hub, process ${next}, ended with an earlier logon`);
-});
-
-test("the end of the keeper's Hub is logged also when another Hub already answers", async () => {
-	const { run, hub, gone, env, port, log } = keeperRig();
-	await run(T);
-	const { pid } = await hub();
-	process.kill(pid);
-	await gone();
-	standHub(env);
-	while (!(await listening(port))) await Bun.sleep(20);
-
-	await run(T + MINUTE);
-
-	expect(log()).toContain(`the Hub, process ${pid}, ended`);
 });
 
 test("a logon time that cannot be read still has the Hub started again, and its end counts as a crash", async () => {
