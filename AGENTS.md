@@ -28,7 +28,6 @@ Plans, specs, research notes and status files live in the issue tracker that `do
 
 - Run every selfcheck in full, never a subset.
 - Run `git config core.hooksPath .githooks` once per clone, before the first commit.
-- A selfcheck runs only when the `changes` job in `.github/workflows/checks.yml` matches a changed path: rename a watched folder and its pattern in the same change. Why: a stale pattern skips the check without failing.
 - Agent instructions stay in this file, with `.claude/CLAUDE.md` importing it. Why: the strict plugin check fails on a `CLAUDE.md` at the root.
 - A skill's rules live in its `SKILL.md`, a reference it points to, or a script header; a skill folder holds no `CLAUDE.md`. Why: a nested `CLAUDE.md` is never loaded with the skill.
 - After any `bunx skills` operation, check that every pin in the lock file it writes resolves with `git cat-file -e`, and run long `bunx skills` jobs only when nothing will interrupt them. Why: an interrupted run writes pins from a transient clone.
