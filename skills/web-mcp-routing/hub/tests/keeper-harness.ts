@@ -9,21 +9,35 @@ import { HUB, sandbox, SHIPPED, throwawayHome } from "./harness";
 
 export const KEEPER = join(import.meta.dir, "..", "keeper.ts");
 /** How a keeper ends when it has done its check to the end, and when it has but could not show a notification. */
-export const DONE = 10;
+const DONE = 10;
 export const UNTOLD = 11;
 const STAND_HUB = join(import.meta.dir, "stand-hub.ts");
 
-/** A port that nothing listens on. */
+/** A port that nothing listens on, from below those that Windows gives out: one of its own would go to any program that
+ *  asks for a port while a test has its Hub down. */
 export function unusedPort(): number {
-	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-	const { port } = server;
-	server.stop(true);
-	if (!port || port === 8787) throw new Error("no unused port");
-	return port;
+	for (;;) {
+		const port = 10_000 + Math.floor(Math.random() * 30_000);
+		try {
+			Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() }).stop(true);
+			return port;
+		} catch {
+			// Taken, or kept back by Windows: another one.
+		}
+	}
+}
+
+/** Ends a process that may end by itself just before. */
+export function end(pid: number) {
+	try {
+		process.kill(pid);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+	}
 }
 
 /** When the process with this number started, as `Date.now` counts; never, when there is none. */
-export function startedMs(pid: number): number {
+function startedMs(pid: number): number {
 	const started = processOf(pid)?.started;
 	return started ? fromFileTime(BigInt(started)) : Number.POSITIVE_INFINITY;
 }
@@ -37,7 +51,7 @@ export async function stopStarted(home: string) {
 	for (const [, at, pid] of logOf(home).matchAll(/^(\S+) keeper: started the Hub, process (\d+)/gm)) {
 		// Windows hands the number of an ended process to a later one, which may be anyone's: that one started after
 		// this line was written.
-		if (isRunning(Number(pid)) && startedMs(Number(pid)) <= Date.parse(at!)) process.kill(Number(pid));
+		if (isRunning(Number(pid)) && startedMs(Number(pid)) <= Date.parse(at!)) end(Number(pid));
 	}
 	await remove(home);
 }
@@ -93,7 +107,8 @@ export function keeperRig(extra: Record<string, string> = {}) {
 		await until(async () => !!(answer = await check()));
 		return answer;
 	}
-	const gone = () => until(async () => !(await check()));
+	/** Waits until the port is free: Windows lets it go only some time after the process has ended. */
+	const gone = () => until(async () => !(await listening(port)));
 
 	/** One run of the keeper, as the scheduled task makes it, at the time `at` when given. `preload` is code that runs
 	 *  before the keeper loads, to stand in for a part of Bun. */
@@ -232,10 +247,10 @@ export function updateRig({ url, ...extra }: Record<string, string> = {}) {
 		tick,
 		launcher,
 		/** One check by the installed keeper itself, with code that runs before it loads. */
-		async checkBy(minute: number, preload: string, code = DONE) {
+		async checkBy(minute: number, preload: string) {
 			const script = join(rig.home, "preload.ts");
 			writeFileSync(script, preload);
-			await exit([process.execPath, "--preload", script, join(installed, "keeper.ts"), installed], minute, code);
+			await exit([process.execPath, "--preload", script, join(installed, "keeper.ts"), installed], minute, DONE);
 		},
 		/** Leave the installed files as an update that has answered on trial and waits for its swap. */
 		stage() {

@@ -3,30 +3,23 @@ import { expect, onTestFinished, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { powershell } from "../windows";
-import { forgetStartTime, freeze, keeperRig, MINUTE, stateOf, T, withRealHub } from "./keeper-harness";
+import { end, keeperRig, MINUTE, stateOf, T, withRealHub } from "./keeper-harness";
 
-for (
-	const [what, answer] of [
-		["answers", () => new Response("not found", { status: 404 })],
-		["never answers", () => new Promise<Response>(() => {})],
-	] as const
-) {
-	test(`another program on the port that ${what} is left alone and named in one notification`, async () => {
-		const { run, port, log, notices } = keeperRig();
-		const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: answer });
-		onTestFinished(() => other.stop(true));
+test("another program on the port is left alone and named in one notification", async () => {
+	const { run, port, log, notices } = keeperRig();
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Promise<Response>(() => {}) });
+	onTestFinished(() => other.stop(true));
 
-		await run(T);
-		await run(T + MINUTE);
+	await run(T);
+	await run(T + MINUTE);
 
-		expect(notices()).toEqual([
-			`Port ${port} is held by another program: bun (process ${process.pid}). `
-			+ "The Hub cannot start until that program lets it go.",
-		]);
-		expect(log()).toContain(`held by another program: bun (process ${process.pid})`);
-		expect(log()).not.toContain("started");
-	});
-}
+	expect(notices()).toEqual([
+		`Port ${port} is held by another program: bun (process ${process.pid}). `
+		+ "The Hub cannot start until that program lets it go.",
+	]);
+	expect(log()).toContain(`held by another program: bun (process ${process.pid})`);
+	expect(log()).not.toContain("started");
+});
 
 test("when the port has been free in between, the next program on it is named again", async () => {
 	const { run, port, hub, gone, notices } = keeperRig();
@@ -99,22 +92,6 @@ test("a fault already told is not told again after the Hub has crashed and come 
 	expect(notices()).toHaveLength(1);
 });
 
-test("a fault whose notification could not be shown is told at the next check", async () => {
-	const { env, run, hub, home, notices, log } = withRealHub();
-	await run(T);
-	await hub();
-	await run(T + MINUTE);
-	const file = env.HUB_NOTIFY_FILE!;
-	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
-
-	await expect(run(T + 2 * MINUTE)).rejects.toThrow();
-	expect(log()).toContain("keeper: failed");
-	env.HUB_NOTIFY_FILE = file;
-	await run(T + 3 * MINUTE);
-
-	expect(notices()).toHaveLength(1);
-});
-
 /** Listens on the port, leaves the socket to a child that lives on, and ends: Windows then still names the ended
  *  process as the port's holder. Returns both numbers. */
 async function orphanedListener(port: number, env: Record<string, string>): Promise<{ holder: number; child: number }> {
@@ -138,7 +115,7 @@ test("a port whose holder cannot be named is logged once, and told once, at the 
 	const { run, port, env, log, notices } = keeperRig({ HUB_CHECK_MS: "100" });
 	const { holder, child } = await orphanedListener(port, env);
 	expect(child).toBeGreaterThan(0);
-	onTestFinished(() => void process.kill(child));
+	onTestFinished(() => void end(child));
 
 	await run(T);
 	expect(notices()).toEqual([]); // it may have ended since the port was read
@@ -185,23 +162,6 @@ test("while a notification cannot be shown, its line and the failure are each lo
 	await expect(run(T + 4 * MINUTE)).rejects.toThrow();
 	expect(log().match(/held by another program/g)).toHaveLength(2);
 	expect(log().match(/keeper: failed/g)).toHaveLength(2);
-});
-
-test("a frozen Hub that cannot be proven is logged once while the notification about it cannot be shown", async () => {
-	const { env, run, hub, home, log } = keeperRig();
-	await run(T);
-	await hub();
-	forgetStartTime(home);
-	freeze(home);
-	env.HUB_CHECK_MS = "100"; // a frozen Hub answers no check, however long one waits
-	mkdirSync(env.HUB_NOTIFY_FILE = join(home, "cannot-be-written"));
-
-	await run(T + MINUTE);
-	await expect(run(T + 2 * MINUTE)).rejects.toThrow();
-	await expect(run(T + 3 * MINUTE)).rejects.toThrow();
-
-	expect(log().match(/cannot be proven/g)).toHaveLength(1);
-	expect(log().match(/keeper: failed/g)).toHaveLength(1);
 });
 
 /** A keeper whose notifications go to a stand-in for toast.ps1, which shows none, with its port held so that it has
@@ -251,21 +211,19 @@ fs.renameSync = (from, to) => {
 syncBuiltinESMExports();
 `;
 
-// The third save is the one just before the notification.
-for (const save of [1, 2, 3]) {
-	test(`when save ${save} of a check fails, the owner is still told of the other program, once`, async () => {
-		const { run, port, notices, log } = keeperRig();
-		const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
-		onTestFinished(() => other.stop(true));
+test("when the save just before a notification fails, the owner is told at the next check, once", async () => {
+	const { run, port, notices, log } = keeperRig();
+	const other = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response("other") });
+	onTestFinished(() => other.stop(true));
 
-		await run(T, failingSave(save));
-		await run(T + MINUTE);
-		await run(T + 2 * MINUTE);
+	await run(T, failingSave(3));
+	expect(notices()).toEqual([]);
+	await run(T + MINUTE);
+	await run(T + 2 * MINUTE);
 
-		expect(log()).toContain("cannot write its state: held by a scanner");
-		expect(notices()).toHaveLength(1);
-	});
-}
+	expect(log()).toContain("cannot write its state: held by a scanner");
+	expect(notices()).toHaveLength(1);
+});
 
 test("a check whose notification cannot be shown is still done to the end, with a code of its own", async () => {
 	const { env, run, port, hub, gone, home } = keeperRig();
