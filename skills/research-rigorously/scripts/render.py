@@ -258,12 +258,11 @@ def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, nav=None, re
 	footer = ""
 	if nav:
 		footer = '<footer class="lesson-footer"><nav>' + "".join(_anchor_rel(href, label) for label, href in nav) + "</nav></footer>"
-	title_cites = ctx.cite(parts[0]["cites"]) if len(parts) == 1 else ""
-	body = [f'<h1>{esc(lesson["title"])}</h1>{title_cites}\n<p class="answer">{ctx.span(parts[0]["answer"])}</p>\n']
+	body = [f'<h1>{esc(lesson["title"])}</h1>\n<p class="answer">{ctx.span(parts[0]["answer"])}</p>\n']
 	for number, part in enumerate(parts):
 		ctx.terms = _glossary_terms(part)
 		if len(parts) > 1:
-			body.append(f"<h2>{esc(part['title'])}</h2>{ctx.cite(part['cites'])}\n")
+			body.append(f"<h2>{esc(part['title'])}</h2>\n")
 			if number:
 				body.append(f"<p>{ctx.span(part['answer'])}</p>\n")
 		body.append(f'<section class="layout layout-{esc(part["layout"])}">{render_body(part, ctx)}</section>\n')
@@ -289,6 +288,14 @@ def record_meta(record, claims_doc):
 	return "\n".join(head) + "\n"
 
 
+def _summary(counts):
+	"""A fact-check's answer, from its final verdicts: no helper writes it, so no later claim can make it wrong."""
+	checked = sum(counts.values())
+	shares = [f"{counts[status]} {'is' if counts[status] == 1 else 'are'} {word}" for status, word in zip(STATUS_ORDER, ("true", "untrue", "disputed", "not settled")) if counts[status]]
+	listed = " and ".join(filter(None, (", ".join(shares[:-1]), *shares[-1:])))
+	return f"{checked} claim{' was' if checked == 1 else 's were'} checked{': ' if shares else ''}{listed}."
+
+
 def render_verify(claims_doc, sources_doc, meta, parts, *, asset_prefix, record=None):
 	"""The fact-check page: a card for each claim that is untrue or disputed, the rest counted or listed."""
 	ctx = _Ctx(claims_doc, sources_doc)
@@ -303,14 +310,11 @@ def render_verify(claims_doc, sources_doc, meta, parts, *, asset_prefix, record=
 		("skipped opinions and predictions", meta["skipped"]),
 	]
 	header = '<ul class="counts">' + "".join(f"<li><b>{n}</b>{esc(label)}</li>" for label, n in stats) + "</ul>"
-	title_cites = ctx.cite(parts[0]["cites"]) if len(parts) == 1 else ""
-	body = [f'<h1>{esc(meta["title"])}</h1>{title_cites}\n<p class="surtitle">{esc(meta["date"])} &middot; {esc(meta["input_ref"])}</p>\n{header}\n']
+	body = [f'<h1>{esc(meta["title"])}</h1>\n<p class="surtitle">{esc(meta["date"])} &middot; {esc(meta["input_ref"])}</p>\n{header}\n<p class="answer">{_summary(counts)}</p>\n']
 	listed = 0
 	for part in parts:
 		if len(parts) > 1:
-			body.append(f"<h2>{esc(part['title'])}</h2>{ctx.cite(part['cites'])}\n")
-		if part["answer"]:
-			body.append(f'<p class="answer">{ctx.span(part["answer"])}</p>\n')
+			body.append(f"<h2>{esc(part['title'])}</h2>\n")
 		cards = [_card(ctx, ctx.claims[cid], part["body"].get(cid, [])) for cid in part["claims"] if ctx.claims[cid]["status"] in ("untrue", "disputed")]
 		listed += len(cards)
 		if cards:

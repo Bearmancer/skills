@@ -252,6 +252,11 @@ def copies(words, quotes):
 	return any(len(normalize_text(words).split()) >= min(MIN_COPIED, len(normalize_text(q).split())) and find_words(q, words) for q in quotes)
 
 
+def sides(item, facts, context):
+	"""Which quotes carry an item, as its checker is told: for each fact it names, the sides that count."""
+	return ", or ".join(f"a {' or '.join(f'`{stance}`' for stance in stances(item, verdict(facts[fid], context)))} quote of {fid}" for fid in item.facts if fid in facts)
+
+
 class View(NamedTuple):
 	"""What the item rules read."""
 
@@ -449,10 +454,16 @@ RULES = {
 }
 
 
-def violations(view):
-	"""item id -> what it breaks."""
+# What sends an item to the repair and removes nothing after it: publishing only names it.
+REPAIR_ONLY = ("unexplained-term",)
+
+
+def violations(view, *, repaired=False):
+	"""item id -> what it breaks; once `repaired`, only what still removes it."""
 	out = {}
 	for name, rule in RULES.items():
+		if repaired and name in REPAIR_ONLY:
+			continue
 		for iid, message in rule(view).items():
 			out.setdefault(iid, []).append(f"{name}: {message}")
 	return out
@@ -464,14 +475,9 @@ def violations(view):
 class Whole(NamedTuple):
 	mode: str
 	items: dict  # the surviving items
-	title: str | None  # item id, None where the page shows no chapter title
 	answer: str | None
 	terms: list  # the terms the plan has it explain
 	content: list  # ids of the body items it was written with
-
-
-def _title_kept(whole):
-	return ["its title"] if whole.title is not None and whole.title not in whole.items else []
 
 
 def _answer_kept(whole):
@@ -487,7 +493,7 @@ def _items_kept(whole):
 	return [] if not whole.content or any(iid in whole.items for iid in whole.content) else ["all its items"]
 
 
-CHAPTER_RULES = {"title-kept": _title_kept, "answer-kept": _answer_kept, "term-kept": _term_kept, "items-kept": _items_kept}
+CHAPTER_RULES = {"answer-kept": _answer_kept, "term-kept": _term_kept, "items-kept": _items_kept}
 
 
 def losses(whole):

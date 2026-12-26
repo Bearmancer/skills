@@ -215,6 +215,8 @@ def _report(run, chapters, dois, dead):
 		for item in shown.values():
 			if not item.facts:
 				print(f"no fact: {item.text}")
+		if unexplained := sorted({term for ref, terms in ch.unexplained.items() if ref in shown for term in terms}):
+			print(f"unexplained words: {head}: {', '.join(unexplained)}")
 		words = sum(len(item.text.split()) for item in shown.values())
 		if words > LONG_CHAPTER:
 			print(f"over {LONG_CHAPTER} words: {head}: {words} words")
@@ -289,8 +291,7 @@ def _part(ch):
 		return [(_fact_id(ch.number, fid), gate.stances(item, gate.verdict(ch.facts[fid], ch.run.context))) for fid in item.facts]
 
 	out = chapter.lesson_body(ch.tree, shown, str(ch.number), cite)
-	title = shown[ch.tree["title"]]
-	out["title"], out["cites"] = title.text, cite(title)
+	out["title"] = ch.entry["title"]
 	out["answer"] = chapter.sentence_of(ch.tree.get("answer"), shown, str(ch.number), cite)
 	out["layout"] = ch.tree["layout"]
 	return out

@@ -46,6 +46,7 @@ Exit codes: `0` done. `1` failed: the reason is printed, and a missing program o
    - `published:` with the URLs, or `<topic> is published:` for a run that is already live: the result.
    - `deleted from the site: <page>`: a page of the topic that this publish removed.
    - `removed: <text> [chapter N (title): reason]`: an item the checks took out.
+   - `unexplained words: chapter N (title): <words>`: words the chapter still uses before it explains them. The sentences that use them are on the page.
    - `dropped pick:`, `no fact:`, `over 600 words:`, `ignored instruction:`: a pick the bans dropped, an item with no fact, a chapter over the length, and an instruction a source gave.
    - `unread page: <url>: <reason>`: a source the reader could not open. Its quotes did not count.
    - `link did not answer a plain fetch: <url>`: the script's own fetch got no answer or a server error. Publishing went on, so no cited quote was lost. The owner may check the link.
@@ -96,7 +97,7 @@ A plan that `rr start` accepts:
 
 Choose by the owner's words, then confirm the choice in the plan.
 
-- `verify`: a fact-check of a video, an article or pasted claims. Needs `input`. Output: one unlisted page of claim cards.
+- `verify`: a fact-check of a video, an article or pasted claims. Needs `input`. Output: one unlisted page of claim cards, under an answer that `rr` counts from the final verdicts.
 - `rules`: a rulebook or "how do I play". Output: one page.
 - `learn`: "teach me", "chapter by chapter" or a course. Output: one page per chapter.
 - `recommend`: classical works wanted. Output: one picks page.

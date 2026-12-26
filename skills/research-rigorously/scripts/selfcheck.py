@@ -347,9 +347,22 @@ def _():
 	for layout in BODIES:
 		built = built_chapter(layout)
 		items = {ref: it._replace(facts=["f1"]) for ref, it in built.items.items()}
-		held = types.SimpleNamespace(shown=lambda items=items: items, tree=built.tree, number=1, facts={"f1": fact(quote())}, run=types.SimpleNamespace(context=GENERAL))
+		held = types.SimpleNamespace(shown=lambda items=items: items, tree=built.tree, number=1, entry={"title": "Basics"}, facts={"f1": fact(quote())}, run=types.SimpleNamespace(context=GENERAL))
 		page = render.render_lesson({"topic": "t", "mode": "learn", "subject": "s", "title": "Basics", "parts": [ship._part(held)], "machine": False}, claims, sources, asset_prefix="")
-		assert page.count('class="fn"') >= len(items), (layout, page.count('class="fn"'), len(items))
+		cited = len(list(chapter.refs(built.tree)))
+		assert page.count('class="fn"') >= cited, (layout, page.count('class="fn"'), cited)
+
+
+@check("render.a-fact-checks-answer-is-counted-from-its-verdicts")
+def _():
+	def page(*statuses):
+		claims = [{"id": f"1-c{n}", "claim": True, "status": status, "text": "x", "anchors": [], "evidence": []} for n, status in enumerate(statuses)]
+		part = {"title": "Claims", "claims": [], "body": {}, "answer": None}
+		return render.render_verify({"claims": claims}, {"sources": []}, {"title": "Claims", "date": "2026-01-01", "input_ref": "x", "skipped": 0, "machine": False}, [part, part], asset_prefix="")
+
+	said = page("true", "not-found", "untrue", "true")
+	assert said.count('<p class="answer">') == 1 and '<p class="answer">4 claims were checked: 2 are true, 1 is untrue and 1 is not settled.</p>' in said, said
+	assert '<p class="answer">1 claim was checked: 1 is disputed.</p>' in page("disputed")
 
 
 @check("render.a-long-diagram-label-keeps-every-word")
@@ -374,15 +387,14 @@ def _():
 
 
 def whole(items=("i1", "i2", "i3"), *, terms=("gate",)):
-	rows = {"i1": item("Basics", (), label=True), "i2": item(), "i3": item("A gate is one of the three terminals.", explains="gate")}
-	return gate.Whole(mode="learn", items={i: rows[i] for i in items}, title="i1", answer="i2", terms=list(terms), content=["i3"])
+	rows = {"i2": item(), "i3": item("A gate is one of the three terminals.", explains="gate")}
+	return gate.Whole(mode="learn", items={i: rows[i] for i in items if i in rows}, answer="i2", terms=list(terms), content=["i3"])
 
 
 CHAPTER_RULES = {
-	"title-kept": (whole(), whole(("i2", "i3"))),
-	"answer-kept": (whole(), whole(("i1", "i3"))),
+	"answer-kept": (whole(), whole(("i3",))),
 	"term-kept": (whole(), whole(terms=("gate", "drain"))),
-	"items-kept": (whole(), whole(("i1", "i2"), terms=())),
+	"items-kept": (whole(), whole(("i2",), terms=())),
 }
 
 
@@ -456,22 +468,31 @@ def _():
 	assert set(BODIES) == set(chapter.LAYOUTS["learn"]) | set(chapter.LAYOUTS["rules"])
 	for layout in BODIES:
 		built = built_chapter(layout)
-		assert sorted(chapter.refs(built.tree)) == sorted(built.items), layout
-		texts = [it.text for it in built.items.values()]
-		assert "Basics" in texts and "It switches." in texts and "One." in texts, (layout, texts)
-		assert built.items[built.tree["title"]].label and chapter.content(built)
+		# The reply's own title takes the first id, as the replies on disk count, and the page never shows it.
+		assert sorted(chapter.refs(built.tree)) == sorted(set(built.items) - {"i1"}) and built.items["i1"].text == "Basics", layout
+		texts = [built.items[ref].text for ref in chapter.refs(built.tree)]
+		assert "Basics" not in texts and "It switches." in texts and "One." in texts, (layout, texts)
+		assert chapter.content(built)
 		assert chapter.lesson_body(built.tree, built.items, "1", lambda _item: [])["body"], layout
-	labels = lambda layout: sorted(it.text for it in built_chapter(layout).items.values() if it.label)
-	assert labels("table") == ["Basics", "Drain", "Gate", "Name", "Use"], labels("table")
-	assert labels("decision-tree") == ["Basics", "On?", "no", "yes"], labels("decision-tree")
+
+	def labels(layout):
+		built = built_chapter(layout)
+		return sorted(built.items[ref].text for ref in chapter.refs(built.tree) if built.items[ref].label)
+
+	assert labels("table") == ["Drain", "Gate", "Name", "Use"], labels("table")
+	assert labels("decision-tree") == ["On?", "no", "yes"], labels("decision-tree")
+	untitled, problems = chapter.build({"answer": S, "layout": "concept", "body": BODIES["concept"]}, "learn")
+	assert not problems and untitled.tree["answer"] == "i1", "a chapter needs no title of its own"
 	check_, problems = chapter.build({"title": "T", "explanations": {"c1": [S], "c9": [S]}}, "verify", claims=("c1",))
 	assert not problems and list(check_.tree["body"]) == ["c1"], (problems, check_.tree)
+	# A fact-check's answer is counted by the script: one in a reply only takes its id, as the replies on disk count.
+	answered, problems = chapter.build({"title": "T", "answer": S, "explanations": {"c1": [S]}}, "verify", claims=("c1",))
+	assert not problems and list(chapter.refs(answered.tree)) == ["i3"] and answered.items["i2"].text, (problems, answered.tree)
 
 
 @check("chapter.shape-problems-are-named")
 def _():
 	for raw, mode, word in (
-		({"answer": S, "layout": "concept", "body": BODIES["concept"]}, "learn", "title"),
 		({"title": "T", "layout": "concept", "body": BODIES["concept"]}, "learn", "answer"),
 		(sample_chapter("steps"), "learn", "layout"),
 		(sample_chapter("table", {"columns": ["a", "b"], "rows": [["x"]]}), "learn", "row"),
@@ -932,6 +953,11 @@ def _():
 	for wanted in ("needs `words`", "no verdict for item i2", "`kinds`", "`terms`", "`missing`"):
 		assert found(wanted, wrong), (wanted, wrong)
 	assert found("`verdict` is one of", replies.verdicts({"verdicts": [{"item": "i2", "verdict": "fine"}]}, asked, held, GENERAL))
+	copied = {"verdicts": [{"item": "i1", "verdict": "supported", "words": "a gate has three terminals"}]}
+	for claim, box, side in (("contradicts", "explanation", "a `contradicts` quote of f1"), ("contradicts", "errata", "a `contradicts` quote of f1"), ("supports", "", "a `supports` quote of f1"), ("supports", "debate", "a `supports` or `contradicts` quote of f1")):
+		quotes = fact(quote(stance=claim, words="it never had three of them"))
+		told = replies.verdicts(copied, {"i1": item(box=box)}, {"f1": quotes}, GENERAL)
+		assert found(side, told) and found("no such quote carries the item, it is not `supported`", told), (box, told)
 	bad = replies.repair({"items": {"i1": 5}, "explanations": []}, ["i1", "i2"], ["a claim"])
 	for wanted in ("item i1 is a string", "item i2 is missing", "`claims`", "`explanations`"):
 		assert found(wanted, bad), (wanted, bad)
@@ -971,11 +997,17 @@ def _():
 
 			holds("as UTF-8", *(f"`{kind}`" for kind in gate.KINDS))
 			if briefs.role_of(step) == "checker":
-				holds("`label`", "at least three words", *(f"`{verdict}`" for verdict in replies.VERDICTS))
+				holds("`label`", "at least three words", "`words_from`", "each a string", *(f"`{verdict}`" for verdict in replies.VERDICTS))
 				continue
 			holds("holds no web address or file path")
+			if step in ("write", "repair") and mode == "verify":
+				holds('`chapter` is `{"explanations": {"c1": [item]}}`')
+			if step == "repair":
+				# A key named with no shape is filled by guessing: the whole reply is then refused.
+				holds('"claims": [{"id": "c9", "text": "...", "at": "02:10", "quotes": [...]}]', "With no claim listed as missing, `claims` is `[]`")
 			if step in ("write", "repair"):
-				holds("A title, heading or label may hold a name or number", "No item holds a web address or a file path", '`"explains"`', "`not-found`", '"attributed": true')
+				holds("A heading or label may hold a name or number", "No item holds a web address or a file path", '`"explains"`', "`not-found`", '"attributed": true')
+				assert '"title": item' not in text, where
 				assert ("`debate`" in text) is (mode != "verify") and ("first cell of each row" in text) is (mode != "verify"), where
 				assert ("## Fact-check writer" in text) is (mode == "verify") and ("## Writer" in text) is (mode != "verify"), where
 			if mode == "verify" and step == "research":
@@ -1401,11 +1433,12 @@ def _():
 		[name] = git(e.remote, "ls-tree", "--name-only", "master", "answers/").splitlines()
 		assert re.fullmatch(r"answers/verify-transistors-\d{4}-\d\d-\d\d\.html", name), name
 		page = e.page(name)
-		for wanted in ('<meta name="robots" content="noindex">', "The device has two terminals.", "st-untrue", "02:10", COUNT_WORDS, "The count is three terminals.", "The moon is made of iron.", "Some claims do not hold."):
+		for wanted in ('<meta name="robots" content="noindex">', "The device has two terminals.", "st-untrue", "02:10", COUNT_WORDS, "The count is three terminals.", "The moon is made of iron.", "4 claims were checked: 1 is true, 1 is untrue and 2 are not settled."):
 			assert wanted in page, wanted
 		assert "AppData" not in page and "Somebody" not in page and "notes.txt" not in page and "b.test" in page, "no tool error, helper's name for a source or free text in `at`"
 		assert "the page could not be read" in page and "AppData" in e.out, e.out
 		assert "<b>4</b>checked" in page and "<b>2</b>skipped" in page and "The gate controls the current." not in page, "a true claim is counted, not listed"
+		assert "Some claims do not hold." not in page, "no helper writes a fact-check's answer"
 		assert "private preamble" not in page and "talk.txt" not in page and hashlib.sha256(TALK.encode()).hexdigest()[:16] in page
 		assert "verify-" not in e.page("index.html") + e.page("assets/course-index.js")
 
@@ -1484,11 +1517,21 @@ def _():
 		e.start()
 		e.drive()
 		assert e.rr("resume") == cli.WAITING and "it loses the term gate" in e.out and '--drop-term "<term>"' in e.out, e.out
+		assert not (e.layout.chapter(1) / "reread1.brief.md").exists(), "no reread is asked for a chapter the repair left stuck"
 		assert e.rr("resume", "--drop-term", "gate") == cli.WAITING, e.out
-		[need] = e.held()
-		assert need.number == 2 and [r["text"] for r in job_of(need.brief.read_text(encoding="utf-8"))["items"]] == ["The gate was part of it."], "an item that uses the dropped term is judged again"
+		needs = {o.number: o for o in e.held()}
+		assert sorted(needs) == [1, 2] and [r["text"] for r in job_of(needs[2].brief.read_text(encoding="utf-8"))["items"]] == ["The gate was part of it."], "an item that uses the dropped term is judged again"
 		e.drive()
 		assert e.rr("resume") == cli.DONE, e.out
+	saved = parts_replies()
+	saved[1, "check"] = lambda job: agree(job, i5="unsupported")
+	saved[1, "repair"] = {"items": {"i5": None}}
+	saved[1, "reread1"] = lambda job: agree(job, i4="unsupported")
+	with sandbox(replies=saved) as e:
+		e.start()
+		e.drive()
+		assert e.rr("resume") == cli.WAITING and "it loses the term gate" in e.out, e.out
+		assert (e.layout.chapter(1) / "reread1.brief.md").exists() and not (e.layout.chapter(1) / "reread2.brief.md").exists(), "stuck at the cut itself"
 
 
 @check("run.a-bad-reply-is-completed-once")
@@ -1526,6 +1569,47 @@ def _():
 		page = e.page(LESSON)
 		assert "The gate controls current." in page and "three terminals." not in page and "The drain collects" not in page
 		assert "removed: It has three terminals." in e.out and "removed: The drain collects the current." in e.out, e.out
+
+
+@check("run.an-unexplained-word-is-repaired-once-then-kept")
+def _():
+	def uses(job, terms, **verdicts):
+		return {**agree(job, **verdicts), "terms": [{"term": term, "item": ref} for ref, term in terms.items()]}
+
+	def old_title(job):
+		# A reply on disk judges the writer's title too, as i1.
+		reply = uses(job, {"i4": "terminal"}, i5="unsupported")
+		reply["verdicts"].append({"item": "i1", "verdict": "wider", "words": "", "says_who": False})
+		return reply
+
+	gate_item = I("A gate controls the current.", "f1", explains="gate")
+	saved = parts_replies()
+	saved[1, "write"]["chapter"]["title"] = "A heading of the writer's own"
+	saved[1, "check"] = old_title
+	saved[1, "repair"] = {"items": {"i1": "Another of its own", "i4": gate_item, "i5": None}}
+	saved[1, "recheck"] = lambda job: uses(job, {"i4": "terminal"})
+	saved[1, "reread1"] = lambda job: uses(job, {"i6": "current"})
+	with sandbox(replies=saved) as e:
+		e.start()
+		seen = []
+		for _round in range(10):
+			for need in e.held():
+				seen.append(need.step)
+				if need.role == "checker":
+					rows = job_of(need.brief.read_text(encoding="utf-8"))["items"]
+					assert need.step != "check" or [r["id"] for r in rows if r.get("label")] == ["i3"], "the checker is told which items are labels"
+					assert "i1" not in [r["id"] for r in rows] and all(r["words_from"] == "a `supports` quote of " + r["facts"][0] for r in rows if r["facts"]), rows
+				if need.step in ("check", "repair"):
+					# As a run on disk holds it: the writer's title among what was asked.
+					path = e.layout.chapter(1) / f"{need.step}.asked.json"
+					asked = json.loads(path.read_text(encoding="utf-8"))
+					path.write_text(json.dumps({**asked, "items": {**asked["items"], "i1": "0"}} if need.step == "check" else {**asked, "failed": ["i1", *asked["failed"]]}), encoding="utf-8")
+				e.answer(need)
+		assert seen == ["research", "write", "check", "repair", "recheck", "reread1"], seen
+		assert e.publish() == cli.DONE, e.out
+		page = e.page(LESSON)
+		assert "A gate controls the current." in page and "The drain collects the current." in page and ">Parts</h1>" in page and "of the writer" not in page and "of its own" not in page, page
+		assert "unexplained words: chapter 1 (Parts): current, terminal" in e.out and "removed: A gate" not in e.out and "removed: The drain" not in e.out, e.out
 
 
 # ---------------------------------------------------------------- publishing
@@ -1730,7 +1814,7 @@ def _():
 		[need] = e.held()
 		brief = need.brief.read_text(encoding="utf-8")
 		assert {row.get("box") for row in job_of(brief)["items"]} == {"explanation"} and "In an `explanation` item" in brief, brief
-		assert [row.get("label", False) for row in job_of(brief)["items"]] == [True, False, False], "the checker is told which items are labels"
+		assert [(row["id"], row.get("label", False)) for row in job_of(brief)["items"]] == [("i3", False)], "only the explanation is judged: the title and the answer are the script's"
 
 
 @check("run.a-reused-id-keeps-its-statement")

@@ -51,10 +51,10 @@ Reply: `{"claims": [{"id": "c1", "text": "...", "at": "02:10", "quotes": [...]}]
 
 ## Items
 
-Every visible text is an item: each sentence, the title, each heading, table cell, date and label. An item is a string, or `{"text": "...", "facts": ["f1"], "attributed": false, "explains": "term"}`. Write one sentence to an item.
+Every visible text is an item: each sentence, heading, table cell, date and label. The chapter's title is the plan's, so write none. An item is a string, or `{"text": "...", "facts": ["f1"], "attributed": false, "explains": "term"}`. Write one sentence to an item.
 
 - An item names every fact it states. A sentence that names no fact holds no digit, no quotation mark and no capitalised word after its first, unless that word is in the plan.
-- A title, heading or label may hold a name or number that is in a fact of its section. Write titles and headings in sentence case.
+- A heading or label may hold a name or number that is in a fact of its section. Write headings in sentence case.
 - No item holds a web address or a file path.
 - A fact with neither a primary source nor two independent ones has the verdict `not-found`. It may only appear in an item that sets `"attributed": true` and says in its text who claims it.
 - Write simple prose that starts at the most basic building block and presumes no term is known. Every term that is not an everyday word is explained before it is used. The item that explains a term the plan lists sets `"explains"` to the term and contains it.
@@ -65,7 +65,7 @@ Every visible text is an item: each sentence, the title, each heading, table cel
 
 A plain item names only facts whose verdict is true. Disagreement between good sources goes in `debate` items, which name disputed facts. A common belief that is wrong goes in `errata` items, which state the belief and name untrue facts.
 
-`chapter` is `{"title": item, "answer": item, "layout": "...", "body": {...}, "debate": [item], "errata": [item], "extra": [{"heading": item, "items": [item]}]}`. The answer is one short sentence that answers the chapter's question. Pick the layout from the layout table at the end; the body follows it:
+`chapter` is `{"answer": item, "layout": "...", "body": {...}, "debate": [item], "errata": [item], "extra": [{"heading": item, "items": [item]}]}`. The answer is one short sentence that answers the chapter's question. Pick the layout from the layout table at the end; the body follows it:
 
 - `concept`: `{"sections": [{"heading": item, "items": [item]}]}`
 - `glossary`: `{"entries": [{"term": item, "items": [item]}]}`
@@ -84,15 +84,15 @@ Reply: `{"facts": [new facts, or quotes added under a fact's id], "chapter": {..
 
 `search` lists the gaps that the research left. Before you write, look again for a source that closes each one, however it is worded; skip only a gap that lies outside what the chapter covers or is about how a source was read. With nothing listed there, do not search. The page shows each claim that is untrue or disputed with its verdict and quotes. Explain under each one, in items, what the sources say instead. An item names the claims or facts it states, and says about each what the quotes on the side of its verdict say.
 
-`chapter` is `{"title": item, "answer": item, "explanations": {"c1": [item]}}`. The answer is one short sentence that sums up the section.
+`chapter` is `{"explanations": {"c1": [item]}}`. The script writes the page's answer from the verdicts, so write none.
 
 Reply: `{"facts": [new facts, or quotes added under a claim's or fact's id], "chapter": {...}, "ignored_instructions": []}`
 
 ## Repair
 
-The items below failed. Return a replacement for every one, or `null` to remove it: a narrower sentence its quotes carry is better than none. Search only for what a failure needs. The rules for items are those given above. A claim listed as missing from the claim list gets a new id, its quotes, and an explanation when it is not true.
+The items below failed. Return a replacement for every one, or `null` to remove it: a narrower sentence its quotes carry is better than none. Search only for what a failure needs. The rules for items are those given above. A claim listed as missing from the claim list gets a new id, its `text`, where it stands in `at` (a timestamp such as `02:10`, or `line 12`), its `quotes`, and an explanation when it is not true. With no claim listed as missing, `claims` is `[]`.
 
-Reply: `{"facts": [new facts, or added quotes], "claims": [missing claims], "items": {"i4": item or null}, "explanations": {"c9": [item]}, "ignored_instructions": []}`
+Reply: `{"facts": [new facts, or added quotes], "claims": [{"id": "c9", "text": "...", "at": "02:10", "quotes": [...]}], "items": {"i4": item or null}, "explanations": {"c9": [item]}, "ignored_instructions": []}`
 
 ## Checker
 
@@ -105,9 +105,11 @@ You have no web tools: do not search. Judge every item under `items`, from the q
 
 In an `explanation` item (a fact-check), `supported` means the quotes on the side of each fact's verdict say all of it: the supporting quotes of a fact that is true, the contradicting quotes of one that is untrue, both sides of any other. An item that repeats what those quotes deny is `unsupported`.
 
-An item marked `label` is a title, heading or label: one that names no fact takes `no-fact`.
+Which quotes carry an item goes by the verdict of each fact it names. A plain item: the `supports` quotes. An `errata` item: the `contradicts` quotes. A `debate` item, or one marked `attributed`: both. An `explanation` item: `supports` for a `true` fact, `contradicts` for an `untrue` one, and both for any other. Each item's `words_from` names them. When no such quote says it, the item is not `supported`.
 
-For `supported`, copy into `words`, word for word, at least three words of one of its quotes that carry it, or the whole quote when it is shorter. For an item marked `attributed`, set `says_who` to true only when its text says who claims it. Under `kinds` list each source whose kind is wrong, with the right one of the source kinds. Under `terms` list each term that an item uses before it is explained: a term is explained when the list of earlier terms holds it, or an item before this one explains it. Under `missing` list, in a fact-check, each claim of the source section that the claim list lacks.
+An item marked `label` is a heading or label: one that names no fact takes `no-fact`.
+
+For `supported`, copy into `words`, word for word, at least three words of one of the quotes that carry it, or the whole quote when it is shorter. For an item marked `attributed`, set `says_who` to true only when its text says who claims it. Under `kinds` list each source whose kind is wrong, with the right one of the source kinds. Under `terms` list each term that an item uses before it is explained: a term is explained when the list of earlier terms holds it, or an item before this one explains it. Under `missing` list, in a fact-check, the text of each claim of the source section that the claim list lacks, each a string.
 
 Reply: `{"verdicts": [{"item": "i1", "verdict": "supported", "words": "...", "says_who": false}], "kinds": [{"url": "...", "kind": "..."}], "terms": [{"term": "...", "item": "i3"}], "missing": [], "ignored_instructions": []}`
 

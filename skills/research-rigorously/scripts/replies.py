@@ -130,7 +130,7 @@ def verdicts(reply, asked, facts, context):
 		elif found == "no-fact" and asked[name].facts:
 			problems.append(f"{name}: `no-fact` is only for an item that names no fact")
 		elif found == "supported" and quotes and not gate.copies(str(row.get("words") or ""), quotes):
-			problems.append(f"{name}: a supported item needs `words`: at least three words, word for word, of a quote that carries it, or the whole quote when it is shorter")
+			problems.append(f"{name}: a supported item needs `words`: at least three words, word for word, of {gate.sides(asked[name], facts, context)}, or the whole quote when it is shorter. When no such quote carries the item, it is not `supported`")
 	problems += [f"no verdict for item {name}" for name in asked if name not in seen]
 	problems += [f"`kinds`: each is a url and a kind out of {', '.join(gate.KINDS)}" for row in _rows(reply, "kinds", problems, required=False) if not _texts(row, "url", "kind") or row["kind"] not in gate.KINDS]
 	problems += ["`terms`: each is a term and the item that uses it" for row in _rows(reply, "terms", problems, required=False) if not _texts(row, "term", "item")]

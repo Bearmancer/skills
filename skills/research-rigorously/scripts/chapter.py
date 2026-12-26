@@ -40,6 +40,11 @@ class Built:
 		self.items[ref] = gate.Item(raw["text"].strip(), list(facts), label=label, attributed=bool(raw.get("attributed")), explains=str(raw.get("explains") or ""), box=box, section=section or "")
 		return ref
 
+	def unshown(self, raw):
+		"""A text a reply carries that no page shows. It only takes the next id, so that the replies on disk,
+		which name items by id, keep their meaning."""
+		self.items[Ref(f"i{len(self.items) + 1}")] = gate.Item(str(raw), [])
+
 	def many(self, raw, where, **kw):
 		if not isinstance(raw, list) or not raw:
 			self.problems.append(f"{where} needs a list of at least one item")
@@ -149,9 +154,13 @@ def build(raw, mode, *, claims=()):
 	if not isinstance(raw, dict):
 		return built, ["`chapter` is an object"]
 	tree = built.tree
-	tree["title"] = built.add(raw.get("title"), "`title`", label=True)
+	# The page shows the plan's title, and a fact-check's answer is counted from its verdicts.
+	if "title" in raw:
+		built.unshown(raw["title"])
 	if mode == "verify":
-		tree["answer"] = built.add(raw["answer"], "`answer`") if raw.get("answer") else None
+		if raw.get("answer"):
+			built.unshown(raw["answer"])
+		tree["answer"] = None
 		tree["layout"] = "claims"
 		explained = raw.get("explanations", {})
 		if not isinstance(explained, dict):
@@ -262,7 +271,6 @@ def _prune_body(layout, body, gone):
 def prune(tree, gone):
 	"""(the tree without `gone` and what they held up, every id no longer shown)."""
 	out = {
-		"title": _keep(tree.get("title"), gone),
 		"answer": _keep(tree.get("answer"), gone),
 		"layout": tree.get("layout"),
 		"body": _prune_body(tree.get("layout"), tree["body"], gone),

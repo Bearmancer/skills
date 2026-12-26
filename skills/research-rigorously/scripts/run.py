@@ -98,7 +98,7 @@ class Chapter:
 		self.order, self.seen = [], {}  # reading order; id -> (ids removed, terms dropped) when last judged
 		self.removed = {}  # id -> (text, why)
 		self.banned, self.unsettled, self.ignored = [], [], []
-		self.title = self.answer = None
+		self.answer = None
 		self.content = []
 		self.late = workspace.read_json(self.dir / "late.json", {"late": [], "known": []})
 		self.counts = workspace.read_json(self.dir / "counts.json", {"crashes": {}, "crashed": 0, "retries": 0})
@@ -238,8 +238,8 @@ class Chapter:
 		words = {w for t in texts for w in gate.number_words(t)}
 		return gate.View(self.run.context, self.shown(), self.facts, self.marks, self.unexplained, words)
 
-	def violations(self):
-		return gate.violations(self.view())
+	def violations(self, **when):
+		return gate.violations(self.view(), **when)
 
 	def remove(self, ids, why):
 		if ids:
@@ -248,9 +248,10 @@ class Chapter:
 				self.removed.setdefault(ref, (self.items[ref].text, why.get(ref) or ["it rested on a removed item"]))
 
 	def remove_failing(self, keep=()):
-		"""Take out every item that fails, until the rest pass; return those left to judge again."""
+		"""Take out every item that fails, the repair being over, until the rest pass; return those left to
+		judge again."""
 		while True:
-			bad = self.violations()
+			bad = self.violations(repaired=True)
 			out = {ref for ref, why in bad.items() if not all(w.startswith(tuple(keep)) for w in why)} if keep else set(bad)
 			if not out:
 				return set(bad)
@@ -274,7 +275,7 @@ class Chapter:
 		self.check_sources()
 		built = chapter.build(written["chapter"], mode, claims=claims)[0]
 		self.items, self.tree = built.items, built.tree
-		self.title, self.answer = built.tree["title"], built.tree["answer"]
+		self.answer = built.tree["answer"]
 		self.content = [] if mode == "verify" else chapter.content(built)
 		if mode == "verify":
 			# Only a claim the page lists can show an explanation.
@@ -291,9 +292,6 @@ class Chapter:
 		if failed or missing:
 			self.repair(failed, missing)
 		self.settle()
-		lost = gate.losses(gate.Whole(mode, self.shown(), self.title, self.answer, self.terms, self.content))
-		if lost:
-			raise Stuck(self.number, "repair", f"it loses {', '.join(lost)}")
 
 	def statements(self):
 		return {fid: fact["statement"] for fid, fact in self.facts.items()}
@@ -392,6 +390,9 @@ class Chapter:
 		publishing found gone."""
 		late, number = list(self.late["late"]), 1
 		while True:
+			# After every cut: no reread is asked for a chapter that has lost what it cannot lose.
+			if lost := gate.losses(gate.Whole(self.run.mode, self.shown(), self.answer, self.terms, self.content)):
+				raise Stuck(self.number, "repair", f"it loses {', '.join(lost)}")
 			if need := self.neighbours_to_judge() | self.outdated():
 				self.judge(f"reread{number}", sorted(need, key=self.order.index))
 				number += 1
@@ -476,12 +477,17 @@ class Chapter:
 		row.update({k: v for k, v in (("label", item.label), ("box", item.box), ("attributed", item.attributed)) if v})
 		return row
 
+	def checked_row(self, ref, item):
+		"""An item as its checker takes it, with the quotes to copy from."""
+		row = self.item_row(ref, item)
+		return {**row, "words_from": gate.sides(item, self.facts, self.run.context)} if item.facts else row
+
 	def checker_job(self, ids):
 		shown = self.shown()
 		used = {f for ref in ids for f in self.items[ref].facts}
 		extra = {
 			"terms_explained_earlier": [t for t in self.run.terms_before(self.number) if t not in self.run.dropped_terms],
-			"items": [self.item_row(ref, shown.get(ref, self.items[ref])) for ref in ids],
+			"items": [self.checked_row(ref, shown.get(ref, self.items[ref])) for ref in ids],
 			"facts": self.fact_rows(used, passages=True),
 			"page": [{"id": ref, "text": item.text} for ref, item in shown.items()],
 		}
