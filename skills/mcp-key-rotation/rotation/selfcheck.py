@@ -1029,7 +1029,7 @@ def attempt(name):
 	try:
 		dict(CHECKS)[name]()
 		passed, line = True, f"PASS {name}"
-	except Exception as exc:  # noqa: BLE001 - a case fails on any error
+	except (Exception, SystemExit) as exc:  # noqa: BLE001 - a case fails on any error or exit
 		passed, line = False, f"FAIL {name}: {type(exc).__name__}: {exc}"
 	logged = LOG[:]
 	LOG.clear()

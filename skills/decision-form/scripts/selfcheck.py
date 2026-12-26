@@ -617,7 +617,7 @@ def verdict(name):
 	try:
 		dict(CASES)[name]()
 		return ""
-	except Exception as error:  # noqa: BLE001 - a case fails on any error
+	except (Exception, SystemExit) as error:  # noqa: BLE001 - a case fails on any error or exit
 		return f"{type(error).__name__}: {str(error)[:2500]}"
 
 
