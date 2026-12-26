@@ -1,6 +1,6 @@
 {
 	"name": "bearmancer",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"description": "Agent skills for music and media libraries, research, debugging, code, and Windows automation.",
 	"author": { "name": "Bearmancer", "url": "https://github.com/Bearmancer" },
 	"repository": "https://github.com/Bearmancer/skills",

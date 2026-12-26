@@ -1,358 +1,328 @@
-"""The `rr` command of the research-rigorously skill, run as `uv run <skill dir>/rr.py <command> ...`.
+"""The `rr` command, run as `uv run <skill dir>/rr.py <command> ...`.
 
-Runs:
-  rr start --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--mode learn|rules|answer|verify|recommend] [--kind narrative|explainer] [--subject <name>] [--model <id>] [--providers <csv>] [--allow-model-change] [--max-asks <n>] [--max-claims <n>] [--max-source-chunks <n>] [--max-minutes <n>] [--max-spawns <n>] [--max-url-attempts <n>] [--state-root <dir>] [--restart] ("<prompt>" | --prompt-file <path>)
-  rr resume --topic <slug> [--model <id>] [--allow-model-change] [--max-claims <n>] [--max-minutes <n>] [--max-spawns <n>] [--max-url-attempts <n>] [--state-root <dir>]
-  rr remove --site-root <bearmancer.github.io clone> --topic <slug> [--site-url <url>] [--state-root <dir>] [--dry-run] [--force]
+  read <input> [--launcher <rotate.py>]        read a video, article or file the owner gave, save its text
+  start --plan <file> --launcher <rotate.py> --site-root <clone> [--site-url <url>]
+  resume --topic <slug> [--crashed <n> <step> | --retry <n> | --drop-chapter <n> | --drop-term <term>]
+  publish --topic <slug> [--drop-source <url>]
+  remove --site-root <clone> --topic <slug> [--site-url <url>] [--dry-run] [--force]
+  urlaudit <url>... | -f <file>                check that each URL resolves to real content
+  exa (answer|batch|agent) ...                 the paid Exa calls
+  selfcheck [--list] [-k <part of a name>]     every offline check
+  live-test --launcher <rotate.py>             read a refused page, a PDF and a video without captions for real (never in CI)
 
-Tools:
-  rr urlaudit    rr asks
-  rr gen-routing     rr exa (answer|batch|agent)
-  rr selfcheck
+`--state-root <dir>` (default ~/.rigor) goes with read, start, resume, publish and remove.
 
-State lives under the state root (default `~/.rigor`): `publish.lock` at its top, then one
-directory per topic holding `sources/` (one text file per source, `sN.txt`) and `run/` (run.yaml, ASKS.md, asks,
-batches, ledger, drafts, lessons, media). No path carries a run id: one run per topic, so resume needs only the
-topic, and `site_root` and `site_url` are stored in run.yaml.
-
-A run renders into the run's own `site/` dir, laid out with the site-relative paths its pages will have
-(`answers/<file>.html`, `<course>/...`). The gates check that dir. On pass, publish takes
-`~/.rigor/publish.lock`, requires the site clone to be on `master` and clean in the paths it writes, pulls
-`--ff-only`, copies the rendered files in, and commits exactly those paths. The site root must be a git clone on
-`master`; publishing fails clearly otherwise.
-No step calls a model: each AI step is written to `<state>/<topic>/run/<step>-<hash>.ask.md` for the agent that
-loaded the skill, which writes the reply file and resumes; `run/asks.jsonl` records each ask's status, times and batch (`rr asks`). `--model` records which model answered. `--max-asks`
-caps the ask files a non-ship phase may write; at the ceiling the run keeps as `true` only the open claims that meet
-the true rule after `verify.MIN_ROUNDS_TRUE` rounds, marks the rest `unchecked`, and goes on to the gates. The same settlement happens, at once,
-when the topic's wall clock passes `--max-minutes` (default 90) or its fresh-subagent batches reach
-`--max-spawns` (default 8 + 0.36 per claim of `--max-claims`, 26 at 50; two kept for the gates). Both count from the topic's first start, live in
-`<topic>/clock.json`, and survive `--restart`, which also keeps every answered reply in `<topic>/replies/`
-and replays it. `--max-url-attempts` caps the fetch tries per URL across all surfaces (default: every rung).
-Exit: 0 done, 1 failed, 2 bad command line, 3 waiting on the agent (ASKS.md).
+Exit codes:
+  0  done
+  1  failed: the reason is printed, and a missing program or setting is named
+  2  the command line is wrong
+  3  waiting: for a helper's reply, or for the owner's choice
 """
 
 import argparse
-import importlib
+import json
+import secrets
 import shutil
 import sys
+import time
 from pathlib import Path
 
+from . import fetch, gate, site, workspace
+from . import plan as plans
+from . import run as runs
+from .publish import GitPublisher, PublishError
+
 DEFAULT_SITE_URL = "https://bearmancer.github.io"
-DEFAULT_STATE_ROOT = Path.home() / ".rigor"
+DONE, FAILED, USAGE, WAITING = 0, 1, 2, 3
 
 
-class _Lazy:
-	"""An argparse `choices` container whose members load on first use.
-
-	Keeps `--help` and usage errors from importing the driver and site modules,
-	which pull in most of the stdlib and pyyaml.
-	"""
-
-	def __init__(self, load):
-		self._load = load
-
-	def __iter__(self):
-		return iter(self._load())
-
-	def __contains__(self, item):
-		return item in self._load()
+def _fail(message):
+	print(f"error: {message}")
+	return FAILED
 
 
-def _phase_modes():
-	from . import driver
-
-	return sorted(driver.PHASES)
+# ---------------------------------------------------------------- read
 
 
-def _course_kinds():
-	from . import site
+def _sections(page):
+	"""(line number, heading) of each section the input names: video chapters or headings."""
+	lines = next(iter(page.texts.values())).splitlines()
+	chapters = page.record.get("chapters") or []
+	if not chapters:
+		return [(n, line.lstrip("# ")) for n, line in enumerate(lines, 1) if line.startswith("#")]
 
-	return site.KINDS
+	def seconds(line):
+		if not (found := gate.TIMESTAMP.match(line)):
+			return -1
+		total = 0
+		for part in found[0].strip("[]").split(":"):
+			total = total * 60 + int(part)
+		return total
 
-
-class Services:
-	def __init__(self, runner, fetcher, audit_urls=None, live_fetch=None):
-		self.runner = runner
-		self.fetcher = fetcher
-		self.audit_urls = audit_urls
-		self.live_fetch = live_fetch
-
-
-def real_services(main_root):
-	from . import urlaudit
-	from .fetch import PageReader
-
-	return Services(
-		runner=None,
-		fetcher=PageReader(),
-		audit_urls=lambda urls: urlaudit.audit(urls),
-	)
+	return [(next((n for n, line in enumerate(lines, 1) if seconds(line) >= (start or 0)), len(lines)), f"{fetch.clock(start or 0)} {title}") for start, title in chapters]
 
 
-def make_publisher(main_root, cfg=None):
-	from .publish import GitPublisher
-
-	return GitPublisher(main_root, state_root=cfg.state_root if cfg else None)
-
-
-def build_context(main_root, topic, services, cfg):
-	from . import registry
-	from .workspace import Context, Layout
-
-	layout = Layout(cfg.state_root, topic)
-	return Context(site_root=layout.site, main_root=main_root, topic=topic, publisher=make_publisher(main_root, cfg), reg=registry.load(), runner=services.runner, fetcher=services.fetcher, cfg=cfg, audit_urls=services.audit_urls, live_fetch=services.live_fetch)
-
-
-def read_state(run_yaml):
-	from . import driver
-
-	return driver.RunState.from_file(run_yaml) if run_yaml.is_file() else None
-
-
-def wipe_run(layout):
-	"""Drop the topic's run; `sources/`, the clock and every answered reply stay (ADR 0052).
-
-	Replies move to `<topic>/replies/`, where the hand runner replays one whose step
-	and payload digest match, so a restart never re-asks a step it already paid for.
-	"""
-	if layout.run.is_dir():
-		layout.replies.mkdir(parents=True, exist_ok=True)
-		for reply in layout.run.glob("*.reply.md"):
-			shutil.copy2(reply, layout.replies / reply.name)
-	shutil.rmtree(layout.run, ignore_errors=True)
-
-
-def finish_run(ctx, d):
-	"""After a run: a done run no longer needs its state, sources included."""
-	from . import driver
-
-	if d.state.status == driver.DONE:
-		shutil.rmtree(ctx.layout.root, ignore_errors=True)
-
-
-def model_refusal(args, context):
-	"""The error line for a `--model` that differs from the run's pinned model or its answered_by, else None."""
-	if not args.model or args.allow_model_change:
-		return None
-	pinned, answered = context.get("model"), context.get("answered_by") or []
-	if pinned and args.model != pinned:
-		return f"error: model {args.model} differs from pinned model {pinned}; resume with --allow-model-change to change it"
-	if answered and args.model not in answered:
-		return f"error: model {args.model} differs from answered_by {answered}; use --allow-model-change to change it"
-	return None
-
-
-def slug_type(value):
-	from .workspace import topic_slug
-
+def _read(source, state_root, launcher, reader):
+	"""(the source as the run names it, the directory it is saved in, the page)."""
+	if fetch.kind_of(source) == "file":
+		source = str(Path(source).expanduser().resolve())
+	store = workspace.inputs_dir(state_root, fetch.key_of(source))
+	handle = fetch.Reader(store, launcher=launcher, local=[source], **reader)
 	try:
-		topic_slug(value)
-	except ValueError as exc:
-		raise argparse.ArgumentTypeError(str(exc)) from None
-	return value
+		# Asked again, a route that failed is tried again.
+		handle.forget_failures([source])
+		page = handle.read(source)
+	finally:
+		handle.close()
+	return source, store, page
 
 
-def _brake_flags(parser, extend=False):
-	verb = "extend" if extend else "set"
-	parser.add_argument("--max-minutes", type=int, help=f"{verb} the wall-clock brake, counted from the topic's first start (default 90; extend only on the user's word)")
-	parser.add_argument("--max-spawns", type=int, help=f"{verb} the fresh-subagent batch cap for the topic (default 8 + 0.36 per claim of --max-claims, 26 at 50; two kept for the gates; extend only on the user's word)")
-	parser.add_argument("--max-url-attempts", type=int, help=f"{verb} the fetch tries per URL across all surfaces (default: every rung; a user's 'N attempts' sets it)")
+def cmd_read(args, reader):
+	source, store, page = _read(args.input, args.state_root, args.launcher, reader)
+	if not page.read:
+		shutil.rmtree(store, ignore_errors=True)
+		return _fail(f"{source}: {page.why()}")
+	route = next(iter(page.texts))
+	text = page.texts[route]
+	print(f"input: {source}")
+	print(f"saved text: {store / page.record['routes'][route]['file']}")
+	length = f"{len(text.split())} words, {len(text.splitlines())} lines"
+	if page.record.get("duration"):
+		length += f", {fetch.clock(page.record['duration'])} long"
+	print(f"length: {length}")
+	if page.record.get("machine"):
+		print("the text is a machine transcript")
+	for line, heading in _sections(page):
+		print(f"  line {line}: {heading}")
+	return DONE
 
 
-def run_main(argv=None, services=real_services):
-	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	sub = ap.add_subparsers(dest="cmd", required=True)
-	s = sub.add_parser("start")
-	s.add_argument("--site-root", type=Path, required=True)
-	s.add_argument("--topic", required=True, type=slug_type)
-	s.add_argument("--site-url", default=DEFAULT_SITE_URL)
-	s.add_argument("--mode", metavar="MODE", choices=_Lazy(_phase_modes), help="declare the mode (confirmed in the question batch; values: see the usage docstring or the invalid-choice error); default infers it from the prompt")
-	s.add_argument("--kind", metavar="KIND", choices=_Lazy(_course_kinds), help="course kind written into the course index's course-kind meta (learn mode; values: see the invalid-choice error); default keeps the declared kind, else explainer")
-	s.add_argument("--allow-kind-downgrade", action="store_true", help="let a narrative course become an explainer")
-	s.add_argument("--subject", help="home-index subject for the page; default is the author's choice, reusing an existing subject when one fits")
-	s.add_argument("--model", help="the model answering the AI steps, kept in the run state")
-	s.add_argument("--providers", help="comma-separated provider/server filter for search surfaces (wave discovery, which stops if nothing matches, and verification rounds, where a round it would empty keeps all its surfaces, with a warning), saved in run.yaml")
-	s.add_argument("--allow-model-change", action="store_true", help="allow resuming or answering with a different model than the pinned one")
-	for flag in ("max-claims", "max-source-chunks", "max-asks"):
-		s.add_argument(f"--{flag}", type=int, help="run budget (defaults: 50 claims, asks 8x claims (400), whole sources)")
-	_brake_flags(s)
-	s.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
-	s.add_argument("--restart", action="store_true", help="wipe an existing waiting run/ and start over")
-	s.add_argument("prompt", nargs="?")
-	s.add_argument("--prompt-file", type=Path)
-	r = sub.add_parser("resume")
-	r.add_argument("--topic", required=True, type=slug_type)
-	r.add_argument("--model", help="the model answering the AI steps, kept in the run state")
-	r.add_argument("--allow-model-change", action="store_true", help="allow a different model than the pinned one")
-	r.add_argument("--max-claims", type=int, help="raise the claim budget (only on the user's word); the ask ceiling follows unless --max-asks was set at start")
-	_brake_flags(r, extend=True)
-	r.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
-	d = sub.add_parser("remove")
-	d.add_argument("--site-root", type=Path, required=True)
-	d.add_argument("--topic", required=True, type=slug_type)
-	d.add_argument("--site-url", default=DEFAULT_SITE_URL)
-	d.add_argument("--state-root", type=Path, default=DEFAULT_STATE_ROOT, help="where a topic's state lives (default: ~/.rigor)")
-	d.add_argument("--dry-run", action="store_true")
-	d.add_argument("--force", action="store_true")
-	args = ap.parse_args(argv)
+# ---------------------------------------------------------------- start and resume
 
-	if args.cmd == "start":
-		if (args.prompt is None) == (args.prompt_file is None):
-			ap.error("give a prompt or --prompt-file")
-		if args.prompt_file is not None:
-			args.prompt = args.prompt_file.read_text(encoding="utf-8").strip()
 
-	if args.cmd == "remove":
-		from . import remove
+def _layout(state_root, topic):
+	layout = workspace.Layout(state_root, topic)
+	if layout.old_format:
+		raise ValueError(f"the run at {layout.root} was made by an earlier version and cannot go on: delete that folder and start again")
+	return layout
 
-		return remove.main(args.site_root.resolve(), args.topic, site_url=args.site_url, dry_run=args.dry_run, force=args.force, state_root=args.state_root)
-	from . import driver, registry, workspace
-	from .phases import make_handlers
 
-	layout = workspace.Layout(args.state_root, args.topic)
-	previous = read_state(layout.run_yaml)
-
-	if args.cmd == "start":
-		if previous is not None:
-			if previous.context.get("undo_problems") and not previous.context.get("reverted"):
-				print(f"error: the publish for {args.topic} is live and its undo did not finish; retry the undo with `{driver.resume_command(args.topic, args.state_root)}`")
-				return 1
-			if previous.status not in (driver.DONE, driver.FAILED) and not args.restart:
-				print(f"error: a {previous.status} run for {args.topic} is already in {layout.run}; continue it with `{driver.resume_command(args.topic, args.state_root)}`, or wipe it and start over with `start --restart` (the sources stay)")
-				return 1
-			wipe_run(layout)
-		main_root = args.site_root.resolve()
-		run_id = driver.new_run_id()
-		providers = [p.strip() for p in args.providers.split(",") if p.strip()] if getattr(args, "providers", None) else None
-		cfg = workspace.Config(state_root=args.state_root, site_url=args.site_url, providers=providers, naming=workspace.NAMING)
-		prompt = args.prompt
-	else:
-		if previous is None:
-			print(f"error: no run for {args.topic} in {layout.run} (run.yaml is missing)")
-			return 1
-		# A model refusal comes before anything touches the run, so a refused resume leaves run.yaml and ASKS.md as they were.
-		if refusal := model_refusal(args, previous.context):
-			print(refusal)
-			return 1
-		main_root = Path(previous.context["site_root"])
-		run_id = previous.run_id
-		# A run made before naming 2 has no key and keeps its names (ADR 0053).
-		cfg = workspace.Config(state_root=args.state_root, site_url=previous.context.get("site_url"), providers=previous.context.get("providers"), naming=previous.context.get("naming", 1))
-		prompt = None
-
+def cmd_start(args, reader):
 	try:
-		ctx = build_context(main_root, args.topic, services(main_root), cfg)
-	except Exception as exc:  # noqa: BLE001 - CLI entry point: any failure is exit 1
-		print(f"error: {exc}")
-		return 1
-	run_dir = ctx.topic_dir
-	if args.cmd == "start":
-		budget = {k: getattr(args, k) for k in workspace.BUDGET_KEYS if getattr(args, k) is not None}
+		plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+	except (OSError, ValueError) as exc:
+		return _fail(f"the plan cannot be read: {exc}")
+	if problems := plans.problems(plan):
+		return _fail("the plan is not ready:\n" + "\n".join(f"  {p}" for p in problems))
+	layout = _layout(args.state_root, plan["topic"])
+	from . import ship
+
+	if workspace.read_json(layout.published, {}).get("live"):
+		ship.clear_state(layout)
+	if layout.holds_run:
+		return _fail(f"a run for {plan['topic']} exists at {layout.root}: go on with `rr resume`, or delete that folder to start over")
+	launcher, site_root = Path(args.launcher).expanduser().resolve(), Path(args.site_root).expanduser().resolve()
+	if not launcher.is_file():
+		return _fail(f"the launcher is missing: {launcher}")
+	if not (site_root / ".git").exists():
+		return _fail(f"the site root {site_root} is not a git clone; clone the site repo first")
+	try:
+		# Level with origin, and publishable, before any helper spends work on the run.
+		GitPublisher(site_root, state_root=layout.state_root).sync()
+	except (PublishError, OSError) as exc:
+		return _fail(f"the site clone is not ready: {exc}")
+	if why := site.reserved(site_root, plan["topic"]):
+		return _fail(why)
+	store = None
+	if plan.get("input"):
+		plan["input"], store, page = _read(plan["input"], args.state_root, launcher, reader)
+		if not page.read:
+			return _fail(f"the input cannot be read: {page.why()}")
+		if plan["mode"] == "verify" and (lines := plans.uncovered(next(iter(page.texts.values())), plan["chapters"])):
+			return _fail(f"no chapter's `lines` hold line {', '.join(map(str, lines[:20]))} of the saved input")
+	for number, entry in enumerate(plan["chapters"], 1):
+		entry["id"] = number
+	if store:
+		shutil.copytree(store, layout.sources)
+		shutil.rmtree(store, ignore_errors=True)
+	# A new run ends an earlier removal's bookkeeping: it must not end this run.
+	layout.removing.unlink(missing_ok=True)
+	workspace.write_json(layout.plan, plan)
+	workspace.write_json(layout.run, {"site_root": str(site_root), "site_url": args.site_url, "launcher": str(launcher), "id": secrets.token_hex(4), "started": time.time()})
+	count = len(plan["chapters"])
+	print(f"run started: {layout.root}")
+	print(f"{count} chapter(s), at most {3 * count} helpers")
+	return _next(layout, reader)
+
+
+def _say(outcome, entry, topic):
+	head = f"chapter {entry['id']} ({entry['title']})"
+	if isinstance(outcome, runs.Need):
+		head += f" (step {outcome.step})"
+	if isinstance(outcome, runs.Stuck):
+		print(f"{head}: stuck at {outcome.step}: {outcome.why}. The page is held. Ask the owner, then run `rr resume --topic {topic}` with one of:")
+		print(f'  --retry {entry["id"]}    --drop-chapter {entry["id"]}    --drop-term "<term>"')
+		return
+	if not isinstance(outcome, runs.Need):
+		print(f"{head}: ready")
+		return
+	if outcome.fix:
+		print(f"{head}: send its {outcome.role} the list at {outcome.fix}; the reply goes to {outcome.reply}")
+		return
+	if outcome.step in ("research", "write", "check"):
+		who = f"start a fresh Haiku {outcome.role}"
 	else:
-		budget = dict(previous.context.get("budget") or {})
-		if args.max_claims is not None:
-			budget["max_claims"] = args.max_claims
-			if not previous.context.get("max_asks_explicit"):
-				budget["max_asks"] = None
-		for key in ("max_minutes", "max_spawns", "max_url_attempts"):
-			if getattr(args, key) is not None:
-				budget[key] = getattr(args, key)
-	workspace.apply_budget(ctx.cfg, budget)
-	run_budget = workspace.RunBudget(ctx.layout.clock, ctx.cfg.max_minutes, ctx.cfg.max_spawns)
-	run_budget.begin()
-	if ctx.runner is None:
-		ctx.runner = driver.HandRunner(ctx.layout.run, registry.checking_roles(), max_asks=ctx.cfg.max_asks, model=args.model or (previous.context.get("model") if args.cmd != "start" else None), budget=run_budget, replies=ctx.layout.replies)
-	handlers = make_handlers(ctx)
-	if args.cmd == "start":
-		d = driver.Driver.start(run_dir, args.topic, prompt, handlers, run_id=run_id)
-		d.state.context["site_root"] = str(main_root)
-		d.state.context["site_url"] = cfg.site_url
-		d.state.context["naming"] = cfg.naming
-		d.state.context["concurrency"] = {"batch_subagents": driver.BATCH_CONCURRENCY, "model": driver.BATCH_MODEL}
-		if args.mode:
-			d.state.context["mode_override"] = args.mode
-		if args.kind:
-			d.state.context["course_kind"] = args.kind
-		if args.subject:
-			d.state.context["subject"] = args.subject
-		if args.allow_kind_downgrade:
-			d.state.context["allow_kind_downgrade"] = True
-		d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
-		if args.max_asks is not None:
-			d.state.context["max_asks_explicit"] = True
-		if cfg.providers:
-			d.state.context["providers"] = list(cfg.providers)
-		if args.model:
-			d.state.context["model"] = args.model
-		d.save()
-	else:
-		d = driver.Driver.resume(run_dir, handlers)
-		d.state.context["budget"] = {k: getattr(ctx.cfg, k) for k in workspace.BUDGET_KEYS}
-		d.save()
-	d.budget = run_budget
-	if args.model:
-		pinned = d.state.context.get("model")
-		answered = d.state.context.setdefault("answered_by", [])
-		if not pinned:
-			d.state.context["model"] = args.model
-		if args.model not in answered:
-			answered.append(args.model)
-		d.save()
-	code = d.run()
-	finish_run(ctx, d)
-	summary = f"{d.state.run_id}: {d.state.status} (phase {d.state.phase})"
-	print(summary)
-	record = d.state.context.get("record") or {}
-	if unavailable := record.get("unavailable"):
-		print(f"unavailable: {', '.join(unavailable)}")
-	if missing := record.get("claims_may_be_missing"):
-		print(f"claims may be missing: {', '.join(missing)}")
-	if d.state.status == driver.WAITING:
-		print(f"asks: {run_dir / 'ASKS.md'}")
+		who = f"send its {outcome.role} (a fresh Haiku one if it is gone)"
+	print(f"{head}: {who} with the brief at {outcome.brief}; it replies to {outcome.reply}")
+
+
+def report(outcomes, topic):
+	"""Print the next step of every chapter; WAITING while any is held."""
+	for entry, outcome in outcomes:
+		_say(outcome, entry, topic)
+	held = [o for _e, o in outcomes if isinstance(o, (runs.Need, runs.Stuck))]
+	if any(isinstance(o, runs.Need) for o in held):
+		print(f"Run the helpers side by side, then: rr resume --topic {topic}. For a helper that crashed or is gone, add --crashed <chapter> <step>.")
+	return WAITING if held else DONE
+
+
+def _next(layout, reader, act=None):
+	"""Apply `act` to the run, then print the next step of every chapter."""
+	run = runs.Run(layout, **reader)
+	try:
+		if act:
+			act(run)
+		outcomes = run.evaluate()
+	finally:
+		run.close()
+	code = report(outcomes, layout.topic)
+	if code == DONE:
+		print(f"every chapter is ready. Next: rr publish --topic {layout.topic}")
 	return code
 
 
-RUN_COMMANDS = ("start", "resume", "remove")
-TOOLS = {
-	"urlaudit": "scripts.urlaudit",
-	"asks": "scripts.asks",
-	"gen-routing": "scripts.gen_routing_table",
-	"selfcheck": "scripts.selfcheck",
-	"exa": "scripts.exa",
-}
-
-HELP = """rr: the research-rigorously CLI. Run as `uv run <skill dir>/rr.py <command> ...`.
-
-  rr start ...       start a run (--help for its arguments)
-  rr resume ...      resume a topic's run
-  rr remove ...      delete a topic's pages and state
-  rr urlaudit        audit URLs (200 only passes)
-  rr asks            status of a run's asks: answered, pending, superseded (read-only)
-  rr gen-routing     regenerate references/routing.md (--check to verify)
-  rr selfcheck       run the skill's own checks (--list, -k <substr>)
-  rr exa             Exa answer and batch calls, and stop or cancel an agent run (EXA_API_KEY)
-
-Run `rr <command> --help` for a command's arguments.
-"""
+def _started(args):
+	"""The topic's run, and whether its pages are live and only its state is still to go."""
+	layout = _layout(args.state_root, args.topic)
+	live = bool(workspace.read_json(layout.published, {}).get("live"))
+	if not (live or layout.plan.exists()):
+		raise ValueError(f"no run for {args.topic} under {layout.state_root}")
+	return layout, live
 
 
-def main(argv=None):
-	argv = list(sys.argv[1:] if argv is None else argv)
-	if not argv:
-		print(HELP, end="", file=sys.stderr)
-		return 2
-	if argv[0] in ("-h", "--help"):
-		print(HELP, end="")
-		return 0
-	command, rest = argv[0], argv[1:]
-	if command in RUN_COMMANDS:
-		return run_main(argv)
-	if command in TOOLS:
-		return importlib.import_module(TOOLS[command]).main(rest) or 0
-	print(f"rr: unknown command {command!r}\n", end="", file=sys.stderr)
-	print(HELP, end="", file=sys.stderr)
-	return 2
+def cmd_resume(args, reader, publisher):
+	layout, live = _started(args)
+	act = None
+	if args.crashed is not None:
+		number, step = args.crashed
+		act = lambda run: runs.report_crash(run, int(number), step)
+	elif args.retry is not None:
+		act = lambda run: runs.retry(run, args.retry)
+	elif args.drop_chapter is not None:
+		act = lambda run: runs.drop_chapter(run, args.drop_chapter)
+	elif args.drop_term is not None:
+		act = lambda run: runs.drop_term(run, args.drop_term)
+	if live or (act is None and layout.published.exists()):
+		from . import ship
+
+		return ship.publish(layout, reader=reader, **publisher)
+	return _next(layout, reader, act)
 
 
-if __name__ == "__main__":
-	raise SystemExit(main())
+def cmd_publish(args, reader, publisher):
+	layout, _live = _started(args)
+	from . import ship
+
+	return ship.publish(layout, reader=reader, drop_source=args.drop_source, **publisher)
+
+
+# ---------------------------------------------------------------- the rest
+
+
+def _slug(value):
+	try:
+		return workspace.topic_slug(value)
+	except ValueError as exc:
+		raise argparse.ArgumentTypeError(str(exc)) from None
+
+
+def _parser():
+	ap = argparse.ArgumentParser(prog="rr", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	commands = ap.add_subparsers(dest="command", required=True)
+
+	def command(name, *, state=True):
+		sub = commands.add_parser(name)
+		if state:
+			sub.add_argument("--state-root")
+		return sub
+
+	sub = command("read")
+	sub.add_argument("input")
+	sub.add_argument("--launcher")
+	sub = command("start")
+	sub.add_argument("--plan", required=True)
+	sub.add_argument("--launcher", required=True)
+	sub.add_argument("--site-root", required=True)
+	sub.add_argument("--site-url", default=DEFAULT_SITE_URL)
+	sub = command("resume")
+	sub.add_argument("--topic", type=_slug, required=True)
+	held = sub.add_mutually_exclusive_group()
+	held.add_argument("--crashed", nargs=2, metavar=("CHAPTER", "STEP"))
+	held.add_argument("--retry", type=int)
+	held.add_argument("--drop-chapter", type=int)
+	held.add_argument("--drop-term")
+	sub = command("publish")
+	sub.add_argument("--topic", type=_slug, required=True)
+	sub.add_argument("--drop-source")
+	sub = command("remove")
+	sub.add_argument("--site-root", required=True)
+	sub.add_argument("--topic", type=_slug, required=True)
+	sub.add_argument("--site-url", default=DEFAULT_SITE_URL)
+	sub.add_argument("--dry-run", action="store_true")
+	sub.add_argument("--force", action="store_true")
+	sub = command("live-test", state=False)
+	sub.add_argument("--launcher", required=True)
+	return ap
+
+
+def main(argv=None, *, reader=None, publisher=None):
+	"""`reader` and `publisher` replace what reaches the network and the site; the selfcheck passes fakes."""
+	argv = sys.argv[1:] if argv is None else list(argv)
+	if argv[:1] == ["urlaudit"]:
+		from . import urlaudit
+
+		return urlaudit.main(argv[1:])
+	if argv[:1] == ["exa"]:
+		from . import exa
+
+		return exa.main(argv[1:])
+	if argv[:1] == ["selfcheck"]:
+		from . import selfcheck
+
+		return selfcheck.main(argv[1:])
+	try:
+		args = _parser().parse_args(argv)
+	except SystemExit as exc:
+		return exc.code
+	reader, publisher = reader or {}, publisher or {}
+	try:
+		match args.command:
+			case "read":
+				return cmd_read(args, reader)
+			case "start":
+				return cmd_start(args, reader)
+			case "resume":
+				return cmd_resume(args, reader, publisher)
+			case "publish":
+				return cmd_publish(args, reader, publisher)
+			case "remove":
+				from . import remove
+
+				return remove.main(args.site_root, args.topic, site_url=args.site_url, dry_run=args.dry_run, force=args.force, state_root=args.state_root, **publisher)
+			case "live-test":
+				from . import live_test
+
+				return live_test.main(args.launcher, **reader)
+	except (fetch.SetupError, ValueError, OSError) as exc:
+		return _fail(exc)
+	return USAGE

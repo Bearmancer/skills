@@ -1,8 +1,8 @@
 """URL audit gate: every cited URL must resolve to real content before a page publishes.
 
 Flags: OK, BROKEN (dead, redirect-to-root, soft 404, network error), JS? (script shell with no text), BLOCKED
-(401/403/429/503, a robot-check page or a paywall). BLOCKED and JS? may be re-checked by a second fetcher (`recheck`), which upgrades them to OK when it
-returns the page; BGG answers 403 to bots, so its links need that second surface.
+(401/403/429/503, a robot-check page or a paywall). Re-check BLOCKED and JS? with the web tools the `web-mcp-routing`
+skill routes; BGG answers 403 to bots, so its links need that.
 
   rr urlaudit <url>... | -f file.md      exit 1 when any URL is not OK
 """
@@ -22,8 +22,8 @@ from .fetch import UA, http_fetch, page_refusal
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`|]+")
 PLACEHOLDER = re.compile(r"…|\.\.\.|XXXX|<|\{|/example\b|example\.(com|org)|://mcp\.|/mcp(\?|$)|localhost|127\.0\.0\.1")
-JS_SHELL = re.compile(rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.I)
-HIDDEN = re.compile(rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL | re.I)
+JS_SHELL = re.compile(rb"enable javascript|requires javascript|<noscript>|id=\"(root|app|__next)\"", re.IGNORECASE)
+HIDDEN = re.compile(rb"<(script|style|template)(?=[\s/>]).*?(?:</\1|\Z)|<!--.*?(?:-->|\Z)", re.DOTALL | re.IGNORECASE)
 BLOCKED_CODES = (401, 403, 429, 503)
 MAX_BODY = 300_000
 
@@ -35,7 +35,7 @@ class Fetched(namedtuple("Fetched", "code final body error", defaults=(b"", None
 class UrlResult(namedtuple("UrlResult", "url code flag final")):
 	@property
 	def ok(self):
-		return self.flag.startswith("OK")
+		return self.flag == "OK"
 
 
 RETRY_WAITS = (1.0, 3.0)
@@ -57,7 +57,7 @@ def classify(url, got):
 		return UrlResult(url, got.code, "BLOCKED" if got.code in BLOCKED_CODES else "BROKEN", url)
 	if urlparse(url).path.strip("/") and not urlparse(got.final).path.strip("/"):
 		return UrlResult(url, got.code, "BROKEN(redirect-to-root)", got.final)
-	# The page reads' refusal check, so a page is judged one way everywhere (ADR 0015).
+	# The page reads' refusal check, so a page is judged one way everywhere.
 	refusal = page_refusal(visible(got.body).decode("utf-8", errors="replace"))
 	if refusal == "soft 404":
 		return UrlResult(url, got.code, "BROKEN(soft-404)", got.final)
@@ -76,22 +76,13 @@ def extract_urls(text):
 AUDIT_WORKERS = 8
 
 
-def audit(urls, fetch=default_fetch, recheck=None):
-	"""Classify every URL, fetching up to AUDIT_WORKERS at a time; results keep the input order.
-
-	The fetches are independent HTTP reads; `recheck` runs afterwards, one URL at a time.
-	"""
+def audit(urls, fetch=default_fetch):
+	"""Classify every URL, fetching up to AUDIT_WORKERS at a time; results keep the input order."""
 	urls = list(dict.fromkeys(urls))
 	if not urls:
 		return []
 	with ThreadPoolExecutor(max_workers=min(AUDIT_WORKERS, len(urls))) as pool:
-		classified = list(pool.map(lambda url: classify(url, fetch(url)), urls))
-	results = []
-	for url, res in zip(urls, classified):
-		if res.flag in ("BLOCKED", "JS?") and recheck is not None and recheck(url):
-			res = UrlResult(url, res.code, "OK(recheck)", res.final)
-		results.append(res)
-	return results
+		return list(pool.map(lambda url: classify(url, fetch(url)), urls))
 
 
 def main(argv=None):
