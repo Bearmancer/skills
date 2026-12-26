@@ -58,7 +58,12 @@ function lock(path: string): () => void {
 		CloseHandle: { args: ["i64"], returns: "i32" },
 	});
 	// To read (0x80000000), shared with none (0), only a file that is there (3).
-	const handle = symbols.CreateFileW(ptr(Buffer.from(`${path}\0`, "utf16le")), 0x80000000, 0, null, 3, 0, null);
+	const name = Buffer.from(`${path}\0`, "utf16le");
+	const open = () => symbols.CreateFileW(ptr(name), 0x80000000, 0, null, 3, 0, null);
+	// Refused while anyone else has the file open, such as the Hub in the middle of a write or a virus scan.
+	const until = Date.now() + 5000;
+	let handle = open();
+	for (; Number(handle) === -1 && Date.now() < until; handle = open()) Bun.sleepSync(20);
 	expect(() => readFileSync(path)).toThrow();
 	return () => void symbols.CloseHandle(handle);
 }

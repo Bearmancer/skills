@@ -91,7 +91,7 @@ class Box:
 		shutil.copytree(core.SKILL_DIR / "rotation", self.skill / "rotation", ignore=shutil.ignore_patterns("__pycache__"))
 		self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 		self.server.daemon_threads, self.server.table, self.server.hits = True, {}, []
-		threading.Thread(target=self.server.serve_forever, daemon=True).start()
+		threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 		self.vendors = json.loads((core.SKILL_DIR / "vendors.json").read_text(encoding="utf-8"))
 		for entry in self.vendors.values():
 			for source in entry["usage"]:

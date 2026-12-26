@@ -276,7 +276,7 @@ def verdict(fn):
 
 sys.stdout.reconfigure(encoding="utf-8")
 chosen = [c for c in CASES if "".join(sys.argv[1:2]) in c[0]]
-with concurrent.futures.ThreadPoolExecutor(2) as pool:
+with concurrent.futures.ThreadPoolExecutor(4) as pool:
 	verdicts = list(pool.map(verdict, [fn for _, fn in chosen]))
 failed = [f"{name}: {why}" for (name, _), why in zip(chosen, verdicts, strict=True) if why]
 print(*(f"FAIL {line}" for line in failed), f"{len(chosen) - len(failed)} of {len(chosen)} passed", sep="\n")
