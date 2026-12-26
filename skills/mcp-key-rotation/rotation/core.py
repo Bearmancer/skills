@@ -660,7 +660,10 @@ def path_interpreter(name):
 	exe = shutil.which(name)
 	if exe is None:
 		return None
-	done = subprocess.run([exe, "-I", "-X", "utf8", "-c", "import sys; print(sys.executable)"], capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=30)  # noqa: S603
+	try:
+		done = subprocess.run([exe, "-I", "-X", "utf8", "-c", "import sys; print(sys.executable)"], capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=30)  # noqa: S603
+	except (OSError, subprocess.TimeoutExpired):
+		return None
 	return done.stdout.strip() or None
 
 
