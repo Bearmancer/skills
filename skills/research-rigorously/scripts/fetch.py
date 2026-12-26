@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import quote as url_quote
 from urllib.parse import unquote, urlparse
 
-from . import gate, mcp
+from . import gate, hub, mcp
 from .workspace import _atomic_write
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
@@ -37,9 +37,11 @@ VIDEO_HOSTS = ("youtube.com", "youtu.be", "vimeo.com")
 TEXT_SUFFIXES = (".txt", ".md", ".markdown", ".html", ".htm", ".vtt", ".srt")
 MEDIA_SUFFIXES = (".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mkv", ".ogg", ".flac")
 PDF_ON_DISK = "a PDF on disk is not read: give its web link"
-# The launcher's outcome strings, from the mcp-key-rotation skill's SKILL.md.
+# The launcher's outcome strings, from the mcp-key-rotation skill's SKILL.md: they say a key is exhausted.
 ROTATED = "key rotated; retry once"
-SPENT = re.compile(r"all \S+ keys spent")
+EXHAUSTED = re.compile(r"all \S+ keys spent")
+# A vendor's own HTTP 402 to a call: out of credit. A 402 from a web page is that page's refusal.
+SERVICE_402 = re.compile(r"^(?![\s\S]*X402_PAYMENT_REQUIRED)[\w-]+ error \(402\):")
 
 HttpResponse = namedtuple("HttpResponse", "status body content_type error final cut", defaults=(b"", "", None, "", ""))
 
@@ -211,7 +213,12 @@ def _exa_body(text):
 
 
 def _tavily_body(text):
-	"""The page text of a tavily_extract answer: what follows `Raw Content:`."""
+	"""The page text of a tavily_extract answer: what follows `Raw Content:`, or `raw_content` in a JSON one."""
+	if text.lstrip().startswith("{"):
+		try:
+			return json.loads(text)["results"][0]["raw_content"].strip()
+		except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+			return None
 	_header, found, body = text.partition("\nRaw Content: ")
 	return re.split(r"\n(?:Favicon: |\nImages:)", body)[0].strip() if found else None
 
@@ -287,15 +294,24 @@ class Page:
 
 
 class Reader:
-	"""Reads sources into `store`. `launcher` is the path of the mcp-key-rotation skill's rotate.py;
-	`local` holds the owner's own files and pasted text, the only paths read from disk."""
+	"""Reads sources into `store`. Exa and Tavily are reached through `launcher`, the path of the
+	mcp-key-rotation skill's rotate.py, and without one through the Hub; `local` holds the owner's own files and pasted text, the only paths read from disk."""
 
 	def __init__(self, store, *, launcher=None, local=(), http_get=default_http_get, run_cmd=subprocess.run, which=shutil.which):
 		self.store = Path(store)
 		self.launcher, self.local = launcher, set(local)
 		self.http_get, self.run_cmd, self.which = http_get, run_cmd, which
-		self.clients, self.spent = {}, {}
+		self.clients, self.exhausted, self.told = {}, {}, set()
+		self._hub_answers = None
 		self._lock = threading.Lock()
+
+	def _vendors(self):
+		"""Whether there is a way to Exa and Tavily."""
+		if self.launcher:
+			return True
+		if self._hub_answers is None:
+			self._hub_answers = hub.answers(hub.ADDRESS)
+		return self._hub_answers
 
 	def close(self):
 		for client in self.clients.values():
@@ -316,7 +332,7 @@ class Reader:
 		"""What was saved for a source; nothing is read."""
 		record = self.record(source) or {"source": source, "kind": kind_of(source), "routes": {}, "dois": []}
 		texts = {route: (self.store / state["file"]).read_text(encoding="utf-8") for route, state in record["routes"].items() if state["ok"]}
-		note = "" if self.launcher or record["kind"] not in ("web", "pdf") else "exa and tavily not tried: no launcher was given"
+		note = "" if record["kind"] not in ("web", "pdf") or self._vendors() else "exa and tavily not tried: no launcher was given and the Hub does not answer"
 		return Page(record, texts, note)
 
 	def forget_failures(self, sources):
@@ -343,7 +359,7 @@ class Reader:
 		record = page.record
 		record["dois"] = sorted({*record["dois"], *dois_in(source)})
 		while True:
-			left = [r for r in _routes(record["kind"]) if r not in record["routes"] and (self.launcher or r not in VENDORS)]
+			left = [r for r in _routes(record["kind"]) if r not in record["routes"] and (r not in VENDORS or self._vendors())]
 			if not left or (page.texts and all(page.locate(q) for q in quotes)):
 				break
 			route = left[0]
@@ -398,30 +414,55 @@ class Reader:
 
 	def _client(self, vendor):
 		if vendor not in self.clients:
-			if not self.launcher or not Path(self.launcher).is_file():
-				raise SetupError(f"the launcher is missing: {self.launcher}")
-			try:
-				self.clients[vendor] = mcp.Client([sys.executable, "-I", str(self.launcher), "run", vendor, "--follow"])
-			except (mcp.McpError, OSError) as exc:
-				raise SetupError(f"the {vendor} reader did not start through {self.launcher}: {exc}") from exc
+			self.clients[vendor] = self._launched(vendor) if self.launcher else self._through_hub(vendor)
 		return self.clients[vendor]
+
+	def _launched(self, vendor):
+		if not Path(self.launcher).is_file():
+			raise SetupError(f"the launcher is missing: {self.launcher}")
+		try:
+			return mcp.Client([sys.executable, "-I", str(self.launcher), "run", vendor, "--follow"])
+		except (mcp.McpError, OSError) as exc:
+			raise SetupError(f"the {vendor} reader did not start through {self.launcher}: {exc}") from exc
+
+	def _through_hub(self, vendor):
+		try:
+			return mcp.HttpClient(f"{hub.ADDRESS}/{vendor}")
+		except mcp.McpError as exc:
+			_own, lines = hub.split(True, [str(exc)])
+			if hub.says(hub.STOPPED, lines):
+				self.exhausted[vendor] = f"{vendor}: {' '.join(lines)}"
+				raise Unreadable(self.exhausted[vendor]) from exc
+			if hub.answers(hub.ADDRESS):
+				raise Unreadable(f"{vendor}: {' '.join(str(exc).split())[:200]}") from exc
+			raise SetupError(f"the {vendor} reader did not start: no Hub answers at {hub.ADDRESS}: {exc}") from exc
+
+	def _ask(self, client, tool, arguments):
+		"""(the call failed, the vendor's own text, the Hub's lines); a line not yet told is printed."""
+		failed, blocks = client.call(tool, arguments)
+		text, lines = hub.split(failed, blocks)
+		for line in lines:
+			if line not in self.told:
+				self.told.add(line)
+				print(line, file=sys.stderr)
+		return failed, text, lines
 
 	def _vendor(self, vendor, url):
 		tool, arguments, body = VENDORS[vendor]
 		with self._lock:
-			if vendor in self.spent:
-				raise Unreadable(self.spent[vendor])
+			if vendor in self.exhausted:
+				raise Unreadable(self.exhausted[vendor])
 			client = self._client(vendor)
 			try:
-				failed, text = client.call(tool, arguments(url))
-				if failed and ROTATED in text:
-					failed, text = client.call(tool, arguments(url))
+				failed, text, lines = self._ask(client, tool, arguments(url))
+				if failed and (ROTATED in text or hub.says(hub.RETRY, lines)):
+					failed, text, lines = self._ask(client, tool, arguments(url))
 			except mcp.McpError as exc:
 				self.clients.pop(vendor).close()
 				raise Unreadable(f"{vendor}: {exc}") from exc
-			said = " ".join(text.split())[:200]
-			if failed and SPENT.search(text):
-				self.spent[vendor] = f"{vendor}: {said}"
+			said = " ".join(" ".join([*lines, text]).split())[:200]
+			if failed and (EXHAUSTED.search(text) or SERVICE_402.search(text) or hub.says(hub.STOPPED, lines)):
+				self.exhausted[vendor] = f"{vendor}: {said}"
 		page = None if failed else body(text)
 		if page is None:
 			raise Unreadable(f"{vendor}: {said or 'no answer'}")

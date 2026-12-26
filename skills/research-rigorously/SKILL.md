@@ -7,15 +7,15 @@ description: "Research published to a site with every claim cited: fact-checks, 
 
 Follow these steps for each research run. The script `rr` checks every fact, quote and page, and calls no model. You and fresh Haiku helpers do the reading, the writing and the checking. The design record and the maintainer rules are in [`references/design.md`](references/design.md).
 
-`rr` means `uv run <skill dir>/rr.py`, with no flags. `<skill dir>` is the folder that holds this file. Pass `--launcher` the path of `rotate.py` in the `mcp-key-rotation` skill folder. The launcher holds the keys; this skill holds none. `rr --help` and `rr <command> --help` list every command and flag. `rr selfcheck` runs every offline check.
+`rr` means `uv run <skill dir>/rr.py`, with no flags. `<skill dir>` is the folder that holds this file. This skill holds no key. `rr` reaches Exa and Tavily through the Hub of the `web-mcp-routing` skill. When `curl.exe http://127.0.0.1:8787/check` gets no answer, pass `--launcher` the path of `rotate.py` in the `mcp-key-rotation` skill folder, wherever a command below shows `[--launcher <rotate.py>]`. `rr --help` and `rr <command> --help` list every command and flag. `rr selfcheck` runs every offline check.
 
 Publishing and removal need a site clone whose root holds `build.py` and `dprint.json`, and `dprint` on PATH. The site's `build.py` writes its home index, and `rr` formats each page with the clone's `dprint` config before it commits it.
 
 Exit codes: `0` done. `1` failed: the reason is printed, and a missing program or setting is named; fix that cause and run the command again. `2` the command line is wrong. `3` waiting for a helper's reply or the owner's choice.
 
-1. **Read the input.** For a video, article or file the owner gave, run `rr read <input> --launcher <rotate.py>`. It saves the text and prints its length and each section as `line N: heading`. Done when it exits 0. A source it cannot read goes back to the owner.
+1. **Read the input.** For a video, article or file the owner gave, run `rr read <input> [--launcher <rotate.py>]`. It saves the text and prints its length and each section as `line N: heading`. Done when it exits 0. A source it cannot read goes back to the owner.
 2. **Plan, and get the owner's yes.** Propose the mode, title, home-page subject, rule set, chapters, what each chapter covers, the terms each explains, and the helper count, three per chapter. A chapter expected to pass about 600 words is split when planned, except in recommend mode. Write the plan as JSON, as [Plan](#plan) describes. Done when the owner approves it.
-3. **Start.** Run `rr start --plan <file> --launcher <rotate.py> --site-root <site clone>`. The site clone is a git clone of the site's repo on master. `rr start` fast-forwards it to origin, and exits 1 with `the site clone is not ready: <reason>` when it cannot, or when it cannot be published to. A plan that is not ready exits 1 and lists each problem: fix the file and start again. A topic that already has a run goes on with `rr resume`; to start it over, delete its folder under the state root.
+3. **Start.** Run `rr start --plan <file> [--launcher <rotate.py>] --site-root <site clone>`. The site clone is a git clone of the site's repo on master. `rr start` fast-forwards it to origin, and exits 1 with `the site clone is not ready: <reason>` when it cannot, or when it cannot be published to. A plan that is not ready exits 1 and lists each problem: fix the file and start again. A topic that already has a run goes on with `rr resume`; to start it over, delete its folder under the state root.
 4. **Launch the helpers the printed lines name.** Each chapter line names its step, its helper, its brief and its reply file. Start the helpers side by side across chapters:
    - `start a fresh Haiku <role> with the brief at <brief>`: start a fresh Haiku subagent and give it only the brief's path. It writes its reply file and stops.
    - `send its second-looker` or `send its checker`: continue that helper with SendMessage, so it keeps its context. If it is gone, start a fresh Haiku one with the brief's path.
@@ -112,7 +112,7 @@ Choose by the owner's words, then confirm the choice in the plan.
 - A music plan carries its rule set's bans. A composer is unbanned only when the owner's question names him.
 - The second-looker's brief carries the reader profile: a global picture with India included.
 - Fact-check pages are unlisted, and the owner's own input appears only as a hash.
-- This skill reads no secrets file. Keys belong to `mcp-key-rotation`.
+- This skill reads no secrets file. Keys belong to the Hub, or to `mcp-key-rotation` where it is used.
 
 ## Web calls
 
@@ -126,13 +126,15 @@ Search and read web pages with the tools that the `web-mcp-routing` skill routes
 
 `rr exa answer <query>`, `rr exa batch start --requests <JSON or @file>` with `status` or `cancel`, and `rr exa agent stop|cancel <run_id>`. Success prints the reply as JSON. A failure prints `exa <op> error (<status>): <message>` to stderr and exits 1.
 
-Run every Exa call through the launcher. Write out the command line of the `mcp-key-rotation` skill's "Commands and client entry line", with its `<python>` and `<key-rotation dir>` filled in, for example:
+With the Hub, run the command as it is: it needs no key. A line marked `[Hub]` in the error says what happened to the key: do what it says.
+
+Without the Hub, run every Exa call through the launcher. Write out the command line of the `mcp-key-rotation` skill's "Commands and client entry line", with its `<python>` and `<key-rotation dir>` filled in, for example:
 
 ```text
 <python> -I <key-rotation dir>/rotate.py run exa -- uv run <skill dir>/rr.py exa answer "<query>"
 ```
 
-Start an Exa agent run with the Exa server's agent tool, which `web-mcp-routing` names. Stop or cancel it with `rr exa agent`, through the launcher too.
+Start an Exa agent run with the Exa server's agent tool, which `web-mcp-routing` names. Stop or cancel it with `rr exa agent`, the same way.
 
 ## URL audit: single home for all skills
 

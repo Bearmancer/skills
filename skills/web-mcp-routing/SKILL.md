@@ -62,9 +62,12 @@ This table is the one routing table. Rungs 0 to 5 are the default ladder, in thr
 | Side | Credits, wallet or usage                                                                         | `firecrawl/credit_usage` and `zenrows/account_usage` (free). Each product has its own unit. Check before a large job.                                                                                                                                                                                                                                               |
 | Side | Platform docs or a fault report (Apify)                                                          | `apify/search-apify-docs`, then `fetch-apify-docs`; `brightdata/ask_brightdata_assistant` as the other route. A report confirms submission, not a fix                                                                                                                                                                                                               |
 
-## Key rotation
+## Keys
 
-Key rotation (402, quota, out of credits, a browser or interact session that a rotation ended, `rotate.py`, a keyed server launch) lives in the `mcp-key-rotation` skill.
+The app's entry for a server says which program holds its keys.
+
+- **An address on the Hub** (`http://127.0.0.1:8787/<server>`): the Hub switches keys and repeats a refused call itself. A line that starts `[Hub]`, after the service's own text, says what it could not settle: do what the line says. [`hub/says.ts`](hub/says.ts) holds the words.
+- **A command:** key switching (402, out of credit, an exhausted or invalid key, a browser or interact session that a switch ended, `rotate.py`, a keyed server launch) lives in the `mcp-key-rotation` skill.
 
 ## Running the Hub
 
@@ -74,6 +77,8 @@ The Hub (`hub/`) is one background program that holds the keys of the six server
 - **See that it runs:** `curl.exe http://127.0.0.1:8787/check`. The answer names each keys file it cannot read.
 - **Check the keys now:** `curl.exe -X POST http://127.0.0.1:8787/check`, or `/check/<service>` for one. It shows how each key stands and which is in use, by label. For Exa it pays for one small search per key.
 - **When something is wrong:** read `~/.rigor/hub/hub.log`.
+
+While the Hub is down, all six services are down for every app that points at it. A call cut off because the Hub ended may already have run: repeat it only if that is safe.
 
 An installed change to the Hub takes effect by itself, and is undone if it fails. A change to `launch.js` or `task.ps1` counts only after `task.ps1` is run again, because the task was made from them then. The task follows the folder it was registered from, so where an install gives each version a folder of its own, as a Claude plugin does, run `task.ps1` again after each update.
 

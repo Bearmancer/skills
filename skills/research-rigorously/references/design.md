@@ -32,9 +32,9 @@ The decisions in force, numbered. Each gives its why and points to the code that
 
 **0015 The second-looker searches only for gaps.** The gaps are facts the research left unsettled, failed quotes, facts without a primary source, and disputes. With none of them, the second-looker does not search. Why: every new fact goes through the same checks, so a search without a target only adds work. Code: [`run.py`](../scripts/run.py) (`search_targets`).
 
-**0016 Pages are read in order: the script's fetch, then Exa, then Tavily.** The script fetches a web page itself. When that page is refused, empty, not found or without the quote, the reader asks Exa, then Tavily. Each vendor is reached only through the `mcp-key-rotation` launcher. A route is tried once per source, and its failure stays in the source's record until a retry or a fresh read clears it. Why: one reader's refusal should not decide the page, and a failed route should not cost a second paid call. Code: [`fetch.py`](../scripts/fetch.py) (`Reader.read`, `VENDORS`, `_client`).
+**0016 Pages are read in order: the script's fetch, then Exa, then Tavily.** The script fetches a web page itself. When that page is refused, empty, not found or without the quote, the reader asks Exa, then Tavily. Each vendor is reached through the `mcp-key-rotation` launcher when the run was given one, and else through the Hub. A route is tried once per source, and its failure stays in the source's record until a retry or a fresh read clears it. Why: one reader's refusal should not decide the page, and a failed route should not cost a second paid call. Code: [`fetch.py`](../scripts/fetch.py) (`Reader.read`, `VENDORS`, `_client`), [`hub.py`](../scripts/hub.py).
 
-**0017 A rotated key is retried once, and a spent vendor is skipped.** The launcher's text says when a key was rotated or when all keys are spent. Why: a retry takes the new key, and a spent vendor cannot answer the rest of the run. Code: [`fetch.py`](../scripts/fetch.py) (`ROTATED`, `SPENT`, `Reader._vendor`).
+**0017 A call is made once more after a key switch, and an exhausted vendor is skipped.** The launcher's text or a Hub line says when a call may be made again, and when no key is left: every key exhausted or invalid, or the keys file unreadable. An HTTP 402 that the vendor itself answers a call with also means exhausted; a 402 from a web page is only that page's refusal. Why: a retry takes the new key, and a vendor with no key cannot answer the rest of the run. Code: [`fetch.py`](../scripts/fetch.py) (`ROTATED`, `EXHAUSTED`, `SERVICE_402`, `Reader._vendor`), [`hub.py`](../scripts/hub.py) (`RETRY`, `STOPPED`).
 
 **0018 PDFs go to the vendors, and PDFs on disk are refused.** A web PDF skips the script's own fetch and goes to Exa, then Tavily. Both return typed text only, so a quote they cannot find may sit in a scan, and the message says so. A PDF on the owner's disk is refused by name. Why: the vendors read web addresses only. Code: [`fetch.py`](../scripts/fetch.py) (`_direct`, `_file`, `PDF_ON_DISK`).
 
@@ -54,9 +54,9 @@ The decisions in force, numbered. Each gives its why and points to the code that
 
 **0026 Topic removal deletes the topic and checks that it is gone.** `rr remove` deletes the topic's published files and its run state, has the site's `build.py` rewrite the home index, and checks that each removed path answers 404 and that the home index lists none of them. Inbound links to the topic block removal unless `--force` is given. Removal refuses a reserved topic name, as publishing does (0023). A removal is marked before its commit, so one that a kill cut short goes on at the live test when it is run again, and a revert that is refused says that the removal is still live. Why: a removed page must not stay reachable, and a link to it would break without notice. Code: [`remove.py`](../scripts/remove.py) (`_remove`, `resolve_footprint`), [`publish.py`](../scripts/publish.py) (`topic_lock`).
 
-**0027 The skill holds no key.** Keys and their storage belong to `mcp-key-rotation`. This skill's code reads only the launcher's outcome text, and `rr exa` gets its key from the environment the launcher starts. Why: one owner holds the key state. Code: [`fetch.py`](../scripts/fetch.py), [`exa.py`](../scripts/exa.py).
+**0027 The skill holds no key.** Keys and their storage belong to the Hub and to `mcp-key-rotation`. This skill's code reads only their outcome text. `rr exa` calls go through the Hub with no key, or take the key from the environment the launcher starts. Why: one owner holds the key state. Code: [`fetch.py`](../scripts/fetch.py), [`exa.py`](../scripts/exa.py).
 
-**0028 `rr exa` makes the Exa calls that the MCP server does not make.** The calls are answer, batch and agent stop or cancel. The key goes only in the request header and never appears in output. Why: the MCP server lacks these calls, and the key stays with the launcher. Code: [`exa.py`](../scripts/exa.py).
+**0028 `rr exa` makes the Exa calls that the MCP server does not make.** The calls are answer, batch and agent stop or cancel. A key from the launcher goes only in the request header and never appears in output. Why: the MCP server lacks these calls. Code: [`exa.py`](../scripts/exa.py).
 
 **0029 The URL audit stands apart from publishing.** `rr urlaudit` classifies each URL as `OK`, `BROKEN`, `JS?` or `BLOCKED`. Publishing does not run it, because publishing reads its own cited pages. The audit covers every URL the agent emits, including those in issues and pull requests, which have no page for publishing to read. Code: [`urlaudit.py`](../scripts/urlaudit.py).
 
@@ -116,7 +116,8 @@ The modules behind `rr`. `rr --help` lists the commands.
 - [`chapter.py`](../scripts/chapter.py): the layouts per mode, the items, the chapter tree and its removals.
 - [`gate.py`](../scripts/gate.py): the source rule, the item rules, the chapter rules and the publish page rules.
 - [`fetch.py`](../scripts/fetch.py): reads sources through the script's fetch, Exa, Tavily, video, audio and files, and checks DOIs against Crossref.
-- [`mcp.py`](../scripts/mcp.py): a stdio client for the launcher's vendor servers.
+- [`mcp.py`](../scripts/mcp.py): the clients for a vendor server, over the launcher's stdio or at the Hub's address.
+- [`hub.py`](../scripts/hub.py): where the Hub listens, and what its lines mean to a run.
 - [`domains.py`](../scripts/domains.py): the rule files and the bans they hold.
 - [`ship.py`](../scripts/ship.py): publishing, which runs the gate, renders the pages, commits and tests them live.
 - [`publish.py`](../scripts/publish.py): formatting, the site's build, the git commit, push and revert, the journal that a kill is undone from, and the live test.
