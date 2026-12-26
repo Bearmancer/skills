@@ -1,20 +1,21 @@
 name: format
 
 on:
-    pull_request:
     push:
-        branches:
+        # Master takes no push without passed checks, so a branch is formatted before it is merged.
+        branches-ignore:
             - master
 
 permissions:
-    contents: read
+    contents: write
+    actions: write
+    statuses: write
 
 concurrency:
     group: format-${{ github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    cancel-in-progress: true
 
 jobs:
-    # Master requires this job. It only checks: GitHub counts no check on a commit that a workflow pushes.
     format:
         runs-on: ubuntu-latest
         timeout-minutes: 10
@@ -27,5 +28,21 @@ jobs:
                   echo "86871d5d944a9bd8d8827226ccf9620aa02c8e8165f98c1e6199a301ebb6e44b  $RUNNER_TEMP/dprint.zip" | sha256sum -c
                   unzip -q "$RUNNER_TEMP/dprint.zip" -d "$RUNNER_TEMP/dprint"
                   echo "$RUNNER_TEMP/dprint" >> "$GITHUB_PATH"
-            - name: Check the formatting
-              run: dprint check || { echo "::error::Run dprint fmt, then commit and push the result."; exit 1; }
+            - run: dprint fmt
+            # A push made with the workflow token starts no workflow, and master's ruleset counts no check from a dispatched
+            # one. It does count commit statuses: this job sets `format`, and `gate` in checks.yml sets its own.
+            - name: Commit the formatting
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  if ! git diff --quiet -- .github/workflows; then
+                    echo "::error::The workflow token may not change .github/workflows. Run dprint fmt and push."
+                    exit 1
+                  fi
+                  if git diff --quiet; then exit 0; fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git commit -am "style: dprint fmt"
+                  git push
+                  for try in 1 2 3; do gh workflow run checks.yml --ref "$GITHUB_REF_NAME" && break; [ "$try" = 3 ] && exit 1; sleep 5; done
+                  gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context=format -f description="Formatted by this run" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
