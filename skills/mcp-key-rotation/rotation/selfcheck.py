@@ -3,8 +3,8 @@
 Offline. Every case builds a temp HOME (`HOME` and `USERPROFILE`) with fake `~/.secrets/<Vendor>.env` files and fake app
 configs, and a temp copy of the skill whose `vendors.json` points every usage URL at a stub on 127.0.0.1. Behaviour cases
 run `rotate.py` as a child through `python -I`; mark-level cases call `core` in-process under the same temp HOME.
-`safety.no-fake-key-in-output` is the last case: every earlier case appends its output and `follow.log` to one shared
-log, and that case scans it.
+Cases run side by side in worker processes. `safety.no-fake-key-in-output` is the last case: it runs after the others and
+scans the output and `follow.log` of every case.
 """
 
 import contextlib
@@ -20,6 +20,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -1022,18 +1023,40 @@ def _():
 	assert leaks(LOG) == [], "a fake key reached output or follow.log"
 
 
+def attempt(name):
+	"""Run one check: whether it passed, its output line, and what it added to what the last case scans."""
+	try:
+		dict(CHECKS)[name]()
+		passed, line = True, f"PASS {name}"
+	except Exception as exc:  # noqa: BLE001 - a case fails on any error
+		passed, line = False, f"FAIL {name}: {type(exc).__name__}: {exc}"
+	logged = LOG[:]
+	LOG.clear()
+	return passed, line, logged, set(FAKE_KEYS)
+
+
 def run(list_only, substr):
-	chosen = [(name, fn) for name, fn in CHECKS if substr in name]
+	chosen = [name for name, _ in CHECKS if substr in name]
 	if list_only:
-		print("\n".join(name for name, _ in chosen))
+		print("\n".join(chosen))
 		return 0
 	failed = []
-	for name, fn in chosen:
-		try:
-			fn()
-			print(f"PASS {name}", file=sys.stderr)
-		except Exception as exc:  # noqa: BLE001 - a case fails on any error
+
+	def report(name, passed, line, logged, keys):
+		LOG.extend(logged)
+		FAKE_KEYS.update(keys)
+		print(line, file=sys.stderr, flush=True)
+		if not passed:
 			failed.append(name)
-			print(f"FAIL {name}: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+	# Cases change the environment and `core`'s globals, so they run side by side in processes, never in threads.
+	# The last case runs here, after all the others, on what they handed back.
+	last = CHECKS[-1][0]
+	others = [name for name in chosen if name != last]
+	with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+		for name, result in zip(others, pool.map(attempt, others), strict=True):
+			report(name, *result)
+	if last in chosen:
+		report(last, *attempt(last))
 	print(json.dumps({"passed": len(chosen) - len(failed), "failed": failed}))
 	return 1 if failed else 0
