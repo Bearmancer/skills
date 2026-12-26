@@ -23,6 +23,7 @@ import urllib.parse
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from rotation import core
 
@@ -919,6 +920,21 @@ def _():
 		dotted["args"][1] = os.path.join(os.path.dirname(dotted["args"][1]), ".", "rotate.py")
 		put_config(box, ".claude.json", json.dumps({"mcpServers": {"tavily": dotted}}))
 		assert json.loads(box.run("state", "tavily").out)["apps"]["claude_code"]["tavily"] == "ok"
+
+
+@check("state.app-entry-bare-name-and-home-cwd")
+def _():
+	# An interpreter named bare is the one PATH starts, and OpenCode's `cwd` names the folder of a bare script.
+	name = Path(core.PYTHON).name
+	argv = ["-I", "rotate.py", "run", "tavily", "--follow"]
+	entry = {"type": "local", "command": [name, *argv], "cwd": "~"}
+	folder = str(core.SKILL_DIR)
+	with mock.patch.dict(os.environ, {"PATH": str(Path(core.PYTHON).parent), "HOME": folder, "USERPROFILE": folder}):
+		assert core.entry_matches("opencode", "tavily", entry)
+		assert not core.entry_matches("opencode", "tavily", {**entry, "cwd": "~/elsewhere"})
+		assert not core.entry_matches("opencode", "tavily", {"type": "local", "command": [name, *argv]})
+		assert not core.entry_matches("opencode", "tavily", {**entry, "command": ["no-such-python", *argv]})
+		assert not core.entry_matches("claude_code", "tavily", {"type": "stdio", "command": name, "args": argv, "cwd": "~"})
 
 
 @check("state.apps-ok-missing-differs")

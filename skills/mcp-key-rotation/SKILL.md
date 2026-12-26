@@ -9,7 +9,12 @@ The live key of a vendor is the first readable line of `~/.secrets/<vendor>.env`
 
 ## Commands and client entry line
 
-`<python>` is the full path that `uv python find --system --managed-python 3.13` prints (a client starts the script by a fixed command line, so it names the interpreter instead of `uv run`) and `<key-rotation dir>` the full path of this skill's folder in a clone of `Bearmancer/skills` that stays in one place; write both out. Never use the plugin's install folder: its path changes with each version, and a client entry holds a fixed path. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line in Claude Code (`~/.claude.json` `mcpServers.<vendor>`, `type` `stdio`, `command` the interpreter, `args` the rest) and in OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`, `type` `local`, `command` the whole argv), differing only in the vendor name. `state` reports an entry `ok` when it names the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, or the case or slash style on Windows), so run `state` with the same line:
+`<python>` is `python`, found on PATH (a client starts the script by a fixed command line, so it names the interpreter instead of `uv run`). `<key-rotation dir>` is this skill's folder in an install or clone that stays in one place, never the plugin's install folder, whose path changes with each version. Every command runs as this line with `run <vendor> --follow` replaced by the command. The same argv is the client entry line, differing between vendors only in the vendor name:
+
+- Claude Code (`~/.claude.json` `mcpServers.<vendor>`): `type` `stdio`, `command` the interpreter, `args` the rest, with the full path of `rotate.py`, because it expands no `~`.
+- OpenCode (`opencode.jsonc` `mcp.servers.<vendor>`): `type` `local`, `command` the whole argv. It expands a leading `~` in `cwd` and never in `command`, so put `<key-rotation dir>` in `cwd` and name `rotate.py` alone.
+
+`state` reports an entry `ok` when it starts the interpreter running `state` and the `rotate.py` it runs (the same files, whatever the link, or the case or slash style on Windows), so run `state` with the same line:
 
 ```text
 <python> -I <key-rotation dir>/rotate.py run <vendor> --follow
