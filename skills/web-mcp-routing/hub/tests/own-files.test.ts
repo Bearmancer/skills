@@ -1,6 +1,5 @@
 // The Hub's own folder: what it logs when a balance cannot be read, and what becomes of its files when they are
 // corrupt, locked, or grown old.
-import { dlopen, ptr } from "bun:ffi";
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -51,37 +50,23 @@ test("a corrupt state file is renamed aside", async () => {
 	expect(written()).toContain("state file could not be read");
 });
 
-/** Opens a file so that no other program can, and returns what lets it go. */
-function lock(path: string): () => void {
-	const { symbols } = dlopen("kernel32.dll", {
-		CreateFileW: { args: ["ptr", "u32", "u32", "ptr", "u32", "u32", "ptr"], returns: "i64" },
-		CloseHandle: { args: ["i64"], returns: "i32" },
-	});
-	// To read (0x80000000), shared with none (0), only a file that is there (3).
-	const name = Buffer.from(`${path}\0`, "utf16le");
-	const open = () => symbols.CreateFileW(ptr(name), 0x80000000, 0, null, 3, 0, null);
-	// Refused while anyone else has the file open, such as the Hub in the middle of a write or a virus scan.
-	const until = Date.now() + 5000;
-	let handle = open();
-	for (; Number(handle) === -1 && Date.now() < until; handle = open()) Bun.sleepSync(20);
-	expect(() => readFileSync(path)).toThrow();
-	return () => void symbols.CloseHandle(handle);
-}
-
 test("a state file that another program holds locked is read once it is free, and kept", async () => {
 	const { stand, give, home, search, restart } = await rig();
 	give([spent("first"), { name: "second" }]);
 	await search();
-	const unlock = lock(join(folderOf(home), "state.json"));
+	const path = join(folderOf(home), "state.json");
+	const hold = `$f = [IO.File]::Open('${path}', 'Open', 'ReadWrite', 'None'); 'locked'; `
+		+ "Start-Sleep -Milliseconds 1500; $f.Close()";
+	const lock = Bun.spawn(["powershell", "-NoProfile", "-NonInteractive", "-Command", hold], { stdout: "pipe" });
+	const said = lock.stdout.getReader();
+	while (!new TextDecoder().decode((await said.read()).value).includes("locked"));
 
-	const started = restart();
-	await Bun.sleep(1000); // the Hub has long looked for it by then
-	unlock();
-	await started;
+	await restart();
+	await lock.exited;
 
 	expect(await search()).toEqual(["answer from second"]);
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
-});
+}, 30_000); // PowerShell alone can take seconds to start
 
 test("a mark a week past its time is dropped when the Hub starts", async () => {
 	const env = { HUB_MARK_MS: "300" };
