@@ -61,13 +61,15 @@ jobs:
                   ALL: ${{ inputs.all }}
               run: |
                   # A push to master is compared with the last push whose run succeeded, so what failed since runs again.
-                  # Every selfcheck runs on a dispatch of master or with `all`, on a change list GitHub truncates, and on a
-                  # push with no such run or a failed lookup. A dispatch of another branch compares it with master. Any other
-                  # failed API call fails this job.
+                  # A push that is not ahead of that run, as a rerun of an older one is, gets an incomplete change list, so every
+                  # selfcheck runs. So they do on a push with no such run or a failed lookup, on a dispatch of master or with
+                  # `all`, and on a change list GitHub truncates. A dispatch of another branch compares it with master. Any
+                  # other failed API call fails this job.
                   all=""
                   files=""
                   compare() {
-                    files=$(gh api "repos/$REPO/compare/$1...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)') || return 1
+                    found=$(gh api "repos/$REPO/compare/$1...$SHA" --jq '.status, (.files[] | .filename, (.previous_filename // empty))') || return 1
+                    files=$(tail -n +2 <<<"$found")
                     if [ "$(wc -l <<<"$files")" -ge 300 ]; then all=1; fi
                   }
                   case "$EVENT" in
@@ -77,7 +79,11 @@ jobs:
                     push)
                       runs="repos/$REPO/actions/workflows/checks.yml/runs?branch=master&event=push&status=success&per_page=1"
                       base=$(gh api "$runs" --jq '.workflow_runs[0].head_sha // empty') || base=""
-                      if [ -z "$base" ] || ! compare "$base"; then all=1; else echo "base=$base" >> "$GITHUB_OUTPUT"; fi ;;
+                      if [ -n "$base" ] && compare "$base" && [ "$(head -n 1 <<<"$found")" = ahead ]; then
+                        echo "base=$base" >> "$GITHUB_OUTPUT"
+                      else
+                        all=1
+                      fi ;;
                     workflow_dispatch)
                       if [ "$ALL" = true ] || [ "$REF" = refs/heads/master ]; then all=1; else compare master; fi ;;
                     *) all=1 ;;
