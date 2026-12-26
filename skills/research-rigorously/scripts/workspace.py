@@ -7,6 +7,7 @@
 <topic>/site/, reread/   publishing's scratch: the rendered pages and the pages read again
 <topic>/publish.json     the pages' date and names, and whether they passed the live test
 <topic>.topic.lock       held while the topic is published or removed
+<topic>.removing         a removal whose live test is still owed
 .inputs/<hash>/          what `rr read` saved, before there is a plan
 """
 
@@ -49,6 +50,7 @@ class Layout:
 		self.published = self.root / "publish.json"
 		# A slug holds no dot, so no topic's lock can be the publish lock.
 		self.lock = self.state_root / f"{self.topic}.topic.lock"
+		self.removing = self.state_root / f"{self.topic}.removing"
 
 	def chapter(self, number):
 		return self.root / f"ch{number}"

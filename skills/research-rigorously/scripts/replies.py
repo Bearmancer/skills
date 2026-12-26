@@ -1,5 +1,6 @@
 """What each step's reply must hold. Every function returns the list of what is missing or wrong, in plain words."""
 
+import codecs
 import json
 import re
 
@@ -11,9 +12,13 @@ FENCE = re.compile(r"```(?:json)?[ \t]*\n(.*)\n```", re.DOTALL)
 AT = re.compile(r"\[?(?:\d{1,3}:)?\d{1,3}:\d\d\]?|(?:lines? )?\d{1,6}(?: ?- ?\d{1,6})?")
 
 
-def load(text):
-	"""(the reply's object, problems)."""
-	found = FENCE.search(text)
+def load(data):
+	"""(the reply's object, problems). A byte order mark names the encoding; without one it is UTF-8."""
+	try:
+		text = data.decode("utf-16" if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8-sig")
+	except UnicodeDecodeError:
+		return None, ["the reply is not UTF-8 text: write it as UTF-8"]
+	found = FENCE.search(text.replace("\r\n", "\n"))
 	try:
 		value = json.loads(found[1] if found else text)
 	except ValueError as exc:
@@ -100,8 +105,9 @@ def _texts(row, *keys):
 	return all(isinstance(row.get(key), str) and row[key] for key in keys)
 
 
-def verdicts(reply, asked):
-	"""`asked`: item id -> the item judged."""
+def verdicts(reply, asked, facts, context):
+	"""`asked`: item id -> the item judged. What the gate would refuse in a verdict itself goes back to the
+	checker, so that its slip costs the item nothing."""
 	problems, seen = [], set()
 	for row in _rows(reply, "verdicts", problems, required=True):
 		name = row.get("item")
@@ -111,10 +117,13 @@ def verdicts(reply, asked):
 		if name not in asked:
 			continue
 		seen.add(name)
-		if row.get("verdict") not in VERDICTS:
+		found, quotes = row.get("verdict"), gate.carrying(asked[name], facts, context)
+		if found not in VERDICTS:
 			problems.append(f"{name}: `verdict` is one of {', '.join(VERDICTS)}")
-		elif row["verdict"] == "supported" and asked[name].facts and not str(row.get("words") or "").strip():
-			problems.append(f"{name}: a supported item needs `words`, copied from one of its quotes")
+		elif found == "no-fact" and asked[name].facts:
+			problems.append(f"{name}: `no-fact` is only for an item that names no fact")
+		elif found == "supported" and quotes and not gate.copies(str(row.get("words") or ""), quotes):
+			problems.append(f"{name}: a supported item needs `words`: at least three words, word for word, of a quote that carries it, or the whole quote when it is shorter")
 	problems += [f"no verdict for item {name}" for name in asked if name not in seen]
 	problems += [f"`kinds`: each is a url and a kind out of {', '.join(gate.KINDS)}" for row in _rows(reply, "kinds", problems, required=False) if not _texts(row, "url", "kind") or row["kind"] not in gate.KINDS]
 	problems += ["`terms`: each is a term and the item that uses it" for row in _rows(reply, "terms", problems, required=False) if not _texts(row, "term", "item")]

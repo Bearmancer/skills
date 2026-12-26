@@ -139,6 +139,8 @@ def cmd_start(args, reader):
 	if store:
 		shutil.copytree(store, layout.sources)
 		shutil.rmtree(store, ignore_errors=True)
+	# A new run ends an earlier removal's bookkeeping: it must not end this run.
+	layout.removing.unlink(missing_ok=True)
 	workspace.write_json(layout.plan, plan)
 	workspace.write_json(layout.run, {"site_root": str(site_root), "site_url": args.site_url, "launcher": str(launcher), "id": secrets.token_hex(4), "started": time.time()})
 	count = len(plan["chapters"])

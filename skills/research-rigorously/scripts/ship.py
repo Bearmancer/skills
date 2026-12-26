@@ -70,6 +70,9 @@ def _publish(layout, record, reader, drop_source, fetch, sleep):
 			record = {"date": date, "live": False, "pages": _render(run, chapters, date), "site_url": run.meta["site_url"]}
 			workspace.write_json(layout.published, record)
 			commit = publisher.apply(message, lambda: _writes(publisher.main_root, layout.topic, layout.site, record["pages"]))
+		elif "pages" not in record:
+			# publish.json is gone: the commit says what it wrote.
+			record = {"pages": publisher.written_in(commit.sha), "site_url": run.meta["site_url"]}
 		return _live(run, publisher, commit, record, fetch, sleep)
 	except PublishError as exc:
 		print(f"error: publish failed: {exc}")
@@ -320,11 +323,6 @@ def _render(run, chapters, date):
 		claims, sources, machine = _docs(run, chapters)
 		site.write_single(out, lesson([_part(ch) for ch in chapters], machine), claims, sources, record=record)
 	else:
-		published = main_root / topic / "index.html"
-		if published.is_file():
-			# The topic index keeps what was added to it by hand.
-			(out / topic).mkdir(parents=True, exist_ok=True)
-			shutil.copyfile(published, out / topic / "index.html")
 		kind = plan.get("kind") or site.read_course_kind(main_root / topic)
 		title = None
 		for number, ch in enumerate(chapters, 1):
@@ -362,10 +360,17 @@ def _live(run, publisher, commit, record, get, sleep):
 		index[rel] = ([p for p in record["pages"] if f'"{p}"' in text], [p for p in deleted if f'"{p}"' not in text])
 	problems, attempts = live_check_until(get, base, expected, deleted, sleep, index)
 	if problems:
-		publisher.revert(commit)
+		# Said first: whatever becomes of the revert, the owner knows what is wrong with the live pages.
 		print(f"the live test failed after {attempts} attempt(s):")
 		for problem in problems:
 			print(f"  {problem}")
+		try:
+			publisher.revert(commit)
+		except (PublishError, OSError) as exc:
+			print(f"the pages are still up: the revert was refused: {exc}")
+			_print_urls(record["site_url"], record["pages"])
+			print(f"Settle that in {root}, then run `rr resume --topic {run.layout.topic}`: it tests the pages again, and reverts them if they still fail.")
+			return cli.FAILED
 		print(f"the publish was reverted on master. `rr resume --topic {run.layout.topic}` checks every source again and publishes again; unchanged pages need no helper.")
 		return cli.FAILED
 	workspace.write_json(run.layout.published, {**record, "live": True})

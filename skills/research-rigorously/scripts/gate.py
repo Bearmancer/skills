@@ -25,8 +25,9 @@ _EXCLUSIONS = (domains.DOMAINS_DIR / "general" / "exclusions.md").read_text(enco
 LEAD_ONLY = tuple("." + host for line in _EXCLUSIONS.splitlines() if line.startswith("- Proof bans") for host in re.findall(r"`([^`]+)`", line))
 TIMING = re.compile(r"\b\d{1,3}:\d\d\b|\b\d+\s*(?:min|mins|minutes)\b", re.IGNORECASE)
 TIMESTAMP = re.compile(r"\[\d{1,2}(?::\d\d)+\]")
-# Query parameters that say how a reader came, or where to start playing: never which page it is.
-TRACKING = {"fbclid", "gclid", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid", "si", "ref", "ref_src", "feature", "t", "start", "time_continue", "_ga"}
+# Query parameters that say how a reader came: never which page it is. A video is known by its id alone,
+# so where to start playing needs no place here, and on any other host `t` or `ref` may name the page.
+TRACKING = {"fbclid", "gclid", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid", "si", "ref_src", "feature", "_ga"}
 # A web address or a path on a disk, which no visible text may hold.
 ADDRESS = re.compile(r"\b(?:https?|ftp|file)://|\bwww\.\w|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/|\b[a-z]:[\\/]|\\\\[\w.-]+\\|(?<![\w.])~[\\/]|/(?-i:home|Users)/\w", re.IGNORECASE)
 # The checker's copied words carry an item: a word or two could stand in any quote.
@@ -241,6 +242,16 @@ def explained(items):
 	return {normalize_text(i.explains) for i in items if i.explains and normalize_text(i.explains) in normalize_text(i.text)}
 
 
+def carrying(item, facts, context):
+	"""The quotes that can carry an item: what its checker copies words from."""
+	return [q["quote"] for fid in item.facts if fid in facts for stance in stances(item, verdict(facts[fid], context)) for q in counting(facts[fid], stance, context)]
+
+
+def copies(words, quotes):
+	"""Whether `words` are enough of one of the quotes."""
+	return any(len(normalize_text(words).split()) >= min(MIN_COPIED, len(normalize_text(q).split())) and find_words(q, words) for q in quotes)
+
+
 class View(NamedTuple):
 	"""What the item rules read."""
 
@@ -294,13 +305,18 @@ def _factless_capital(view):
 	return out
 
 
+def number_words(text):
+	"""The text's words, normalized, with "1,000" and "1000" as one number."""
+	return normalize_text(re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", str(text))).split()
+
+
 def _label_words(text):
-	"""What a label must find in a fact: every number, and each name after the first word."""
+	"""What a label must find in a fact: every number with its sign, and each name after the first word."""
 	out = []
-	for index, word in enumerate(re.findall(r"\w[\w'\u2019.,:-]*", text)):
+	for index, word in enumerate(re.findall(r"(?:(?<![\w.])[-\u2212](?=\d))?\w[\w'\u2019.,:-]*", text)):
 		word = word.rstrip(".,:'\u2019-")
 		if any(c.isdigit() for c in word):
-			out += [token for token in normalize_text(word).split() if any(c.isdigit() for c in token)]
+			out += [token for token in number_words(word) if any(c.isdigit() for c in token)]
 		elif index and word[0].isupper():
 			out.append(word)
 	return out
@@ -316,7 +332,7 @@ def _label_names(view):
 			if item.section in ("", other.section):
 				for fact in _named(view, other):
 					text = " ".join([fact["statement"], fact.get("pick", ""), *(q["quote"] for q in fact["quotes"])])
-					pool |= set(normalize_text(text).split())
+					pool |= set(number_words(text))
 		strange = [w for w in _label_words(item.text) if _unknown(w, pool)]
 		if strange:
 			out[iid] = f"holds {', '.join(strange)}, which is in no fact of its section"
@@ -374,9 +390,7 @@ def _words_in_quote(view):
 		mark = view.judged.get(iid, {})
 		if mark.get("verdict") != "supported" or not item.facts:
 			continue
-		copied = mark.get("words", "")
-		quotes = [q["quote"] for fact in _named(view, item) for stance in stances(item, verdict(fact, view.context)) for q in counting(fact, stance, view.context)]
-		if not any(len(normalize_text(copied).split()) >= min(MIN_COPIED, len(normalize_text(q).split())) and find_words(q, copied) for q in quotes):
+		if not copies(mark.get("words", ""), carrying(item, view.facts, view.context)):
 			out[iid] = "the words the checker copied are too few, or in none of its quotes"
 	return out
 
@@ -405,9 +419,9 @@ def _ban(view):
 		return out
 	for iid, item in view.items.items():
 		facts = _named(view, item)
-		# A heading, a boxed line or an extra section could slip a pick in. The answer and a pick's own
-		# sentences may name a banned composer as the anchor or a comparison.
-		outside = item.label or item.box or item.section.startswith("extra")
+		# A heading, a table cell, a boxed line or an extra section could slip a pick in. The answer and a
+		# pick's own sentences may name a banned composer as the anchor or a comparison.
+		outside = item.label or item.box or item.section.startswith(("extra", "row"))
 		names = [f.get("pick", "") for f in facts] + ([item.text] if outside else [])
 		composer = next(filter(None, (domains.banned_composer(n, view.context.question) for n in names)), None)
 		era = domains.banned_era(" ".join([item.text, *(f["statement"] for f in facts)]))

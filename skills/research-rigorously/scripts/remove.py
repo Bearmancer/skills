@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from . import site, workspace
-from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult, default_live_fetch, live_check_until, topic_lock
+from .publish import HOME_INDEX, GitPublisher, PublishError, default_live_fetch, live_check_until, topic_lock
 
 HREF = re.compile(r'href="([^"]*)"')
 
@@ -18,7 +18,7 @@ def resolve_footprint(site_root, topic):
 			found.append(path)
 	answers = site_root / "answers"
 	if answers.is_dir():
-		pattern = re.compile(rf"verify-{re.escape(topic)}-\d{{4}}-\d{{2}}-\d{{2}}.*\.html")
+		pattern = re.compile(rf"verify-{re.escape(topic)}-\d{{4}}-\d{{2}}-\d{{2}}\.html")
 		found.extend(p for p in sorted(answers.iterdir()) if p.is_file() and pattern.fullmatch(p.name))
 	course = site_root / topic
 	if course.is_dir():
@@ -76,8 +76,7 @@ def main(
 
 def _remove(site_root, layout, site_url, dry_run, force, fetch, sleep):
 	topic, state_root = layout.topic, layout.state_root
-	message = f"Remove {topic}"
-	marker = layout.state_root / f"{topic}.removing"
+	message, marker = f"Remove {topic}", layout.removing
 	publisher = GitPublisher(site_root, state_root=state_root) if (site_root / ".git").exists() else None
 	if publisher and not dry_run:
 		try:
@@ -90,9 +89,16 @@ def _remove(site_root, layout, site_url, dry_run, force, fetch, sleep):
 		print(f"error: {why}")
 		return 1
 	removal = resolve_footprint(site_root, topic)
-	sha = marker.read_text(encoding="utf-8").strip() if marker.is_file() and not removal else None
-	if sha:
-		rels, hits = publisher.deleted_in(sha), []
+	done = None
+	# A removal that was cut short after its commit goes on at the live test.
+	if publisher and not (removal or dry_run) and marker.is_file():
+		try:
+			done = publisher.standing(message)
+		except (PublishError, OSError) as exc:
+			print(f"error: publish failed: {exc}")
+			return 1
+	if done:
+		rels, hits = publisher.deleted_in(done.sha), []
 	else:
 		rels = [p.relative_to(site_root).as_posix() for p in removal]
 		hits = find_references(site_root, topic, removal, skip_root=site_root / topic)
@@ -124,22 +130,16 @@ def _remove(site_root, layout, site_url, dry_run, force, fetch, sleep):
 			print(f"  {hit}")
 
 	publisher = publisher or GitPublisher(site_root, state_root=state_root)
-	try:
-		if sha:
-			result = PublishResult(
-				sha=sha,
-				base=publisher.git(site_root, "rev-parse", f"{sha}^"),
-				branch="master",
-				pushed=True,
-			)
-		else:
+	result = done
+	if not result:
+		try:
+			# Before the commit: from then on, only this says that a live test is still owed.
+			workspace._atomic_write(marker, "")
 			result = publisher.apply(message, lambda: dict.fromkeys(rels))
-			if result.sha != result.base:
-				marker.parent.mkdir(parents=True, exist_ok=True)
-				marker.write_text(result.sha, encoding="utf-8")
-	except (PublishError, OSError) as exc:
-		print(f"error: publish failed: {exc}")
-		return 1
+		except (PublishError, OSError) as exc:
+			marker.unlink(missing_ok=True)
+			print(f"error: publish failed: {exc}")
+			return 1
 
 	base = site_url.rstrip("/")
 	index = {rel: ([], rels) for rel in HOME_INDEX if (site_root / rel).is_file()}
@@ -157,7 +157,7 @@ def _remove(site_root, layout, site_url, dry_run, force, fetch, sleep):
 		try:
 			publisher.revert(result)
 		except (PublishError, OSError) as exc:
-			print(f"error: the undo failed: {exc}\nrun rr remove again to retry it")
+			print(f"the removal is still live: the revert was refused: {exc}\nSettle that in {site_root}, then run rr remove again: it tests the site again, and reverts if it still fails.")
 			return 1
 		marker.unlink(missing_ok=True)
 		print("the publish was reverted on master")

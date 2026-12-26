@@ -17,16 +17,12 @@ RETRACTED, GONE = "it has been retracted", "it was gone when the page was publis
 ABSENT, UNREAD = "the quote was not found on the page", "the page could not be read"
 
 
-def role_of(step):
-	return {"research": "researcher", "write": "second-looker", "repair": "second-looker"}.get(step, "checker")
-
-
 class Need(Exception):
 	"""A helper's reply is the next thing to come."""
 
 	def __init__(self, number, step, brief, reply, fix):
 		super().__init__(f"chapter {number} needs {step}")
-		self.number, self.step, self.role, self.brief, self.reply, self.fix = number, step, role_of(step), brief, reply, fix
+		self.number, self.step, self.role, self.brief, self.reply, self.fix = number, step, briefs.role_of(step), brief, reply, fix
 
 
 class Stuck(Exception):
@@ -135,18 +131,16 @@ class Chapter:
 
 	def stuck_if_crashed(self, step):
 		if self.counts["crashes"].get(step, 0) >= CRASH_LIMIT:
-			raise Stuck(self.number, step, f"its {role_of(step)} failed twice")
+			raise Stuck(self.number, step, f"its {briefs.role_of(step)} failed twice")
 
 	def reply(self, step, problems_of, brief):
-		"""The step's reply once it is whole; else write the brief and raise Need."""
+		"""The step's reply once it is whole; else write the brief, with the job `brief()` gives, and raise Need."""
 		self.stuck_if_crashed(step)
 		path, fix = self.path(step), self.path(step, "fix.md")
 		if path.exists():
 			try:
-				value, problems = replies.load(path.read_bytes().decode("utf-8-sig"))
+				value, problems = replies.load(path.read_bytes())
 				problems = problems or problems_of(value)
-			except UnicodeDecodeError:
-				value, problems = None, ["the reply is not UTF-8 text: write it as UTF-8"]
 			except Exception as exc:  # noqa: BLE001 - a reply of an unforeseen shape is a bad reply, not a dead run
 				value, problems = None, [f"the reply holds a value of the wrong shape ({type(exc).__name__})"]
 			if not problems:
@@ -159,8 +153,7 @@ class Chapter:
 				self.stuck_if_crashed(step)
 			else:
 				workspace._atomic_write(fix, f"The reply was not complete. Write it again, whole, to {path}. What is wrong:\n\n" + "".join(f"- {p}\n" for p in problems))
-		names, job = brief()
-		text = briefs.build(self.run.plan, role_of(step), names, job, path)
+		text = briefs.build(self.run.plan, step, brief(), path)
 		workspace._atomic_write(self.path(step, "brief.md"), text)
 		raise Need(self.number, step, self.path(step, "brief.md"), path, fix if fix.exists() else None)
 
@@ -242,7 +235,7 @@ class Chapter:
 	def view(self):
 		plan = self.run.plan
 		texts = [plan["title"], plan["subject"], plan["question"], *(x for c in plan["chapters"] for x in (c["title"], c["covers"], *c["terms"]))]
-		words = {w for t in texts for w in gate.normalize_text(t).split()}
+		words = {w for t in texts for w in gate.number_words(t)}
 		return gate.View(self.run.context, self.shown(), self.facts, self.marks, self.unexplained, words)
 
 	def violations(self):
@@ -310,13 +303,13 @@ class Chapter:
 		shown = self.shown()
 		fresh = {"items": {ref: self.signature(ref, shown) for ref in ids}, "removed": sorted(self.removed), "dropped": self.run.dropped_terms}
 		asked = self.asked(step, fresh)
-		target = {ref: self.items[ref] for ref in asked["items"] if ref in self.items}
+		target = {ref: shown.get(ref, self.items[ref]) for ref in asked["items"] if ref in self.items}
 
 		def brief():
 			self.save_asked(step, fresh)
-			return ["Checker"], self.checker_job(list(target))
+			return self.checker_job(list(target))
 
-		reply = self.reply(step, lambda r: replies.verdicts(r, target), brief)
+		reply = self.reply(step, lambda r: replies.verdicts(r, target, self.facts, self.run.context), brief)
 		for row in reply["verdicts"]:
 			if row["item"] in target:
 				self.marks[row["item"]] = {"verdict": row["verdict"], "words": str(row.get("words") or ""), "says_who": row.get("says_who") is True, "signature": asked["items"][row["item"]]}
@@ -335,7 +328,7 @@ class Chapter:
 
 		def brief():
 			self.save_asked("repair", asked)
-			return ["Writer", "Repair"], self.repair_job(failed, missing)
+			return self.repair_job(failed, missing)
 
 		reply = self.reply("repair", lambda r: replies.repair(r, asked["failed"], asked["missing"], held=self.statements()), brief)
 		held = set(self.facts)
@@ -453,7 +446,7 @@ class Chapter:
 		return rows
 
 	def brief_research(self):
-		return ["Fact-check researcher" if self.run.mode == "verify" else "Researcher"], self.job()
+		return self.job()
 
 	def search_targets(self):
 		"""What the second look searches for; nothing listed means it does not search."""
@@ -476,11 +469,11 @@ class Chapter:
 				extra["note"] = "This chapter is a section of one page, and its answer opens the page."
 		if self.banned:
 			extra["picks_dropped_by_the_bans"] = sorted(set(self.banned))
-		return ["Fact-check writer" if self.run.mode == "verify" else "Writer"], self.job(**extra)
+		return self.job(**extra)
 
 	def item_row(self, ref, item):
 		row = {"id": ref, "text": item.text, "facts": item.facts}
-		row.update({k: v for k, v in (("box", item.box), ("attributed", item.attributed)) if v})
+		row.update({k: v for k, v in (("label", item.label), ("box", item.box), ("attributed", item.attributed)) if v})
 		return row
 
 	def checker_job(self, ids):

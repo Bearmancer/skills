@@ -19,6 +19,7 @@ import re
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import time
 import types
@@ -26,7 +27,7 @@ import urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from . import briefs, chapter, cli, domains, fetch, gate, live_test, plan, render, replies, ship, site, workspace
+from . import briefs, chapter, cli, domains, fetch, gate, live_test, plan, remove, render, replies, ship, site, workspace
 from . import exa as exa_script
 from . import publish as publishing
 from . import run as runs
@@ -242,6 +243,19 @@ def _():
 			assert gate.violations(labelled(text)) == {}, text
 
 
+@check("gate.a-labels-number-keeps-its-sign-and-needs-no-separator")
+def _():
+	cold = fact(quote(words="it stayed cold"), statement="It was -5 degrees for 1000 days, and 2,500 nights.")
+
+	def labelled(text):
+		return gate.violations(view({"i1": item(text, (), label=True, section="a"), "i2": item(section="a")}, facts=[cold], verdicts={"i2": {"words": "it stayed cold"}}))
+
+	for text in ("-5 degrees", "1,000 days", "2500 nights"):
+		assert labelled(text) == {}, (text, labelled(text))
+	for text in ("5 degrees", "-6 degrees", "100 days"):
+		assert labelled(text), text
+
+
 @check("gate.one-video-is-one-source")
 def _():
 	talk = VERIFY._replace(input="https://www.youtube.com/watch?v=aBc")
@@ -249,8 +263,11 @@ def _():
 		assert gate.verdict(fact(quote(url=url)), talk) == "not-found", url
 	assert gate.verdict(fact(quote(url="https://youtu.be/other")), talk) == "true"
 	story = VERIFY._replace(input="https://a.test/story")
-	assert gate.verdict(fact(quote(url="https://a.test/story?utm_source=x&fbclid=1&t=5")), story) == "not-found"
+	assert gate.verdict(fact(quote(url="https://a.test/story?utm_source=x&fbclid=1")), story) == "not-found"
 	assert gate.verdict(fact(quote(url="https://a.test/story?id=2")), story) == "true"
+	# Only on a video host do these say where to start: elsewhere they name the page.
+	for name in ("t", "start", "ref"):
+		assert not gate.same_page(f"https://a.test/viewtopic.php?{name}=1", f"https://a.test/viewtopic.php?{name}=2"), name
 	assert gate.verdict(fact(press(1, url="https://youtu.be/q"), press(2, url="https://www.youtube.com/watch?v=q&t=5")), GENERAL) == "not-found"
 
 
@@ -281,7 +298,7 @@ def _():
 def _():
 	glass = item("Louis Glass: Symphony 5", (), label=True, section="sec1")
 	words = ("louis", "glass", "johannes", "brahms", "symphony", "4", "5", "anchor")
-	for sneaked in (item("Johannes Brahms: Symphony 4", (), label=True, section="extra1"), item("Johannes Brahms wrote a symphony.", (), section="extra1")):
+	for sneaked in (item("Johannes Brahms: Symphony 4", (), label=True, section="extra1"), item("Johannes Brahms wrote a symphony.", (), section="extra1"), item("Johannes Brahms: Symphony 4", (), section="row1")):
 		found = gate.violations(view({"i1": glass, "i3": sneaked}, context=PICKS, plan_words=words))
 		assert any(why.startswith("ban:") for why in found.get("i3", [])), (sneaked.text, found)
 	assert gate.violations(view({"i1": item("Anchor: Brahms, then deeper cuts.", ())}, context=PICKS, plan_words=words)) == {}, "the anchor line may name what was asked for"
@@ -893,9 +910,12 @@ def _():
 
 @check("replies.what-is-missing-is-named")
 def _():
-	value, problems = replies.load('Here.\n```json\n{"facts": []}\n```')
+	value, problems = replies.load(b'Here.\n```json\n{"facts": []}\n```')
 	assert value == {"facts": []} and not problems
-	assert replies.load("[1]")[1] and replies.load("nonsense")[1]
+	assert replies.load(b"[1]")[1] and replies.load(b"nonsense")[1]
+	for data in ('{"a": 1}'.encode("utf-16"), '{"a": 1}'.encode("utf-8-sig"), b"\xfe\xff" + '{"a": 1}'.encode("utf-16-be")):
+		assert replies.load(data) == ({"a": 1}, []), data
+	assert replies.load(b'{"a": "\xff"}')[1]
 	found = lambda wanted, problems: any(wanted in p for p in problems)
 	assert found("`facts`", replies.research({}, "learn"))
 	assert found("`claims`", replies.research({"facts": []}, "verify"))
@@ -905,10 +925,11 @@ def _():
 	written = {"chapter": {"title": "Basics", "answer": I("Yes.", "f1"), "layout": "concept", "body": {"sections": [{"heading": "Parts", "items": [I("A gate.", "f1")]}]}}}
 	assert replies.write(written, "learn", []) == [] and found("explains the term drain", replies.write(written, "learn", ["drain"]))
 	asked = {"i1": item(), "i2": item("Small.", ())}
-	wrong = replies.verdicts({"verdicts": [{"item": "i1", "verdict": "supported"}], "kinds": [{"url": "u"}], "terms": [{"term": "x"}], "missing": "none"}, asked)
+	held = {"f1": fact(quote())}
+	wrong = replies.verdicts({"verdicts": [{"item": "i1", "verdict": "supported"}], "kinds": [{"url": "u"}], "terms": [{"term": "x"}], "missing": "none"}, asked, held, GENERAL)
 	for wanted in ("needs `words`", "no verdict for item i2", "`kinds`", "`terms`", "`missing`"):
 		assert found(wanted, wrong), (wanted, wrong)
-	assert found("`verdict` is one of", replies.verdicts({"verdicts": [{"item": "i2", "verdict": "fine"}]}, asked))
+	assert found("`verdict` is one of", replies.verdicts({"verdicts": [{"item": "i2", "verdict": "fine"}]}, asked, held, GENERAL))
 	bad = replies.repair({"items": {"i1": 5}, "explanations": []}, ["i1", "i2"], ["a claim"])
 	for wanted in ("item i1 is a string", "item i2 is missing", "`claims`", "`explanations`"):
 		assert found(wanted, bad), (wanted, bad)
@@ -917,24 +938,46 @@ def _():
 
 @check("briefs.each-role-carries-its-rules")
 def _():
-	def brief(role, **change):
-		name = {"writer": "Writer", "checker": "Checker", "researcher": "Researcher"}[role]
-		return briefs.build({**PLAN, **change}, "second-looker" if role == "writer" else role, [name], {"items": []}, "reply.json")
+	def brief(step, **change):
+		return briefs.build({**PLAN, **change}, step, {"items": []}, "reply.json")
 
 	banned = "Composer ban list"
-	assert "Free search addresses" in brief("researcher") and "Rule set: general" in brief("researcher") and "Write your reply to: reply.json" in brief("researcher")
-	checker = brief("checker", rules="music/classical")
+	assert "Free search addresses" in brief("research") and "Rule set: general" in brief("research") and "Write your reply to: reply.json" in brief("research")
+	checker = brief("check", rules="music/classical")
 	assert "You are one helper" in checker and "Rule set" not in checker and "Free search addresses" not in checker, "the checker has no web and no rule set"
-	writer = brief("writer")
-	assert "## Reader profile" in writer and "# Layout picker" in writer and "# Layout picker" not in brief("writer", mode="verify")
-	assert "Authority order for rules" in brief("researcher", mode="rules") and "Authority order for rules" not in writer
-	assert "# Classical: recommend mode" in brief("researcher", mode="recommend", rules="music/classical")
-	assert banned in brief("researcher", rules="music/classical")
-	for role in ("researcher", "writer", "checker"):
-		assert banned not in brief(role, question="explain classical AI and symbolic reasoning"), "a prompt about classical AI does not load the music rules"
+	writer = brief("write")
+	assert "## Reader profile" in writer and "# Layout picker" in writer and "# Layout picker" not in brief("write", mode="verify")
+	assert "Authority order for rules" in brief("research", mode="rules") and "Authority order for rules" not in writer
+	assert "# Classical: recommend mode" in brief("research", mode="recommend", rules="music/classical")
+	assert banned in brief("research", rules="music/classical")
+	for step in ("research", "write", "check"):
+		assert banned not in brief(step, question="explain classical AI and symbolic reasoning"), "a prompt about classical AI does not load the music rules"
 	words = " ".join(f"w{n}" for n in range(200))
 	around = briefs.passage(words, "w100 w101").split()
 	assert around[0] == "w50" and around[-1] == "w151" and briefs.passage(words, "absent words") == ""
+
+
+@check("briefs.every-rule-is-in-the-brief-of-the-helper-it-holds")
+def _():
+	for mode in plan.MODES:
+		for step in ("research", "write", "check", "recheck", "reread1", "repair"):
+			text = briefs.build({**PLAN, "mode": mode, "rules": "music/classical" if mode == "recommend" else "general"}, step, {"items": []}, "reply.json")
+			where = (mode, step)
+
+			def holds(*wanted, text=text, where=where):
+				assert all(w in text for w in wanted), (where, [w for w in wanted if w not in text])
+
+			holds("as UTF-8", *(f"`{kind}`" for kind in gate.KINDS))
+			if briefs.role_of(step) == "checker":
+				holds("`label`", "at least three words", *(f"`{verdict}`" for verdict in replies.VERDICTS))
+				continue
+			holds("holds no web address or file path")
+			if step in ("write", "repair"):
+				holds("A title, heading or label may hold a name or number", "No item holds a web address or a file path", '`"explains"`', "`not-found`", '"attributed": true')
+				assert ("`debate`" in text) is (mode != "verify") and ("first cell of each row" in text) is (mode != "verify"), where
+				assert ("## Fact-check writer" in text) is (mode == "verify") and ("## Writer" in text) is (mode != "verify"), where
+			if mode == "verify" and step == "research":
+				holds("`at`", "`lines 12-15`")
 
 
 # ---------------------------------------------------------------- a whole run: a temporary site, fake pages, saved replies
@@ -946,16 +989,30 @@ def git(cwd, *args):
 	return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
 
 
+# The site template the parent built, so that no worker builds its own.
+_SHARED = []
+
+
+def _share(template):
+	_SHARED.append(Path(template))
+
+
 @functools.cache
 def _site_template():
 	"""A bare remote and its clone on master, built once and copied for each run."""
+	if _SHARED:
+		return _SHARED[0]
 	root = Path(tempfile.mkdtemp(prefix="rr-selfcheck-site-"))
 	atexit.register(shutil.rmtree, root, onexc=_writable)
 	git(root, "init", "-q", "--bare", "-b", "master", "remote.git")
 	git(root, "init", "-q", "-b", "master", "site")
 	clone = root / "site"
-	for key, value in (("user.name", "rr"), ("user.email", "rr@site.test"), ("commit.gpgsign", "false"), ("core.autocrlf", "false"), ("core.hooksPath", "no-hooks")):
+	# Upkeep is one more program after each commit, fetch and push, and starting programs is what takes the time.
+	quiet = (("maintenance.auto", "false"), ("gc.auto", "0"), ("receive.autogc", "false"))
+	for key, value in (("user.name", "rr"), ("user.email", "rr@site.test"), ("commit.gpgsign", "false"), ("core.autocrlf", "false"), ("core.hooksPath", "no-hooks"), *quiet):
 		git(clone, "config", key, value)
+	for key, value in quiet:
+		git(root / "remote.git", "config", key, value)
 	git(clone, "remote", "add", "origin", "../remote.git")
 	(clone / "README.md").write_text("a site\n", encoding="utf-8")
 	git(clone, "add", "README.md")
@@ -1041,7 +1098,8 @@ class Sandbox:
 
 	def __init__(self, tmp, plan=None, replies=None, web=None, programs=None):
 		self.tmp = Path(tmp)
-		shutil.copytree(_site_template(), self.tmp / "git")
+		if not (self.tmp / "git").exists():
+			shutil.copytree(_site_template(), self.tmp / "git")
 		self.remote, self.clone = self.tmp / "git" / "remote.git", self.tmp / "git" / "site"
 		self.plan = run_plan() if plan is None else plan
 		self.replies = parts_replies() if replies is None else replies
@@ -1049,17 +1107,23 @@ class Sandbox:
 		self.programs = programs or Programs({})
 		self.topic = self.plan["topic"]
 		self.layout = workspace.Layout(self.tmp / "state", self.topic)
-		self.out, self.live_status = "", None
+		self.out, self.live_status, self._served = "", None, {}
 
 	@property
 	def reader(self):
 		return {"http_get": self.web.get, "run_cmd": self.programs.run, "which": self.programs.which}
 
 	def live(self, url):
+		"""The remote's master, one program for each state of it rather than for each page."""
 		if self.live_status:
 			return self.live_status, b""
-		done = subprocess.run(["git", "-C", str(self.remote), "show", f"master:{url.removeprefix(SITE + '/')}"], capture_output=True, check=False)
-		return (200, done.stdout) if done.returncode == 0 else (404, b"")
+		sha = (self.remote / "refs" / "heads" / "master").read_text(encoding="utf-8").strip()
+		if sha not in self._served:
+			done = subprocess.run(["git", "-C", str(self.remote), "-c", "core.autocrlf=false", "archive", "--format=tar", sha], capture_output=True, check=True)
+			with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
+				self._served[sha] = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
+		body = self._served[sha].get(url.removeprefix(f"{SITE}/"))
+		return (404, b"") if body is None else (200, body)
 
 	def main(self, *argv, live=None):
 		out = io.StringIO()
@@ -1540,6 +1604,7 @@ def _():
 		[need] = e.held()
 		brief = need.brief.read_text(encoding="utf-8")
 		assert {row.get("box") for row in job_of(brief)["items"]} == {"explanation"} and "In an `explanation` item" in brief, brief
+		assert [row.get("label", False) for row in job_of(brief)["items"]] == [True, False, False], "the checker is told which items are labels"
 
 
 @check("run.a-reused-id-keeps-its-statement")
@@ -1561,7 +1626,7 @@ def _():
 	written = good[1, "write"]
 	diagram = {"chapter": {**written["chapter"], "layout": "diagram", "body": {"nodes": [{"id": "a", "label": "Gate"}], "edges": 5, "caption": "x"}}}
 	for step, reply in (
-		("research", json.dumps(good[1, "research"]).encode("utf-16")),
+		("research", b'{"facts": "\xff"}'),
 		("research", json.dumps({**good[1, "research"], "unsettled": 5}).encode()),
 		("research", json.dumps({**good[1, "research"], "claims": stray}).encode()),
 		("write", json.dumps({**written, "claims": stray}).encode()),
@@ -1576,6 +1641,30 @@ def _():
 			assert e.rr("resume") == cli.WAITING and "the list at" in e.out, (step, reply[:60], e.out)
 
 
+@check("replies.a-checker-is-asked-to-complete-a-short-copy")
+def _():
+	asked, held = {"i1": item()}, {"f1": fact(quote())}
+
+	def told(**row):
+		return replies.verdicts({"verdicts": [{"item": "i1", "verdict": "supported", **row}]}, asked, held, GENERAL)
+
+	for words in ("", "three terminals", "has four terminals"):
+		assert any("at least three words" in p for p in told(words=words)), words
+	assert any("names no fact" in p for p in told(verdict="no-fact"))
+	assert told(words="has three terminals") == [] and told(verdict="unsupported") == []
+	with sandbox() as e:
+		e.start()
+		e.answer(e.held()[0])
+		e.answer(e.held()[0])
+		[need] = e.held()
+		job = job_of(need.brief.read_text(encoding="utf-8"))
+		short = agree(job)
+		for row in short["verdicts"]:
+			row["words"] = " ".join(row["words"].split()[:2])
+		need.reply.write_text(json.dumps(short), encoding="utf-8")
+		assert e.rr("resume") == cli.WAITING and "send its checker the list at" in e.out, e.out
+
+
 @check("replies.wrong-types-are-named")
 def _():
 	asked = {"i1": item()}
@@ -1585,7 +1674,7 @@ def _():
 		{"verdicts": [good], "terms": [{"term": "x", "item": ["i1"]}]},
 		{"verdicts": [good], "kinds": [{"url": ["u"], "kind": "blog"}]},
 	):
-		assert replies.verdicts(reply, asked), reply
+		assert replies.verdicts(reply, asked, {"f1": fact(quote())}, GENERAL), reply
 	assert replies.repair({"items": {"i1": {"text": "x", "facts": [{}]}}}, ["i1"], [])
 
 
@@ -1734,6 +1823,16 @@ def _():
 		assert e.publish() == cli.DONE, e.out
 		for rel in ("answers/answer-transistors.html", *old):
 			assert f"deleted from the site: {rel}" in e.out and e.page(rel) is None, (rel, e.out)
+		# A course's own files are replaced too, and no hand-made link outlives its page.
+		index = e.clone / "transistors" / "index.html"
+		index.write_text(index.read_text(encoding="utf-8").replace("</table>", '</table><nav class="index-extras"><a href="map.html">Map</a></nav>'), encoding="utf-8")
+		(e.clone / "transistors" / "map.html").write_text("<h1>Map</h1>", encoding="utf-8")
+		git(e.clone, "add", "--", "transistors")
+		git(e.clone, "commit", "-q", "-m", "A map")
+		git(e.clone, "push", "-q", "origin", "master")
+		e.ready()
+		assert e.publish() == cli.DONE and "deleted from the site: transistors/map.html" in e.out, e.out
+		assert "index-extras" not in e.page("transistors/index.html")
 		(e.clone / "transistors" / "notes.txt").write_text("mine", encoding="utf-8")
 		e.ready()
 		assert e.publish() == cli.FAILED and "notes.txt" in e.out and (e.clone / "transistors" / "notes.txt").exists(), e.out
@@ -1772,7 +1871,246 @@ def _():
 		assert e.publish() == cli.DONE and f"link did not answer a plain fetch: {COUNT}" in e.out, e.out
 
 
+@check("ship.a-refused-revert-says-the-page-is-still-up")
+def _():
+	with sandbox() as e:
+		e.ready()
+
+		def breaks(_url):
+			if not (e.clone / "wip.txt").exists():
+				(e.clone / "wip.txt").write_text("draft", encoding="utf-8")
+				git(e.clone, "add", "wip.txt")
+				git(e.clone, "commit", "-q", "-m", "WIP draft")
+			return 500, b""
+
+		for run in (lambda: e.publish(live=breaks), lambda: e.rr("resume", live=breaks)):
+			assert run() == cli.FAILED, e.out
+			assert "HTTP 500" in e.out and "the pages are still up" in e.out and "WIP draft" in e.out and f"{SITE}/{LESSON}" in e.out, e.out
+		assert e.rr("resume") == cli.DONE and e.page(LESSON), "a page on origin that passes is done, whatever else the owner holds: " + e.out
+		assert "WIP draft" not in e.commits()
+
+
+@check("ship.a-lost-publish-record-is-read-from-the-commit")
+def _():
+	with sandbox() as e:
+		e.ready()
+
+		def killed(_url):
+			raise KeyboardInterrupt
+
+		assert raises(KeyboardInterrupt, lambda: e.publish(live=killed))
+		e.layout.published.unlink()
+		assert e.publish() == cli.DONE and f"{SITE}/{LESSON}" in e.out and len(e.commits()) == 2, e.out
+
+
+@check("ship.dropping-a-commit-leaves-the-owners-index")
+def _():
+	with temp() as tmp:
+		e = Sandbox(tmp)
+		(e.clone / "README.md").write_text("a site\nstaged\n", encoding="utf-8")
+		git(e.clone, "add", "README.md")
+		(e.clone / "README.md").write_text("a site\nstaged\nnot staged\n", encoding="utf-8")
+		staged = git(e.clone, "diff", "--cached")
+		real = publishing.GitPublisher._g
+
+		def refuses(self, *args, **kw):
+			if args[0] == "push":
+				raise publishing.PublishError("push refused")
+			return real(self, *args, **kw)
+
+		publisher = publisher_of(tmp)
+		with patched(publishing.GitPublisher, "_g", refuses):
+			assert raises(publishing.PublishError, lambda: publisher.apply("Publish x", lambda: {"answers/answer-x.html": b"<h1>X</h1>\n"}))
+		assert git(e.clone, "diff", "--cached") == staged and git(e.clone, "log", "--format=%s") == "A site"
+		assert status(e) == "MM README.md", status(e)
+
+
+# ---- a kill at every step
+
+# The git commands that change the clone; with each file write, the steps a kill can fall between.
+CHANGES = ("pull", "merge", "add", "commit", "push", "reset", "restore", "clean", "revert")
+ANSWER, RULES_PAGE, OTHER = "answers/answer-transistors.html", "answers/rules-transistors.html", "answers/answer-other.html"
+OLD = {ANSWER: b"<h1>Old</h1>\n", RULES_PAGE: b"<h1>Rules</h1>\n"}
+NEW = {ANSWER: b"<h1>New</h1>\n", RULES_PAGE: None}
+
+
+def publisher_of(tmp):
+	return publishing.GitPublisher(Path(tmp) / "git" / "site", state_root=Path(tmp) / "state")
+
+
+@contextlib.contextmanager
+def before_each_change(seen, within=None):
+	"""Call `seen` before each change the publisher makes to the clone, counted from its method `within`."""
+	real_git, real_write = publishing.GitPublisher._g, workspace._atomic_write
+	armed = [within is None]
+
+	def change():
+		if armed[0]:
+			seen()
+
+	def git_(self, *args, **kw):
+		if args[0] in CHANGES:
+			change()
+		done = real_git(self, *args, **kw)
+		if args[0] == "push":
+			# The one step nothing follows in the clone: what the publisher does next is its own.
+			change()
+		return done
+
+	def write(path, data):
+		change()
+		real_write(path, data)
+
+	with patched(publishing.GitPublisher, "_g", git_), patched(workspace, "_atomic_write", write):
+		if within is None:
+			yield
+			return
+		real = getattr(publishing.GitPublisher, within)
+
+		def entered(*args, **kw):
+			armed[0] = True
+			return real(*args, **kw)
+
+		with patched(publishing.GitPublisher, within, entered):
+			yield
+
+
+def every_kill(base, operation, within=None):
+	"""The site as a kill before each step of `operation` would leave it: the operation runs once, on a
+	copy of `base`, and the disk is kept as each step begins. Yields them in turn, at the path it ran at."""
+	with temp() as tmp:
+		work, kept = Path(tmp) / "work", []
+		shutil.copytree(base, work)
+
+		def keep():
+			kept.append(Path(tmp) / f"at-{len(kept) + 1}")
+			shutil.copytree(work, kept[-1], ignore=shutil.ignore_patterns("*.lock"))
+
+		with before_each_change(keep, within):
+			operation(work)
+		assert len(kept) > 4, f"only {len(kept)} steps"
+		for step, snapshot in enumerate(kept, 1):
+			shutil.rmtree(work, onexc=_writable)
+			shutil.copytree(snapshot, work)
+			yield step, Sandbox(work)
+
+
+def ref(repo):
+	return (repo / "refs" / "heads" / "master").read_text(encoding="utf-8").strip()
+
+
+def whole(e, *states):
+	"""The clone is clean and level with its remote, and the topic's pages are all of one state."""
+	assert status(e) == "", status(e)
+	assert ref(e.clone / ".git") == ref(e.remote), "not level with origin"
+	found = {rel: (e.clone / rel).read_bytes() if (e.clone / rel).exists() else None for rel in states[0]}
+	assert found in states, found
+
+
+def owner_commits(e):
+	(e.clone / "owner.txt").write_text("mine", encoding="utf-8")
+	git(e.clone, "add", "owner.txt")
+	git(e.clone, "commit", "-q", "-m", "Mine", "--", "owner.txt")
+	git(e.clone, "push", "-q", "origin", "master")
+
+
+def recovers(operation, meanwhile, before, after):
+	"""A kill at each step is undone or finished; `meanwhile` is what the owner does before the next run."""
+	for step, e in every_kill(before, operation):
+		try:
+			if meanwhile:
+				meanwhile(e)
+			publisher_of(e.tmp).recover()
+			whole(e, *after)
+		except Exception as exc:
+			raise AssertionError(f"killed at step {step}: {exc}") from exc
+
+
+def publish_kills(meanwhile=None):
+	with temp() as base:
+		Sandbox(base)
+		publisher_of(base).apply("Publish old", lambda: dict(OLD))
+		recovers(lambda tmp: publisher_of(tmp).apply("Publish new", lambda: dict(NEW)), meanwhile, base, (OLD, NEW))
+
+
+def revert_kills(meanwhile=None):
+	with temp() as base:
+		Sandbox(base)
+		publisher_of(base).apply("Publish old", lambda: dict(OLD))
+		published = publisher_of(base).apply("Publish new", lambda: dict(NEW))
+		# Another run publishes meanwhile: the home index is no longer what the revert would find.
+		publisher_of(base).apply("Publish other", lambda: {OTHER: b"<h1>Other</h1>\n"})
+		recovers(lambda tmp: publisher_of(tmp).revert(published), meanwhile, base, (NEW, OLD))
+
+
+@check("ship.a-kill-at-any-step-of-a-publish-is-recovered")
+def _():
+	publish_kills()
+
+
+@check("ship.a-kill-during-a-publish-is-recovered-after-the-owners-commit")
+def _():
+	publish_kills(owner_commits)
+
+
+@check("ship.a-kill-at-any-step-of-a-revert-is-recovered")
+def _():
+	revert_kills()
+
+
+@check("ship.a-kill-during-a-revert-is-recovered-after-the-owners-commit")
+def _():
+	revert_kills(owner_commits)
+
+
+def removal(tmp, **kw):
+	e = Sandbox(tmp)
+	return e.main("remove", "--state-root", str(e.tmp / "state"), "--site-root", str(e.clone), "--topic", "transistors", "--site-url", SITE, **kw)
+
+
+def removed_at_last(e, step):
+	code = removal(e.tmp)
+	assert code == cli.DONE, f"killed at step {step}: {code}"
+	whole(e, {ANSWER: None, RULES_PAGE: None})
+	assert not list((e.tmp / "state").glob("*.removing")), f"killed at step {step}"
+
+
+@check("remove.a-kill-at-any-step-is-recovered")
+def _():
+	def killed(_url):
+		raise KeyboardInterrupt
+
+	with temp() as base:
+		Sandbox(base)
+		publisher_of(base).apply("Publish old", lambda: dict(OLD))
+		for step, e in every_kill(base, removal):
+			removed_at_last(e, step)
+		with temp() as tmp:
+			shutil.copytree(base, tmp, dirs_exist_ok=True)
+			assert raises(KeyboardInterrupt, lambda: removal(tmp, live=killed))
+			removed_at_last(Sandbox(tmp), "live")
+
+
+@check("remove.a-kill-at-any-step-of-its-revert-is-recovered")
+def _():
+	with temp() as base:
+		Sandbox(base)
+		publisher_of(base).apply("Publish old", lambda: dict(OLD))
+		for step, e in every_kill(base, lambda tmp: removal(tmp, live=lambda _url: (500, b"")), within="revert"):
+			removed_at_last(e, step)
+
+
 # ---------------------------------------------------------------- remove
+
+
+@check("remove.another-topics-fact-check-stays")
+def _():
+	with temp() as tmp:
+		answers = Path(tmp) / "answers"
+		answers.mkdir()
+		for name in ("verify-debate-2026-01-01.html", "verify-debate-2024-09-10-2026-12-26.html"):
+			(answers / name).write_text("x", encoding="utf-8")
+		assert [p.name for p in remove.resolve_footprint(Path(tmp), "debate")] == ["verify-debate-2026-01-01.html"]
 
 
 @check("remove.a-topic-goes-and-its-urls-answer-404")
@@ -1884,7 +2222,7 @@ def _():
 
 
 # The publish checks spend their time waiting on git, so they run side by side.
-WORKERS = 6
+WORKERS = 8
 
 
 def _run(name):
@@ -1907,8 +2245,11 @@ def main(argv=None):
 	failed = 0
 	started = time.monotonic()
 	# Spawned workers leave by sys.exit on every platform, so their temp site is removed.
-	with ProcessPoolExecutor(min(WORKERS, os.cpu_count() or 1), mp_context=multiprocessing.get_context("spawn")) as pool:
-		for line in pool.map(_run, rows):
+	with ProcessPoolExecutor(min(WORKERS, os.cpu_count() or 1), mp_context=multiprocessing.get_context("spawn"), initializer=_share, initargs=(str(_site_template()),)) as pool:
+		# The kill-point checks are the longest: started first, none is left running alone at the end.
+		started_as = {name: pool.submit(_run, name) for name in sorted(rows, key=lambda name: "kill" not in name)}
+		for name in rows:
+			line = started_as[name].result()
 			failed += line.startswith("FAIL")
 			print(line)
 	print(f"\n{len(rows) - failed}/{len(rows)} checks passed in {time.monotonic() - started:.2f}s")

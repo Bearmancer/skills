@@ -92,8 +92,6 @@ def _chapters(topic_dir):
 
 
 KINDS = ("narrative", "explainer")
-INDEX_EXTRAS = re.compile(r'<nav class="index-extras">.*?</nav>', re.DOTALL)
-
 
 SINGLE_MODES = ("rules", "answer", "recommend")
 SUBJECT_META = re.compile(r'<meta name="subject" content="([^"]*)">')
@@ -125,18 +123,15 @@ def read_page_subject(path):
 def write_topic_index(site_root, topic, title, kind, subject, record, claims_doc):
 	topic_dir = site_root / topic
 	index = topic_dir / "index.html"
-	kind = kind or read_course_kind(topic_dir) or "explainer"
+	kind = kind or "explainer"
 	if kind not in KINDS:
 		raise ValueError(f"course kind must be one of {KINDS}, got {kind!r}")
-	subject = subject or read_course_subject(topic_dir)
 	head_extra = f'<meta name="course-kind" content="{kind}">\n'
 	if subject:
 		head_extra += f'<meta name="subject" content="{footnotes.esc(subject)}">\n'
 	head_extra += render.record_meta(record, claims_doc)
 	rows = "".join(f'<tr id="ch{n}"><td>{n}</td><td><a href="lessons/{footnotes.esc(href)}">{footnotes.esc(name)}</a></td></tr>' for n, name, href in _chapter_rows(topic_dir))
-	previous = index.read_text(encoding="utf-8") if index.exists() else ""
-	extras = "".join(INDEX_EXTRAS.findall(previous))
-	body = f'<h1>{footnotes.esc(title)}</h1>\n<table class="hub-table numbered"><tr><th>#</th><th>Title</th></tr>{rows}</table>{extras}'
+	body = f'<h1>{footnotes.esc(title)}</h1>\n<table class="hub-table numbered"><tr><th>#</th><th>Title</th></tr>{rows}</table>'
 	page = render.page_shell(
 		title,
 		body,
