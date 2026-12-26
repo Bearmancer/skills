@@ -176,9 +176,17 @@ jobs:
             - &setup-bun
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
             - name: Install dependencies
+              run: uv pip install curl_cffi
+            # Pinned and checked downloads of ffmpeg and MKVToolNix, which Chocolatey installs about 20 s more slowly.
+            - &setup-ffmpeg
+              name: Install ffmpeg
+              shell: bash
               run: |
-                  uv pip install curl_cffi
-                  choco install ffmpeg --yes --no-progress
+                  cd "$RUNNER_TEMP"
+                  curl -fsSLO --retry 3 https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
+                  echo "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c  ffmpeg-9.1-essentials_build.7z" | sha256sum -c
+                  7z x -y ffmpeg-9.1-essentials_build.7z > /dev/null
+                  cygpath -w "$PWD/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"
             - name: Run the full selfcheck
               run: uv run skills/embed-video-dl/scripts/selfcheck.py
 
@@ -302,8 +310,7 @@ jobs:
             - uses: actions/checkout@v7
             - *setup-uv
             - *setup-python
-            - name: Install dependencies
-              run: choco install ffmpeg --yes --no-progress
+            - *setup-ffmpeg
             - name: Run the full selfcheck
               run: uv run skills/subtitle-triage/scripts/selfcheck.py
 
@@ -342,11 +349,15 @@ jobs:
             - uses: actions/checkout@v7
             - *setup-uv
             - *setup-python
-            - name: Install dependencies
+            - *setup-ffmpeg
+            - name: Install MKVToolNix
               shell: bash
               run: |
-                  choco install ffmpeg mkvtoolnix --yes --no-progress
-                  cygpath -w "$PROGRAMFILES/MKVToolNix" >> "$GITHUB_PATH"
+                  cd "$RUNNER_TEMP"
+                  curl -fsSLO --retry 3 https://mkvtoolnix.download/windows/releases/104.0/mkvtoolnix-64-bit-104.0.7z
+                  echo "4d14b615819d2e106893d68114e45f7bbe8092dcb4c7c3599a0c0a52313321a9  mkvtoolnix-64-bit-104.0.7z" | sha256sum -c
+                  7z x -y mkvtoolnix-64-bit-104.0.7z > /dev/null
+                  cygpath -w "$PWD/mkvtoolnix" >> "$GITHUB_PATH"
             - name: Run the full selfcheck
               run: uv run skills/dvd-concert-curation/scripts/selfcheck.py
 
