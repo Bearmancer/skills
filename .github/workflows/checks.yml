@@ -14,8 +14,9 @@ on:
         branches:
             - master
 
-# A newer run of a pull request or branch replaces the older one, whose commit is no longer the head. A run on master
-# and a rerun get a group of their own: they cancel nothing, so an old rerun cannot leave the head without a result.
+# A newer run of a pull request or branch cancels the older one, whether or not the commit changed, and reports in its
+# place. A run on master and a rerun get a group of their own: they cancel nothing, so an old rerun cannot leave the
+# head without a result.
 concurrency:
     group: checks-${{ (github.ref == 'refs/heads/master' || github.run_attempt > 1) && github.run_id || github.ref }}
     cancel-in-progress: true
