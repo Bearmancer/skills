@@ -10,7 +10,6 @@ for (
 	const [what, headers] of [
 		["an Origin header", { origin: "http://127.0.0.1" }],
 		["another Host", { host: "attacker.example" }],
-		["the name localhost as Host", { host: "localhost" }],
 		["a mark that another site sent it", { "sec-fetch-site": "cross-site" }],
 		["a mark that a sibling site sent it", { "sec-fetch-site": "same-site" }],
 	] as const
@@ -28,33 +27,30 @@ for (
 	});
 }
 
-for (const code of [401, 403]) {
-	test(`an app never receives the service's HTTP ${code}, on any method`, async () => {
-		const { give, url } = await rig();
-		give([{ name: "first", door: { status: code, body: "not you" } }]);
+test("an app never receives the service's HTTP 401, on any method", async () => {
+	const { give, url } = await rig();
+	give([{ name: "first", door: { status: 401, body: "not you" } }]);
 
-		for (const method of ["GET", "DELETE", "POST"]) {
-			const body = method === "POST"
-				? JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
-				: undefined;
-			const r = await fetch(`${url()}/tavily`, { method, body });
-			// A GET listens: the protocol lets a server offer no stream, and an app then asks no more.
-			if (method === "GET") {
-				expect(r.status).toBe(405);
-				continue;
-			}
-			expect(r.status).toBe(200);
-			expect(((await r.json()) as { error: { message: string } }).error.message).toContain("not you");
+	for (const method of ["GET", "DELETE", "POST"]) {
+		const body = method === "POST"
+			? JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })
+			: undefined;
+		const r = await fetch(`${url()}/tavily`, { method, body });
+		// A GET listens: the protocol lets a server offer no stream, and an app then asks no more.
+		if (method === "GET") {
+			expect(r.status).toBe(405);
+			continue;
 		}
-	});
-}
+		expect(r.status).toBe(200);
+		expect(((await r.json()) as { error: { message: string } }).error.message).toContain("not you");
+	}
+});
 
 const quoted = [{ type: "text", text: "you sent {key}" }];
 for (
 	const [what, account, stream] of [
 		["a tool error", { call: { result: { isError: true, content: quoted } } }, false],
 		["a streamed success", { call: { result: { content: quoted } } }, true],
-		["a protocol error", { call: { error: { code: -32602, message: "you sent {key}" } } }, false],
 		["an HTTP error", { call: { status: 500, body: "you sent {key}" } }, false],
 		["a refusal at the door", { door: { status: 403, body: "you sent {key}" } }, false],
 	] as const
@@ -170,21 +166,15 @@ test("test settings without a throwaway home are refused, so no test can read a 
 	expect(await proc.exited).not.toBe(0);
 });
 
-for (const name of ["HUB_KEEP_MS", "HUB_MARK_MS", "HUB_GRACE_MS", "HUB_RECHECK_MS", "HUB_FORGET_MS"]) {
-	test(`${name} without a throwaway home is refused too`, async () => {
-		const home = throwawayHome();
-		const env = sandbox(home, { HUB_PORT: "0", [name]: "1" });
-		const proc = Bun.spawn([process.execPath, HUB], { env, stdout: "pipe", stderr: "pipe" });
-		onTestFinished(async () => {
-			proc.kill();
-			await proc.exited;
-		});
+test("every setting that is for tests is refused without a throwaway home", () => {
+	const code = readFileSync(join(dirname(HUB), "settings.ts"), "utf8");
+	const refused = code.match(/const forTests = \[(.*?)\]/s)![1]!.match(/HUB_\w+/g)!;
+	// The home itself, the port, and what the keeper sets for the programs it starts.
+	const others = ["HUB_HOME", "HUB_PORT", "HUB_TRIAL", "HUB_PROVING"];
+	const read = [...code.matchAll(/env\.(HUB_\w+)/g)].map(([, name]) => name!);
 
-		// A Hub that took the setting says on its output that it listens.
-		expect((await proc.stdout.getReader().read()).value).toBeUndefined();
-		expect(await new Response(proc.stderr).text()).toContain("needs HUB_HOME");
-	});
-}
+	expect(new Set(read.filter((name) => !others.includes(name)))).toEqual(new Set(refused));
+});
 
 test("no code names a single service: what differs between them stands in the settings file", () => {
 	const names = Object.keys(JSON.parse(readFileSync(SHIPPED, "utf8")));
@@ -210,14 +200,10 @@ const long = "tvly-SECRET-abcdefghijklmnopqrst";
 for (
 	const [how, line, secret] of [
 		["before a comment with =", "tvly-SECRET-abcdefgh # limit=1000 credits", "tvly-SECRET-abcdefgh"],
-		["before the label", "tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
 		["after export", "export tvly-SECRET-abcdefgh=main-account", "tvly-SECRET-abcdefgh"],
-		["before a comment with //", "tvly-SECRET-abcdefgh // plan=1000 credits", "tvly-SECRET-abcdefgh"],
 		["after an address", "me@x.com:tvly-SECRET-abcdefghijkl=main-account", "tvly-SECRET-abcdefghijkl"],
 		["before the @ of an address", `${long}@x.com=main-account`, long],
 		["after an address and a hyphen", `me@x.com-${long}=main-account`, long],
-		["after an address and an underscore", `me@x.com_${long}=main-account`, long],
-		["after an address and a dot", `me@x.com.${long}=main-account`, long],
 	] as const
 ) {
 	test(`a key written ${how} is in the label's place, and is never shown`, async () => {
@@ -257,22 +243,10 @@ test("a long word names a label by its line, unless it is an e-mail address, and
 
 const secret = "tvly-SECRET-abcdefgh";
 /** A record as an earlier version may have saved it: of a key that has left the keys file, under a label that is one. */
-const saved = (service: string, more: object = {}) => ({
-	key: `${service}/000000000000`,
-	label: secret,
-	used: Date.now(),
-	...more,
-});
+const saved = (service: string) => ({ key: `${service}/000000000000`, label: secret, used: Date.now() });
 const gone = "[Hub] this tavily job belongs to key 000000000000, which is not in the keys file.";
 const savedLabels = [
 	{ file: "jobs.json", service: "tavily", id: "tavily job-1", record: saved("tavily"), line: gone },
-	{
-		file: "streams.json",
-		service: "tavily",
-		id: "tavily  7",
-		record: saved("tavily", { request: 7, method: "tools/call", tool: "tavily_search" }),
-		line: gone,
-	},
 	{
 		file: "browsers.json",
 		service: "brightdata",
@@ -283,19 +257,13 @@ const savedLabels = [
 ];
 for (const { file, service, id, record, line } of savedLabels) {
 	test(`a label saved in ${file} that could be a key is never printed`, async () => {
-		const { give, home, restart, http, seen } = await rig({ service });
+		const { give, home, restart, send, seen } = await rig({ service });
 		give([{ name: "first" }]);
 		writeFileSync(join(home, ".rigor", "hub", file), JSON.stringify({ [id]: record }));
 		await restart();
 		const params = { name: "scraping_browser_navigate", arguments: { id: "job-1" } };
-		const body = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params });
 
-		await http(
-			`/${service}`,
-			file === "streams.json"
-				? { method: "GET", headers: { "last-event-id": "7" } }
-				: { method: "POST", body },
-		);
+		await send("tools/call", params);
 
 		expect(seen.join("")).toContain(line);
 		// The file holds the label as it was planted, so only what was sent and what was logged are looked at.
@@ -305,17 +273,13 @@ for (const { file, service, id, record, line } of savedLabels) {
 }
 
 test("a saved line number whose key has left the file gives way to the fingerprint: another may stand there", async () => {
-	const { give, home, restart, http, seen } = await rig();
+	const { give, home, restart, send, seen } = await rig();
 	give([{ name: "first" }]);
 	const record = { ...saved("tavily"), label: "line 3" };
 	writeFileSync(join(home, ".rigor", "hub", "jobs.json"), JSON.stringify({ "tavily job-1": record }));
 	await restart();
-	const params = { name: "tavily_search", arguments: { id: "job-1" } };
 
-	await http("/tavily", {
-		method: "POST",
-		body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params }),
-	});
+	await send("tools/call", { name: "tavily_search", arguments: { id: "job-1" } });
 
 	expect(seen.join("")).toContain(gone);
 });

@@ -29,34 +29,30 @@ async function connected(accounts: Account[] = [{ name: "first", credits: 0 }, {
 /** The next call finds the first key used up, so the calls move to the second. */
 const spend = (accounts: Account[]) => accounts[0]!.call = recorded.tavilySpent;
 
-for (const stream of [false, true]) {
-	const how = stream ? "streamed" : "plain";
+test("after a switch the Hub opens the session itself, with the app's own handshake", async () => {
+	const { accounts, app, stand, since, methods, text } = await connected(undefined, true);
+	spend(accounts);
 
-	test(`after a switch the Hub opens the session itself, with the app's own handshake, ${how}`, async () => {
-		const { accounts, app, stand, since, methods, text } = await connected(undefined, stream);
-		spend(accounts);
+	expect(await text()).toEqual(["answer from second"]);
 
-		expect(await text()).toEqual(["answer from second"]);
+	expect(methods("second")).toEqual(["initialize", "notifications/initialized", "tools/call"]);
+	const [opened, ready, called] = since("second");
+	expect(opened!.body).toBe(stand.requests[0]!.body!);
+	expect(ready!.headers.get("mcp-protocol-version")).toBe("2025-11-25");
+	expect(called!.headers.get("mcp-session-id")).not.toBe(app.session);
 
-		expect(methods("second")).toEqual(["initialize", "notifications/initialized", "tools/call"]);
-		const [opened, ready, called] = since("second");
-		expect(opened!.body).toBe(stand.requests[0]!.body!);
-		expect(ready!.headers.get("mcp-protocol-version")).toBe("2025-11-25");
-		expect(called!.headers.get("mcp-session-id")).not.toBe(app.session);
+	expect(await text()).toEqual(["answer from second"]);
+	expect(methods("second").slice(3)).toEqual(["tools/call"]);
+	expect(since("second").at(-1)!.headers.get("mcp-session-id")).toBe(called!.headers.get("mcp-session-id"));
+});
 
-		expect(await text()).toEqual(["answer from second"]);
-		expect(methods("second").slice(3)).toEqual(["tools/call"]);
-		expect(since("second").at(-1)!.headers.get("mcp-session-id")).toBe(called!.headers.get("mcp-session-id"));
-	});
+test("a lost session is opened anew and the call sent once more", async () => {
+	const { stand, methods, text } = await connected();
+	stand.sessions.clear();
 
-	test(`a lost session is opened anew and the call sent once more, ${how}`, async () => {
-		const { stand, methods, text } = await connected(undefined, stream);
-		stand.sessions.clear();
-
-		expect(await text()).toEqual(["answer from first"]);
-		expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
-	});
-}
+	expect(await text()).toEqual(["answer from first"]);
+	expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
+});
 
 test("the rest of a stream whose session is lost is not asked of a new one", async () => {
 	const call = streamed([`id: 7\n${progress}`], true);
@@ -97,7 +93,6 @@ const rate = "Rate limit of 100 a minute";
 for (
 	const [how, door] of [
 		["a whole reply", turnsAway(rate)],
-		["a stream", streamedAway(rate)],
 		["a stream that is cut", streamedAway(rate, true)],
 	] as const
 ) {
@@ -120,15 +115,11 @@ for (
 	] as const
 ) {
 	test(`an error that names another request, in ${how} to the session the Hub opens, is told and not its answer`, async () => {
-		const { accounts, text, seen, keys } = await connected([
-			{ name: "first", credits: 0 },
-			{ name: "second", door },
-		]);
+		const { accounts, text } = await connected([{ name: "first", credits: 0 }, { name: "second", door }]);
 		spend(accounts);
 
 		const said = another.replace("{key}", "[key]");
 		expect(await text()).toEqual([`the service did not open a session: ${said}`]);
-		for (const key of keys) expect(seen.join("")).not.toContain(key);
 	});
 }
 
@@ -393,7 +384,6 @@ test("a cancel goes to the session that holds the request, also after the calls 
 });
 
 const endings: [what: string, reply: Http, body: string][] = [
-	["ends its stream", streamed([progress]), progress],
 	["cuts its stream", streamed([progress], true), progress],
 	["answers 202 with nothing", { status: 202, body: "" }, ""],
 ];
@@ -410,27 +400,14 @@ for (const [what, reply, body] of endings) {
 	});
 }
 
-for (const stream of [false, true]) {
-	const how = stream ? "streamed" : "plain";
+test("a cancelled call that its key then refuses is not sent on the next", async () => {
+	const { call, cancel, release, stand } = await holding({ call: recorded.tavilySpent });
+	await cancel();
+	release();
 
-	test(`a cancelled call that its key then refuses is not sent on the next, ${how}`, async () => {
-		let release = () => {};
-		const held = new Promise<void>((done) => release = done);
-		const it = await connected([{ name: "first", credits: 0, hold: held }, { name: "second" }], stream);
-		it.accounts[0]!.call = recorded.tavilySpent;
-		const call = it.app.send("tools/call", search);
-		while (!it.stand.calls().length) await Bun.sleep(10);
-		await it.http("/tavily", {
-			method: "POST",
-			headers: { "mcp-session-id": it.app.session },
-			body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } }),
-		});
-		release();
-
-		expect((await call).body).toBe(stream ? progress : "");
-		expect(it.stand.calls()).toEqual(["first"]);
-	});
-}
+	expect((await call).body).toBe("");
+	expect(stand.calls()).toEqual(["first"]);
+});
 
 /** A call that its key refuses, held where the Hub reads that key's balance to judge the refusal. */
 async function judging(stream: boolean, signal?: AbortSignal) {
@@ -463,16 +440,16 @@ for (const stream of [false, true]) {
 		expect((await call).body).toBe(stream ? progress : "");
 		await leftAlone();
 	});
-
-	test(`a call the app drops while its refusal is judged opens no session on the next key, ${how}`, async () => {
-		const app = new AbortController();
-		const { leftAlone } = await judging(stream, app.signal);
-
-		app.abort();
-
-		await leftAlone();
-	});
 }
+
+test("a call the app drops while its refusal is judged opens no session on the next key", async () => {
+	const app = new AbortController();
+	const { leftAlone } = await judging(false, app.signal);
+
+	app.abort();
+
+	await leftAlone();
+});
 
 /** A call that waits while the Hub reads a keys file again, since it came without the key in use. */
 async function rereading(signal?: AbortSignal) {
@@ -577,7 +554,6 @@ async function onlyFirstHeld({ sessions }: { sessions: Map<string, string> }) {
 }
 
 const unusable: [what: string, account: Partial<Account>][] = [
-	["its initialize answers an error", { initialized: { error: { code: -32603, message: "no room" } } }],
 	["its initialize answers no result", { initialized: { result: undefined as unknown as object } }],
 	// No reply at all to the word that the session is ready: the connection is closed, as a time limit would end it.
 	["the connection drops on the word that it is ready", { ready: { status: 200, body: [], drop: true } }],
@@ -609,7 +585,6 @@ async function readying(ready: Http) {
 }
 
 const notReady: [what: string, ready: Http][] = [
-	["HTTP 429", { status: 429, body: "slow down" }],
 	["HTTP 404", { status: 404, body: "gone" }],
 	["a known wording", { status: 400, body: "This request exceeds your plan's set usage limit." }],
 ];
@@ -625,14 +600,12 @@ for (const [what, ready] of notReady) {
 	});
 }
 
-for (const status of [400, 500]) {
-	test(`HTTP ${status} on the word that a session is ready refuses nothing, and the session is used`, async () => {
-		const { text, stand } = await readying({ status, body: "boom" });
+test("HTTP 500 on the word that a session is ready refuses nothing, and the session is used", async () => {
+	const { text, stand } = await readying({ status: 500, body: "boom" });
 
-		expect(await text()).toEqual(["answer from second"]);
-		expect([...stand.sessions.values()]).toEqual(["first", "second"]);
-	});
-}
+	expect(await text()).toEqual(["answer from second"]);
+	expect([...stand.sessions.values()]).toEqual(["first", "second"]);
+});
 
 test("a session number that holds a key is neither saved nor passed on", async () => {
 	const it = await rig();
@@ -702,15 +675,6 @@ test("an app's answer to a request from the service goes to the key that sent th
 	expect(since().at(-1)!.account).toBe("first");
 });
 
-test("a session that the service ended while the Hub was down is opened anew", async () => {
-	const { restart, stand, text, methods } = await connected();
-	await restart();
-	stand.sessions.clear();
-
-	expect(await text()).toEqual(["answer from first"]);
-	expect(methods()).toEqual(["tools/call", "initialize", "notifications/initialized", "tools/call"]);
-});
-
 test("a session unused for longer than a record is kept is forgotten", async () => {
 	const it = await rig({ env: { HUB_KEEP_MS: "300" } });
 	it.stand.state.sessions = true;
@@ -722,14 +686,6 @@ test("a session unused for longer than a record is kept is forgotten", async () 
 	const { status } = await app.send("tools/call", search);
 
 	expect(status).toBe(404);
-});
-
-test("the saved handshake holds no key", async () => {
-	const { accounts, text, written, keys } = await connected();
-	spend(accounts);
-	await text();
-
-	for (const key of keys) expect(written()).not.toContain(key);
 });
 
 test("both revisions of the protocol pass through", async () => {

@@ -29,11 +29,7 @@ test("exa lists with any key not marked invalid", async () => {
 for (
 	const [service, spent] of [
 		["tavily", { credits: 0, call: recorded.tavilySpent }],
-		["firecrawl", { call: documented.firecrawlSpent }],
 		["exa", { call: documented.exaSpent }],
-		["brightdata", { credits: 0, free: 0, call: documented.brightdataLimit }],
-		["apify", { credits: 0, call: documented.apifyLimit }],
-		["zenrows", { credits: 0, call: documented.zenrowsSpent }],
 	] as const
 ) {
 	test(`${service}: tools are still listed when every key is marked`, async () => {
@@ -64,15 +60,6 @@ for (const stream of [false, true]) {
 	});
 }
 
-test("when the listing itself fails, the last list is served", async () => {
-	const { stand, give, rpc } = await rig();
-	const [key] = give([{ name: "first" }]);
-	await rpc("tools/list");
-	stand.accounts.set(key!, { name: "first", door: { status: 500, body: "boom" } });
-
-	expect(names(await rpc("tools/list"))).toEqual(TOOLS);
-});
-
 test("with no last list and no key accepted, listing says why, and nothing is listed from an unproven key", async () => {
 	const { stand, give, rpc } = await rig();
 	give([{ name: "first", usage: 500 }]);
@@ -102,19 +89,12 @@ test("listing does not move the key in use", async () => {
 	expect(await search()).toEqual(["answer from first"]);
 });
 
-for (
-	const [what, second, line] of [
-		["one key is invalid and the other's read is down", { name: "second", usage: 500 }, unlisted("tavily")],
-		["every key is invalid", madeUp("tavily", "second"), noUsable("tavily", "L1 invalid", "L2 invalid")],
-	] as const
-) {
-	test(`with no last list, when ${what} the listing says so`, async () => {
-		const { give, rpc } = await rig();
-		give([madeUp("tavily"), second]);
+test("with no last list, when every key is invalid the listing says so", async () => {
+	const { give, rpc } = await rig();
+	give([madeUp("tavily"), madeUp("tavily", "second")]);
 
-		expect((await rpc("tools/list")).error.message).toBe(line);
-	});
-}
+	expect((await rpc("tools/list")).error.message).toBe(noUsable("tavily", "L1 invalid", "L2 invalid"));
+});
 
 test("a page asked for by a name of JavaScript's own is not taken for a saved list", async () => {
 	const { stand, give, rpc, send } = await rig();

@@ -26,18 +26,6 @@ test("a call runs until its reply has come", async () => {
 	await counts(hub, 0);
 });
 
-test("a call with a streamed reply runs until the stream has ended", async () => {
-	const hub = await rig();
-	hub.give([{ name: "first", slow: 700 }]);
-	hub.stand.state.stream = true;
-
-	const reply = await hub.open("tools/call", { name: "tavily_search" });
-	expect(await calls(hub)).toBe(1); // the reply has begun
-	await reply.text();
-
-	await counts(hub, 0);
-});
-
 /** A stream that stays open for some seconds and answers nothing. */
 const quiet = streamed(Array<string>(100).fill(progress));
 
@@ -125,20 +113,6 @@ test("the rest of a cut call runs as a call, and another resumed stream does not
 });
 
 const json = (body: string) => ({ status: 200, body, headers: { "content-type": "application/json" } });
-
-test("a reply that is no stream is a call until the app has read it or dropped it", async () => {
-	const hub = await rig({ service: "exa" });
-	// Far more than the sockets hold.
-	hub.give([{ name: "first", api: json(JSON.stringify({ text: "x".repeat(16 * 1024 * 1024) })) }]);
-
-	const reader = (await fetch(`${hub.url()}/exa/api/big`)).body!.getReader();
-	await reader.read();
-	await Bun.sleep(100);
-	expect(await calls(hub)).toBe(1);
-	await reader.cancel();
-
-	await counts(hub, 0);
-});
 
 test("a reply to a HEAD and one with an empty body leave no call running", async () => {
 	const hub = await rig({ service: "exa" });

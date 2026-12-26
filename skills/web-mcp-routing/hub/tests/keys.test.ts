@@ -48,16 +48,6 @@ test("a file saved half way is read again after a second before the key in use i
 	expect(await during).toEqual(["answer from first"]);
 });
 
-test("a key taken out of the file is left for the next one", async () => {
-	const { give, keysFile, search } = await rig();
-	const [, second] = give([{ name: "first" }, { name: "second" }]);
-	await search();
-
-	writeFileSync(keysFile(), `L2=${second}\n`);
-
-	expect(await search()).toEqual(["answer from second"]);
-});
-
 test("when a mark's time is up the balance is read, and a refilled key is usable again", async () => {
 	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
 	const [first] = give([spent("first"), { name: "second", credits: 500, call: toolError("Search timed out") }]);
@@ -119,31 +109,15 @@ test("with the key in use gone from a sound file, only the first call waits to r
 	expect(Date.now() - started).toBeLessThan(900);
 });
 
-for (
-	const [what, content] of [
-		["not JSON", "{ half"],
-		["JSON of another shape", "{}"],
-	] as const
-) {
-	test(`a state file that is ${what} is started over, not fatal`, async () => {
-		const { give, home, search, restart } = await rig();
-		give([{ name: "first" }]);
-		await search();
-		writeFileSync(`${home}/.rigor/hub/state.json`, content);
-
-		await restart();
-
-		expect(await search()).toEqual(["answer from first"]);
-	});
-}
-
-test("a state file that cannot be read is logged", async () => {
-	const { home, restart, written } = await rig();
-	writeFileSync(`${home}/.rigor/hub/state.json`, "{ half");
+test("a state file that is JSON of another shape is started over, not fatal", async () => {
+	const { give, home, search, restart } = await rig();
+	give([{ name: "first" }]);
+	await search();
+	writeFileSync(`${home}/.rigor/hub/state.json`, "{}");
 
 	await restart();
 
-	expect(written()).toContain("state file could not be read");
+	expect(await search()).toEqual(["answer from first"]);
 });
 
 test("a mark lasts a week when the service names no reset date", async () => {

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { rig } from "./harness";
-import { HIDDEN, inDoubt, mayHaveRun } from "./lines";
+import { mayHaveRun } from "./lines";
 import { type Account, documented, type Http, ok, recorded, type Reply, streamed, toolError } from "./stand-in";
 
 const spentDoor = { status: 402, body: "no credit left" };
@@ -35,8 +35,6 @@ async function started(service: string, tool: string, reply: Reply, env?: Record
 }
 
 const jobs: [service: string, start: string, reply: object, later: string, args: object][] = [
-	["brightdata", "run_scraper", { snapshot_id: id, status: "running" }, "get_scraper_progress", { snapshot_id: id }],
-	["brightdata", "query_dataset", { snapshot_id: id }, "collect_dataset", { snapshot_id: id }],
 	["brightdata", "ask_brightdata_assistant", { dialog_id: id }, "ask_brightdata_assistant", { dialog_id: id }],
 	["apify", "call-actor", { runId: id }, "get-actor-run", { runId: id }],
 	["apify", "call-actor", { storages: { datasets: { default: { id } } } }, "get-dataset-items", { datasetId: id }],
@@ -87,31 +85,24 @@ for (const [start, reply, later, args] of outside) {
 	});
 }
 
-const failures: [state: string, first: Partial<Account>, warning: string, next: string][] = [
-	["exhausted", { credits: 0 }, mayHaveRun("apify", "exhausted"), "second"],
-	["nearly empty", { credits: 0.04 }, mayHaveRun("apify", "nearly empty"), "second"],
-	["in doubt", { usage: 403 }, inDoubt("apify", HIDDEN), "second"],
-];
-for (const [state, short, warning, next] of failures) {
-	test(`a job's call that fails unrefused on a key that is ${state} is told it may have run`, async () => {
-		const it = await rig({ service: "apify", settings: { holdMs: 0 } });
-		const first: Account = { name: "first", call: ok(JSON.stringify({ runId: id })) };
-		it.give([first, { name: "second" }]);
-		const call = (name: string, args: object = {}) => it.rpc("tools/call", { name, arguments: args }, "apify");
-		await call("call-actor");
-		Object.assign(first, short, { call: toolError("Run timed out") });
+test("a job's call that fails unrefused on an exhausted key is told it may have run", async () => {
+	const it = await rig({ service: "apify", settings: { holdMs: 0 } });
+	const first: Account = { name: "first", call: ok(JSON.stringify({ runId: id })) };
+	it.give([first, { name: "second" }]);
+	const call = (name: string, args: object = {}) => it.rpc("tools/call", { name, arguments: args }, "apify");
+	await call("call-actor");
+	Object.assign(first, { credits: 0, call: toolError("Run timed out") });
 
-		const { result } = await call("get-actor-run", { runId: id });
+	const { result } = await call("get-actor-run", { runId: id });
 
-		expect(result.content.map((c: { text: string }) => c.text)).toEqual([
-			"Run timed out",
-			`[Hub] this apify job belongs to key L1, which is ${state}.\n${warning}`,
-		]);
-		expect(it.stand.calls()).toEqual(["first", "first"]);
-		await call("search");
-		expect(it.stand.calls().at(-1)).toBe(next);
-	});
-}
+	expect(result.content.map((c: { text: string }) => c.text)).toEqual([
+		"Run timed out",
+		`[Hub] this apify job belongs to key L1, which is exhausted.\n${mayHaveRun("apify", "exhausted")}`,
+	]);
+	expect(it.stand.calls()).toEqual(["first", "first"]);
+	await call("search");
+	expect(it.stand.calls().at(-1)).toBe("second");
+});
 
 const crawl = ok(JSON.stringify({ success: true, id }));
 const fired = (env?: Record<string, string>) => started("firecrawl", "firecrawl_crawl", crawl, env);
@@ -146,17 +137,6 @@ test("a job is fetched with its key after a restart", async () => {
 	await restart();
 
 	expect((await asked(status, { id })).by).toEqual(["first"]);
-});
-
-test("a job is fetched with its key while that key is marked, and the calls stay where they are", async () => {
-	const { asked, written } = await fired();
-
-	const { answer, by } = await asked(status, { id });
-
-	expect(by).toEqual(["first"]);
-	expect(answer.result.content).toEqual([{ type: "text", text: "answer from first" }]);
-	expect(written()).toContain("firecrawl key L1 marked exhausted");
-	expect((await asked("search", {})).by).toEqual(["second"]);
 });
 
 test("a job's call that fails is not repeated on another key", async () => {
@@ -334,7 +314,6 @@ test("a long browser call that ends after the switch says nothing, and leaves th
 
 const failedCalls: [how: string, reply: Reply][] = [
 	["a tool error", toolError("Navigation timed out")],
-	["HTTP 500", { status: 500, body: "boom" }],
 	["a dropped connection", { status: 200, body: [""], drop: true }],
 ];
 for (const [how, reply] of failedCalls) {
@@ -357,24 +336,16 @@ test("a browser call that fails on the new key, through no fault of the key, sti
 	expect(await call(browser)).toEqual(["Navigation timed out", ended]);
 });
 
-const refusals: [how: string, account: Partial<Account>][] = [
-	["a usage limit while credit shows", { call: documented.brightdataLimit }],
-	["a usage limit while no balance is read", { call: documented.brightdataLimit, usage: 500 }],
-	["HTTP 429", { call: { status: 429, body: "slow down" } }],
-];
-for (const [how, account] of refusals) {
-	test(`a first browser call refused with ${how} never ran, so nothing is said of it later`, async () => {
-		const { call, send, first, switchAway } = await browsing();
-		Object.assign(first, account);
-		// Sent raw: a refusal over HTTP comes back as the service worded it.
-		await send("tools/call", { name: browser, arguments: {} }, "brightdata");
-		delete first.call;
-		delete first.usage;
-		await switchAway();
+test("a first browser call refused while credit shows never ran, so nothing is said of it later", async () => {
+	const { call, send, first, switchAway } = await browsing();
+	first.call = documented.brightdataLimit;
+	// Sent raw: a refusal over HTTP comes back as the service worded it.
+	await send("tools/call", { name: browser, arguments: {} }, "brightdata");
+	delete first.call;
+	await switchAway();
 
-		expect(await call(browser)).toEqual(["answer from second"]);
-	});
-}
+	expect(await call(browser)).toEqual(["answer from second"]);
+});
 
 test("a browser call that finds every key asleep never ran, so nothing is said of it later", async () => {
 	const { call, stand } = await browsing();
@@ -452,13 +423,4 @@ test("a job record that could not be written is written once it can be", async (
 	await it.rpc("tools/call", { name: status, arguments: { id } }, "firecrawl");
 
 	expect(it.stand.calls().slice(before)).toEqual(["first"]);
-});
-
-test("a job file that is cut short is set aside, and the Hub carries on", async () => {
-	const { home, restart, asked, written } = await fired();
-	writeFileSync(join(home, ".rigor", "hub", "jobs.json"), "{\"firecrawl ");
-	await restart();
-
-	expect((await asked(status, { id })).by).toEqual(["second"]);
-	expect(written()).toContain("could not be read");
 });

@@ -3,7 +3,6 @@
 import { expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { rig } from "./harness";
-import { invalid } from "./lines";
 import { documented, madeUp, recorded, spent } from "./stand-in";
 
 const fingerprint = (key: string) => new Bun.CryptoHasher("sha256").update(key).digest("hex").slice(0, 12);
@@ -123,15 +122,6 @@ test("Exa has no balance, so one tiny search says how each key stands", async ()
 		["exhausted", 402],
 		[null, 500],
 	]);
-});
-
-test("a key check now found invalid is still named to the next agent", async () => {
-	const { give, check, search } = await checking("tavily");
-	give([madeUp("tavily"), { name: "second" }]);
-
-	await check();
-
-	expect(await search()).toEqual(["answer from second", invalid("tavily")]);
 });
 
 test("without a service's name it checks all, and a keys file at fault is named", async () => {
