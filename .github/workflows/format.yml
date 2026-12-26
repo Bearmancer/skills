@@ -2,7 +2,9 @@ name: format
 
 on:
     push:
-        # Master takes no push without passed checks, so a branch is formatted before it is merged.
+        # Master takes no push without passed checks, so a branch is formatted before it is merged. Two branches can still
+        # merge into something unformatted, and the next branch repairs it. A pull request from a fork gets no `format`:
+        # push its head to a branch here to merge it.
         branches-ignore:
             - master
 
@@ -29,8 +31,8 @@ jobs:
                   unzip -q "$RUNNER_TEMP/dprint.zip" -d "$RUNNER_TEMP/dprint"
                   echo "$RUNNER_TEMP/dprint" >> "$GITHUB_PATH"
             - run: dprint fmt
-            # A push made with the workflow token starts no workflow, and master's ruleset counts no check from a dispatched
-            # one. It does count commit statuses: this job sets `format`, and `gate` in checks.yml sets its own.
+            # A push made with the workflow token starts no run without approval, and master's ruleset counts no check from a
+            # dispatched one. It does count commit statuses: this job sets `format`, and `gate` in checks.yml sets its own.
             - name: Commit the formatting
               env:
                   GH_TOKEN: ${{ github.token }}
@@ -44,5 +46,6 @@ jobs:
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   git commit -am "style: dprint fmt"
                   git push
-                  for try in 1 2 3; do gh workflow run checks.yml --ref "$GITHUB_REF_NAME" && break; [ "$try" = 3 ] && exit 1; sleep 5; done
-                  gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context=format -f description="Formatted by this run" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                  retry() { for try in 1 2 3; do "$@" && return; sleep 5; done; return 1; }
+                  retry gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context=format -f description="Formatted by this run" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                  retry gh workflow run checks.yml --ref "$GITHUB_REF_NAME"
