@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -611,20 +612,23 @@ def down_ends_the_share_of_a_port_that_somebody_else_took():
 			assert listening(port), "down stopped a program that is not the form"
 
 
-def verdict(fn):
+def verdict(name):
 	try:
-		fn()
+		dict(CASES)[name]()
 		return ""
 	except Exception as error:  # noqa: BLE001 - a case fails on any error
 		return f"{type(error).__name__}: {str(error)[:2500]}"
 
 
-sys.stdout.reconfigure(encoding="utf-8")
-if sys.argv[1:2] == ["--as"]:
-	name, store, *args = sys.argv[2:]
-	print(stand_in(name, args, sys.stdin.buffer.read().decode("utf-8") if "--input" in args else None, store))
-	raise SystemExit
-chosen = [c for c in CASES if "".join(sys.argv[1:2]) in c[0]]
-failed = [f"{name}: {why}" for name, fn in chosen if (why := verdict(fn))]
-print(*(f"FAIL {line}" for line in failed), f"{len(chosen) - len(failed)} of {len(chosen)} passed", sep="\n")
-raise SystemExit(bool(failed) or not chosen)
+if __name__ == "__main__":
+	sys.stdout.reconfigure(encoding="utf-8")
+	if sys.argv[1:2] == ["--as"]:
+		name, store, *args = sys.argv[2:]
+		print(stand_in(name, args, sys.stdin.buffer.read().decode("utf-8") if "--input" in args else None, store))
+		raise SystemExit
+	chosen = [name for name, _ in CASES if "".join(sys.argv[1:2]) in name]
+	# Cases swap globals of form.py, so they run side by side in processes, never in threads.
+	with ProcessPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+		failed = [f"{name}: {why}" for name, why in zip(chosen, pool.map(verdict, chosen), strict=True) if why]
+	print(*(f"FAIL {line}" for line in failed), f"{len(chosen) - len(failed)} of {len(chosen)} passed", sep="\n")
+	raise SystemExit(bool(failed) or not chosen)
