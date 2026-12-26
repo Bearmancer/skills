@@ -2206,19 +2206,21 @@ def _():
 
 @check("live-test.reports-each-reader-by-name")
 def _():
-	(refused, words), (pdf, paper), video = live_test.REFUSED, live_test.PDF, live_test.VIDEO
+	(refused, words), (pdf, paper), (video, spoken) = live_test.REFUSED, live_test.PDF, live_test.VIDEO
 	with temp() as tmp:
-		programs = Programs({"duration": 38}, heard="Quo usque tandem.")
+		programs = Programs({"duration": 19, "language": "en", "automatic_captions": {"en": [{}]}}, heard=f"Here are the {spoken}.")
 		e = Sandbox(tmp, web={pdf: b"%PDF-1.7"}, programs=programs)
 		e.web.answer({"exa": {refused: [exa(refused, f"{words} {FILLER}")], pdf: [exa(pdf, f"{paper} {FILLER}")]}})
 		assert e.main("live-test", "--launcher", str(e.web.launcher)) == cli.DONE, e.out
-		for name in ("PASS a refused page", "PASS a PDF", "PASS a video without captions"):
+		for name in ("PASS a refused page", "PASS a PDF", "PASS a video by its sound"):
 			assert name in e.out, (name, e.out)
 		assert video in e.out
+		programs.heard = "Other words."
+		assert e.main("live-test", "--launcher", str(e.web.launcher)) == cli.FAILED and "FAIL a video by its sound" in e.out, e.out
 		e.web.pages[refused] = html(words)
 		programs.missing = ("whisper-ctranslate2",)
 		assert e.main("live-test", "--launcher", str(e.web.launcher)) == cli.FAILED, e.out
-		assert "FAIL a refused page" in e.out and "not refused" in e.out and "FAIL a video without captions" in e.out and "whisper-ctranslate2 is not on PATH" in e.out, e.out
+		assert "FAIL a refused page" in e.out and "not refused" in e.out and "FAIL a video by its sound" in e.out and "whisper-ctranslate2 is not on PATH" in e.out, e.out
 
 
 # The publish checks spend their time waiting on git, so they run side by side.

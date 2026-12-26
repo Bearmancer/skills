@@ -10,8 +10,13 @@ from . import fetch
 # Each page with words it is known to hold. The site refuses a plain fetch, so only a vendor reads it.
 REFUSED = ("https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array", "Why is processing a sorted array faster than processing an unsorted array")
 PDF = ("https://arxiv.org/pdf/1706.03762", "We propose a new simple network architecture, the Transformer")
-# A 38 s spoken reading that carries no captions of either sort.
-VIDEO = "https://www.youtube.com/watch?v=1-l3ISmKLBM"
+# A 19 s video. YouTube can caption any video later, so its captions are ignored here.
+VIDEO = ("https://www.youtube.com/watch?v=jNQXAC9IVRw", "elephants")
+
+
+class _Uncaptioned(fetch.Reader):
+	def video_info(self, url):
+		return {k: v for k, v in super().video_info(url).items() if k not in ("subtitles", "automatic_captions")}
 
 
 def _refused(page):
@@ -25,19 +30,17 @@ def _pdf(page):
 
 
 def _video(page):
-	if page.read and not page.record.get("machine"):
-		return "the video has captions: the audio was not written out"
-	return "" if page.read else page.why()
+	return "" if page.record.get("machine") and page.locate(VIDEO[1]) else page.why()
 
 
-CASES = (("a refused page", REFUSED[0], [REFUSED[1]], _refused), ("a PDF", PDF[0], [PDF[1]], _pdf), ("a video without captions", VIDEO, [], _video))
+CASES = (("a refused page", REFUSED[0], [REFUSED[1]], _refused), ("a PDF", PDF[0], [PDF[1]], _pdf), ("a video by its sound", VIDEO[0], [VIDEO[1]], _video))
 
 
 def main(launcher, **reader):
 	failed = 0
 	for name, source, quotes, problem in CASES:
 		with tempfile.TemporaryDirectory(prefix="rr-live-", ignore_cleanup_errors=True) as store:
-			handle = fetch.Reader(store, launcher=launcher, **reader)
+			handle = _Uncaptioned(store, launcher=launcher, **reader)
 			try:
 				page = handle.read(source, quotes)
 				why = problem(page)

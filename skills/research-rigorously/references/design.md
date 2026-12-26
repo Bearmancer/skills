@@ -62,7 +62,7 @@ The decisions in force, numbered. Each gives its why and points to the code that
 
 **0030 Selfcheck is the check bar, and it runs offline.** `rr selfcheck` runs every check with fake readers and publishers, with no credential, network, real state root or real site. CI runs it on changes to the skill. Why: a check that needs the network or a key cannot run on every change. Code: [`selfcheck.py`](../scripts/selfcheck.py), [`checks.yml`](../../../.github/workflows/checks.yml).
 
-**0031 The live test is manual, and it spends paid reads.** `rr live-test` reads a refused page, a PDF and a video without captions for real. CI and the selfcheck never run it. Why: it needs the network and spends the owner's read credits. Code: [`live_test.py`](../scripts/live_test.py).
+**0031 The live test is manual, and it spends paid reads.** `rr live-test` reads a refused page, a PDF and the sound of a video for real. It ignores the video's captions, because YouTube can add them at any time. CI and the selfcheck never run it. Why: it needs the network and spends the owner's read credits. Code: [`live_test.py`](../scripts/live_test.py).
 
 **0032 The script needs only the standard library, plus two programs for video and audio.** A video or audio read needs `yt-dlp` on the PATH, and a file without captions also needs `whisper-ctranslate2`, installed with `uv tool` on Python 3.13. A missing program stops the run and is named. Why: the script has nothing to install, and no run fails in silence. Code: [`rr.py`](../rr.py), [`fetch.py`](../scripts/fetch.py) (`program`).
 
