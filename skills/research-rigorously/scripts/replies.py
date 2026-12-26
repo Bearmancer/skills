@@ -8,8 +8,15 @@ from . import chapter, gate
 
 VERDICTS = ("supported", "wider", "unsupported", "no-fact")
 FENCE = re.compile(r"```(?:json)?[ \t]*\n(.*)\n```", re.DOTALL)
-# A timestamp or line numbers.
-AT = re.compile(r"\[?(?:\d{1,3}:)?\d{1,3}:\d\d\]?|(?:lines? )?\d{1,6}(?: ?- ?\d{1,6})?")
+# A timestamp, a range of two, or line numbers.
+TIME = r"\[?(?:\d{1,3}:)?\d{1,3}:\d\d\]?"
+AT = re.compile(rf"({TIME})(?: ?- ?{TIME})?|((?:lines? )?\d{{1,6}}(?: ?- ?\d{{1,6}})?)")
+
+
+def place(at):
+	"""Where a claim stands: the start of a time range, line numbers as given, None for anything else."""
+	found = AT.fullmatch(at)
+	return found and (found[1] or found[2])
 
 
 def load(data):
@@ -58,8 +65,8 @@ def facts(reply, key="facts", *, required=False):
 		fact = {"id": name, "statement": statement, "quotes": [{k: str(q[k]).strip() for k in ("quote", "url", "publisher", "kind", "stance", "link") if q.get(k)} for q in quotes]}
 		fact.update({k: str(row[k]) for k in ("length", "pick") if row.get(k)})
 		# `at` is shown on the page: only a place in the input, never free text.
-		if AT.fullmatch(str(row.get("at") or "")):
-			fact["at"] = str(row["at"])
+		if at := place(str(row.get("at") or "")):
+			fact["at"] = at
 		if claim:
 			fact["claim"] = True
 		out.append(fact)

@@ -30,6 +30,7 @@ from pathlib import Path
 from . import fetch, gate, site, workspace
 from . import plan as plans
 from . import run as runs
+from .publish import GitPublisher, PublishError
 
 DEFAULT_SITE_URL = "https://bearmancer.github.io"
 DONE, FAILED, USAGE, WAITING = 0, 1, 2, 3
@@ -125,6 +126,11 @@ def cmd_start(args, reader):
 		return _fail(f"the launcher is missing: {launcher}")
 	if not (site_root / ".git").exists():
 		return _fail(f"the site root {site_root} is not a git clone; clone the site repo first")
+	try:
+		# Level with origin, and publishable, before any helper spends work on the run.
+		GitPublisher(site_root, state_root=layout.state_root).sync()
+	except (PublishError, OSError) as exc:
+		return _fail(f"the site clone is not ready: {exc}")
 	if why := site.reserved(site_root, plan["topic"]):
 		return _fail(why)
 	store = None

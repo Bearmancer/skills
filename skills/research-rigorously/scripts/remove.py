@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from . import site, workspace
-from .publish import HOME_INDEX, GitPublisher, PublishError, default_live_fetch, live_check_until, topic_lock
+from .publish import GitPublisher, PublishError, default_live_fetch, topic_lock
 
 HREF = re.compile(r'href="([^"]*)"')
 
@@ -142,8 +142,7 @@ def _remove(site_root, layout, site_url, dry_run, force, fetch, sleep):
 			return 1
 
 	base = site_url.rstrip("/")
-	index = {rel: ([], rels) for rel in HOME_INDEX if (site_root / rel).is_file()}
-	problems, attempts = live_check_until(fetch or default_live_fetch, base, {}, rels, sleep, index)
+	problems, attempts = publisher.live(result.sha, [], rels, fetch or default_live_fetch, base, sleep)
 	print("removed:")
 	for rel in rels:
 		print(f"  {rel}")

@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from . import chapter, cli, gate, site, workspace
 from . import fetch as pages
 from . import run as runs
-from .publish import HOME_INDEX, GitPublisher, PublishError, default_live_fetch, live_check_until, rendered_files, topic_lock
+from .publish import GitPublisher, PublishError, default_live_fetch, rendered_files, topic_lock
 from .remove import resolve_footprint
 
 GONE_STATUS = (404, 410)
@@ -353,12 +353,7 @@ def _print_urls(site_url, names):
 def _live(run, publisher, commit, record, get, sleep):
 	root, base = publisher.main_root, run.meta["site_url"].rstrip("/")
 	deleted = publisher.deleted_in(commit.sha) if commit.sha != commit.base else []
-	expected = {rel: site.lf((root / rel).read_bytes()) for rel in record["pages"]}
-	index = {}
-	for rel in HOME_INDEX:
-		text = (root / rel).read_text(encoding="utf-8")
-		index[rel] = ([p for p in record["pages"] if f'"{p}"' in text], [p for p in deleted if f'"{p}"' not in text])
-	problems, attempts = live_check_until(get, base, expected, deleted, sleep, index)
+	problems, attempts = publisher.live(commit.sha, record["pages"], deleted, get, base, sleep)
 	if problems:
 		# Said first: whatever becomes of the revert, the owner knows what is wrong with the live pages.
 		print(f"the live test failed after {attempts} attempt(s):")

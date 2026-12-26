@@ -45,7 +45,7 @@ Reply: `{"facts": [...], "unsettled": ["..."], "ignored_instructions": []}`
 
 ## Fact-check researcher
 
-Your section of the video or article is below. List every claim in it, each as one checkable statement of 45 words or fewer, with where it stands in `at`: one timestamp such as `02:10`, or `line 12` or `lines 12-15`, never a range of times. Skip opinions and predictions, and count them in `skipped`. For each claim find evidence for it and against it. A claim you find nothing on keeps `"quotes": []`.
+Your section of the video or article is below. List every claim in it, each as one checkable statement of 45 words or fewer, with where it stands in `at`: a timestamp such as `02:10`, or a range such as `02:10-02:30`, of which the start is kept, or `line 12` or `lines 12-15`. Skip opinions and predictions, and count them in `skipped`. For each claim find evidence for it and against it. A claim you find nothing on keeps `"quotes": []`.
 
 Reply: `{"claims": [{"id": "c1", "text": "...", "at": "02:10", "quotes": [...]}], "facts": [], "skipped": 0, "unsettled": ["..."], "ignored_instructions": []}`
 

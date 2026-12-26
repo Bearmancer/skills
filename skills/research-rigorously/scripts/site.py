@@ -1,5 +1,4 @@
 import html
-import json
 import re
 from pathlib import Path
 
@@ -75,48 +74,23 @@ def _h1(path):
 	return html.unescape(TAGS.sub("", m.group(1))).strip() if m else None
 
 
-def _title_case(slug):
-	return slug.replace("-", " ").title()
-
-
-def _feed_js(entries):
-	return "window.COURSE_INDEX = " + json.dumps(entries, ensure_ascii=True) + ";\n"
-
-
 def _chapter_rows(topic_dir):
 	return [(int(m.group(2)), _h1(f) or f.stem, f.name) for f in sorted((topic_dir / "lessons").glob("*.html")) if (m := LESSON_FILE.match(f.name))]
-
-
-def _chapters(topic_dir):
-	return [{"id": f"ch{n}", "label": f"{n} · {name}", "href": href} for n, name, href in _chapter_rows(topic_dir)]
 
 
 KINDS = ("narrative", "explainer")
 
 SINGLE_MODES = ("rules", "answer", "recommend")
-SUBJECT_META = re.compile(r'<meta name="subject" content="([^"]*)">')
-COURSE_KIND_META = re.compile(r'<meta name="course-kind" content="([^"]*)">')
+# The site's formatter may have broken the tag over several lines.
+COURSE_KIND_META = re.compile(r'<meta\s+name="course-kind"\s+content="([^"]*)"')
 
 
-def _meta_field(topic_dir, pattern):
+def read_course_kind(topic_dir):
 	try:
 		text = (topic_dir / "index.html").read_text(encoding="utf-8")
 	except OSError:
 		return None
-	m = pattern.search(text)
-	return html.unescape(m.group(1)) if m else None
-
-
-def read_course_kind(topic_dir):
-	return _meta_field(topic_dir, COURSE_KIND_META)
-
-
-def read_course_subject(topic_dir):
-	return _meta_field(topic_dir, SUBJECT_META)
-
-
-def read_page_subject(path):
-	m = SUBJECT_META.search(path.read_text(encoding="utf-8", errors="replace"))
+	m = COURSE_KIND_META.search(text)
 	return html.unescape(m.group(1)) if m else None
 
 
@@ -179,69 +153,3 @@ def write_verify(site_root, claims_doc, sources_doc, meta, parts, *, record=None
 	path = verify_path(site_root, meta["slug"], meta["date"])
 	write_text(path, render.render_verify(claims_doc, sources_doc, meta, parts, asset_prefix="../", record=record))
 	return path
-
-
-def index_rows(site_root):
-	rows = []
-	for d in sorted(site_root.iterdir(), key=lambda p: p.name):
-		if not d.is_dir() or d.name.startswith((".", "_")) or d.name in NOT_COURSES:
-			continue
-		if is_course(d):
-			title = _h1(d / "index.html") or _title_case(d.name)
-			count = len(_chapters(d))
-			rows.append(
-				{
-					"id": d.name,
-					"title": title,
-					"type": "Course",
-					"subject": read_course_subject(d) or "",
-					"count": str(count),
-					"href": f"{d.name}/index.html",
-				}
-			)
-	answers = site_root / "answers"
-	if answers.is_dir():
-		for kind, prefix in (("Rules", "rules-"), ("Answer", "answer-"), ("Picks", "recommend-"), ("Verdict", "verdict-")):
-			for f in sorted(answers.glob(f"{prefix}*.html")):
-				title = _h1(f) or _title_case(f.stem[len(prefix) :])
-				rows.append(
-					{
-						"id": f.stem,
-						"title": title,
-						"type": kind,
-						"subject": read_page_subject(f) or "",
-						"count": "1",
-						"href": f"answers/{f.name}",
-					}
-				)
-	return rows
-
-
-def _course_feed(site_root, row):
-	entry = {"id": row["id"], "label": row["title"], "href": row["href"]}
-	if row["type"] != "Course":
-		return entry
-	chapters = _chapters(site_root / row["id"])
-	if len(chapters) > 1:
-		entry["chapters"] = [{**c, "href": f"{row['id']}/lessons/{c['href']}"} for c in chapters]
-	return entry
-
-
-def regenerate_index(site_root):
-	for rel, data in index_files(site_root).items():
-		write_text(site_root / rel, data.decode("utf-8"))
-
-
-def index_files(site_root):
-	"""The home page and its feed, as the clone's pages now have them: site path -> bytes."""
-	rows = index_rows(site_root)
-	courses = [r for r in rows if r["type"] == "Course"]
-	entries = [_course_feed(site_root, r) for r in courses + [r for r in rows if r["type"] != "Course"]]
-	sections = []
-	for subject in sorted({r["subject"] or "Other" for r in rows}):
-		items = sorted((r for r in rows if (r["subject"] or "Other") == subject), key=lambda r: r["title"].casefold())
-		table = "".join(f'<tr><td>{n}</td><td><a href="{footnotes.esc(r["href"])}">{footnotes.esc(r["title"])}</a></td></tr>' for n, r in enumerate(items, 1))
-		sections.append(f'<h2 class="subject-heading">{footnotes.esc(subject)}</h2>\n<table class="hub-table numbered"><tr><th>#</th><th>Topic</th></tr>{table}</table>')
-	body = "<h1>Index</h1>\n" + "\n".join(sections)
-	page = render.page_shell("Index", body, asset_prefix="")
-	return {"assets/course-index.js": lf(_feed_js(entries).encode("utf-8")), "index.html": lf(page.encode("utf-8"))}

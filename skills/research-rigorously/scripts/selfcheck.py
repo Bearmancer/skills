@@ -16,9 +16,11 @@ import json
 import multiprocessing
 import os
 import re
+import runpy
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -977,7 +979,7 @@ def _():
 				assert ("`debate`" in text) is (mode != "verify") and ("first cell of each row" in text) is (mode != "verify"), where
 				assert ("## Fact-check writer" in text) is (mode == "verify") and ("## Writer" in text) is (mode != "verify"), where
 			if mode == "verify" and step == "research":
-				holds("`at`", "`lines 12-15`")
+				holds("`at`", "`lines 12-15`", "`02:10-02:30`")
 
 
 # ---------------------------------------------------------------- a whole run: a temporary site, fake pages, saved replies
@@ -995,6 +997,126 @@ _SHARED = []
 
 def _share(template):
 	_SHARED.append(Path(template))
+
+
+# The site's generator, small. rr runs the clone's build.py and keeps no index code of its own.
+BUILD = r"""import html
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+
+
+def read(path):
+	return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def heading(page):
+	found = re.search(r"<h1[^>]*>(.*?)</h1>", read(page), re.S)
+	if not found:
+		sys.exit(f"no <h1>: {page.relative_to(ROOT).as_posix()}")
+	return " ".join(html.unescape(found[1]).split())
+
+
+def meta(page, name):
+	found = re.search(rf'<meta\s+name="{name}"\s+content="([^"]*)"', read(page))
+	return html.unescape(found[1]) if found else ""
+
+
+def entry(page):
+	return {"subject": meta(page, "subject") or "Other", "label": heading(page), "href": page.relative_to(ROOT).as_posix()}
+
+
+found = [{**entry(p), "chapters": [entry(c) for c in sorted(p.parent.glob("lessons/*.html"))]} for p in sorted(ROOT.glob("[!.]*/index.html"))]
+found += [entry(p) for p in sorted(ROOT.glob("answers/*.html")) if meta(p, "robots") != "noindex"]
+rows = "".join(f'<p>{f["subject"]}: <a href="{f["href"]}">{html.escape(f["label"])}</a></p>\n' for f in found)
+outputs = {"index.html": f"<h1>Index</h1>\n<!-- made by build.py -->\n{rows}", "assets/course-index.js": "window.COURSE_INDEX = " + json.dumps(found, indent=1) + ";\n"}
+stale = [rel for rel, text in outputs.items() if not (ROOT / rel).is_file() or read(ROOT / rel) != text]
+if "--check" in sys.argv:
+	problems = [f"stale: {rel}" for rel in stale]
+else:
+	problems = []
+	for rel in stale:
+		(ROOT / rel).parent.mkdir(exist_ok=True)
+		(ROOT / rel).write_bytes(outputs[rel].encode("utf-8"))
+for page in ROOT.rglob("*.html"):
+	top = page.relative_to(ROOT).parts[0]
+	if top == "assets" or top.startswith("."):
+		continue
+	for link in re.findall(r'\s(?:href|src)="([^"#?]+)', read(page)):
+		if not re.match(r"[a-z]+:|//", link) and not (page.parent / link).exists() and not link.endswith(".js"):
+			problems.append(f"broken link: {page.relative_to(ROOT).as_posix()} -> {link}")
+if problems:
+	sys.exit("\n".join(problems))
+"""
+
+# What the checks replace, for the checks that run them as they are.
+REAL_FIND, REAL_FORMAT, REAL_PYTHON = publishing.find_dprint, publishing.format_page, publishing.run_python
+
+
+def build_here(cwd, script, *args):
+	"""The clone's build.py run in this process: an interpreter for each build is most of a second in all."""
+	argv, out = sys.argv, io.StringIO()
+	sys.argv = [script, *args]
+	try:
+		with contextlib.redirect_stdout(out):
+			runpy.run_path(str(Path(cwd) / script), run_name="__main__")
+	except SystemExit as exc:
+		return (1 if exc.code else 0), str(exc.code or "")
+	finally:
+		sys.argv = argv
+	return 0, out.getvalue()
+
+
+def stand_in(data, indent=b"\t"):
+	"""The stand-in formatter: every line that opens a tag is indented once. The formatter's bot in
+	these checks indents them further, which formatting puts back."""
+	return re.sub(rb"(?m)^[ \t]*(?=<)", indent, data)
+
+
+def ref(repo):
+	return (repo / "refs" / "heads" / "master").read_text(encoding="utf-8").strip()
+
+
+def _clone_of(e, name):
+	tree = e.tmp / name
+	if not tree.exists():
+		git(e.tmp, "clone", "-q", "-c", "core.autocrlf=false", "-c", "user.name=bot", "-c", "user.email=bot@site.test", "-c", "maintenance.auto=false", str(e.remote), str(tree))
+	else:
+		git(tree, "pull", "-q", "origin", "master")
+	return tree
+
+
+def elsewhere(e, message, change):
+	"""Someone else's commit on origin: `change(tree)` in another clone, pushed."""
+	tree = _clone_of(e, "elsewhere")
+	change(tree)
+	git(tree, "add", "-A")
+	git(tree, "commit", "-q", "-m", message)
+	git(tree, "push", "-q", "origin", "master")
+
+
+def bot(e):
+	"""The site's workflow: it reformats what was pushed, the index files aside, and commits on top."""
+
+	def reformat(tree):
+		for page in tree.rglob("*.html"):
+			if page != tree / "index.html":
+				page.write_bytes(stand_in(page.read_bytes(), b"\t\t\t"))
+
+	elsewhere(e, "style: dprint fmt", reformat)
+
+
+def green(e):
+	"""What the site's CI asks of master: the build is not stale, and formatting changes no page."""
+	tree = _clone_of(e, "ci")
+	code, said = build_here(tree, "build.py", "--check")
+	assert code == 0, said
+	for page in tree.rglob("*.html"):
+		if page != tree / "index.html":
+			assert stand_in(page.read_bytes()) == page.read_bytes(), page
 
 
 @functools.cache
@@ -1015,7 +1137,10 @@ def _site_template():
 		git(root / "remote.git", "config", key, value)
 	git(clone, "remote", "add", "origin", "../remote.git")
 	(clone / "README.md").write_text("a site\n", encoding="utf-8")
-	git(clone, "add", "README.md")
+	(clone / "build.py").write_text(BUILD, encoding="utf-8")
+	(clone / "dprint.json").write_text("{}\n", encoding="utf-8")
+	assert build_here(clone, "build.py")[0] == 0
+	git(clone, "add", "-A")
 	git(clone, "commit", "-q", "-m", "A site")
 	git(clone, "push", "-q", "origin", "master")
 	return root
@@ -1113,11 +1238,11 @@ class Sandbox:
 	def reader(self):
 		return {"http_get": self.web.get, "run_cmd": self.programs.run, "which": self.programs.which}
 
-	def live(self, url):
-		"""The remote's master, one program for each state of it rather than for each page."""
+	def live(self, url, sha=None):
+		"""The remote's master, or the commit `sha`: one program for each state rather than for each page."""
 		if self.live_status:
 			return self.live_status, b""
-		sha = (self.remote / "refs" / "heads" / "master").read_text(encoding="utf-8").strip()
+		sha = sha or ref(self.remote)
 		if sha not in self._served:
 			done = subprocess.run(["git", "-C", str(self.remote), "-c", "core.autocrlf=false", "archive", "--format=tar", sha], capture_output=True, check=True)
 			with tarfile.open(fileobj=io.BytesIO(done.stdout)) as tar:
@@ -1202,8 +1327,9 @@ def _():
 		assert "The gate was part of it." in second and f'href="{HISTORY}"' in second and f'href="{PARTS}"' not in second, "a page cites its own chapter's facts"
 		index, home = e.page("transistors/index.html"), e.page("index.html")
 		assert "<h1>Transistors</h1>" in index and "lessons/01-ch1-parts.html" in index and "lessons/02-ch2-history.html" in index
-		assert "transistors/index.html" in home and "Electronics" in home and e.page("assets/lesson.css")
+		assert "transistors/index.html" in home and "Electronics" in home and "made by build.py" in home and e.page("assets/lesson.css")
 		assert git(e.clone, "status", "--porcelain") == ""
+		green(e)
 
 
 @check("run.answer-mode-joins-chapters-on-one-page")
@@ -1665,6 +1791,12 @@ def _():
 		assert e.rr("resume") == cli.WAITING and "send its checker the list at" in e.out, e.out
 
 
+@check("replies.a-time-range-keeps-its-start")
+def _():
+	for at, start in (("02:10-02:30", "02:10"), ("1:02:10 - 1:03:00", "1:02:10"), ("[02:10]-[02:30]", "[02:10]"), ("02:10", "02:10"), ("lines 12-15", "lines 12-15"), ("see notes.txt", None)):
+		assert replies.place(at) == start, (at, replies.place(at))
+
+
 @check("replies.wrong-types-are-named")
 def _():
 	asked = {"i1": item()}
@@ -1796,7 +1928,7 @@ def _():
 				others.append(url)
 				(e.clone / "answers").mkdir(exist_ok=True)
 				(e.clone / "answers" / "answer-other.html").write_text("<h1>Other</h1>", encoding="utf-8")
-				site.regenerate_index(e.clone)
+				assert build_here(e.clone, "build.py")[0] == 0
 				git(e.clone, "add", "--", "answers/answer-other.html", "index.html", "assets/course-index.js")
 				git(e.clone, "commit", "-q", "-m", "Publish answer other")
 				git(e.clone, "push", "-q", "origin", "master")
@@ -1825,13 +1957,14 @@ def _():
 			assert f"deleted from the site: {rel}" in e.out and e.page(rel) is None, (rel, e.out)
 		# A course's own files are replaced too, and no hand-made link outlives its page.
 		index = e.clone / "transistors" / "index.html"
-		index.write_text(index.read_text(encoding="utf-8").replace("</table>", '</table><nav class="index-extras"><a href="map.html">Map</a></nav>'), encoding="utf-8")
-		(e.clone / "transistors" / "map.html").write_text("<h1>Map</h1>", encoding="utf-8")
+		index.write_text(index.read_text(encoding="utf-8").replace("</table>", '</table><p class="index-extras"><a href="reference/glossary.html">Glossary</a></p>'), encoding="utf-8")
+		(e.clone / "transistors" / "reference").mkdir()
+		(e.clone / "transistors" / "reference" / "glossary.html").write_text("<h1>Glossary</h1>", encoding="utf-8")
 		git(e.clone, "add", "--", "transistors")
-		git(e.clone, "commit", "-q", "-m", "A map")
+		git(e.clone, "commit", "-q", "-m", "A glossary")
 		git(e.clone, "push", "-q", "origin", "master")
 		e.ready()
-		assert e.publish() == cli.DONE and "deleted from the site: transistors/map.html" in e.out, e.out
+		assert e.publish() == cli.DONE and "deleted from the site: transistors/reference/glossary.html" in e.out, e.out
 		assert "index-extras" not in e.page("transistors/index.html")
 		(e.clone / "transistors" / "notes.txt").write_text("mine", encoding="utf-8")
 		e.ready()
@@ -1928,10 +2061,10 @@ def _():
 # ---- a kill at every step
 
 # The git commands that change the clone; with each file write, the steps a kill can fall between.
-CHANGES = ("pull", "merge", "add", "commit", "push", "reset", "restore", "clean", "revert")
+CHANGES = ("add", "commit", "push", "reset", "restore", "clean", "revert")
 ANSWER, RULES_PAGE, OTHER = "answers/answer-transistors.html", "answers/rules-transistors.html", "answers/answer-other.html"
-OLD = {ANSWER: b"<h1>Old</h1>\n", RULES_PAGE: b"<h1>Rules</h1>\n"}
-NEW = {ANSWER: b"<h1>New</h1>\n", RULES_PAGE: None}
+OLD = {ANSWER: b"\t<h1>Old</h1>\n", RULES_PAGE: b"\t<h1>Rules</h1>\n"}
+NEW = {ANSWER: b"\t<h1>New</h1>\n", RULES_PAGE: None}
 
 
 def publisher_of(tmp):
@@ -1961,7 +2094,14 @@ def before_each_change(seen, within=None):
 		change()
 		real_write(path, data)
 
-	with patched(publishing.GitPublisher, "_g", git_), patched(workspace, "_atomic_write", write):
+	real_build = publishing.run_build
+
+	def built(root):
+		# Before it, the clone is as the last write left it; a kill inside it has its own check.
+		real_build(root)
+		change()
+
+	with patched(publishing.GitPublisher, "_g", git_), patched(workspace, "_atomic_write", write), patched(publishing, "run_build", built):
 		if within is None:
 			yield
 			return
@@ -1993,10 +2133,6 @@ def every_kill(base, operation, within=None):
 			shutil.rmtree(work, onexc=_writable)
 			shutil.copytree(snapshot, work)
 			yield step, Sandbox(work)
-
-
-def ref(repo):
-	return (repo / "refs" / "heads" / "master").read_text(encoding="utf-8").strip()
 
 
 def whole(e, *states):
@@ -2100,6 +2236,199 @@ def _():
 			removed_at_last(e, step)
 
 
+@check("ship.a-kill-during-the-build-is-recovered")
+def _():
+	def half(root):
+		(root / "index.html").write_text("half", encoding="utf-8")
+		raise KeyboardInterrupt
+
+	with temp() as tmp:
+		e = Sandbox(tmp)
+		publisher_of(tmp).apply("Publish old", lambda: dict(OLD))
+		with patched(publishing, "run_build", half):
+			assert raises(KeyboardInterrupt, lambda: publisher_of(tmp).apply("Publish new", lambda: dict(NEW)))
+		publisher_of(tmp).recover()
+		whole(e, OLD)
+
+
+# ---------------------------------------------------------------- the site's own build and formatter
+
+
+@check("ship.the-clones-build-runs-under-this-interpreter")
+def _():
+	with temp() as tmp:
+		script = Path(tmp) / "build.py"
+		script.write_text("import sys\nif '--check' in sys.argv:\n\tsys.exit('stale: index.html \\u2014 ' + sys.executable)\n", encoding="utf-8")
+		with patched(publishing, "run_python", REAL_PYTHON):
+			try:
+				publishing.run_build(Path(tmp))
+			except publishing.PublishError as exc:
+				assert "build.py refused the pages" in str(exc) and f"stale: index.html \u2014 {sys.executable}" in str(exc), exc
+			else:
+				raise AssertionError("a build whose check fails is refused")
+			script.write_text("pass\n", encoding="utf-8")
+			publishing.run_build(Path(tmp))
+
+
+@check("ship.a-build-that-fails-is-refused-and-restored")
+def _():
+	def publish(tmp):
+		publisher_of(tmp).apply("Publish x", lambda: dict(OLD))
+
+	def refusal(tmp):
+		try:
+			publish(tmp)
+		except publishing.PublishError as exc:
+			return str(exc)
+		raise AssertionError("published")
+
+	with temp() as tmp:
+		e = Sandbox(tmp)
+		draft = e.clone / "answers" / "answer-draft.html"
+		draft.parent.mkdir()
+		draft.write_text("<h1>Draft</h1>", encoding="utf-8")
+		why = refusal(tmp)
+		assert "uncommitted" in why and "answer-draft.html" in why, "the index would list the owner's draft: " + why
+		draft.unlink()
+		(e.clone / "build.py").write_text("import sys\nsys.exit('broken link: kant.html -> gone.html')\n", encoding="utf-8")
+		git(e.clone, "commit", "-q", "-m", "A broken build", "--", "build.py")
+		git(e.clone, "push", "-q", "origin", "master")
+		why = refusal(tmp)
+		assert "broken link: kant.html -> gone.html" in why and "build.py" in why, why
+		assert status(e) == "" and e.commits()[0] == "A broken build", (status(e), e.commits())
+
+
+@check("ship.a-site-without-its-build-or-formatter-is-refused")
+def _():
+	def refused(e, wanted):
+		assert e.start() == cli.FAILED and wanted in e.out and not e.layout.plan.exists(), e.out
+		try:
+			publisher_of(e.tmp).apply("Publish x", lambda: dict(OLD))
+		except publishing.PublishError as exc:
+			assert wanted in str(exc), exc
+		else:
+			raise AssertionError("published")
+		assert e.commits() == ["A site"]
+
+	with sandbox() as e:
+		with patched(publishing, "find_dprint", lambda: None):
+			refused(e, "dprint is not on PATH")
+		for name in ("build.py", "dprint.json"):
+			kept = (e.clone / name).read_bytes()
+			(e.clone / name).unlink()
+			refused(e, name)
+			(e.clone / name).write_bytes(kept)
+
+
+@check("ship.start-and-publish-fast-forward-a-clone-behind")
+def _():
+	with sandbox() as e:
+		elsewhere(e, "One", lambda tree: (tree / "one.txt").write_text("1", encoding="utf-8"))
+		assert e.start() == cli.WAITING and ref(e.clone / ".git") == ref(e.remote), e.out
+		e.drive()
+		assert e.rr("resume") == cli.DONE, e.out
+		elsewhere(e, "Two", lambda tree: (tree / "two.txt").write_text("2", encoding="utf-8"))
+		assert e.publish() == cli.DONE and (e.clone / "two.txt").exists() and ref(e.clone / ".git") == ref(e.remote), e.out
+
+
+@check("ship.a-formatters-commit-on-top-does-not-revert")
+def _():
+	with sandbox() as e:
+		e.ready()
+		pushed = []
+
+		def live(url):
+			if not pushed:
+				pushed.append(bot(e))
+			return e.live(url)
+
+		assert e.publish(live=live) == cli.DONE and e.commits()[0] == "style: dprint fmt", e.out
+	# The site may still serve our commit when origin already holds the formatter's.
+	with temp() as tmp:
+		e = Sandbox(tmp)
+		publisher = publisher_of(tmp)
+		done = publisher.apply("Publish x", lambda: dict(OLD))
+		bot(e)
+		for sha in (done.sha, ref(e.remote)):
+			problems, _ = publisher.live(done.sha, list(OLD), [], lambda url, sha=sha: e.live(url, sha), SITE, lambda _s: None)
+			assert problems == [], (sha, problems)
+
+
+@check("ship.revert-replace-and-remove-work-on-reformatted-pages")
+def _():
+	with temp() as tmp:
+		e = Sandbox(tmp)
+		publisher = publisher_of(tmp)
+		publisher.apply("Publish old", lambda: dict(OLD))
+		bot(e)
+		# A picture of the owner's in a course: no formatter's business, going out or coming back.
+		picture, png = "transistors/dot.png", b"\x89PNG\r\n\x1a\n\x00\xff"
+
+		def add(tree):
+			(tree / "transistors").mkdir()
+			(tree / picture).write_bytes(png)
+
+		elsewhere(e, "Add a picture", add)
+		replaced = publisher.apply("Publish new", lambda: {**NEW, picture: None})
+		bot(e)
+		publisher.revert(replaced)
+		assert e.page(ANSWER) == OLD[ANSWER].decode() and e.page(RULES_PAGE), "the revert goes through reformatted pages"
+		assert (e.clone / picture).read_bytes() == png, "a file the formatter does not shape comes back byte for byte"
+		bot(e)
+		publisher.apply("Remove transistors", lambda: dict.fromkeys(OLD))
+		assert e.page(ANSWER) is None and e.page(RULES_PAGE) is None
+		green(e)
+
+
+# A dprint to put on PATH: it takes only what the real one does, and writes the line ends Windows would.
+DPRINT = r"""import os
+import sys
+
+# A name alone, as for a page in a folder not made yet: dprint refuses a path there.
+assert sys.argv[1:] == ["fmt", "--stdin", "page.html"] and os.path.isfile("dprint.json"), sys.argv
+data = sys.stdin.buffer.read()
+if b"bad" in data:
+	sys.exit("cannot parse")
+sys.stdout.buffer.write(data.replace(b"<p>", b"\t<p>").replace(b"\n", b"\r\n"))
+"""
+
+
+@check("ship.a-page-is-formatted-by-the-dprint-on-path")
+def _():
+	with temp() as tmp:
+		tmp = Path(tmp)
+		(tmp / "site").mkdir()
+		(tmp / "site" / "dprint.json").write_text("{}", encoding="utf-8")
+		(tmp / "bin").mkdir()
+		script = tmp / "bin" / "fmt.py"
+		script.write_text(DPRINT, encoding="utf-8")
+		if os.name == "nt":
+			(tmp / "bin" / "dprint.cmd").write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+		else:
+			(tmp / "bin" / "dprint").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+			(tmp / "bin" / "dprint").chmod(0o755)
+		path = os.environ["PATH"]
+		os.environ["PATH"] = f"{tmp / 'bin'}{os.pathsep}{path}"
+		try:
+			with patched(publishing, "find_dprint", REAL_FIND):
+				assert REAL_FORMAT(tmp / "site", "answers/page.html", b"<p>x</p>\n") == b"\t<p>x</p>\n", "formatted, with LF ends"
+				try:
+					REAL_FORMAT(tmp / "site", "answers/page.html", b"bad\n")
+				except publishing.PublishError as exc:
+					assert "cannot parse" in str(exc) and "answers/page.html" in str(exc)
+				else:
+					raise AssertionError("a page dprint refuses is refused")
+		finally:
+			os.environ["PATH"] = path
+
+
+@check("site.the-course-kind-is-read-from-a-reformatted-page")
+def _():
+	with temp() as tmp:
+		(Path(tmp) / "index.html").write_text('<meta\n\t\t\tname="course-kind"\n\t\t\tcontent="narrative"\n\t\t>\n', encoding="utf-8")
+		assert site.read_course_kind(Path(tmp)) == "narrative"
+
+
 # ---------------------------------------------------------------- remove
 
 
@@ -2131,6 +2460,7 @@ def _():
 		assert e.page(LESSON) and e.layout.root.exists()
 		assert e.rr("remove", *args) == cli.DONE, e.out
 		assert e.page(LESSON) is None and "transistors" not in e.page("index.html") and not e.layout.root.exists()
+		green(e)
 
 
 # ---------------------------------------------------------------- the command
@@ -2228,6 +2558,10 @@ WORKERS = 8
 
 
 def _run(name):
+	# A CI runner has no dprint: every check formats with the stand-in unless it brings its own.
+	publishing.find_dprint = lambda: "dprint"
+	publishing.format_page = lambda _root, _rel, data: stand_in(data)
+	publishing.run_python = build_here
 	try:
 		dict(CHECKS)[name]()
 	except Exception as exc:  # noqa: BLE001 - every failure is reported as a FAIL line
