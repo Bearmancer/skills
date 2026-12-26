@@ -8,6 +8,8 @@ on:
                 type: boolean
                 default: false
     pull_request:
+        # `edited` covers a change of base. It fires for a title or body edit too, which costs one more run.
+        types: [opened, synchronize, reopened, edited]
     push:
         branches:
             - master
