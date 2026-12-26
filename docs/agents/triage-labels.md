@@ -1,15 +1,13 @@
-# Triage Labels
+# Triage labels
 
-The skills speak in terms of canonical triage roles. This file maps those roles to the label strings in this repo's tracker: the `Dev/Labels` field on Fibery `Dev/Issue` (see [issue-tracker.md](issue-tracker.md)).
+Each triage role is the `Dev/Labels` option of the same name on a `Dev/Issue`.
 
-| Label in mattpocock/skills | Label in our tracker |
-| -------------------------- | -------------------- |
-| `needs-triage`             | `needs-triage`       |
-| `needs-info`               | `needs-info`         |
-| `ready-for-agent`          | `ready-for-agent`    |
-| `ready-for-human`          | `ready-for-human`    |
-| `wontfix`                  | `wontfix`            |
+| Label             | Meaning                                |
+| ----------------- | -------------------------------------- |
+| `needs-triage`    | The owner needs to evaluate it         |
+| `needs-info`      | Waiting on the reporter                |
+| `ready-for-agent` | Fully specified, an agent can do alone |
+| `ready-for-human` | Needs a person                         |
+| `wontfix`         | Will not be done                       |
 
-The category roles `bug` and `enhancement` use labels of the same name.
-
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+The category labels `bug` and `enhancement` keep their names.

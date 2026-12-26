@@ -7,6 +7,7 @@ No function prints or stores a key value: output carries labels and 12-hex finge
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import http.client
 import json
@@ -653,6 +654,19 @@ def same_path(got, want):
 		return False
 
 
+@functools.cache
+def path_interpreter(name):
+	"""The interpreter a bare name on PATH starts, asked of it: a launcher or alias is not the file that runs."""
+	exe = shutil.which(name)
+	if exe is None:
+		return None
+	try:
+		done = subprocess.run([exe, "-I", "-X", "utf8", "-c", "import sys; print(sys.executable)"], capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=30)  # noqa: S603
+	except (OSError, subprocess.TimeoutExpired):
+		return None
+	return done.stdout.strip() or None
+
+
 def entry_matches(app, vendor, entry):
 	"""An app entry runs this interpreter and this rotate.py for the vendor, with nothing else in it."""
 	want = expected_entry(app, vendor)
@@ -664,7 +678,12 @@ def entry_matches(app, vendor, entry):
 	want_argv = [want["command"], *want["args"]] if app == "claude_code" else want["command"]
 	if not isinstance(got_argv, list) or len(got_argv) != len(want_argv):
 		return False
-	return same_path(got_argv[0], want_argv[0]) and same_path(got_argv[2], want_argv[2]) and got_argv[1:2] + got_argv[3:] == want_argv[1:2] + want_argv[3:]
+	program, script = got_argv[0], got_argv[2]
+	if not isinstance(program, str) or not isinstance(script, str) or got_argv[1:2] + got_argv[3:] != want_argv[1:2] + want_argv[3:]:
+		return False
+	if os.path.basename(program) == program:
+		program = path_interpreter(program)
+	return same_path(program, want_argv[0]) and same_path(script, want_argv[2])
 
 
 def check_apps(vendors):
