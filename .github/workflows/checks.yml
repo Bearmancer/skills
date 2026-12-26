@@ -2,10 +2,21 @@ name: checks
 
 on:
     workflow_dispatch:
+        inputs:
+            all:
+                description: Run every selfcheck
+                type: boolean
+                default: false
     pull_request:
     push:
         branches:
             - master
+
+# A newer run of a pull request or branch replaces the older one. Every run on master gets its own group, so none of
+# them is cancelled.
+concurrency:
+    group: checks-${{ github.ref == 'refs/heads/master' && github.run_id || github.ref }}
+    cancel-in-progress: true
 
 jobs:
     changes:
@@ -45,19 +56,25 @@ jobs:
                   PR: ${{ github.event.pull_request.number }}
                   BEFORE: ${{ github.event.before }}
                   SHA: ${{ github.sha }}
+                  REF: ${{ github.ref }}
+                  ALL: ${{ inputs.all }}
               run: |
-                  # Every selfcheck runs on a dispatch, a new branch, or a change list GitHub truncates.
+                  # Every selfcheck runs on a dispatch of master or with `all`, on a new branch, and on a change list GitHub
+                  # truncates. A dispatch of another branch compares it with master. A failed API call fails this job.
                   all=""
                   files=""
+                  compare() {
+                    files=$(gh api "repos/$REPO/compare/$1...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)')
+                    if [ "$(wc -l <<<"$files")" -ge 300 ]; then all=1; fi
+                  }
                   case "$EVENT" in
                     pull_request)
                       files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
                       [ "$(wc -l <<<"$files")" -ge 3000 ] && all=1 ;;
                     push)
-                      if [[ "$BEFORE" =~ ^0+$ ]]; then all=1; else
-                        files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)')
-                        [ "$(wc -l <<<"$files")" -ge 300 ] && all=1
-                      fi ;;
+                      if [[ "$BEFORE" =~ ^0+$ ]]; then all=1; else compare "$BEFORE"; fi ;;
+                    workflow_dispatch)
+                      if [ "$ALL" = true ] || [ "$REF" = refs/heads/master ]; then all=1; else compare master; fi ;;
                     *) all=1 ;;
                   esac
                   hit() { if [ -n "$all" ] || grep -qE "$1" <<<"$files"; then echo true; else echo false; fi; }
