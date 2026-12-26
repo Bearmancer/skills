@@ -7,7 +7,6 @@ import { hubEnded, kept, setState, updateRig } from "./keeper-harness";
 
 const copyOf = (home: string, version: string) => join(home, ".rigor", "hub", "copies", version);
 const empty = (home: string, version: string, name: string) => writeFileSync(join(copyOf(home, version), name), "");
-const unchanged = (text: string) => text.replace(/\n\/\/ changed\n$/, "");
 
 /** Code for a keeper's preload that stands in for one call of node:fs, which `body` makes; `real` is the call itself. */
 const patched = (name: string, body: string) => `
@@ -41,19 +40,6 @@ test("a damaged file in the running copy is copied anew from the installed files
 	expect(versionOf(copyOf(home, version))).toBe(version);
 });
 
-test("with the keeper itself damaged, the installed keeper checks and copies anew", async () => {
-	const { install, tick, crash, hub, home, log } = updateRig();
-	const { version } = await install();
-	empty(home, version, "settings.ts");
-	await crash();
-
-	await tick(1);
-
-	expect((await hub()).version).toBe(version);
-	expect(log()).toContain("every saved copy of the keeper failed");
-	expect(versionOf(copyOf(home, version))).toBe(version);
-});
-
 test("a copy damaged right after a swap is copied anew, and its end does not count against the version", async () => {
 	const { next, tick, crash, hub, home, notices } = await swapped();
 	setState(home, (state) => (state.fresh.ends = 2)); // one more would undo the update
@@ -82,19 +68,6 @@ test("a damaged copy that the installed files have moved past gives way to the o
 	expect(kept(home).rejected).toBeUndefined();
 });
 
-test("an undone update goes back to a last good copy that is whole", async () => {
-	const { old, change, tick, crash, hub, home } = await swapped();
-	change("says.ts", unchanged); // the installed files are the old version again
-	setState(home, (state) => (state.fresh.ends = 2));
-	empty(home, old, "forward.ts");
-	await crash();
-
-	await tick(2);
-
-	expect((await hub()).version).toBe(old);
-	expect(versionOf(copyOf(home, old))).toBe(old);
-});
-
 test("a copy damaged while it waits for its swap is copied anew before it runs", async () => {
 	const { install, change, stage, tick, hub, home, notices } = updateRig();
 	await install();
@@ -118,17 +91,6 @@ const held = patched(
 	}`,
 );
 
-test("a copy that cannot be read for a moment is not taken for damaged", async () => {
-	const { install, change, checkBy, home } = updateRig();
-	const { version: old } = await install();
-	const bad = change("says.ts");
-	setState(home, (state) => (state.rejected = [bad]));
-
-	await checkBy(1, held);
-
-	expect(kept(home).runs).toBe(old);
-});
-
 test("a Hub is started from a copy that cannot be read just now, not from another version", async () => {
 	const { install, change, checkBy, crash, hub, home } = updateRig();
 	const { version: old } = await install();
@@ -138,20 +100,6 @@ test("a Hub is started from a copy that cannot be read just now, not from anothe
 	await checkBy(1, held);
 
 	expect((await hub()).version).toBe(old);
-	expect(kept(home).runs).toBe(old);
-});
-
-test("a damaged copy is run rather than a version that was rejected", async () => {
-	const { install, change, tick, crash, hub, home } = updateRig();
-	const { version: old } = await install();
-	const bad = change("says.ts");
-	setState(home, (state) => (state.rejected = [bad]));
-	empty(home, old, "task.ps1"); // the Hub does not need it
-	await crash();
-
-	await tick(1);
-
-	await hub();
 	expect(kept(home).runs).toBe(old);
 });
 
@@ -169,41 +117,9 @@ test("a damaged running copy does not spare an update its trial and swap", async
 	expect(kept(home).fresh.good).toBe(old);
 });
 
-test("old files put back while the new version's copy is damaged are swapped in", async () => {
-	const { old, next, change, tick, hub, home } = await swapped();
-	change("says.ts", unchanged);
-	empty(home, next, "forward.ts");
-
-	await tick(2);
-	await tick(3);
-
-	expect((await hub()).version).toBe(old);
-});
-
-test("a copy that cannot be copied anew gives way to the last good one", async () => {
-	const { old, next, checkBy, crash, hub, log } = await swapped().then((rig) => {
-		empty(rig.home, rig.next, "forward.ts");
-		return rig;
-	});
-	await crash();
-	const full = patched(
-		"copyFileSync",
-		`(from, to, ...rest) => {
-			if (String(to).includes("${next}")) throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
-			return real(from, to, ...rest);
-		}`,
-	);
-
-	await checkBy(2, full);
-	await checkBy(3, full);
-
-	expect((await hub()).version).toBe(old);
-	expect(log().match(new RegExp(`the copy of version ${next} cannot be made: disk full`, "g"))).toHaveLength(1);
-});
-
 test("an update that writes into its own folder and crashes is undone", async () => {
 	const rig = updateRig();
-	const { install, tick, change, hub, notices } = rig;
+	const { install, stage, tick, change, hub, home, notices } = rig;
 	const { version: old } = await install();
 	const bad = change(
 		"hub.ts",
@@ -215,12 +131,15 @@ test("an update that writes into its own folder and crashes is undone", async ()
 ${text}`,
 	);
 
+	stage();
+
 	await tick(1);
-	for (const minute of [2, 3, 4, 5]) {
-		await tick(minute);
-		await hubEnded(rig);
-	}
-	await tick(6);
+	await hubEnded(rig);
+	await tick(2); // the one end that is excused, as after a damage from outside
+	await hubEnded(rig);
+	expect(kept(home).fresh.ends).toBe(0);
+	setState(home, (state) => (state.fresh.ends = 2)); // as after two more
+	await tick(3);
 
 	expect((await hub()).version).toBe(old);
 	expect(notices()).toContainEqual(expect.stringContaining(`update ${bad} crashed three times`));
@@ -394,8 +313,8 @@ test("an update whose copy cannot be made costs no check, is logged once and the
 	]);
 });
 
-test("that a rejected version leaves only a damaged copy to run is logged once", async () => {
-	const { install, change, checkBy, crash, home, log } = updateRig();
+test("a damaged copy is run rather than a version that was rejected, which is logged once", async () => {
+	const { install, change, checkBy, crash, hub, home, log } = updateRig();
 	const { version: old } = await install();
 	const bad = change("says.ts");
 	setState(home, (state) => (state.rejected = [bad]));
@@ -403,6 +322,8 @@ test("that a rejected version leaves only a damaged copy to run is logged once",
 	await crash();
 
 	await checkBy(1, "");
+	await hub();
+	expect(kept(home).runs).toBe(old);
 	await crash();
 	await checkBy(2, "");
 

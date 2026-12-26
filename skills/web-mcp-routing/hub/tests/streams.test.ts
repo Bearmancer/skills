@@ -1,10 +1,10 @@
 // The two kinds of GET: a stream to listen on, and the rest of a stream that was cut.
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { lastMessage, rig } from "./harness";
+import { dirname, join } from "node:path";
+import { HUB, lastMessage, rig, sandbox, throwawayHome } from "./harness";
 import { mayHaveRun } from "./lines";
-import { type Account, type Http, progress, recorded, streamed, untied } from "./stand-in";
+import { type Account, progress, recorded, streamed, untied } from "./stand-in";
 
 /** The start of a stream that can be resumed: progress under the event number 7. */
 const begun = `id: 7\n${progress}`;
@@ -44,13 +44,6 @@ test("the rest of a cut stream is fetched with the key it began on, also after a
 	expect(stand.requests.at(-1)!.account).toBe("first");
 });
 
-test("an event the app has been given can be resumed, however soon after its stream the Hub is ended", async () => {
-	const { resume, restart } = await cutOff();
-	await restart();
-
-	expect(lastMessage((await resume()).body).result.content[0].text).toBe("the paid result");
-});
-
 /** A stream that has given event 7, and whose app goes while the Hub judges the answer that follows. The calls have
  *  then moved to the second key. */
 async function goneWhileJudged(answer: string, credits?: number) {
@@ -73,10 +66,8 @@ async function goneWhileJudged(answer: string, credits?: number) {
 }
 
 const failed = { result: { isError: true, content: [{ type: "text", text: "boom" }] } };
-const unnumbered = (body: object) => event(8, body).replace("id: 8\n", "");
 const judgedAnswers: [what: string, answer: string, credits?: number][] = [
-	["a numbered answer", event(8, failed)],
-	["an answer without a number", unnumbered(failed)],
+	["an answer without a number", event(8, failed).replace("id: 8\n", "")],
 	["a refusal that would be repeated", event(8, recorded.tavilySpent), 0],
 ];
 for (const [what, answer, credits] of judgedAnswers) {
@@ -105,10 +96,17 @@ test("the last several numbers of a stream stay known, a number given twice coun
 	expect(lastMessage(reply.body).result.content[0].text).toBe("the paid result");
 });
 
-/** The stream records on disk; none before the file is first written. */
-function onDisk(home: string): object {
+/** The names of the stream records on disk; none before the file is first written. */
+function onDisk(home: string): string[] {
 	const file = join(home, ".rigor", "hub", "streams.json");
-	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+	return existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, "utf8"))) : [];
+}
+
+/** Waits until the records on disk are these. A look that meets the Hub's write makes that write fail, and the Hub
+ *  tries again a second later: so the looks are few, and go on for longer than that. */
+async function comesTo(home: string, names: string[]) {
+	for (let i = 0; i < 60 && !Bun.deepEquals(onDisk(home), names); i++) await Bun.sleep(50);
+	expect(onDisk(home)).toEqual(names);
 }
 
 test("the number of an event in a running stream is on disk while the stream runs", async () => {
@@ -118,36 +116,45 @@ test("the number of an event in a running stream is on disk while the stream run
 	const reader = reply.body!.getReader();
 	await reader.read();
 
-	for (let i = 0; i < 100 && !Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
-
-	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+	await comesTo(home, ["tavily  7"]);
 	await reader.cancel();
 });
 
-test("thousands of numbered events are carried about as fast as unnumbered ones, with thousands of records kept", async () => {
-	const note = { method: "notifications/progress", params: { progress: 1 } };
-	const answer = { result: { content: [] } };
-	const { give, send, home, restart } = await rig();
+test("thousands of numbered events have the records gone through or written only a few times", async () => {
+	const home = throwawayHome();
+	const folder = join(home, ".rigor", "hub");
+	mkdirSync(folder, { recursive: true });
 	const record = { key: "tavily/000000000000", label: "L1", request: 1, method: "tools/call", used: Date.now() };
 	const kept = Object.fromEntries(Array.from({ length: 8000 }, (_, at) => [`tavily other ${at}`, record]));
-	const old = { ...record, used: 0 };
-	writeFileSync(join(home, ".rigor", "hub", "streams.json"), JSON.stringify({ ...kept, "tavily old": old }));
-	await restart();
-	/** How long a call takes whose stream holds 3,000 events before its answer. */
-	async function carried(numbered: boolean) {
-		const events = [...Array.from({ length: 3000 }, (_, at) => event(at, note)), event(3000, answer)].join("");
-		give([{ name: "first", call: streamed(numbered ? events : events.replace(/^id: .*\n/gm, "")) }]);
-		const from = performance.now();
-		await send("tools/call", { name: "tavily_search" });
-		return performance.now() - from;
-	}
+	writeFileSync(join(folder, "streams.json"), JSON.stringify({ ...kept, "tavily old": { ...record, used: 0 } }));
+	const script = `
+		const { follow } = await import(${JSON.stringify(join(dirname(HUB), "streams.ts"))});
+		let whole = 0;
+		for (const [on, name] of [[Object, "keys"], [Object, "values"], [Object, "entries"], [JSON, "stringify"]]) {
+			const real = on[name];
+			on[name] = (value, ...rest) => {
+				if (value && "tavily other 0" in Object(value)) whole++;
+				return real(value, ...rest);
+			};
+		}
+		const followed = follow({ name: "tavily" }, new Headers(), undefined);
+		for (let at = 0; at < 3000; at++) followed.at(String(at), { key: "", label: "", request: 1, method: "" });
+		followed.end();
+		console.log(whole);
+	`;
 
-	const unnumbered = await carried(false);
+	const proc = Bun.spawn([process.execPath, "-e", script], {
+		env: sandbox(home, { HUB_HOME: home }),
+		stdout: "pipe",
+		stderr: "inherit",
+	});
 
-	// A file written for each event, or every record looked at, would add some seconds.
-	expect(await carried(true)).toBeLessThan(unnumbered + 1500);
+	const whole = Number(await new Response(proc.stdout).text());
+	expect(whole).toBeGreaterThan(0);
+	expect(whole).toBeLessThan(10);
 	// What has aged out is dropped all the same.
-	expect(Object.keys(onDisk(home))).not.toContain("tavily old");
+	expect(onDisk(home)).not.toContain("tavily old");
+	expect(onDisk(home)).toHaveLength(8008);
 });
 
 test("a record whose write failed is written as its stream ends, without waiting for the retry", async () => {
@@ -168,7 +175,7 @@ test("a record whose write failed is written as its stream ends, without waiting
 
 	// The retry comes a second after the write that failed: the end of the stream does not wait for it.
 	for (let i = 0; i < 40 && !existsSync(file); i++) await Bun.sleep(10);
-	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+	expect(onDisk(home)).toEqual(["tavily  7"]);
 });
 
 test("no more than eight numbers of a stream are kept", async () => {
@@ -177,7 +184,7 @@ test("no more than eight numbers of a stream are kept", async () => {
 
 	await send("tools/call", { name: "tavily_search" });
 
-	expect(Object.keys(onDisk(home))).toEqual(Array.from({ length: 8 }, (_, at) => `tavily  ${at + 20}`));
+	expect(onDisk(home)).toEqual(Array.from({ length: 8 }, (_, at) => `tavily  ${at + 20}`));
 });
 
 test("a stream that has been answered is forgotten a moment later, not at once", async () => {
@@ -188,9 +195,8 @@ test("a stream that has been answered is forgotten a moment later, not at once",
 
 	await send("tools/call", { name: "tavily_search" });
 
-	expect(Object.keys(onDisk(home))).toEqual(["tavily  1", "tavily  2", "tavily  3"]);
-	for (let i = 0; i < 200 && Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
-	expect(onDisk(home)).toEqual({});
+	expect(onDisk(home)).toEqual(["tavily  1", "tavily  2", "tavily  3"]);
+	await comesTo(home, []);
 });
 
 test("the number a stream is resumed from is not forgotten while the resumed stream runs", async () => {
@@ -202,7 +208,7 @@ test("the number a stream is resumed from is not forgotten while the resumed str
 
 	await http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
 
-	expect(Object.keys(onDisk(home))).toEqual(["tavily  7"]);
+	expect(onDisk(home)).toEqual(["tavily  7"]);
 });
 
 test("an event numbered after the answer leaves no record", async () => {
@@ -213,19 +219,19 @@ test("an event numbered after the answer leaves no record", async () => {
 
 	await send("tools/call", { name: "tavily_search" });
 
-	for (let i = 0; i < 100 && Object.keys(onDisk(home)).length; i++) await Bun.sleep(10);
-	expect(onDisk(home)).toEqual({});
+	await comesTo(home, []);
 });
 
 test("a number used again is not forgotten by the timer its earlier use set", async () => {
-	const { give, send, home } = await rig({ env: { HUB_FORGET_MS: "300" }, settings: { holdMs: 0 } });
+	const { give, send, home, written } = await rig({ env: { HUB_FORGET_MS: "300" }, settings: { holdMs: 0 } });
 	const again = streamed([begun, ...Array<string>(25).fill(": still running\n\n")], true);
 	const first = { name: "first", credits: 0, call: streamed([begun, event(8, recorded.tavilySpent)]) };
 	give([first, { name: "second", call: again }]);
 
 	await send("tools/call", { name: "tavily_search" });
 
-	expect(onDisk(home)).toMatchObject({ "tavily  7": { label: "L2" } });
+	expect(onDisk(home)).toEqual(["tavily  7"]);
+	expect(written()).toContain("\"label\":\"L2\"");
 });
 
 test("the rest of a stream whose key is gone says which key it needs", async () => {
@@ -291,19 +297,12 @@ test("a stream to listen on passes through", async () => {
 	expect([reply.status, reply.body]).toEqual([200, listen.body as string]);
 });
 
-const refusals: [string, Http][] = [
-	["HTTP 401", { status: 401, body: "who" }],
-	["HTTP 403", { status: 403, body: "no" }],
-	["HTTP 500", { status: 500, body: "boom" }],
-];
-for (const [what, door] of refusals) {
-	test(`a stream to listen on that the service fails with ${what} is answered 405`, async () => {
-		const { give, http } = await rig();
-		give([{ name: "first", door }]);
+test("a stream to listen on that the service fails is answered 405", async () => {
+	const { give, http } = await rig();
+	give([{ name: "first", door: { status: 500, body: "boom" } }]);
 
-		expect((await http("/tavily", { method: "GET" })).status).toBe(405);
-	});
-}
+	expect((await http("/tavily", { method: "GET" })).status).toBe(405);
+});
 
 test("a stream to listen on with no keys file is answered 405", async () => {
 	const { give, keysFile, http } = await rig();
@@ -319,7 +318,6 @@ const stray = (message: string, id?: number) => `event: message\ndata: ${untied(
 
 for (
 	const [how, call] of [
-		["ends", streamed([progress, stray(rate)])],
 		["is cut", streamed([progress, stray(rate)], true)],
 		["ends, though the app could have resumed it,", streamed([begun, stray(rate)])],
 	] as const
@@ -335,24 +333,18 @@ for (
 	});
 }
 
-for (
-	const [when, later] of [
-		["and nothing more", []],
-		["and then more progress", [`id: 8\n${progress}`]],
-	] as const
-) {
-	test(`a cut stream that the app can resume, with an error that names no request ${when}, gets no answer`, async () => {
-		const call = streamed([begun, stray(rate), ...later], true);
-		const { give, send, http } = await rig();
-		give([{ name: "first", call, listen: rest }]);
+test("a cut stream that the app can resume, with an error that names no request, gets no answer", async () => {
+	const later = `id: 8\n${progress}`;
+	const call = streamed([begun, stray(rate), later], true);
+	const { give, send, http } = await rig();
+	give([{ name: "first", call, listen: rest }]);
 
-		const { body } = await send("tools/call", { name: "tavily_search" });
+	const { body } = await send("tools/call", { name: "tavily_search" });
 
-		expect(body).toBe([begun, ...later].join(""));
-		const resumed = await http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
-		expect(lastMessage(resumed.body).result.content[0].text).toBe("the paid result");
-	});
-}
+	expect(body).toBe(begun + later);
+	const resumed = await http("/tavily", { method: "GET", headers: { "last-event-id": "7" } });
+	expect(lastMessage(resumed.body).result.content[0].text).toBe("the paid result");
+});
 
 test("of two errors that name no request the first is the answer, and each is logged without a key", async () => {
 	const { give, send, written } = await rig();

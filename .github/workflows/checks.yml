@@ -1,0 +1,124 @@
+name: checks
+
+# Runs the checks of the skills a pull request changes, or of every skill on a dispatch or an edit to this file.
+on:
+    workflow_dispatch:
+    pull_request:
+
+permissions:
+    contents: read
+    pull-requests: read
+
+# A newer push cancels the run it replaces, so no minutes go to an outdated one.
+concurrency:
+    group: checks-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    pick:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        outputs:
+            skills: ${{ steps.pick.outputs.skills }}
+        steps:
+            - uses: actions/checkout@v7
+            - id: pick
+              name: Pick the skills to check
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  EVENT: ${{ github.event_name }}
+                  REPO: ${{ github.repository }}
+                  PR: ${{ github.event.pull_request.number }}
+              run: |
+                  # A row is one job: the folder under skills/, what it needs installed, how to run its check.
+                  # A slow check takes several rows, each running one part of it.
+                  table=$(cat <<'JSON'
+                  [
+                    {"skill": "arr-api-reference", "setup": "uv pip install requests paramiko", "run": "uv run skills/arr-api-reference/scripts/selfcheck.py"},
+                    {"skill": "catalog-search", "nopython": true, "bun": true, "run": "bun skills/catalog-search/scripts/selfcheck.mjs"},
+                    {"skill": "code-modernization", "setup": "uv tool install ruff@0.17.8", "run": "uv run skills/code-modernization/scripts/selfcheck.py"},
+                    {"skill": "complaints-and-escalations", "setup": "uv pip install reportlab", "run": "uv run skills/complaints-and-escalations/tests/run_tests.py"},
+                    {"skill": "decision-form", "setup": "uv pip install playwright", "run": "uv run skills/decision-form/scripts/selfcheck.py"},
+                    {"skill": "dvd-concert-curation", "setup": "choco install ffmpeg mkvtoolnix --yes --no-progress && cygpath -w \"$PROGRAMFILES/MKVToolNix\" >> \"$GITHUB_PATH\"", "run": "uv run skills/dvd-concert-curation/scripts/selfcheck.py"},
+                    {"skill": "embed-video-dl", "bun": true, "ffmpeg": true, "setup": "uv pip install curl_cffi", "run": "uv run skills/embed-video-dl/scripts/selfcheck.py"},
+                    {"skill": "fast-tests", "setup": "uv pip install pytest pytest-xdist", "run": "uv run skills/fast-tests/scripts/selfcheck.py"},
+                    {"skill": "file-tracker-request", "run": "uv run skills/file-tracker-request/scripts/test_build_payload.py"},
+                    {"skill": "github-create", "setup": "uv pip install ruamel.yaml", "run": "uv run skills/github-create/scripts/selfcheck.py"},
+                    {"skill": "language", "setup": "uv pip install httpx", "run": "uv run skills/language/scripts/selfcheck.py"},
+                    {"skill": "lyric-romanizer", "run": "uv run skills/lyric-romanizer/scripts/selfcheck.py"},
+                    {"skill": "mcp-key-rotation", "run": "\"$UV_PYTHON\" -I skills/mcp-key-rotation/rotate.py selfcheck"},
+                    {"skill": "music-lookup-artists", "run": "uv run skills/music-lookup-artists/scripts/selfcheck.py"},
+                    {"skill": "ps-wizard", "nopython": true, "run": "pwsh -NoProfile -File skills/ps-wizard/scripts/selfcheck.ps1"},
+                    {"skill": "research-rigorously", "run": "uv run skills/research-rigorously/rr.py selfcheck"},
+                    {"skill": "rigorous-debugging", "nopython": true, "bun": true, "run": "bun test ./skills/rigorous-debugging/scripts/dap.test.ts"},
+                    {"skill": "subtitle-triage", "ffmpeg": true, "run": "uv run skills/subtitle-triage/scripts/selfcheck.py"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 1 of 5", "nopython": true, "bun": true, "run": "bun test --shard=1/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 2 of 5", "nopython": true, "bun": true, "run": "bun test --shard=2/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 3 of 5", "nopython": true, "bun": true, "run": "bun test --shard=3/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 4 of 5", "nopython": true, "bun": true, "run": "bun test --shard=4/5 ./skills/web-mcp-routing/hub"},
+                    {"skill": "web-mcp-routing", "name": "web-mcp-routing 5 of 5", "nopython": true, "bun": true, "run": "bun test --shard=5/5 ./skills/web-mcp-routing/hub"}
+                  ]
+                  JSON
+                  )
+
+                  # A check with no row would never run, and nothing would say so.
+                  listed=$(jq -r '.[].skill' <<<"$table" | sort -u)
+                  checked=$(git ls-files skills | grep -E '/(selfcheck[^/]*|run_tests\.py|test_[^/]*\.py|[^/]*\.test\.[a-z]+)$' | cut -d/ -f2 | sort -u)
+                  if ! diff <(echo "$listed") <(echo "$checked"); then
+                    echo "::error::The table in checks.yml and the skills that have a check differ (< only in the table, > only in skills/)."
+                    exit 1
+                  fi
+
+                  all=true files=""
+                  if [ "$EVENT" = pull_request ]; then
+                    files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)')
+                    grep -qx '.github/workflows/checks.yml' <<<"$files" || all=false
+                  fi
+                  picked=$(jq -c --arg files "$files" --argjson all "$all" \
+                    '($files | split("\n") | map(capture("^skills/(?<s>[^/]+)/").s)) as $changed | map(select($all or (.skill | IN($changed[]))))' <<<"$table")
+                  jq -r '.[] | .name // .skill' <<<"$picked"
+                  echo "skills=$picked" >> "$GITHUB_OUTPUT"
+
+    check:
+        name: ${{ matrix.name || matrix.skill }}
+        needs: pick
+        if: needs.pick.outputs.skills != '[]'
+        runs-on: windows-latest
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                include: ${{ fromJSON(needs.pick.outputs.skills) }}
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - uses: actions/checkout@v7
+            - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+              if: "!matrix.nopython"
+              with:
+                  enable-cache: false
+            # A full path makes `uv pip install`, `uv run` and "$UV_PYTHON" share this interpreter, with no virtual environment.
+            - name: Use one uv-managed Python
+              if: "!matrix.nopython"
+              run: |
+                  uv python install 3.13
+                  echo "UV_PYTHON=$(uv python find --managed-python 3.13)" >> "$GITHUB_ENV"
+                  echo "UV_BREAK_SYSTEM_PACKAGES=true" >> "$GITHUB_ENV"
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              if: matrix.bun
+            # Pinned and checked downloads, which install much faster than the Chocolatey packages.
+            - name: Install ffmpeg
+              if: matrix.ffmpeg
+              run: |
+                  cd "$RUNNER_TEMP"
+                  curl -fsSLO --retry 3 https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.7z
+                  echo "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c  ffmpeg-9.1-essentials_build.7z" | sha256sum -c
+                  7z x -y ffmpeg-9.1-essentials_build.7z > /dev/null
+                  cygpath -w "$PWD/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"
+            - name: Set up
+              if: matrix.setup
+              run: ${{ matrix.setup }}
+            - name: Run the full check
+              run: ${{ matrix.run }}

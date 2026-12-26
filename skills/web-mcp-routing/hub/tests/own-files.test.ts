@@ -66,7 +66,7 @@ test("a state file that another program holds locked is read once it is free, an
 
 	expect(await search()).toEqual(["answer from second"]);
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
-});
+}, 30_000); // PowerShell alone can take seconds to start
 
 test("a mark a week past its time is dropped when the Hub starts", async () => {
 	const env = { HUB_MARK_MS: "300" };
