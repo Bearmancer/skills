@@ -2987,7 +2987,7 @@ def main(argv=None):
 	failed = 0
 	started = time.monotonic()
 	# Spawned workers leave by sys.exit on every platform, so their temp site is removed.
-	with ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"), initializer=_share, initargs=(str(_site_template()),)) as pool:
+	with ProcessPoolExecutor(min(WORKERS, os.cpu_count() or 1), mp_context=multiprocessing.get_context("spawn"), initializer=_share, initargs=(str(_site_template()),)) as pool:
 		# The kill-point checks are the longest: started first, none is left running alone at the end.
 		started_as = {name: pool.submit(_run, name) for name in sorted(rows, key=lambda name: "kill" not in name)}
 		for name in rows:

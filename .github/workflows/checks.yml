@@ -34,7 +34,7 @@ jobs:
                     {"skill": "code-modernization", "setup": "uv tool install ruff@0.17.8", "run": "uv run skills/code-modernization/scripts/selfcheck.py"},
                     {"skill": "complaints-and-escalations", "setup": "uv pip install reportlab", "run": "uv run skills/complaints-and-escalations/tests/run_tests.py"},
                     {"skill": "decision-form", "setup": "uv pip install playwright", "run": "uv run skills/decision-form/scripts/selfcheck.py"},
-                    {"skill": "dvd-concert-curation", "ffmpeg": true, "mkvtoolnix": true, "run": "uv run skills/dvd-concert-curation/scripts/selfcheck.py"},
+                    {"skill": "dvd-concert-curation", "setup": "choco install ffmpeg mkvtoolnix --yes --no-progress && cygpath -w \"$PROGRAMFILES/MKVToolNix\" >> \"$GITHUB_PATH\"", "run": "uv run skills/dvd-concert-curation/scripts/selfcheck.py"},
                     {"skill": "embed-video-dl", "bun": true, "ffmpeg": true, "setup": "uv pip install curl_cffi", "run": "uv run skills/embed-video-dl/scripts/selfcheck.py"},
                     {"skill": "fast-tests", "setup": "uv pip install pytest pytest-xdist", "run": "uv run skills/fast-tests/scripts/selfcheck.py"},
                     {"skill": "file-tracker-request", "run": "uv run skills/file-tracker-request/scripts/test_build_payload.py"},
@@ -110,14 +110,6 @@ jobs:
                   echo "835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c  ffmpeg-9.1-essentials_build.7z" | sha256sum -c
                   7z x -y ffmpeg-9.1-essentials_build.7z > /dev/null
                   cygpath -w "$PWD/ffmpeg-9.1-essentials_build/bin" >> "$GITHUB_PATH"
-            - name: Install MKVToolNix
-              if: matrix.mkvtoolnix
-              run: |
-                  cd "$RUNNER_TEMP"
-                  curl -fsSLO --retry 3 https://mkvtoolnix.download/windows/releases/104.0/mkvtoolnix-64-bit-104.0.7z
-                  echo "4d14b615819d2e106893d68114e45f7bbe8092dcb4c7c3599a0c0a52313321a9  mkvtoolnix-64-bit-104.0.7z" | sha256sum -c
-                  7z x -y mkvtoolnix-64-bit-104.0.7z > /dev/null
-                  cygpath -w "$PWD/mkvtoolnix" >> "$GITHUB_PATH"
             - name: Set up
               if: matrix.setup
               run: ${{ matrix.setup }}
