@@ -12,10 +12,10 @@ on:
         branches:
             - master
 
-# A newer run of a pull request or branch replaces the older one. Every run on master gets its own group, so none of
-# them is cancelled.
+# A newer run of a pull request or branch replaces the older one, whose commit is no longer the head. A run on master
+# and a rerun get a group of their own: they cancel nothing, so an old rerun cannot leave the head without a result.
 concurrency:
-    group: checks-${{ github.ref == 'refs/heads/master' && github.run_id || github.ref }}
+    group: checks-${{ (github.ref == 'refs/heads/master' || github.run_attempt > 1) && github.run_id || github.ref }}
     cancel-in-progress: true
 
 jobs:
@@ -436,8 +436,8 @@ jobs:
             - name: Run the tests
               run: bun test ./skills/web-mcp-routing/hub
 
-    # One result for all the checks: it fails when any job failed or was cancelled, and passes over those skipped by their
-    # paths. A new check job goes in its needs; a job left out can fail while this one passes.
+    # Master requires this job and format. It always runs, so a selfcheck skipped by its paths never leaves it pending.
+    # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
         needs: [
