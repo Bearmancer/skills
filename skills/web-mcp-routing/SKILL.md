@@ -10,7 +10,7 @@ Choose by the job, start at the cheapest tool that can do it, escalate only on a
 ## Precedence
 
 1. The user's instruction.
-2. A domain skill's or pipeline's own route order (`music-lookup-artists`, `catalog-search`): it holds the sites and measured walls. Follow it, using this skill for tool mechanics; when it is used up, continue on this ladder with routes not yet tried. Inside a `research-rigorously` run, that skill sets only its search rotation and its free page-read routes; a search or a page read on the six servers here follows this skill's order and wall rule, among the servers the run names; built-in web tools are not part of a run.
+2. A domain skill's or pipeline's own route order (`music-lookup-artists`, `catalog-search`): it holds the sites and measured walls. Follow it, using this skill for tool mechanics; when it is used up, continue on this ladder with routes not yet tried. Inside a `research-rigorously` run, its helpers follow this skill's order and wall rule for every search and page read; built-in web tools are not part of a run.
 3. This skill's defaults.
 
 Per-site facts and measured dead routes go in the domain skill that owns the site, never here.
