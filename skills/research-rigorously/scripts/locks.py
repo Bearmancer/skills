@@ -1,4 +1,4 @@
-"""A cross-process file lock for `publish.lock`."""
+"""A cross-process file lock, for `publish.lock` and each topic's lock."""
 
 import contextlib
 import sys

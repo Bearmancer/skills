@@ -43,6 +43,20 @@ def sync_assets(site_root, main_root):
 	return changed
 
 
+def is_course(folder):
+	return (folder / "index.html").is_file() and (folder / "lessons").is_dir()
+
+
+def reserved(site_root, topic):
+	"""Why `topic` cannot name a run's pages in the clone, or empty."""
+	if topic in NOT_COURSES:
+		return f"{topic!r} is a folder the site keeps for itself: use another topic name"
+	folder = site_root / topic
+	if folder.is_file() or (not is_course(folder) and any(p.is_file() for p in folder.rglob("*"))):
+		return f"{folder} exists and is not a course: use another topic name"
+	return ""
+
+
 def lesson_filename(lesson):
 	n = int(lesson["chapter"])
 	return f"{n:02d}-ch{n}-{render.slug(lesson['title'])[:60].strip('-')}.html"
@@ -177,7 +191,7 @@ def index_rows(site_root):
 	for d in sorted(site_root.iterdir(), key=lambda p: p.name):
 		if not d.is_dir() or d.name.startswith((".", "_")) or d.name in NOT_COURSES:
 			continue
-		if (d / "index.html").exists() and (d / "lessons").is_dir():
+		if is_course(d):
 			title = _h1(d / "index.html") or _title_case(d.name)
 			count = len(_chapters(d))
 			rows.append(
@@ -219,10 +233,15 @@ def _course_feed(site_root, row):
 
 
 def regenerate_index(site_root):
+	for rel, data in index_files(site_root).items():
+		write_text(site_root / rel, data.decode("utf-8"))
+
+
+def index_files(site_root):
+	"""The home page and its feed, as the clone's pages now have them: site path -> bytes."""
 	rows = index_rows(site_root)
 	courses = [r for r in rows if r["type"] == "Course"]
 	entries = [_course_feed(site_root, r) for r in courses + [r for r in rows if r["type"] != "Course"]]
-	write_text(site_root / "assets" / "course-index.js", _feed_js(entries))
 	sections = []
 	for subject in sorted({r["subject"] or "Other" for r in rows}):
 		items = sorted((r for r in rows if (r["subject"] or "Other") == subject), key=lambda r: r["title"].casefold())
@@ -230,6 +249,4 @@ def regenerate_index(site_root):
 		sections.append(f'<h2 class="subject-heading">{footnotes.esc(subject)}</h2>\n<table class="hub-table numbered"><tr><th>#</th><th>Topic</th></tr>{table}</table>')
 	body = "<h1>Index</h1>\n" + "\n".join(sections)
 	page = render.page_shell("Index", body, asset_prefix="")
-	path = site_root / "index.html"
-	write_text(path, page)
-	return path
+	return {"assets/course-index.js": lf(_feed_js(entries).encode("utf-8")), "index.html": lf(page.encode("utf-8"))}

@@ -1,10 +1,10 @@
 """The approved plan: what `rr start` accepts and saves."""
 
 from . import chapter, domains
+from .site import KINDS
 from .workspace import SLUG
 
 MODES = tuple(chapter.LAYOUTS)
-KINDS = ("narrative", "explainer")
 
 
 def _text(value):

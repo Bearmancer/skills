@@ -1,19 +1,22 @@
 """Publishing: the gate, the pages, the commit and the live test (`rr publish`, and `rr resume` after it).
 
-The commit is found on master by its subject, so a run killed after the push goes on at the live test,
-and a run whose live test failed renders the same checked text again.
+The commit is found on master by its subject, so a run killed after the push goes on at the live test.
+A run whose live test failed reads every source again and publishes again. A run whose pages are live
+deletes its own state.
 """
 
+import contextlib
 import hashlib
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import urlparse
 
 from . import chapter, cli, gate, site, workspace
 from . import fetch as pages
 from . import run as runs
-from .publish import HOME_INDEX, GitPublisher, PublishError, _ok, default_live_fetch, live_check_until, rendered_files
+from .publish import HOME_INDEX, GitPublisher, PublishError, default_live_fetch, live_check_until, rendered_files, topic_lock
 from .remove import resolve_footprint
 
 GONE_STATUS = (404, 410)
@@ -22,27 +25,52 @@ LONG_CHAPTER = 600
 
 def publish(layout, *, reader, drop_source=None, fetch=None, sleep=time.sleep):
 	"""`reader` goes to the page readers; `fetch` and `sleep` are the live test's."""
-	record = workspace.read_json(layout.published, {})
-	run = runs.Run(layout, **reader)
-	try:
+	with topic_lock(layout):
+		record = workspace.read_json(layout.published, {})
 		if record.get("live"):
 			print(f"{layout.topic} is published:")
-			_print_urls(run, record["pages"])
-			return cli.DONE
+			_print_urls(record["site_url"], record["pages"])
+			code = cli.DONE
+		else:
+			code = _publish(layout, record, reader, drop_source, fetch or default_live_fetch, sleep)
+		# Only now: everything it has to say is said, and the reader has let go of the saved pages.
+		if code == cli.DONE:
+			clear_state(layout)
+		return code
+
+
+def clear_state(layout):
+	"""Delete what this run made under the state root, the owner's saved text with it. `publish.json` goes
+	last: while it says the pages are live, the next command finishes a deletion a kill cut short."""
+	for folder in (layout.sources, layout.site, layout.reread, *layout.root.glob("ch[0-9]*")):
+		if folder.exists():
+			shutil.rmtree(folder)
+	left = [p for name in ("plan", "run", "publish") for p in layout.root.glob(f".{name}.json.*")]
+	for path in (layout.plan, layout.run, *left, layout.published):
+		path.unlink(missing_ok=True)
+	with contextlib.suppress(OSError):
+		layout.root.rmdir()
+
+
+def _publish(layout, record, reader, drop_source, fetch, sleep):
+	run = runs.Run(layout, **reader)
+	try:
 		publisher = GitPublisher(run.meta["site_root"], state_root=layout.state_root)
 		message = f"Publish {run.mode} {layout.topic} ({run.meta['id']})"
 		commit = publisher.standing(message)
 		if commit is None:
+			if why := site.reserved(publisher.main_root, layout.topic):
+				raise PublishError(why)
 			passed = _gate(run, reader, drop_source)
 			if passed is None:
 				return cli.WAITING
-			chapters, dois = passed
-			_report(run, chapters, dois)
+			chapters, dois, dead = passed
+			_report(run, chapters, dois, dead)
 			date = record.get("date") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-			record = {"date": date, "live": False, "pages": _render(run, chapters, date)}
+			record = {"date": date, "live": False, "pages": _render(run, chapters, date), "site_url": run.meta["site_url"]}
 			workspace.write_json(layout.published, record)
-			commit = publisher.publish(record["pages"], layout.site, message, generated=HOME_INDEX, after=lambda: _tidy(publisher.main_root, layout.topic, record["pages"]))
-		return _live(run, publisher, commit, record, fetch or default_live_fetch, sleep)
+			commit = publisher.apply(message, lambda: _writes(publisher.main_root, layout.topic, layout.site, record["pages"]))
+		return _live(run, publisher, commit, record, fetch, sleep)
 	except PublishError as exc:
 		print(f"error: publish failed: {exc}")
 		return cli.FAILED
@@ -54,7 +82,8 @@ def publish(layout, *, reader, drop_source=None, fetch=None, sleep=time.sleep):
 
 
 def _gate(run, reader, drop_source):
-	"""(the finished chapters, their DOIs) once every publish rule holds; else None, with what to do printed."""
+	"""(the finished chapters, their DOIs, the links a plain fetch could not open) once every publish rule
+	holds; else None, with what to do printed."""
 	topic = run.layout.topic
 	shutil.rmtree(run.layout.reread, ignore_errors=True)
 	again = pages.Reader(run.layout.reread, launcher=run.meta.get("launcher"), **reader)
@@ -73,14 +102,14 @@ def _gate(run, reader, drop_source):
 					ch.add_late([(drop_source, quote) for quote in cited[drop_source]])
 				drop_source = None
 				continue
-			quotes, dois, waits = _read_again(run, again, cited)
+			quotes, dois, waits, dead = _read_again(run, again, cited)
 			if waits:
 				for why in waits:
 					print(f"publishing waits: {why}")
 				print(f"Nothing is removed. Publish again later, or drop a source: rr publish --topic {topic} --drop-source <url>")
 				return None
 			if not gate.page_problems({"quotes": quotes, "dois": dois}):
-				return chapters, dois
+				return chapters, dois, dead
 			retracted = {d["url"] for d in dois if d["state"] == "retracted"}
 			for ch in chapters:
 				ch.add_late([(q["url"], q["quote"]) for q in quotes if q["gone"] or q["url"] in retracted])
@@ -106,7 +135,8 @@ def _cited(chapters):
 
 
 def _read_again(run, again, cited):
-	"""Every cited source once more: its quotes with why each is gone, its DOIs, and why publishing must wait."""
+	"""Every cited source once more: its quotes with why each is gone, its DOIs, why publishing must wait,
+	and the link when a plain fetch could not open it."""
 
 	def one(url):
 		saved = run.reader.page(url)
@@ -115,11 +145,13 @@ def _read_again(run, again, cited):
 		dois = [{"url": url, "doi": doi, "state": pages.retraction(doi, again.http_get)} for doi in found]
 		waits = [f"{url}: {wait}"] if wait else []
 		waits += [f"{url}: Crossref could not be reached for DOI {d['doi']}" for d in dois if d["state"] == "unreachable"]
-		return [{"url": url, "quote": quote, "gone": gone.get(quote, "")} for quote in cited[url]], dois, waits
+		status = (again.record(url) or {}).get("status")
+		dead = [url] if status is not None and (status == 0 or status >= 500) else []
+		return [{"url": url, "quote": quote, "gone": gone.get(quote, "")} for quote in cited[url]], dois, waits, dead
 
 	with ThreadPoolExecutor(runs.SOURCE_WORKERS) as pool:
 		results = list(pool.map(one, cited))
-	return tuple([row for result in results for row in result[part]] for part in range(3))
+	return tuple([row for result in results for row in result[part]] for part in range(4))
 
 
 def _recheck(again, url, saved, quotes):
@@ -164,7 +196,7 @@ def _unchanged(again, url, record):
 	return hashlib.sha256(response.body).hexdigest() == record["digest"]
 
 
-def _report(run, chapters, dois):
+def _report(run, chapters, dois, dead):
 	"""What the gate took out or could not vouch for, for the agent to pass on."""
 	for ch in chapters:
 		head = f"chapter {ch.number} ({ch.entry['title']})"
@@ -187,6 +219,8 @@ def _report(run, chapters, dois):
 			print(f"ignored instruction: {line}")
 		if ch.counts["crashed"] or ch.counts["retries"]:
 			print(f"chapter {ch.number}: {ch.counts['crashed']} helper(s) lost to a crash, {ch.counts['retries']} retry(ies)")
+	for url in dead:
+		print(f"link did not answer a plain fetch: {url}")
 	for d in dois:
 		if d["state"] == "not-covered":
 			print(f"not covered by Crossref: {d['doi']} ({d['url']})")
@@ -196,11 +230,20 @@ def _report(run, chapters, dois):
 
 
 def _shown_url(run, url):
-	"""A source as the page names it: the owner's own file or pasted text only by its hash."""
+	"""A source as the page names it: the owner's own file or pasted text only by its hash, no local path."""
 	if pages.kind_of(url) != "file":
 		return url
+	if url != run.input:
+		return "a local file, withheld"
 	text = next(iter(run.reader.page(url).texts.values()), "")
 	return f"the owner's own text, withheld (sha256 {hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]})"
+
+
+def _publisher_of(run, url):
+	"""A source's name on the page: its link's host, never a helper's words."""
+	if pages.kind_of(url) != "file":
+		return (urlparse(url).hostname or "").removeprefix("www.")
+	return "the owner's own input" if url == run.input else "a local file"
 
 
 def _fact_id(number, fid):
@@ -216,7 +259,7 @@ def _docs(run, chapters):
 		row = sources.get(q["url"])
 		if row is None:
 			tier = "T1" if q["kind"] in gate.T1 else "T2" if q["kind"] in gate.T2 else "T3"
-			row = sources[q["url"]] = {"id": f"src{len(sources) + 1}", "url": _shown_url(run, q["url"]), "publisher": q["publisher"], "tier": tier, "status": status, "fail_reason": q.get("why", "")}
+			row = sources[q["url"]] = {"id": f"src{len(sources) + 1}", "url": _shown_url(run, q["url"]), "publisher": _publisher_of(run, q["url"]), "tier": tier, "status": status, "fail_reason": q.get("public", "")}
 		return row["id"]
 
 	for ch in chapters:
@@ -238,10 +281,14 @@ def _docs(run, chapters):
 def _part(ch):
 	"""A chapter in the renderer's shape."""
 	shown = ch.shown()
-	out = chapter.lesson_body(ch.tree, shown, str(ch.number), lambda ids: [_fact_id(ch.number, fid) for fid in ids])
-	answer = ch.tree.get("answer")
-	out["title"] = shown[ch.tree["title"]].text
-	out["answer"] = {"id": f"s{ch.number}-{answer[1:]}", "text": shown[answer].text, "claims": [_fact_id(ch.number, f) for f in shown[answer].facts], "stances": gate.stances(shown[answer])} if answer else None
+
+	def cite(item):
+		return [(_fact_id(ch.number, fid), gate.stances(item, gate.verdict(ch.facts[fid], ch.run.context))) for fid in item.facts]
+
+	out = chapter.lesson_body(ch.tree, shown, str(ch.number), cite)
+	title = shown[ch.tree["title"]]
+	out["title"], out["cites"] = title.text, cite(title)
+	out["answer"] = chapter.sentence_of(ch.tree.get("answer"), shown, str(ch.number), cite)
 	out["layout"] = ch.tree["layout"]
 	return out
 
@@ -286,44 +333,44 @@ def _render(run, chapters, date):
 	return rendered_files(out)
 
 
-def _tidy(root, topic, keep):
-	"""Under the publish lock, after the pull and the copy: drop the topic's files this publish did not
-	write, then rebuild the home index from the whole clone. Returns the deletions to commit."""
-	deleted = []
-	for path in resolve_footprint(root, topic):
-		rel = path.relative_to(root).as_posix()
-		if rel in keep:
-			continue
-		path.unlink(missing_ok=True)
-		# Only a tracked file can be committed as a deletion.
-		if _ok(root, "ls-files", "--error-unmatch", "--", rel):
-			deleted.append(rel)
-	site.regenerate_index(root)
-	return deleted
+def _writes(root, topic, source, names):
+	"""What the publish commit holds: the run's pages, and a deletion for each page they replace."""
+	return {**{rel: (source / rel).read_bytes() for rel in names}, **dict.fromkeys(_replaced(root, topic, names))}
+
+
+def _replaced(root, topic, kept):
+	"""Publishing a topic replaces all its pages, whatever their mode: every one not written now goes."""
+	return [rel for path in resolve_footprint(root, topic) if (rel := path.relative_to(root).as_posix()) not in kept]
 
 
 # ---------------------------------------------------------------- the live test
 
 
-def _print_urls(run, names):
-	base = run.meta["site_url"].rstrip("/")
+def _print_urls(site_url, names):
 	for rel in names:
 		if rel.endswith(".html"):
-			print(f"  {base}/{rel}")
+			print(f"  {site_url.rstrip('/')}/{rel}")
 
 
 def _live(run, publisher, commit, record, get, sleep):
 	root, base = publisher.main_root, run.meta["site_url"].rstrip("/")
-	expected = {rel: site.lf((root / rel).read_bytes()) for rel in (*record["pages"], *HOME_INDEX)}
-	problems, attempts = live_check_until(get, base, expected, publisher.deleted_in(commit.sha), sleep)
+	deleted = publisher.deleted_in(commit.sha) if commit.sha != commit.base else []
+	expected = {rel: site.lf((root / rel).read_bytes()) for rel in record["pages"]}
+	index = {}
+	for rel in HOME_INDEX:
+		text = (root / rel).read_text(encoding="utf-8")
+		index[rel] = ([p for p in record["pages"] if f'"{p}"' in text], [p for p in deleted if f'"{p}"' not in text])
+	problems, attempts = live_check_until(get, base, expected, deleted, sleep, index)
 	if problems:
 		publisher.revert(commit)
 		print(f"the live test failed after {attempts} attempt(s):")
 		for problem in problems:
 			print(f"  {problem}")
-		print(f"the publish was reverted on master. `rr resume --topic {run.layout.topic}` publishes the same checked text again.")
+		print(f"the publish was reverted on master. `rr resume --topic {run.layout.topic}` checks every source again and publishes again; unchanged pages need no helper.")
 		return cli.FAILED
 	workspace.write_json(run.layout.published, {**record, "live": True})
+	for rel in deleted:
+		print(f"deleted from the site: {rel}")
 	print("published:")
-	_print_urls(run, record["pages"])
+	_print_urls(record["site_url"], record["pages"])
 	return cli.DONE

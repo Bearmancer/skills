@@ -12,6 +12,9 @@ from . import briefs, chapter, fetch, gate, replies, workspace
 
 CRASH_LIMIT = 2
 SOURCE_WORKERS = 8
+# The page shows a failed source's reason in these words only: a tool's own error can hold paths and names.
+RETRACTED, GONE = "it has been retracted", "it was gone when the page was published"
+ABSENT, UNREAD = "the quote was not found on the page", "the page could not be read"
 
 
 def role_of(step):
@@ -139,8 +142,13 @@ class Chapter:
 		self.stuck_if_crashed(step)
 		path, fix = self.path(step), self.path(step, "fix.md")
 		if path.exists():
-			value, problems = replies.load(path.read_text(encoding="utf-8"))
-			problems = problems or problems_of(value)
+			try:
+				value, problems = replies.load(path.read_bytes().decode("utf-8-sig"))
+				problems = problems or problems_of(value)
+			except UnicodeDecodeError:
+				value, problems = None, ["the reply is not UTF-8 text: write it as UTF-8"]
+			except Exception as exc:  # noqa: BLE001 - a reply of an unforeseen shape is a bad reply, not a dead run
+				value, problems = None, [f"the reply holds a value of the wrong shape ({type(exc).__name__})"]
 			if not problems:
 				fix.unlink(missing_ok=True)
 				self.ignored += [str(x) for x in value.get("ignored_instructions") or []]
@@ -166,9 +174,9 @@ class Chapter:
 
 	# ---- facts
 
-	def merge(self, reply):
-		"""Add a reply's facts and claims; quotes for an id already held join that fact."""
-		for key in ("claims", "facts"):
+	def merge(self, reply, keys):
+		"""Add what a reply holds under `keys`; quotes for an id already held join that fact."""
+		for key in keys:
 			for new in replies.facts(reply, key)[0]:
 				if held := self.facts.get(new["id"]):
 					held["quotes"] += [q for q in new["quotes"] if (q["url"], q["quote"]) not in {(h["url"], h["quote"]) for h in held["quotes"]}]
@@ -195,7 +203,8 @@ class Chapter:
 					q["found"] = bool(found) and not retracted and not gone
 					q["locator"] = found[1] if found else ""
 					q["machine"] = bool(page.record.get("machine"))
-					q["why"] = f"DOI {retracted[0]} is retracted" if retracted else "it was gone when the page was published" if gone else "" if found else page.why()
+					q["why"] = f"DOI {retracted[0]} is retracted" if retracted else GONE if gone else "" if found else page.why()
+					q["public"] = RETRACTED if retracted else GONE if gone else "" if found else ABSENT if page.read else UNREAD
 					q["kind"] = self.kinds.get(url, q["kind"])
 		self.drop_banned()
 
@@ -216,21 +225,25 @@ class Chapter:
 	# ---- items
 
 	def shown(self):
-		"""The items the page now shows, in reading order, each in the box its place gives it."""
+		"""The items the page now shows, in reading order. A fact-check's items explain what was found."""
 		out = {ref: self.items[ref] for ref in chapter.refs(self.tree)}
 		if self.run.mode != "verify":
 			return out
-		for ref, item in out.items():
-			verdicts = {gate.verdict(self.facts[f], self.run.context) for f in item.facts if f in self.facts}
-			only = next(iter(verdicts)) if len(verdicts) == 1 else ""
-			out[ref] = item._replace(box={"untrue": "errata", "disputed": "debate"}.get(only, ""))
-		return out
+		return {ref: item._replace(box="explanation") for ref, item in out.items()}
+
+	def signature(self, ref, shown):
+		return gate.signature(shown.get(ref, self.items[ref]), self.facts, self.run.context)
+
+	def outdated(self):
+		"""The shown items whose text or evidence is no longer what their verdict was given on."""
+		shown = self.shown()
+		return {ref for ref in shown if ref in self.marks and self.marks[ref]["signature"] != self.signature(ref, shown)}
 
 	def view(self):
 		plan = self.run.plan
 		texts = [plan["title"], plan["subject"], plan["question"], *(x for c in plan["chapters"] for x in (c["title"], c["covers"], *c["terms"]))]
 		words = {w for t in texts for w in gate.normalize_text(t).split()}
-		return gate.View(self.run.context, self.shown(), self.facts, self.marks, self.unexplained, chapter.picks(self.tree) if self.run.mode == "recommend" else [], words)
+		return gate.View(self.run.context, self.shown(), self.facts, self.marks, self.unexplained, words)
 
 	def violations(self):
 		return gate.violations(self.view())
@@ -255,7 +268,7 @@ class Chapter:
 	def evaluate(self):
 		run, mode = self.run, self.run.mode
 		research = self.reply("research", lambda r: replies.research(r, mode), self.brief_research)
-		self.merge(research)
+		self.merge(research, ("claims", "facts") if mode == "verify" else ("facts",))
 		if not self.facts:
 			raise Stuck(self.number, "research", "research found no facts")
 		self.unsettled = [str(x) for x in research.get("unsettled") or []]
@@ -263,8 +276,8 @@ class Chapter:
 		self.skipped = skipped if isinstance(skipped, int) else 0
 		self.check_sources()
 		claims = [fid for fid, fact in self.facts.items() if fact.get("claim")]
-		written = self.reply("write", lambda r: replies.write(r, mode, self.terms, claims=claims), self.brief_write)
-		self.merge(written)
+		written = self.reply("write", lambda r: replies.write(r, mode, self.terms, claims=claims, held=self.statements()), self.brief_write)
+		self.merge(written, ("facts",))
 		self.check_sources()
 		built = chapter.build(written["chapter"], mode, claims=claims)[0]
 		self.items, self.tree = built.items, built.tree
@@ -280,7 +293,8 @@ class Chapter:
 		missing = self.judge("check", self.order)
 		known = {gate.normalize_text(f["statement"]) for f in self.facts.values()}
 		missing = [m for m in missing if mode == "verify" and gate.normalize_text(m) not in known]
-		failed = self.violations()
+		# Evidence a checker moved by correcting a source's kind is asked about again, not repaired.
+		failed = {ref: why for ref, why in self.violations().items() if not all(w.startswith("exact-text") for w in why)}
 		if failed or missing:
 			self.repair(failed, missing)
 		self.settle()
@@ -288,9 +302,13 @@ class Chapter:
 		if lost:
 			raise Stuck(self.number, "repair", f"it loses {', '.join(lost)}")
 
+	def statements(self):
+		return {fid: fact["statement"] for fid, fact in self.facts.items()}
+
 	def judge(self, step, ids):
 		"""One pass of the checker over `ids`; returns the claims it found missing."""
-		fresh = {"items": {ref: gate.signature(self.items[ref]) for ref in ids}, "removed": sorted(self.removed), "dropped": self.run.dropped_terms}
+		shown = self.shown()
+		fresh = {"items": {ref: self.signature(ref, shown) for ref in ids}, "removed": sorted(self.removed), "dropped": self.run.dropped_terms}
 		asked = self.asked(step, fresh)
 		target = {ref: self.items[ref] for ref in asked["items"] if ref in self.items}
 
@@ -319,9 +337,9 @@ class Chapter:
 			self.save_asked("repair", asked)
 			return ["Writer", "Repair"], self.repair_job(failed, missing)
 
-		reply = self.reply("repair", lambda r: replies.repair(r, asked["failed"], asked["missing"]), brief)
+		reply = self.reply("repair", lambda r: replies.repair(r, asked["failed"], asked["missing"], held=self.statements()), brief)
 		held = set(self.facts)
-		self.merge(reply)
+		self.merge(reply, ("claims", "facts"))
 		self.check_sources()
 		changed, nulls = [], []
 		for ref in asked["failed"]:
@@ -348,10 +366,10 @@ class Chapter:
 				self.order += refs
 				changed += refs
 		self.remove(nulls, failed)
-		shown = set(chapter.refs(self.tree))
-		if again := [ref for ref in changed if ref in shown]:
+		# The repair's quotes change the evidence under items it did not rewrite: they are judged again too.
+		if again := sorted({*changed, *self.outdated()} & set(chapter.refs(self.tree)), key=self.order.index):
 			self.judge("recheck", again)
-		self.remove_failing()
+		self.remove_failing(keep=("exact-text",))
 
 	def neighbours_to_judge(self):
 		"""The items a removal or a dropped term has changed the sense of since they were judged."""
@@ -369,25 +387,31 @@ class Chapter:
 			previous = places[index]
 		return need
 
+	def lose(self, batch):
+		for url, quote in batch:
+			for fact in self.facts.values():
+				for q in fact["quotes"]:
+					if q["url"] == url and q["quote"] == quote:
+						q.update(found=False, why=GONE, public=GONE)
+
 	def settle(self):
-		"""Reread the neighbours of each removal until they pass; then take in what publishing found gone."""
-		late, stale, number = list(self.late["late"]), set(), 1
+		"""Reread what a removal or changed evidence has touched until it holds still, taking in what
+		publishing found gone."""
+		late, number = list(self.late["late"]), 1
 		while True:
-			need = self.neighbours_to_judge() | (stale & set(chapter.refs(self.tree)))
-			if need:
+			if need := self.neighbours_to_judge() | self.outdated():
 				self.judge(f"reread{number}", sorted(need, key=self.order.index))
-				stale, number = set(), number + 1
-				self.remove_failing()
+				number += 1
 			elif late:
-				for url, quote in late.pop(0):
-					for fact in self.facts.values():
-						for q in fact["quotes"]:
-							if q["url"] == url and q["quote"] == quote:
-								q["found"] = False
-				# An item whose copied words went with the quote may still be carried by another: ask again.
-				stale = self.remove_failing(keep=("words-in-quote",))
+				self.lose(late.pop(0))
 			else:
-				return
+				before = len(self.removed)
+				self.remove_failing()
+				if len(self.removed) == before:
+					return
+				continue
+			# An item that fails only because its evidence moved is asked about again, not removed.
+			self.remove_failing(keep=("exact-text", "words-in-quote"))
 
 	# ---- briefs
 
@@ -488,13 +512,15 @@ class Chapter:
 # ---------------------------------------------------------------- what the owner or the agent tells a held run
 
 
-def report_crash(run, number):
-	"""The helper the chapter waits for crashed, or is gone."""
+def report_crash(run, number, step):
+	"""The helper of `step` crashed, or is gone. Naming the step keeps a late report off the next helper."""
 	ch = Chapter(run, run.entry(number))
 	try:
 		ch.evaluate()
 	except Need as need:
-		ch.crash(need.step)
+		if need.step != step:
+			raise ValueError(f"chapter {number} waits for {need.step}, not {step}: that reply arrived, so no crash is counted") from None
+		ch.crash(step)
 		return
 	except Stuck:
 		return
@@ -535,7 +561,8 @@ def drop_chapter(run, number):
 	if len(run.plan["chapters"]) == 1:
 		raise ValueError("the plan has one chapter: dropping it leaves nothing to publish")
 	run.plan["chapters"].remove(entry)
-	run.plan["dropped_terms"] = sorted({*run.dropped_terms, *entry["terms"]})
+	kept = {term for c in run.plan["chapters"] for term in c["terms"]}
+	run.plan["dropped_terms"] = sorted({*run.dropped_terms, *(t for t in entry["terms"] if t not in kept)})
 	workspace.write_json(run.layout.plan, run.plan)
 	shutil.rmtree(run.layout.chapter(number), ignore_errors=True)
 

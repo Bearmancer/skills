@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from . import site, workspace
-from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult, default_live_fetch, live_check_until
+from .publish import HOME_INDEX, GitPublisher, PublishError, PublishResult, default_live_fetch, live_check_until, topic_lock
 
 HREF = re.compile(r'href="([^"]*)"')
 
@@ -58,14 +58,6 @@ def find_references(site_root, topic, removal, skip_root=None):
 	return hits
 
 
-def _topic_dir(site_root, topic):
-	"""The topic's own directory under the site root; a path resolving elsewhere is refused."""
-	path = (site_root / topic).resolve()
-	if path.parent != site_root.resolve():
-		raise ValueError(f"topic {topic!r} resolves outside {site_root}")
-	return path
-
-
 def main(
 	site_root,
 	topic,
@@ -77,13 +69,13 @@ def main(
 	fetch=None,
 	sleep=time.sleep,
 ):
-	site_root = Path(site_root)
-	try:
-		target = _topic_dir(site_root, topic)
-	except ValueError as exc:
-		print(f"error: {exc}")
-		return 1
 	layout = workspace.Layout(state_root, topic)
+	with topic_lock(layout):
+		return _remove(Path(site_root), layout, site_url, dry_run, force, fetch, sleep)
+
+
+def _remove(site_root, layout, site_url, dry_run, force, fetch, sleep):
+	topic, state_root = layout.topic, layout.state_root
 	message = f"Remove {topic}"
 	marker = layout.state_root / f"{topic}.removing"
 	publisher = GitPublisher(site_root, state_root=state_root) if (site_root / ".git").exists() else None
@@ -93,6 +85,10 @@ def main(
 		except (PublishError, OSError) as exc:
 			print(f"error: publish failed: {exc}")
 			return 1
+	# After the recovery: what a killed publish half wrote is not a folder of the owner's.
+	if why := site.reserved(site_root, topic):
+		print(f"error: {why}")
+		return 1
 	removal = resolve_footprint(site_root, topic)
 	sha = marker.read_text(encoding="utf-8").strip() if marker.is_file() and not removal else None
 	if sha:
@@ -127,13 +123,6 @@ def main(
 		for hit in hits:
 			print(f"  {hit}")
 
-	def change():
-		for rel in rels:
-			(site_root / rel).unlink(missing_ok=True)
-		shutil.rmtree(target, ignore_errors=True)
-		site.regenerate_index(site_root)
-
-	targets = sorted(set(rels) | set(HOME_INDEX))
 	publisher = publisher or GitPublisher(site_root, state_root=state_root)
 	try:
 		if sha:
@@ -144,7 +133,7 @@ def main(
 				pushed=True,
 			)
 		else:
-			result = publisher.remove(targets, message, change)
+			result = publisher.apply(message, lambda: dict.fromkeys(rels))
 			if result.sha != result.base:
 				marker.parent.mkdir(parents=True, exist_ok=True)
 				marker.write_text(result.sha, encoding="utf-8")
@@ -153,8 +142,8 @@ def main(
 		return 1
 
 	base = site_url.rstrip("/")
-	generated = [(rel, site.lf((site_root / rel).read_bytes())) for rel in HOME_INDEX if (site_root / rel).is_file()]
-	problems, attempts = live_check_until(fetch or default_live_fetch, base, dict(generated), rels, sleep)
+	index = {rel: ([], rels) for rel in HOME_INDEX if (site_root / rel).is_file()}
+	problems, attempts = live_check_until(fetch or default_live_fetch, base, {}, rels, sleep, index)
 	print("removed:")
 	for rel in rels:
 		print(f"  {rel}")
@@ -175,5 +164,5 @@ def main(
 		return 1
 	shutil.rmtree(layout.root, ignore_errors=True)
 	marker.unlink(missing_ok=True)
-	print(f"live check: {len(rels)} removed URL(s) 404, {len(generated)} generated file(s) match ({attempts} attempt(s))")
+	print(f"live check: {len(rels)} removed URL(s) 404, and the home index lists none of them ({attempts} attempt(s))")
 	return 0

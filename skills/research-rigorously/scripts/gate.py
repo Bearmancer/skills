@@ -9,7 +9,7 @@ import re
 import unicodedata
 from functools import lru_cache
 from typing import NamedTuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from . import domains
 
@@ -25,6 +25,12 @@ _EXCLUSIONS = (domains.DOMAINS_DIR / "general" / "exclusions.md").read_text(enco
 LEAD_ONLY = tuple("." + host for line in _EXCLUSIONS.splitlines() if line.startswith("- Proof bans") for host in re.findall(r"`([^`]+)`", line))
 TIMING = re.compile(r"\b\d{1,3}:\d\d\b|\b\d+\s*(?:min|mins|minutes)\b", re.IGNORECASE)
 TIMESTAMP = re.compile(r"\[\d{1,2}(?::\d\d)+\]")
+# Query parameters that say how a reader came, or where to start playing: never which page it is.
+TRACKING = {"fbclid", "gclid", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid", "si", "ref", "ref_src", "feature", "t", "start", "time_continue", "_ga"}
+# A web address or a path on a disk, which no visible text may hold.
+ADDRESS = re.compile(r"\b(?:https?|ftp|file)://|\bwww\.\w|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/|\b[a-z]:[\\/]|\\\\[\w.-]+\\|(?<![\w.])~[\\/]|/(?-i:home|Users)/\w", re.IGNORECASE)
+# The checker's copied words carry an item: a word or two could stand in any quote.
+MIN_COPIED = 3
 
 
 class Context(NamedTuple):
@@ -75,9 +81,35 @@ def lead_only(url):
 	return ("." + (urlparse(url).hostname or "").rstrip(".")).endswith(LEAD_ONLY)
 
 
+def _video_id(host, path, query):
+	if host == "youtu.be":
+		return path.strip("/").split("/")[0]
+	if host in ("youtube.com", "youtube-nocookie.com", "music.youtube.com"):
+		found = re.match(r"/(?:shorts|embed|live|v)/([^/]+)", path)
+		return found[1] if found else query.get("v", "")
+	if host in ("vimeo.com", "player.vimeo.com"):
+		found = re.search(r"/(\d+)", path)
+		return found[1] if found else ""
+	return ""
+
+
+def source_key(source):
+	"""What two spellings of one source share: a video's id, a page's address without tracking and time
+	parameters, and for anything that is no web link its normalized words."""
+	source = str(source).strip()
+	if not re.match(r"https?://", source, re.IGNORECASE):
+		return normalize_text(source)
+	parts = urlparse(source)
+	host = re.sub(r"^(www|m)\.", "", (parts.hostname or "").rstrip("."))
+	query = parse_qsl(parts.query, keep_blank_values=True)
+	if video := _video_id(host, parts.path, dict(query)):
+		return f"video {host.removeprefix('player.').replace('youtu.be', 'youtube.com')} {video}"
+	kept = sorted((k, v) for k, v in query if k.lower() not in TRACKING and not k.lower().startswith("utm_"))
+	return f"{host}{parts.path.rstrip('/').lower()}?{urlencode(kept)}"
+
+
 def same_page(a, b):
-	strip = lambda url: re.sub(r"^https?://(www\.)?", "", str(url).strip().split("#")[0]).rstrip("/").lower()
-	return strip(a) == strip(b)
+	return source_key(a) == source_key(b)
 
 
 # ---------------------------------------------------------------- a quote as a helper returns it
@@ -110,8 +142,8 @@ WEAK = {"weak-kind": lambda q: q["kind"] in T3}
 # What two quotes share when they are one source: the publisher, the page, or a known link to either.
 LINKS = {
 	"publisher": lambda q: normalize_text(q["publisher"]),
-	"url": lambda q: normalize_text(q["url"]),
-	"link": lambda q: normalize_text(q.get("link") or ""),
+	"url": lambda q: source_key(q["url"]),
+	"link": lambda q: source_key(q.get("link") or ""),
 }
 
 
@@ -186,14 +218,27 @@ class Item(NamedTuple):
 	section: str = ""
 
 
-def stances(item):
-	"""Whose quotes carry an item: both sides for an attributed or Debate item, the contradicting one for Errata."""
+# The side of a fact an explanation reports: the one its verdict went to.
+WON = {"true": ("supports",), "untrue": ("contradicts",)}
+
+
+def stances(item, verdict=""):
+	"""Whose quotes of a fact carry an item: the winning side for an explanation in a fact-check, both sides
+	for an attributed or Debate item, the contradicting one for Errata."""
+	if item.box == "explanation":
+		return WON.get(verdict, STANCES)
 	return STANCES if item.attributed or item.box == "debate" else ("contradicts",) if item.box == "errata" else ("supports",)
 
 
-def signature(item):
-	"""The exact text and claim of an item: a verdict holds for this and nothing else."""
-	return hashlib.sha256(repr((item.text, sorted(item.facts), item.attributed)).encode("utf-8")).hexdigest()[:16]
+def signature(item, facts, context):
+	"""The exact text of an item and the evidence under it: a verdict holds for this and nothing else."""
+	evidence = [(fid, verdict(facts[fid], context), sorted((q["url"], q["quote"], stance) for stance in STANCES for q in counting(facts[fid], stance, context))) for fid in sorted(item.facts) if fid in facts]
+	return hashlib.sha256(repr((item.text, sorted(item.facts), item.attributed, item.box, evidence)).encode("utf-8")).hexdigest()[:16]
+
+
+def explained(items):
+	"""The terms some item sets out to explain and holds in its text, normalized."""
+	return {normalize_text(i.explains) for i in items if i.explains and normalize_text(i.explains) in normalize_text(i.text)}
 
 
 class View(NamedTuple):
@@ -204,7 +249,6 @@ class View(NamedTuple):
 	facts: dict  # fact id -> fact
 	judged: dict  # id -> {verdict, words, says_who, signature}
 	unexplained: dict  # id -> [term]
-	picks: list  # recommend mode: one list of item ids for each pick, its heading first
 	plan_words: set
 
 
@@ -250,6 +294,18 @@ def _factless_capital(view):
 	return out
 
 
+def _label_words(text):
+	"""What a label must find in a fact: every number, and each name after the first word."""
+	out = []
+	for index, word in enumerate(re.findall(r"\w[\w'\u2019.,:-]*", text)):
+		word = word.rstrip(".,:'\u2019-")
+		if any(c.isdigit() for c in word):
+			out += [token for token in normalize_text(word).split() if any(c.isdigit() for c in token)]
+		elif index and word[0].isupper():
+			out.append(word)
+	return out
+
+
 def _label_names(view):
 	out = {}
 	for iid, item in _factless(view):
@@ -261,10 +317,14 @@ def _label_names(view):
 				for fact in _named(view, other):
 					text = " ".join([fact["statement"], fact.get("pick", ""), *(q["quote"] for q in fact["quotes"])])
 					pool |= set(normalize_text(text).split())
-		strange = [w for w in _names(item.text) if _unknown(w, pool)]
+		strange = [w for w in _label_words(item.text) if _unknown(w, pool)]
 		if strange:
 			out[iid] = f"holds {', '.join(strange)}, which is in no fact of its section"
 	return out
+
+
+def _no_address(view):
+	return {iid: "holds a web address or a path on a disk" for iid, item in view.items.items() if ADDRESS.search(item.text)}
 
 
 def _facts_exist(view):
@@ -283,23 +343,29 @@ def _source_rule(view):
 def _attributed_source(view):
 	out = {}
 	for iid, item in view.items.items():
-		if not item.attributed:
+		if not item.attributed or not item.facts:
 			continue
-		for fact in _named(view, item):
-			if verdict(fact, view.context) != "not-found":
-				continue
-			quoted = any(counting(fact, stance, view.context) for stance in STANCES)
-			if not quoted or not view.judged.get(iid, {}).get("says_who"):
-				out[iid] = f"fact {fact['id']} is not settled, and the item does not say who claims it"
+		unquoted = [f["id"] for f in _named(view, item) if not any(counting(f, stance, view.context) for stance in STANCES)]
+		if unquoted:
+			out[iid] = f"fact {', '.join(unquoted)} has no quote that counts"
+		elif not view.judged.get(iid, {}).get("says_who"):
+			out[iid] = "is marked attributed, and the checker did not find that it says who claims it"
 	return out
 
 
 def _checker_verdict(view):
-	return {iid: f"the checker's verdict is {view.judged.get(iid, {}).get('verdict', 'missing')}" for iid in view.items if view.judged.get(iid, {}).get("verdict") not in ("supported", "no-fact")}
+	out = {}
+	for iid, item in view.items.items():
+		found = view.judged.get(iid, {}).get("verdict", "missing")
+		if found == "no-fact" and item.facts:
+			out[iid] = "the checker found no fact in it, and it names facts"
+		elif found not in ("supported", "no-fact"):
+			out[iid] = f"the checker's verdict is {found}"
+	return out
 
 
 def _exact_text(view):
-	return {iid: "the verdict was given on another text" for iid, item in view.items.items() if iid in view.judged and view.judged[iid]["signature"] != signature(item)}
+	return {iid: "the verdict was given on another text or other evidence" for iid, item in view.items.items() if iid in view.judged and view.judged[iid]["signature"] != signature(item, view.facts, view.context)}
 
 
 def _words_in_quote(view):
@@ -308,9 +374,10 @@ def _words_in_quote(view):
 		mark = view.judged.get(iid, {})
 		if mark.get("verdict") != "supported" or not item.facts:
 			continue
-		quotes = [q for fact in _named(view, item) for stance in stances(item) for q in counting(fact, stance, view.context)]
-		if not any(find_words(q["quote"], mark.get("words", "")) for q in quotes):
-			out[iid] = "the words the checker copied are in none of its quotes"
+		copied = mark.get("words", "")
+		quotes = [q["quote"] for fact in _named(view, item) for stance in stances(item, verdict(fact, view.context)) for q in counting(fact, stance, view.context)]
+		if not any(len(normalize_text(copied).split()) >= min(MIN_COPIED, len(normalize_text(q).split())) and find_words(q, copied) for q in quotes):
+			out[iid] = "the words the checker copied are too few, or in none of its quotes"
 	return out
 
 
@@ -320,7 +387,7 @@ BOX_VERDICT = {"": "true", "debate": "disputed", "errata": "untrue"}
 def _box_verdict(view):
 	out = {}
 	for iid, item in view.items.items():
-		if item.attributed:
+		if item.attributed or item.box == "explanation":
 			continue
 		wrong = [f["id"] for f in _named(view, item) if verdict(f, view.context) not in (BOX_VERDICT[item.box], "not-found")]
 		if wrong:
@@ -336,15 +403,16 @@ def _ban(view):
 	out = {}
 	if view.context.mode != "recommend":
 		return out
-	for pick in view.picks:
-		rows = [(iid, view.items[iid]) for iid in pick if iid in view.items]
-		for iid, item in rows:
-			facts = _named(view, item)
-			names = [f.get("pick", "") for f in facts] + ([item.text] if item.label else [])
-			composer = next(filter(None, (domains.banned_composer(n, view.context.question) for n in names)), None)
-			era = domains.banned_era(" ".join([item.text, *(f["statement"] for f in facts)]))
-			if composer or era:
-				out[iid] = f"hits the ban on {composer or era}"
+	for iid, item in view.items.items():
+		facts = _named(view, item)
+		# A heading, a boxed line or an extra section could slip a pick in. The answer and a pick's own
+		# sentences may name a banned composer as the anchor or a comparison.
+		outside = item.label or item.box or item.section.startswith("extra")
+		names = [f.get("pick", "") for f in facts] + ([item.text] if outside else [])
+		composer = next(filter(None, (domains.banned_composer(n, view.context.question) for n in names)), None)
+		era = domains.banned_era(" ".join([item.text, *(f["statement"] for f in facts)]))
+		if composer or era:
+			out[iid] = f"hits the ban on {composer or era}"
 	return out
 
 
@@ -354,6 +422,7 @@ RULES = {
 	"factless-quotation": _factless_quotation,
 	"factless-capital": _factless_capital,
 	"label-names": _label_names,
+	"no-address": _no_address,
 	"facts-exist": _facts_exist,
 	"source-rule": _source_rule,
 	"attributed-source": _attributed_source,
@@ -396,8 +465,8 @@ def _answer_kept(whole):
 
 
 def _term_kept(whole):
-	explained = {normalize_text(i.explains) for i in whole.items.values() if i.explains and normalize_text(i.explains) in normalize_text(i.text)}
-	return [f"the term {term}" for term in whole.terms if normalize_text(term) not in explained]
+	found = explained(whole.items.values())
+	return [f"the term {term}" for term in whole.terms if normalize_text(term) not in found]
 
 
 def _items_kept(whole):

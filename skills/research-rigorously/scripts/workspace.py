@@ -6,6 +6,7 @@
 <topic>/ch<n>/           each step's brief and reply
 <topic>/site/, reread/   publishing's scratch: the rendered pages and the pages read again
 <topic>/publish.json     the pages' date and names, and whether they passed the live test
+<topic>.topic.lock       held while the topic is published or removed
 .inputs/<hash>/          what `rr read` saved, before there is a plan
 """
 
@@ -46,9 +47,16 @@ class Layout:
 		self.site = self.root / "site"
 		self.reread = self.root / "reread"
 		self.published = self.root / "publish.json"
+		# A slug holds no dot, so no topic's lock can be the publish lock.
+		self.lock = self.state_root / f"{self.topic}.topic.lock"
 
 	def chapter(self, number):
 		return self.root / f"ch{number}"
+
+	@property
+	def holds_run(self):
+		"""Whether a run, or what a kill left of one, is here."""
+		return any(p.exists() for p in (self.plan, self.run, self.sources, self.published)) or any(self.root.glob("ch[0-9]*"))
 
 	@property
 	def old_format(self):
@@ -68,10 +76,11 @@ def write_json(path, value):
 	_atomic_write(path, json.dumps(value, indent=1, ensure_ascii=False) + "\n")
 
 
-def _atomic_write(path, text):
+def _atomic_write(path, data):
+	"""`data`, text or bytes, takes the place of the file whole or not at all."""
 	path.parent.mkdir(parents=True, exist_ok=True)
 	tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.monotonic_ns()}")
-	tmp.write_bytes(text.encode("utf-8"))
+	tmp.write_bytes(data if isinstance(data, bytes) else data.encode("utf-8"))
 	for attempt in range(20):
 		try:
 			tmp.replace(path)

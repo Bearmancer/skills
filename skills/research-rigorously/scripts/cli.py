@@ -2,7 +2,7 @@
 
   read <input> [--launcher <rotate.py>]        read a video, article or file the owner gave, save its text
   start --plan <file> --launcher <rotate.py> --site-root <clone> [--site-url <url>]
-  resume --topic <slug> [--crashed <n> | --retry <n> | --drop-chapter <n> | --drop-term <term>]
+  resume --topic <slug> [--crashed <n> <step> | --retry <n> | --drop-chapter <n> | --drop-term <term>]
   publish --topic <slug> [--drop-source <url>]
   remove --site-root <clone> --topic <slug> [--site-url <url>] [--dry-run] [--force]
   urlaudit <url>... | -f <file>                check that each URL resolves to real content
@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import fetch, gate, workspace
+from . import fetch, gate, site, workspace
 from . import plan as plans
 from . import run as runs
 
@@ -114,13 +114,19 @@ def cmd_start(args, reader):
 	if problems := plans.problems(plan):
 		return _fail("the plan is not ready:\n" + "\n".join(f"  {p}" for p in problems))
 	layout = _layout(args.state_root, plan["topic"])
-	if layout.root.exists():
+	from . import ship
+
+	if workspace.read_json(layout.published, {}).get("live"):
+		ship.clear_state(layout)
+	if layout.holds_run:
 		return _fail(f"a run for {plan['topic']} exists at {layout.root}: go on with `rr resume`, or delete that folder to start over")
 	launcher, site_root = Path(args.launcher).expanduser().resolve(), Path(args.site_root).expanduser().resolve()
 	if not launcher.is_file():
 		return _fail(f"the launcher is missing: {launcher}")
 	if not (site_root / ".git").exists():
 		return _fail(f"the site root {site_root} is not a git clone; clone the site repo first")
+	if why := site.reserved(site_root, plan["topic"]):
+		return _fail(why)
 	store = None
 	if plan.get("input"):
 		plan["input"], store, page = _read(plan["input"], args.state_root, launcher, reader)
@@ -143,6 +149,8 @@ def cmd_start(args, reader):
 
 def _say(outcome, entry, topic):
 	head = f"chapter {entry['id']} ({entry['title']})"
+	if isinstance(outcome, runs.Need):
+		head += f" (step {outcome.step})"
 	if isinstance(outcome, runs.Stuck):
 		print(f"{head}: stuck at {outcome.step}: {outcome.why}. The page is held. Ask the owner, then run `rr resume --topic {topic}` with one of:")
 		print(f'  --retry {entry["id"]}    --drop-chapter {entry["id"]}    --drop-term "<term>"')
@@ -166,7 +174,7 @@ def report(outcomes, topic):
 		_say(outcome, entry, topic)
 	held = [o for _e, o in outcomes if isinstance(o, (runs.Need, runs.Stuck))]
 	if any(isinstance(o, runs.Need) for o in held):
-		print(f"Run the helpers side by side, then: rr resume --topic {topic}. For a helper that crashed or is gone, add --crashed <chapter>.")
+		print(f"Run the helpers side by side, then: rr resume --topic {topic}. For a helper that crashed or is gone, add --crashed <chapter> <step>.")
 	return WAITING if held else DONE
 
 
@@ -185,20 +193,28 @@ def _next(layout, reader, act=None):
 	return code
 
 
-def cmd_resume(args, reader, publisher):
+def _started(args):
+	"""The topic's run, and whether its pages are live and only its state is still to go."""
 	layout = _layout(args.state_root, args.topic)
-	if not layout.plan.exists():
-		return _fail(f"no run for {args.topic} under {layout.state_root}")
+	live = bool(workspace.read_json(layout.published, {}).get("live"))
+	if not (live or layout.plan.exists()):
+		raise ValueError(f"no run for {args.topic} under {layout.state_root}")
+	return layout, live
+
+
+def cmd_resume(args, reader, publisher):
+	layout, live = _started(args)
 	act = None
 	if args.crashed is not None:
-		act = lambda run: runs.report_crash(run, args.crashed)
+		number, step = args.crashed
+		act = lambda run: runs.report_crash(run, int(number), step)
 	elif args.retry is not None:
 		act = lambda run: runs.retry(run, args.retry)
 	elif args.drop_chapter is not None:
 		act = lambda run: runs.drop_chapter(run, args.drop_chapter)
 	elif args.drop_term is not None:
 		act = lambda run: runs.drop_term(run, args.drop_term)
-	if act is None and layout.published.exists():
+	if live or (act is None and layout.published.exists()):
 		from . import ship
 
 		return ship.publish(layout, reader=reader, **publisher)
@@ -206,9 +222,7 @@ def cmd_resume(args, reader, publisher):
 
 
 def cmd_publish(args, reader, publisher):
-	layout = _layout(args.state_root, args.topic)
-	if not layout.plan.exists():
-		return _fail(f"no run for {args.topic} under {layout.state_root}")
+	layout, _live = _started(args)
 	from . import ship
 
 	return ship.publish(layout, reader=reader, drop_source=args.drop_source, **publisher)
@@ -245,7 +259,7 @@ def _parser():
 	sub = command("resume")
 	sub.add_argument("--topic", type=_slug, required=True)
 	held = sub.add_mutually_exclusive_group()
-	held.add_argument("--crashed", type=int)
+	held.add_argument("--crashed", nargs=2, metavar=("CHAPTER", "STEP"))
 	held.add_argument("--retry", type=int)
 	held.add_argument("--drop-chapter", type=int)
 	held.add_argument("--drop-term")

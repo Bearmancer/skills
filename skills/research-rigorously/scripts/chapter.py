@@ -168,9 +168,12 @@ def build(raw, mode, *, claims=()):
 		else:
 			tree["layout"] = layout
 			tree["body"] = _body(built, layout, body)
+	shown = raw if mode != "verify" else {}
+	if mode == "verify":
+		built.problems += [f"a fact-check has no `{key}`: put what it says in `explanations`" for key in ("debate", "errata", "extra") if raw.get(key)]
 	for box in ("debate", "errata"):
-		tree[box] = built.many(raw[box], box, box=box) if raw.get(box) else []
-	tree["extra"] = _sections(built, raw["extra"], "extra section", "heading", "items", "extra") if raw.get("extra") else []
+		tree[box] = built.many(shown[box], box, box=box) if shown.get(box) else []
+	tree["extra"] = _sections(built, shown["extra"], "extra section", "heading", "items", "extra") if shown.get("extra") else []
 	return built, built.problems
 
 
@@ -189,14 +192,6 @@ def refs(tree):
 def content(built):
 	"""The ids of the body items that are not labels: what a chapter must keep at least one of."""
 	return [ref for ref in refs([built.tree.get("body"), built.tree.get("extra")]) if not built.items[ref].label]
-
-
-def picks(tree):
-	"""Recommend mode: the item ids of each pick, its heading first."""
-	body = tree.get("body") or {}
-	if tree.get("layout") == "table":
-		return [list(row) for row in body.get("rows", [])]
-	return [list(refs(section)) for section in body.get("sections", [])]
 
 
 def _keep(ref, gone):
@@ -278,14 +273,20 @@ def prune(tree, gone):
 	return out, set(refs(tree)) - set(refs(out))
 
 
-def lesson_body(tree, items, prefix, fact_ids=lambda ids: ids):
-	"""The body and boxes of a tree in the renderer's shape: labels as strings, sentences with their claims."""
+def sentence_of(ref, items, prefix, cite):
+	"""A shown item as the renderer takes it: its text, and whose quotes of which claims carry it."""
+	return {"id": f"s{prefix}-{ref[1:]}", "text": items[ref].text, "cites": cite(items[ref])} if ref else None
+
+
+def lesson_body(tree, items, prefix, cite):
+	"""The body and boxes of a tree in the renderer's shape: a label that names no fact as a string, every
+	other item as a sentence with its citations."""
 
 	def sentence(ref):
-		return {"id": f"s{prefix}-{ref[1:]}", "text": items[ref].text, "claims": fact_ids(items[ref].facts), "stances": gate.stances(items[ref])} if ref else None
+		return sentence_of(ref, items, prefix, cite)
 
 	def label(ref):
-		return items[ref].text
+		return sentence(ref) if items[ref].facts else items[ref].text
 
 	def groups(rows, head, body, out_body):
 		return [{head: label(r[head]), out_body: [sentence(i) for i in r[body]]} for r in rows]
@@ -306,7 +307,7 @@ def lesson_body(tree, items, prefix, fact_ids=lambda ids: ids):
 		case "qa":
 			out = {"items": groups(body["items"], "question", "answer", "answer")}
 		case "table":
-			out = {"columns": [label(c) for c in body["columns"]], "rows": [{"cells": [sentence(c) if items[c].facts else label(c) for c in row]} for row in body["rows"]]}
+			out = {"columns": [label(c) for c in body["columns"]], "rows": [{"cells": [label(c) for c in row]} for row in body["rows"]]}
 		case "decision-tree":
 			out = {"root": node(body["root"])}
 		case "steps":

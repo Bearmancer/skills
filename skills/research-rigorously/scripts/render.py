@@ -2,7 +2,6 @@ import re
 
 from .footnotes import Notes, esc, safe_url
 
-LINK = re.compile(r"\[([^\]]+)\]\((https?://[^\s)]+)\)")
 THEME_INIT = "<script>try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>"
 STATUS_ORDER = ("true", "untrue", "disputed", "not-found")
 # The site's theme styles a disputed pill under this class.
@@ -35,16 +34,6 @@ def _term_links(text, terms):
 		out.append(f'<a class="term" href="#term-{esc(terms[key])}">{esc(m.group(1))}</a>')
 		pos = m.end()
 	out.append(esc(text[pos:]))
-	return "".join(out)
-
-
-def inline(text, terms=None):
-	out, pos = [], 0
-	for m in LINK.finditer(text):
-		out.append(_term_links(text[pos : m.start()], terms or {}))
-		out.append(_term_links(m.group(1), terms or {}))
-		pos = m.end()
-	out.append(_term_links(text[pos:], terms or {}))
 	return "".join(out)
 
 
@@ -88,19 +77,23 @@ class _Ctx:
 
 	def text(self, s):
 		terms = {k: v for k, v in self.terms.items() if k != self.skip_term}
-		return inline(s["text"], terms)
+		return _term_links(s["text"], terms)
 
-	def evidence_notes(self, claim_ids, stances):
+	def cite(self, cites):
+		"""`cites`: (claim id, the stances of its quotes that carry the sentence) pairs."""
 		pairs = []
-		for cid in claim_ids:
+		for cid, stances in cites:
 			for ev in self.claims.get(cid, {}).get("evidence", []):
 				if ev["stance"] in stances and (ev["source"], ev["locator"]) not in pairs:
 					pairs.append((ev["source"], ev["locator"]))
-		return pairs
+		return self.notes.cite_all(pairs)
 
 	def span(self, s):
-		sups = self.notes.cite_all(self.evidence_notes(s["claims"], s["stances"]))
-		return f'<span class="s" id="{esc(s["id"])}" data-claims="{esc(" ".join(s["claims"]))}">{self.text(s)}</span>{sups}'
+		return f'<span class="s" id="{esc(s["id"])}" data-claims="{esc(" ".join(cid for cid, _ in s["cites"]))}">{self.text(s)}</span>{self.cite(s["cites"])}'
+
+	def label(self, x):
+		"""A label is a string, or a sentence when it names a fact and so is cited."""
+		return esc(x) if isinstance(x, str) else self.span(x)
 
 	def paras(self, sentences):
 		return "".join(f"<p>{self.span(s)}</p>" for s in sentences)
@@ -112,16 +105,15 @@ class _Ctx:
 		return f'<aside class="{kind}"><span class="box-title">{title} {_pill(status)}</span><ul>{items}</ul></aside>'
 
 
-def _cell(ctx, cell, head):
-	inner = esc(cell) if isinstance(cell, str) else ctx.span(cell)
-	return f'<th scope="row">{inner}</th>' if head else f"<td>{inner}</td>"
+def _text_of(label):
+	return label if isinstance(label, str) else label["text"]
 
 
 def _node(ctx, node):
 	if "outcome" in node:
 		return f'<span class="outcome">{ctx.span(node["outcome"])}</span>'
-	branches = "".join(f'<li><span class="branch">{esc(b["label"])}</span>{_node(ctx, b["node"])}</li>' for b in node["branches"])
-	return f'<span class="q">{esc(node["question"])}</span><ul>{branches}</ul>'
+	branches = "".join(f'<li><span class="branch">{ctx.label(b["label"])}</span>{_node(ctx, b["node"])}</li>' for b in node["branches"])
+	return f'<span class="q">{ctx.label(node["question"])}</span><ul>{branches}</ul>'
 
 
 def _layers(nodes, edges):
@@ -146,11 +138,12 @@ def _wrap(label, width=18):
 		else:
 			cur = f"{cur} {word}".strip()
 	lines.append(cur)
-	return lines[:3]
+	return lines
 
 
 def diagram_svg(nodes, edges, title):
-	w, h, gx, gy, pad = 150, 52, 70, 26, 14
+	wrapped = {n["id"]: _wrap(n["label"]) for n in nodes}
+	w, h, gx, gy, pad = 150, max(52, 16 * max(map(len, wrapped.values())) + 20), 70, 26, 14
 	layer = _layers(nodes, edges)
 	rows = {}
 	pos = {}
@@ -184,7 +177,7 @@ def diagram_svg(nodes, edges, title):
 			parts.append(f'<text class="elabel" x="{lx:.0f}" y="{ly:.0f}" text-anchor="middle">{esc(e["label"])}</text>')
 	for n in nodes:
 		x, y = pos[n["id"]]
-		lines = _wrap(n["label"])
+		lines = wrapped[n["id"]]
 		parts.append(f'<rect class="node" x="{x}" y="{y}" width="{w}" height="{h}" rx="6"/>')
 		top = y + h / 2 - (len(lines) - 1) * 8 + 4
 		for i, line in enumerate(lines):
@@ -197,37 +190,43 @@ def _label(nodes, nid):
 	return next(n["label"] for n in nodes if n["id"] == nid)
 
 
+def _diagram(part, ctx):
+	"""The drawing holds text only: a label that names a fact is repeated under it with its citations."""
+	b = part["body"]
+	nodes, edges = ([{**row, "label": _text_of(row.get("label", ""))} for row in b[key]] for key in ("nodes", "edges"))
+	cited = "".join(f"<li>{ctx.span(row['label'])}</li>" for row in (*b["nodes"], *b["edges"]) if isinstance(row.get("label"), dict))
+	cited = f'<ul class="small">{cited}</ul>' if cited else ""
+	caption = f"<figcaption>{ctx.span(b['caption'])}</figcaption>" if b["caption"] else ""
+	return f'<figure class="diagram">{diagram_svg(nodes, edges, part["title"])}{cited}{caption}</figure>'
+
+
 def render_body(part, ctx):
 	layout, b = part["layout"], part["body"]
 	if not any(b.values()):
 		return ""
 	match layout:
 		case "concept":
-			return "".join(f"<h2>{esc(s['heading'])}</h2>{ctx.paras(s['sentences'])}" for s in b["sections"])
+			return "".join(f"<h2>{ctx.label(s['heading'])}</h2>{ctx.paras(s['sentences'])}" for s in b["sections"])
 		case "glossary":
 			out = []
 			for e in b["entries"]:
-				ctx.skip_term = e["term"].lower()
-				out.append(f'<dt id="term-{esc(slug(e["term"]))}">{esc(e["term"])}</dt><dd>{ctx.paras(e["sentences"])}</dd>')
+				ctx.skip_term = _text_of(e["term"]).lower()
+				out.append(f'<dt id="term-{esc(slug(_text_of(e["term"])))}">{ctx.label(e["term"])}</dt><dd>{ctx.paras(e["sentences"])}</dd>')
 			ctx.skip_term = None
 			return f'<dl class="glossary">{"".join(out)}</dl>'
 		case "qa":
-			return '<dl class="qa">' + "".join(f"<dt>{esc(i['question'])}</dt><dd>{ctx.paras(i['answer'])}</dd>" for i in b["items"]) + "</dl>"
+			return '<dl class="qa">' + "".join(f"<dt>{ctx.label(i['question'])}</dt><dd>{ctx.paras(i['answer'])}</dd>" for i in b["items"]) + "</dl>"
 		case "table":
-			head = "".join(f'<th scope="col">{esc(c)}</th>' for c in b["columns"])
-			rows = []
-			for r in b["rows"]:
-				cells = r["cells"]
-				first_label = isinstance(cells[0], str)
-				tds = "".join(_cell(ctx, c, first_label and i == 0) for i, c in enumerate(cells))
-				rows.append(f"<tr>{tds}</tr>")
+			head = "".join(f'<th scope="col">{ctx.label(c)}</th>' for c in b["columns"])
+			# The first cell of a row is its label.
+			rows = [f'<tr><th scope="row">{ctx.label(r["cells"][0])}</th>' + "".join(f"<td>{ctx.label(c)}</td>" for c in r["cells"][1:]) + "</tr>" for r in b["rows"]]
 			return f'<div class="scroll"><table><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
 		case "decision-tree":
 			return f'<ul class="tree"><li>{_node(ctx, b["root"])}</li></ul>'
 		case "steps":
 			return '<ol class="steps">' + "".join(f"<li>{ctx.span(s)}</li>" for s in b["steps"]) + "</ol>"
 		case "timeline":
-			return '<ul class="tl">' + "".join(f"<li><time>{esc(e['when'])}</time><div>{ctx.span(e['sentence'])}</div></li>" for e in b["events"]) + "</ul>"
+			return '<ul class="tl">' + "".join(f"<li><time>{ctx.label(e['when'])}</time><div>{ctx.span(e['sentence'])}</div></li>" for e in b["events"]) + "</ul>"
 		case "cause-effect":
 			parts = []
 			for i, s in enumerate(b["chain"]):
@@ -236,10 +235,9 @@ def render_body(part, ctx):
 				parts.append(f'<span class="n" role="listitem">{ctx.span(s)}</span>')
 			return f'<div class="chain" role="list">{"".join(parts)}</div>'
 		case "cheat-sheet":
-			return '<div class="cheat">' + "".join(f"<div><b>{esc(c['label'])}</b>{ctx.span(c['sentence'])}</div>" for c in b["cells"]) + "</div>"
+			return '<div class="cheat">' + "".join(f"<div><b>{ctx.label(c['label'])}</b>{ctx.span(c['sentence'])}</div>" for c in b["cells"]) + "</div>"
 		case "diagram":
-			caption = f"<figcaption>{ctx.span(b['caption'])}</figcaption>" if b["caption"] else ""
-			return f'<figure class="diagram">{diagram_svg(b["nodes"], b["edges"], part["title"])}{caption}</figure>'
+			return _diagram(part, ctx)
 		case _:
 			raise ValueError(f"unknown layout {layout}")
 
@@ -247,7 +245,7 @@ def render_body(part, ctx):
 def _glossary_terms(part):
 	if part["layout"] != "glossary":
 		return {}
-	return {e["term"].lower(): slug(e["term"]) for e in part["body"]["entries"]}
+	return {_text_of(e["term"]).lower(): slug(_text_of(e["term"])) for e in part["body"]["entries"]}
 
 
 def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, nav=None, record=None):
@@ -260,15 +258,16 @@ def render_lesson(lesson, claims_doc, sources_doc, *, asset_prefix, nav=None, re
 	footer = ""
 	if nav:
 		footer = '<footer class="lesson-footer"><nav>' + "".join(_anchor_rel(href, label) for label, href in nav) + "</nav></footer>"
-	body = [f'<h1>{esc(lesson["title"])}</h1>\n<p class="answer">{ctx.span(parts[0]["answer"])}</p>\n']
+	title_cites = ctx.cite(parts[0]["cites"]) if len(parts) == 1 else ""
+	body = [f'<h1>{esc(lesson["title"])}</h1>{title_cites}\n<p class="answer">{ctx.span(parts[0]["answer"])}</p>\n']
 	for number, part in enumerate(parts):
 		ctx.terms = _glossary_terms(part)
 		if len(parts) > 1:
-			body.append(f"<h2>{esc(part['title'])}</h2>\n")
+			body.append(f"<h2>{esc(part['title'])}</h2>{ctx.cite(part['cites'])}\n")
 			if number:
 				body.append(f"<p>{ctx.span(part['answer'])}</p>\n")
 		body.append(f'<section class="layout layout-{esc(part["layout"])}">{render_body(part, ctx)}</section>\n')
-		body.append("".join(f"<details><summary>{esc(x['heading'])}</summary>{ctx.paras(x['sentences'])}</details>" for x in part["extra"]))
+		body.append("".join(f"<details><summary>{ctx.label(x['heading'])}</summary>{ctx.paras(x['sentences'])}</details>" for x in part["extra"]))
 		body.append(ctx.box("debate", "Debate", "disputed", part["debate"]))
 		body.append(ctx.box("errata", "Errata", "untrue", part["errata"]))
 	body.append(f"\n{_machine_note(lesson['machine'])}{ctx.notes.render()}\n{appendix(sources_doc)}\n{footer}")
@@ -304,11 +303,12 @@ def render_verify(claims_doc, sources_doc, meta, parts, *, asset_prefix, record=
 		("skipped opinions and predictions", meta["skipped"]),
 	]
 	header = '<ul class="counts">' + "".join(f"<li><b>{n}</b>{esc(label)}</li>" for label, n in stats) + "</ul>"
-	body = [f'<h1>{esc(meta["title"])}</h1>\n<p class="surtitle">{esc(meta["date"])} &middot; {esc(meta["input_ref"])}</p>\n{header}\n']
+	title_cites = ctx.cite(parts[0]["cites"]) if len(parts) == 1 else ""
+	body = [f'<h1>{esc(meta["title"])}</h1>{title_cites}\n<p class="surtitle">{esc(meta["date"])} &middot; {esc(meta["input_ref"])}</p>\n{header}\n']
 	listed = 0
 	for part in parts:
 		if len(parts) > 1:
-			body.append(f"<h2>{esc(part['title'])}</h2>\n")
+			body.append(f"<h2>{esc(part['title'])}</h2>{ctx.cite(part['cites'])}\n")
 		if part["answer"]:
 			body.append(f'<p class="answer">{ctx.span(part["answer"])}</p>\n')
 		cards = [_card(ctx, ctx.claims[cid], part["body"].get(cid, [])) for cid in part["claims"] if ctx.claims[cid]["status"] in ("untrue", "disputed")]
