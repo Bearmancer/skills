@@ -61,7 +61,7 @@ Every visible text is an item: each sentence, the title, each heading, table cel
 
 ## Writer
 
-Look again only where the job says to search: with nothing listed there, do not search. Then write the finished chapter from the facts. Give each new fact a new id.
+`search` lists the gaps that the research left. Before you write, look again for a source that closes each one, however it is worded; skip only a gap that lies outside what the chapter covers or is about how a source was read. With nothing listed there, do not search. Then write the finished chapter from the facts. Give each new fact a new id.
 
 A plain item names only facts whose verdict is true. Disagreement between good sources goes in `debate` items, which name disputed facts. A common belief that is wrong goes in `errata` items, which state the belief and name untrue facts.
 
@@ -82,7 +82,7 @@ Reply: `{"facts": [new facts, or quotes added under a fact's id], "chapter": {..
 
 ## Fact-check writer
 
-Look again only where the job says to search: with nothing listed there, do not search. The page shows each claim that is untrue or disputed with its verdict and quotes. Explain under each one, in items, what the sources say instead. An item names the claims or facts it states, and says about each what the quotes on the side of its verdict say.
+`search` lists the gaps that the research left. Before you write, look again for a source that closes each one, however it is worded; skip only a gap that lies outside what the chapter covers or is about how a source was read. With nothing listed there, do not search. The page shows each claim that is untrue or disputed with its verdict and quotes. Explain under each one, in items, what the sources say instead. An item names the claims or facts it states, and says about each what the quotes on the side of its verdict say.
 
 `chapter` is `{"title": item, "answer": item, "explanations": {"c1": [item]}}`. The answer is one short sentence that sums up the section.
 

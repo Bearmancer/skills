@@ -450,14 +450,14 @@ class Chapter:
 
 	def search_targets(self):
 		"""What the second look searches for; nothing listed means it does not search."""
-		out = [f"not settled by research: {gap}" for gap in self.unsettled]
+		out = [f"look again, research did not settle this: {gap}" for gap in self.unsettled]
 		for fid, fact in self.facts.items():
-			out += [f"{fid}: quote failed ({q['why']})" for q in fact["quotes"] if not q["found"]]
+			out += [f"find a quote that holds for {fid}: one failed ({q['why']})" for q in fact["quotes"] if not q["found"]]
 			verdict = gate.verdict(fact, self.run.context)
 			if verdict == "disputed":
-				out.append(f"{fid}: sources disagree")
+				out.append(f"find what settles {fid}: sources disagree")
 			elif not any(q["kind"] in gate.T1 and q["found"] for q in fact["quotes"]):
-				out.append(f"{fid}: no primary source")
+				out.append(f"find a primary source for {fid}")
 		return out
 
 	def brief_write(self):
