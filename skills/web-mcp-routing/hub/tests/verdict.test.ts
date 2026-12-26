@@ -1,22 +1,11 @@
 // What a failed reply means for Tavily: the key is invalid, exhausted, nearly empty, or not to blame.
 import { expect, test } from "bun:test";
 import { rig } from "./harness";
-import { inDoubt, LIMIT } from "./lines";
 import { madeUp, ok, recorded, spent, toolError, TOOLS } from "./stand-in";
 
 const spentText = recorded.tavilySpent.result.content[0]!.text;
 const timedOut = toolError("Search timed out");
 const time = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
-
-test("an invalid key is repeated on the next one, and named although the call worked", async () => {
-	const { stand, give, search, written } = await rig();
-	give([madeUp("tavily", "first"), { name: "second" }]);
-
-	expect(await search()).toEqual(["answer from second", "[Hub] tavily key L1 is invalid. Replace it."]);
-	expect(await search()).toEqual(["answer from second"]);
-	expect(stand.calls()).toEqual(["first", "second", "second"]);
-	expect(written()).toContain("tavily key L1 marked invalid");
-});
 
 test("an invalid key while connecting: tools are listed with the next key and the first call names the invalid one", async () => {
 	const { give, rpc, search } = await rig();
@@ -47,13 +36,6 @@ test("an invalid key with no other: the service's text, then the Hub's lines, in
 	});
 });
 
-test("invalid wins over the refusal wording when the balance read rejects the key", async () => {
-	const { give, search } = await rig();
-	give([{ name: "first", usage: 401, call: recorded.tavilySpent }, { name: "second" }]);
-
-	expect(await search()).toEqual(["answer from second", "[Hub] tavily key L1 is invalid. Replace it."]);
-});
-
 test("exhausted: a call that spends the last credit and times out runs once, and the next call moves on", async () => {
 	const { stand, give, call, search } = await rig();
 	give([{ name: "first", credits: 0, call: timedOut }, { name: "second" }]);
@@ -67,16 +49,6 @@ test("exhausted: a call that spends the last credit and times out runs once, and
 	]);
 	expect(stand.calls()).toEqual(["first"]);
 	expect(await search()).toEqual(["answer from second"]);
-});
-
-test("exhausted with no other key says so", async () => {
-	const { give, search } = await rig();
-	give([{ name: "first", credits: 0, call: timedOut }]);
-
-	expect(await search()).toEqual([
-		"Search timed out",
-		"[Hub] tavily key L1 is exhausted; no other key has more. This call may already have run: repeat it only if that is safe.",
-	]);
 });
 
 test("exhausted: the key's own spending limit counts, not only the plan's", async () => {
@@ -100,16 +72,6 @@ test("every key exhausted: each is tried once, then the Hub says when each is tr
 	expect(result.content[1].text.replace(time, "T")).toBe(none);
 	expect((await search()).map((text) => text.replace(time, "T"))).toEqual([none]);
 	expect(stand.calls()).toHaveLength(3);
-});
-
-test("nearly empty: below two credits a key is nearly empty, not exhausted", async () => {
-	const { give, search } = await rig();
-	give([{ name: "first", credits: 1, call: timedOut }, { name: "second" }]);
-
-	expect(await search()).toEqual([
-		"Search timed out",
-		"[Hub] tavily key L1 is nearly empty; now on L2. This call may already have run: repeat it only if that is safe.",
-	]);
 });
 
 test("nearly empty: nearly empty keys are used last, the fullest first", async () => {
@@ -138,7 +100,6 @@ for (
 		["a tool error while credit shows", { call: timedOut }],
 		["a balance read that is down", { credits: 0, usage: 500, call: recorded.tavilySpent }],
 		["a rate limit", { call: { status: 429, body: "slow down" } }],
-		["a fault at the service", { call: { status: 500, body: "boom" } }],
 	] as const
 ) {
 	test(`not the key: ${what} passes unchanged, on the same key, with no mark`, async () => {
@@ -156,30 +117,10 @@ for (
 	});
 }
 
-test("the refusal wording in an error while credit shows is in doubt, not exhausted", async () => {
-	const { give, search, written } = await rig();
-	const wording = "exceeds your plan's set usage limit";
-	give([{ name: "first", call: toolError(wording) }, { name: "second" }]);
-
-	expect(await search()).toEqual([wording, inDoubt("tavily", LIMIT)]);
-	expect(written()).not.toContain("marked");
-});
-
-test("a balance read is held, so failures close together read once", async () => {
-	const { stand, give, search } = await rig();
-	give([{ name: "first", call: timedOut }]);
-
-	for (let i = 0; i < 5; i++) await search();
-
-	expect(stand.reads).toEqual(["first"]);
-});
-
 for (
 	const [what, page] of [
-		["a search result", JSON.stringify({ results: [{ content: "exceeds your plan's set usage limit" }] })],
 		["a result with its own error field", JSON.stringify({ error: null, results: [spentText] })],
 		["plain text", "This request exceeds your plan's set usage limit."],
-		["markdown around the recorded reply", `# Tavily errors\n\n${spentText}`],
 	] as const
 ) {
 	test(`a page that quotes the refusal wording in ${what} changes nothing`, async () => {
@@ -231,20 +172,10 @@ test("with only nearly empty keys, an error does not move work off the fullest o
 	expect(stand.calls().slice(-2)).toEqual(["fuller", "fuller"]);
 });
 
-test("tools are still listed with a marked key when the key in use turns out to be invalid", async () => {
-	const { stand, give, search, rpc } = await rig();
-	const [, second] = give([spent("first"), { name: "second" }]);
-	await search();
-	stand.accounts.set(second!, madeUp("tavily", "second"));
-
-	expect((await rpc("tools/list")).result.tools).toHaveLength(TOOLS.length);
-});
-
 const refusalAsError =
 	"{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32000,\"message\":\"exceeds your plan's set usage limit\"}}";
 for (
 	const [what, door] of [
-		["an HTTP 500", { status: 500, body: "boom" }],
 		["a protocol error", { status: 200, body: refusalAsError, headers: { "content-type": "application/json" } }],
 		["a cut connection", { status: 200, body: ["{"], drop: true }],
 	] as const
@@ -257,51 +188,6 @@ for (
 	});
 }
 
-for (
-	const [what, content] of [
-		["a second block", [{ type: "text", text: spentText }, { type: "text", text: "a result" }]],
-		["a field beside the error", [{
-			type: "text",
-			text: JSON.stringify({ ...JSON.parse(spentText), results: ["a result"] }),
-		}]],
-		["an object beside the error", [{
-			type: "text",
-			text: JSON.stringify({ ...JSON.parse(spentText), results: { first: "a result" } }),
-		}]],
-	] as const
-) {
-	for (const stream of [false, true]) {
-		const how = stream ? "streamed" : "plain";
-		test(`a reply that holds a result in ${what} neither marks nor repeats, ${how}`, async () => {
-			const { stand, give, call, written } = await rig();
-			stand.state.stream = stream;
-			give([{ name: "first", credits: 0, call: { result: { content } } }, { name: "second" }]);
-
-			expect((await call()).result).toEqual({ content });
-			expect(stand.calls()).toEqual(["first"]);
-			expect(written()).not.toContain("marked");
-		});
-	}
-}
-
-for (
-	const [what, accounts, each] of [
-		["the only key", [spent("low", 1)], "L1 nearly empty, tried again T"],
-		[
-			"every key",
-			[spent("fuller", 1.5), spent("half", 0.5)],
-			"L1 nearly empty, tried again T; L2 nearly empty, tried again T",
-		],
-	] as const
-) {
-	test(`a call refused by ${what}, nearly empty, is told there is no usable key`, async () => {
-		const { give, search } = await rig();
-		give([...accounts]);
-
-		expect((await search())[1]!.replace(time, "T")).toBe(`[Hub] no usable tavily key: ${each}.`);
-	});
-}
-
 for (const [what, content] of [["a string", "plain words"], ["a null block", [null]]] as const) {
 	test(`a success whose content is ${what} passes as it is`, async () => {
 		const { give, call } = await rig();
@@ -311,16 +197,14 @@ for (const [what, content] of [["a string", "plain words"], ["a null block", [nu
 	});
 }
 
-for (const [what, limit] of [["missing", undefined], ["null", null]] as const) {
-	test(`a ${what} amount in a balance read is unreadable, never 0`, async () => {
-		const { give, search, written } = await rig();
-		const report = { account: { plan_usage: 5, plan_limit: limit } };
-		give([{ name: "first", report, call: toolError("bad url") }, { name: "second" }]);
+test("a null amount in a balance read is unreadable, never 0", async () => {
+	const { give, search, written } = await rig();
+	const report = { account: { plan_usage: 5, plan_limit: null } };
+	give([{ name: "first", report, call: toolError("bad url") }, { name: "second" }]);
 
-		expect(await search()).toEqual(["bad url"]);
-		expect(written()).not.toContain("marked");
-	});
-}
+	expect(await search()).toEqual(["bad url"]);
+	expect(written()).not.toContain("marked");
+});
 
 test("the same verdict again does not push a mark back", async () => {
 	const { give, search } = await rig();

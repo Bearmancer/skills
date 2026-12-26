@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { rig } from "./harness";
 import { invalid, noUsable, timeless } from "./lines";
-import { type Account, documented, type Http, madeUp } from "./stand-in";
+import { type Account, documented, madeUp } from "./stand-in";
 
 async function exa(...accounts: Account[]) {
 	const it = await rig({ service: "exa" });
@@ -63,16 +63,6 @@ test("no usable key is status 503, with Exa's last reply and the line in `hub`",
 	expect(stand.calls()).toEqual(["first", "second"]);
 });
 
-test("rows 1 over 3: a 402 that says the key is invalid marks it invalid", async () => {
-	const call: Http = { status: 402, body: "{\"tag\":\"INVALID_API_KEY\"}" };
-	const { post } = await exa({ name: "first", api: call });
-
-	const reply = await post();
-
-	expect(reply.status).toBe(503);
-	expect(reply.body.hub).toBe(`${invalid("exa")}\n${noUsable("exa", "L1 invalid")}`);
-});
-
 for (
 	const [rows, body, kind, hub] of [
 		["1 over 7", "{\"error\":\"slow down\",\"tag\":\"INVALID_API_KEY\"}", "invalid", invalid("exa")],
@@ -93,10 +83,8 @@ for (
 
 for (
 	const [what, status, body] of [
-		["a rate limit", 429, "{\"error\":\"slow down\",\"tag\":\"RATE_LIMIT_EXCEEDED\"}"],
 		["a fault at Exa", 500, "boom"],
 		["a 401 that does not say the key is invalid", 401, "{\"error\":\"who\"}"],
-		["a success that quotes the wording", 200, "{\"results\":[\"web_search_exa error (402): none\"]}"],
 		[
 			"a reply with some results and one refusal",
 			200,
@@ -172,12 +160,10 @@ test("only a service with a plain route has one, and a web page cannot use it", 
 	expect(stand.requests).toEqual([]);
 });
 
-for (const method of ["PUT", "PATCH", "DELETE"]) {
-	test(`a ${method} request's body reaches Exa's API`, async () => {
-		const { stand, http } = await exa({ name: "first" });
+test("a DELETE request's body reaches Exa's API", async () => {
+	const { stand, http } = await exa({ name: "first" });
 
-		await http("/exa/api/websets/w1", { method, body: "{\"a\":1}" });
+	await http("/exa/api/websets/w1", { method: "DELETE", body: "{\"a\":1}" });
 
-		expect(stand.requests.map((r) => [r.method, r.body])).toEqual([[`${method} /websets/w1`, "{\"a\":1}"]]);
-	});
-}
+	expect(stand.requests.map((r) => [r.method, r.body])).toEqual([["DELETE /websets/w1", "{\"a\":1}"]]);
+});

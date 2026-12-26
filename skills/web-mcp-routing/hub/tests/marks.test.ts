@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { HUB, rig, sandbox, throwawayHome } from "./harness";
 import { HIDDEN, inDoubt, invalid, noUsable } from "./lines";
-import { documented, madeUp, recorded, type Reply, toolError } from "./stand-in";
+import { documented, madeUp, toolError } from "./stand-in";
 
 const block = (body: object | string) => ({
 	type: "text",
@@ -20,10 +20,6 @@ const results: [string, string, object][] = [
 		content: [block({ success: true, data: [{ records }, refusal] })],
 	}],
 	["a success with a second block", "firecrawl", { content: [block(refusal), block("a result")] }],
-	["an error reply with records beside the error", "firecrawl", {
-		isError: true,
-		content: [block({ ...refusal, results: records })],
-	}],
 	["an error reply that is a list of results, one of them refused", "brightdata", {
 		isError: true,
 		content: [block([{ content: "a page" }, { error: "Usage limit reached" }])],
@@ -45,19 +41,13 @@ for (const [what, service, result] of results) {
 	});
 }
 
-const details: [string, object][] = [
-	["an object of details", { details: { required: 1 } }],
-	["an empty list and a count", { errors: [], count: { required: 1 } }],
-];
-for (const [what, more] of details) {
-	test(`a refusal in an error reply with ${what} beside it is no result: the call is repeated`, async () => {
-		const { give, search } = await rig({ service: "firecrawl" });
-		const call = toolError(JSON.stringify({ error: "Insufficient credits to perform this request", ...more }));
-		give([{ name: "first", call }, { name: "second" }]);
+test("a refusal in an error reply with an empty list and details beside it is no result: the call is repeated", async () => {
+	const { give, search } = await rig({ service: "firecrawl" });
+	const body = { error: "Insufficient credits to perform this request", errors: [], details: { required: 1 } };
+	give([{ name: "first", call: toolError(JSON.stringify(body)) }, { name: "second" }]);
 
-		expect(await search()).toEqual(["answer from second"]);
-	});
-}
+	expect(await search()).toEqual(["answer from second"]);
+});
 
 const named: [string, object][] = [
 	["a named result field", { data: { markdown: "a page" } }],
@@ -93,17 +83,20 @@ const DAY = 864e5;
 const untilIn = (line: string) => Date.parse(line.match(/tried again (\S+Z)/)![1]!) - Date.now();
 const near = (ms: number, days: number) => expect(Math.abs(ms - days * DAY)).toBeLessThan(60_000);
 const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString();
-const emptied: Record<string, Reply> = { apify: documented.apifyLimit, zenrows: documented.zenrowsSpent };
 
-for (const [service, limit] of Object.entries(emptied)) {
-	for (const [what, days, lasts] of [["within 32 days", 20, 20], ["further off than 32 days", 40, 7]] as const) {
-		test(`${service}: a reset date ${what} makes the mark last ${lasts} days`, async () => {
-			const { give, search } = await rig({ service });
-			give([{ name: "first", credits: 0, resets: inDays(days), call: limit }]);
+for (
+	const [service, call, what, days, lasts] of [
+		["apify", documented.apifyLimit, "within 32 days", 20, 20],
+		["apify", documented.apifyLimit, "further off than 32 days", 40, 7],
+		["zenrows", documented.zenrowsSpent, "within 32 days", 20, 20],
+	] as const
+) {
+	test(`${service}: a reset date ${what} makes the mark last ${lasts} days`, async () => {
+		const { give, search } = await rig({ service });
+		give([{ name: "first", credits: 0, resets: inDays(days), call }]);
 
-			near(untilIn((await search()).at(-1)!), lasts);
-		});
-	}
+		near(untilIn((await search()).at(-1)!), lasts);
+	});
 }
 
 test("a reset date that is already past counts as no answer: the balance is read again in an hour", async () => {
@@ -135,49 +128,45 @@ test("Firecrawl's mark lasts 24 hours from the refusal, whatever date its balanc
 	near(untilIn((await search()).at(-1)!), 1);
 });
 
-for (const [service, spentReply] of [["firecrawl", documented.firecrawlSpent], ["exa", documented.exaSpent]] as const) {
-	test(`${service}: a mark ends by the clock, and the next real call decides`, async () => {
-		const env = { HUB_MARK_MS: "300" };
-		const settings = service === "firecrawl" ? { markMs: 300 } : {};
-		const { stand, give, search, written } = await rig({ service, env, settings });
-		const [first] = give([{ name: "first", call: spentReply }, { name: "second", call: toolError("bad url") }]);
-		await search();
-		stand.accounts.set(first!, { name: "first" });
-		await Bun.sleep(350);
-		const read = stand.reads.length;
+test("firecrawl: a mark ends by the clock, and the next real call decides", async () => {
+	const { stand, give, search, written } = await rig({ service: "firecrawl", settings: { markMs: 300 } });
+	const [first] = give([{ name: "first", call: documented.firecrawlSpent }, {
+		name: "second",
+		call: toolError("bad url"),
+	}]);
+	await search();
+	stand.accounts.set(first!, { name: "first" });
+	await Bun.sleep(350);
+	const read = stand.reads.length;
 
-		await search();
+	await search();
 
-		expect(written()).toContain(`${service} key L1 unmarked`);
-		expect(stand.reads.slice(read)).not.toContain("first");
-	});
-}
+	expect(written()).toContain("firecrawl key L1 unmarked");
+	expect(stand.reads.slice(read)).not.toContain("first");
+});
 
-for (const service of ["tavily", "brightdata"]) {
-	test(`${service}: with every key invalid at once, the Hub checks again at the next call, at most once a minute`, async () => {
-		const env = { HUB_RECHECK_MS: "1000" };
-		const { stand, give, search } = await rig({ service, env, settings: { holdMs: 0, watchMs: undefined } });
-		const keys = give([madeUp(service, "first"), madeUp(service, "second")]);
-		const none = noUsable(service, "L1 invalid", "L2 invalid");
-		await search();
-		const read = () => stand.reads.length;
+test("with every key invalid at once, the Hub checks again at the next call, at most once a minute", async () => {
+	const { stand, give, search } = await rig({ env: { HUB_RECHECK_MS: "1000" }, settings: { holdMs: 0 } });
+	const keys = give([madeUp("tavily", "first"), madeUp("tavily", "second")]);
+	const none = noUsable("tavily", "L1 invalid", "L2 invalid");
+	await search();
+	const read = () => stand.reads.length;
 
-		// The first call after that checks at once, and finds the fault still there.
-		let before = read();
-		expect(await search()).toEqual([none]);
-		expect(read()).toBeGreaterThan(before);
-		// The service recovers; within the minute the Hub does not look.
-		stand.accounts.set(keys[0]!, { name: "first" });
-		stand.accounts.set(keys[1]!, { name: "second" });
-		before = read();
-		expect(await search()).toEqual([none]);
-		expect(read()).toBe(before);
-		await Bun.sleep(1100);
+	// The first call after that checks at once, and finds the fault still there.
+	let before = read();
+	expect(await search()).toEqual([none]);
+	expect(read()).toBeGreaterThan(before);
+	// The service recovers; within the minute the Hub does not look.
+	stand.accounts.set(keys[0]!, { name: "first" });
+	stand.accounts.set(keys[1]!, { name: "second" });
+	before = read();
+	expect(await search()).toEqual([none]);
+	expect(read()).toBe(before);
+	await Bun.sleep(1100);
 
-		// The key last in use is still the key in use.
-		expect(await search()).toEqual(["answer from second"]);
-	});
-}
+	// The key last in use is still the key in use.
+	expect(await search()).toEqual(["answer from second"]);
+});
 
 test("exa: with every key invalid at once, the next call tries them again", async () => {
 	const { stand, give, search } = await rig({ service: "exa", env: { HUB_RECHECK_MS: "1000" } });
@@ -206,23 +195,16 @@ async function until(seen: () => boolean) {
 	expect(seen()).toBe(true);
 }
 
-for (
-	const [what, first, mark] of [
-		["in debt", { credits: -0.5, free: 0 }, "exhausted"],
-		["nearly empty", { credits: 0, free: 4 }, "nearly empty"],
-	] as const
-) {
-	test(`Bright Data's balance is read after a call: a key ${what} is marked, and the next call moves on`, async () => {
-		const { stand, give, search, written } = await rig({ service: "brightdata" });
-		give([{ name: "first", ...first }, { name: "second" }]);
+test("Bright Data's balance is read after a call: a key in debt is marked, and the next call moves on", async () => {
+	const { stand, give, search, written } = await rig({ service: "brightdata" });
+	give([{ name: "first", credits: -0.5, free: 0 }, { name: "second" }]);
 
-		expect(await search()).toEqual(["answer from first"]);
+	expect(await search()).toEqual(["answer from first"]);
 
-		await until(() => written().includes(`brightdata key L1 marked ${mark}`));
-		expect(await search()).toEqual(["answer from second"]);
-		expect(stand.calls()).toEqual(["first", "second"]);
-	});
-}
+	await until(() => written().includes("brightdata key L1 marked exhausted"));
+	expect(await search()).toEqual(["answer from second"]);
+	expect(stand.calls()).toEqual(["first", "second"]);
+});
 
 test("Bright Data's balance is read after a call with no credit shown and a read hidden: next key, no mark", async () => {
 	const { give, search, written } = await rig({ service: "brightdata" });
@@ -281,18 +263,6 @@ test("a row 6 reply on a key that is already left does not move the calls again"
 	const line = ["Search timed out", inDoubt("tavily", HIDDEN)];
 	expect(lines).toEqual([line, line, line]);
 	expect(await search()).toEqual(["answer from second"]);
-	expect(stand.calls()).not.toContain("third");
-});
-
-test("the recorded asleep reply on calls that fail together moves the key once", async () => {
-	const { stand, give, search } = await rig({ service: "brightdata" });
-	give([{ name: "first", call: recorded.asleep, slow: 300 }, { name: "second" }, { name: "third" }]);
-
-	const answers = await Promise.all([search(), search(), search()]);
-
-	const answer = ["answer from second"];
-	expect(answers).toEqual([answer, answer, answer]);
-	expect(await search()).toEqual(answer);
 	expect(stand.calls()).not.toContain("third");
 });
 

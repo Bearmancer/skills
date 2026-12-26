@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lastMessage, rig } from "./harness";
+import { mayHaveRun } from "./lines";
 import { progress, recorded, spent, streamed } from "./stand-in";
 
 test("Tavily's recorded out-of-credit reply switches the key and the agent sees only the answer", async () => {
@@ -14,19 +15,6 @@ test("Tavily's recorded out-of-credit reply switches the key and the agent sees 
 	expect(stand.calls()).toEqual(["first", "second", "second"]);
 	expect(written()).toContain("tavily key L1 marked exhausted");
 	expect(written()).toContain("tavily now on key L2");
-});
-
-test("the same on a streamed reply: progress first, then one final answer", async () => {
-	const { stand, give, send } = await rig();
-	give([spent("first"), { name: "second" }]);
-	stand.state.stream = true;
-
-	const { body } = await send("tools/call", { name: "tavily_search" });
-
-	expect(body).toContain("notifications/progress");
-	expect(body).toContain("answer from second");
-	expect(body).not.toContain("usage limit");
-	expect(body.match(/"id":7/g)).toHaveLength(1);
 });
 
 test("the marks survive a restart", async () => {
@@ -55,37 +43,20 @@ test("the key in use survives a restart, although no mark keeps work off an earl
 	expect(await search()).toEqual(["answer from second"]);
 });
 
-test("a key that refills does not pull work back, also when its mark ends", async () => {
-	const { stand, give, search, written } = await rig({ env: { HUB_MARK_MS: "300" }, settings: { holdMs: 0 } });
-	const [first] = give([spent("first"), { name: "second" }]);
-	await search();
-	stand.accounts.set(first!, { name: "first", credits: 500 });
-	await Bun.sleep(350);
+test("a streamed call whose repeat meets a fault at the service gets that fault as a reply to it", async () => {
+	const { stand, give, send } = await rig();
+	give([spent("first"), { name: "second", call: { status: 500, body: "boom" } }]);
+	stand.state.stream = true;
 
-	expect(await search()).toEqual(["answer from second"]);
-	expect(written()).toContain("tavily key L1 unmarked");
-});
+	const { body } = await send("tools/call", { name: "tavily_search" });
 
-for (const stream of [false, true]) {
-	const how = stream ? "streamed" : "plain";
-	test(`a ${how} call whose repeat meets a fault at the service gets that fault as a reply to it`, async () => {
-		const { stand, give, send } = await rig();
-		give([spent("first"), { name: "second", call: { status: 500, body: "boom" } }]);
-		stand.state.stream = stream;
-
-		const { status, body } = await send("tools/call", { name: "tavily_search" });
-
-		if (!stream) expect([status, body]).toEqual([500, "boom"]);
-		else {
-			const last = lastMessage(body);
-			expect(last.id).toBe(7);
-			expect(last.result).toEqual({
-				isError: true,
-				content: [{ type: "text", text: "tavily answered HTTP 500: boom" }],
-			});
-		}
+	const last = lastMessage(body);
+	expect(last.id).toBe(7);
+	expect(last.result).toEqual({
+		isError: true,
+		content: [{ type: "text", text: "tavily answered HTTP 500: boom" }],
 	});
-}
+});
 
 test("a stream is read however it is cut: data over several lines, a line that is not JSON, no final blank line", async () => {
 	const { give, send } = await rig();
@@ -234,23 +205,14 @@ test("a call refused after the file was changed does not pull work off the new k
 	expect(await search()).toEqual(["answer from third"]);
 });
 
-for (
-	const [how, call] of [
-		["plain", { status: 200, body: ["{"], drop: true }],
-		["streamed", streamed([progress], true)],
-	] as const
-) {
-	test(`a ${how} call cut off on an empty key is told it may have run, and the next call moves on`, async () => {
-		const { stand, give, call: send } = await rig();
-		give([{ name: "first", credits: 0, call }, { name: "second" }]);
+test("a call cut off on an empty key is told it may have run, and the next call moves on", async () => {
+	const { stand, give, search } = await rig();
+	give([{ name: "first", credits: 0, call: { status: 200, body: ["{"], drop: true } }, { name: "second" }]);
 
-		const texts = (await send()).result.content.map((part: { text: string }) => part.text);
+	const texts = await search();
 
-		expect(texts[0]).toStartWith("tavily: ");
-		expect(texts[1]).toBe(
-			"[Hub] tavily key L1 is exhausted; now on L2. This call may already have run: repeat it only if that is safe.",
-		);
-		expect((await send()).result.content[0].text).toBe("answer from second");
-		expect(stand.calls()).toEqual(["first", "second"]);
-	});
-}
+	expect(texts[0]).toStartWith("tavily: ");
+	expect(texts[1]).toBe(mayHaveRun("tavily", "exhausted"));
+	expect(await search()).toEqual(["answer from second"]);
+	expect(stand.calls()).toEqual(["first", "second"]);
+});

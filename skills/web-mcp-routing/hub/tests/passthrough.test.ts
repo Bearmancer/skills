@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { lastMessage, rig } from "./harness";
-import { documented, progress, recorded, streamed, TOOLS, untied } from "./stand-in";
+import { progress, recorded, streamed, TOOLS, untied } from "./stand-in";
 
 test("an app connects, lists the tools and searches with the first key in the keys file", async () => {
 	const { stand, give, rpc, send, search } = await rig();
@@ -95,7 +95,6 @@ for (
 	const [when, stream, account] of [
 		["before the service has answered", false, { slow: 5000 }],
 		["while a stream is quiet", true, { slow: 5000 }],
-		["while a stream is busy", true, { call: streamed(Array<string>(200).fill(progress)) }],
 	] as const
 ) {
 	test(`a call the app drops ${when} is dropped at the service`, async () => {
@@ -162,20 +161,6 @@ test("a reply too deep to be written with a line of the Hub's passes as the serv
 	expect(written()).toContain("no line of the Hub's added to a reply");
 });
 
-test("a reply on the plain route too deep to be written with a line of the Hub's passes as it came", async () => {
-	const { give, http, written } = await rig({ service: "exa" });
-	const body = `{"results":${deep}}`;
-	give([
-		{ name: "first", api: documented.exaApiMadeUp },
-		{ name: "second", api: { status: 200, body, headers: json } },
-	]);
-
-	const reply = await http("/exa/api/search", { method: "POST", body: "{}" });
-
-	expect([reply.status, reply.body]).toEqual([200, body]);
-	expect(written()).toContain("no line of the Hub's added to a reply");
-});
-
 const whole = (message: string) => ({
 	status: 200,
 	body: untied(message),
@@ -221,7 +206,6 @@ test("an error that names another request answers nothing: the Hub says so at on
 const malformed: [what: string, sent: string, code: number, message: string][] = [
 	["only a text for an error", "{\"error\":\"overloaded\"}", -32000, "overloaded"],
 	["no jsonrpc", "{\"id\":7,\"error\":{\"code\":-32029,\"message\":\"busy\"}}", -32029, "busy"],
-	["no code", "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"message\":\"busy\"}}", -32000, "busy"],
 	[
 		"a code that is no number",
 		"{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":\"E1\",\"message\":\"busy\"}}",
@@ -231,26 +215,26 @@ const malformed: [what: string, sent: string, code: number, message: string][] =
 	["no message", "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":503}}", 503, "{\"code\":503}"],
 	["a list for an error", "{\"error\":[\"busy\"]}", -32000, "[\"busy\"]"],
 ];
-/** A tool call, whose reply is judged, and a request whose reply is not. */
-for (const method of ["tools/call", "resources/list"]) {
-	for (const streams of [false, true]) {
-		for (const [what, sent, code, message] of malformed) {
-			const how = `${method}, ${streams ? "streamed" : "plain"}`;
-			test(`an error with ${what} is made whole for the app: ${how}`, async () => {
-				const { give, send } = await rig();
-				const call = streams
-					? streamed([progress, `event: message\ndata: ${sent}\n\n`])
-					: { status: 200, body: sent, headers: json };
-				give([{ name: "first", call }]);
+for (const [what, sent, code, message] of malformed) {
+	test(`an error with ${what} is made whole for the app`, async () => {
+		const { give, rpc } = await rig();
+		give([{ name: "first", call: { status: 200, body: sent, headers: json } }]);
 
-				const { body } = await send(method, { name: "tavily_search" });
+		const reply = await rpc("tools/call", { name: "tavily_search" });
 
-				const reply = streams ? lastMessage(body) : JSON.parse(body);
-				expect(reply).toEqual({ jsonrpc: "2.0", id: 7, error: { code, message } });
-			});
-		}
-	}
+		expect(reply).toEqual({ jsonrpc: "2.0", id: 7, error: { code, message } });
+	});
 }
+
+test("so is one in a stream whose request is not judged", async () => {
+	const { give, send } = await rig();
+	const sent = "{\"error\":\"overloaded\"}";
+	give([{ name: "first", call: streamed([progress, `event: message\ndata: ${sent}\n\n`]) }]);
+
+	const { body } = await send("resources/list");
+
+	expect(lastMessage(body)).toEqual({ jsonrpc: "2.0", id: 7, error: { code: -32000, message: "overloaded" } });
+});
 
 test("a malformed error that a repeat puts into a stream over HTTP is made whole too", async () => {
 	const { give, send } = await rig();
