@@ -9,9 +9,15 @@ permissions:
     contents: read
     pull-requests: read
 
+# A newer push cancels the run it replaces, so no minutes go to an outdated one.
+concurrency:
+    group: checks-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
 jobs:
     pick:
         runs-on: ubuntu-latest
+        timeout-minutes: 5
         outputs:
             skills: ${{ steps.pick.outputs.skills }}
         steps:
@@ -78,7 +84,7 @@ jobs:
         needs: pick
         if: needs.pick.outputs.skills != '[]'
         runs-on: windows-latest
-        timeout-minutes: 15
+        timeout-minutes: 10
         strategy:
             fail-fast: false
             matrix:
