@@ -21,6 +21,7 @@ concurrency:
 jobs:
     changes:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         permissions:
             actions: read
             contents: read
@@ -115,6 +116,7 @@ jobs:
         name: plugin package
         needs: changes
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         permissions:
             contents: read
         steps:
@@ -147,6 +149,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.rr == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - &setup-uv
@@ -171,6 +174,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.rotation == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -185,6 +189,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.embed == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -211,6 +216,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.kotlin == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -226,6 +232,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.create == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -240,6 +247,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.language == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -254,6 +262,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.lyrics == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -266,6 +275,7 @@ jobs:
         needs: changes
         if: needs.changes.outputs.tests == 'true'
         runs-on: windows-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
             - *setup-uv
@@ -446,6 +456,7 @@ jobs:
     # A new check job goes in its needs; a job left out can fail without blocking a merge.
     gate:
         if: always()
+        timeout-minutes: 10
         needs: [
             changes,
             plugin,
